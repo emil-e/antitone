@@ -321,7 +321,30 @@ test("an existing linked project can be declined without a chooser or launch", f
     e.fs[fixture.project] = "saved edits"
     linked(fixture.project); e.confirms = {"cancel"}
     bridge().edit()
-    assert(not e.launched and not e.directory and e.confirmCount == 1)
+    assert(#e.commands == 0 and not e.directory and e.confirmCount == 1)
+    assert(e.a.fields.project == fixture.project and e.b.fields.project == fixture.project)
+end)
+
+test("starting a new project from linked originals only changes their links on save", function()
+    local fresh = "/projects/new.antitone"
+    e.fs[fixture.project] = "original edits"
+    linked(fixture.project)
+    e.confirms = {"other"}
+    bridge().edit()
+    assert(e.confirmations[1][5] == "Create New Project")
+    assert(request().mode == "new" and request().project == nil and request().relocated_from == nil)
+    assert(#request().photos == 2 and request().photos[1].uuid == "b" and request().photos[2].uuid == "a")
+    assert(e.a.fields.project == fixture.project and e.b.fields.project == fixture.project)
+
+    e.confirms = {"other"}
+    e.onExit = function(directory) publish_save(directory, fresh) end
+    bridge().edit()
+    assert(e.a.fields.project == fresh and e.b.fields.project == fresh)
+    assert(e.fs[fixture.project] == "original edits")
+
+    e.onExit = nil
+    bridge().edit()
+    assert(request().mode == "open" and request().project == fresh)
 end)
 
 test("missing linked project can be cancelled without clearing metadata", function()
