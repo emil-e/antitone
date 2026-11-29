@@ -39,6 +39,14 @@ fn captured(
     CapturedSource { input, camera }
 }
 
+fn geometry_frames(
+    captures: Vec<CapturedSource>,
+    checkpoint: &(impl Fn() -> Result<(), String> + Sync),
+) -> Result<Vec<GeometryFrame>, Error> {
+    let workers = SpatialWorkers::new(captures.len());
+    super::geometry_frames(captures, &workers, checkpoint)
+}
+
 #[test]
 fn geometry_preserves_camera_units_fractions_and_hdr_independently_of_peer_precision() {
     let area = [11, 17, 1, 1].into();

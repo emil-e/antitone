@@ -8,6 +8,9 @@ use serde::Serialize;
 
 mod scene;
 mod shape;
+mod workers;
+
+pub(crate) use workers::SpatialWorkers;
 
 /// One bounded, immutable camera-RGB capture. Native developments and UI state are not retained.
 pub struct FrameInput {
@@ -38,55 +41,68 @@ impl FrameInput {
     }
 }
 
-/// Pure preparation stage. Callers acquire one source at a time through normal services and
-/// own publication/freshness; this stage neither accepts consumer edits nor starts workers.
+/// CPU preparation only; callers own acquisition and publication. The checkpoint
+/// must be safe to call concurrently from photo workers.
 pub fn prepare_spatial(
-    mut frames: Vec<FrameInput>,
+    frames: Vec<FrameInput>,
     development: Development,
-    checkpoint: impl Fn() -> Result<(), String>,
+    checkpoint: impl Fn() -> Result<(), String> + Sync,
 ) -> Result<Metadata, String> {
-    development.validate().map_err(|e| e.to_string())?;
-    frames.sort_by_key(|frame| frame.input.source.0);
-    if frames
-        .windows(2)
-        .any(|pair| pair[0].input.source == pair[1].input.source)
-    {
-        return Err("duplicate spatial source identity".into());
-    }
-    checkpoint()?;
-    let mut groups: Vec<Vec<FrameInput>> = vec![];
-    for frame in frames {
-        if let Some(group) = groups.iter_mut().find(|group| {
-            group[0].capture.area == frame.capture.area
-                && group[0].capture.size == frame.capture.size
-                && group[0].input.development.camera_basis()
-                    == frame.input.development.camera_basis()
-        }) {
-            group.push(frame);
-        } else {
-            groups.push(vec![frame]);
+    SpatialWorkers::new(frames.len()).prepare(frames, development, checkpoint)
+}
+
+impl SpatialWorkers {
+    pub(crate) fn prepare(
+        &self,
+        mut frames: Vec<FrameInput>,
+        development: Development,
+        checkpoint: impl Fn() -> Result<(), String> + Sync,
+    ) -> Result<Metadata, String> {
+        development.validate().map_err(|e| e.to_string())?;
+        frames.sort_by_key(|frame| frame.input.source.0);
+        if frames
+            .windows(2)
+            .any(|pair| pair[0].input.source == pair[1].input.source)
+        {
+            return Err("duplicate spatial source identity".into());
         }
-    }
-    let mut metadata = Metadata::default();
-    for group in groups {
         checkpoint()?;
-        let mut inputs = vec![];
-        let mut captures = vec![];
-        let mut evidence = vec![];
-        for frame in group {
-            inputs.push(frame.input);
-            captures.push(frame.capture);
-            evidence.push(frame.evidence);
+        let mut groups: Vec<Vec<FrameInput>> = vec![];
+        for frame in frames {
+            if let Some(group) = groups.iter_mut().find(|group| {
+                group[0].capture.area == frame.capture.area
+                    && group[0].capture.size == frame.capture.size
+                    && group[0].input.development.camera_basis()
+                        == frame.input.development.camera_basis()
+            }) {
+                group.push(frame);
+            } else {
+                groups.push(vec![frame]);
+            }
         }
-        metadata.groups.push(scene::prepare(
-            &captures,
-            &evidence,
-            inputs,
-            development.clone(),
-            &checkpoint,
-        )?);
+
+        let mut metadata = Metadata::default();
+        for group in groups {
+            checkpoint()?;
+            let mut inputs = vec![];
+            let mut captures = vec![];
+            let mut evidence = vec![];
+            for frame in group {
+                inputs.push(frame.input);
+                captures.push(frame.capture);
+                evidence.push(frame.evidence);
+            }
+            metadata.groups.push(scene::prepare(
+                &captures,
+                &evidence,
+                inputs,
+                development.clone(),
+                self,
+                &checkpoint,
+            )?);
+        }
+        metadata.validate().map_err(|e| e.to_string())?;
+        checkpoint()?;
+        Ok(metadata)
     }
-    metadata.validate().map_err(|e| e.to_string())?;
-    checkpoint()?;
-    Ok(metadata)
 }

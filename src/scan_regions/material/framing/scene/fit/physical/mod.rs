@@ -248,6 +248,40 @@ pub(super) fn observe_native(
     (observed.sides.iter().filter(|side| side.is_some()).count() >= 2).then_some(observed)
 }
 
+/// Corroborate a measured picture edge with a second transition beyond its
+/// contiguous clear-film strip. A holder gap and a jump straight to light are
+/// not evidence for the strip.
+pub(super) fn has_base_to_light_strip(
+    capture: &Capture,
+    roles: &[Role],
+    frame: &PictureGeometry,
+    measured: [bool; 4],
+) -> bool {
+    (0..4).filter(|&side| measured[side]).any(|side| {
+        let inward = perimeter::normal(frame.angle, side);
+        let mut counts = [0; 4];
+        for station in 0..32 {
+            let fraction = (f64::from(station) + 0.5) / 32.;
+            let point = perimeter::point(frame, side, fraction);
+            let outward = |depth: f64| {
+                let p = std::array::from_fn(|axis| point[axis] - inward[axis] * depth);
+                role_at(capture, roles, p).map(|(role, _)| role)
+            };
+            let mut depth = 2;
+            while depth <= 24 && outward(f64::from(depth)) == Some(Role::BaseCompatible) {
+                depth += 1;
+            }
+            if (4..=24).contains(&depth)
+                && outward(f64::from(depth)) == Some(Role::BrighterThanBase)
+                && outward(f64::from(depth + 1)) == Some(Role::BrighterThanBase)
+            {
+                counts[station as usize / 8] += 1;
+            }
+        }
+        counts.iter().sum::<usize>() >= 12 && counts.iter().filter(|&&n| n >= 2).count() >= 3
+    })
+}
+
 /// Censoring is an inference from photo-compatible continuation at the camera limit,
 /// never a measured edge or an observation from which to learn dimensions.
 pub(super) fn camera_censoring(

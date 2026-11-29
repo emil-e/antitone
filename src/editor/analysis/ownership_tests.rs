@@ -56,19 +56,22 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                 ] {
                     let mut roll = RollOrientation::default();
                     roll.turn_clockwise();
+                    let crop = crate::crop::Crop::from_region(Rect {
+                        x: area.x + 4,
+                        y: area.y + 4,
+                        width: area.width - 8,
+                        height: area.height - 8,
+                    });
                     let photograph =
-                        Composition::new(area, roll, PhotoOrientation::default()).unwrap();
+                        Composition::with_crop(area, roll, PhotoOrientation::default(), Some(crop))
+                            .unwrap();
                     editor
                         .with_current_tool(|tool, _| {
                             for _ in 0..2 {
                                 assert_eq!(
                                     tool.composition(photograph),
-                                    Composition::new(
-                                        area,
-                                        RollOrientation::default(),
-                                        PhotoOrientation::default()
-                                    )
-                                    .unwrap()
+                                    Composition::new(area, roll, PhotoOrientation::default())
+                                        .unwrap()
                                 );
                             }
                         })
