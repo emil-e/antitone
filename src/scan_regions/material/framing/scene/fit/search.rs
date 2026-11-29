@@ -28,10 +28,17 @@ struct TrialSupport {
 }
 
 impl TrialSupport {
-    fn native_only(pictures: &[Option<Region>]) -> Self {
+    fn native_only(pictures: &[Option<Region>], captures: &[Capture]) -> Self {
+        // A partial alternative can win only if it establishes usable visible
+        // coverage. An unresolved physical extent alone cannot displace the baseline.
         let partial_edges = pictures
             .iter()
-            .flatten()
+            .zip(captures)
+            .filter_map(|(region, capture)| {
+                region
+                    .as_ref()
+                    .filter(|region| region.visible_crop(capture.area, &[]).is_ok())
+            })
             .flat_map(|region| &region.boundaries)
             .filter(|boundary| boundary.is_measured())
             .count();
@@ -104,7 +111,7 @@ impl Search<'_> {
                 } else {
                     let pictures: Vec<_> =
                         observations.iter().map(|row| row.region.clone()).collect();
-                    let support = TrialSupport::native_only(&pictures);
+                    let support = TrialSupport::native_only(&pictures, self.captures);
                     Solution {
                         size,
                         pictures,
@@ -592,8 +599,12 @@ mod tests {
         missing.pictures[1] = None;
         assert!(!equivalent(&solution(0.), &missing, &captures));
 
-        let partial = TrialSupport::native_only(&[picture(0., true)]);
-        assert!(partial > TrialSupport::native_only(&[None]));
+        let partial = TrialSupport::native_only(&[picture(0., true)], &captures[..1]);
+        let mut unresolved = picture(0., true).unwrap();
+        unresolved.boundaries[0] = Boundary::Unknown;
+        let unsupported = TrialSupport::native_only(&[Some(unresolved)], &captures[..1]);
+        assert_eq!(unsupported, TrialSupport::default());
+        assert!(partial > unsupported);
         assert!(partial < solution(0.).support);
     }
 }
