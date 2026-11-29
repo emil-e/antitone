@@ -4,35 +4,38 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import struct
 import zlib
 
-if __package__:
-    from .positive import prepare
-    from .reference import NEGATIVE, source as reference_source
-else:
-    from positive import prepare
-    from reference import NEGATIVE, source as reference_source
-
 ROOT = Path(__file__).resolve().parents[2]
+ASSETS = ROOT / "assets/spektrafilm"
+# The checked-in components retain the identity of their original producer.
+# Fresh candidates must use the current generator and cannot use this exception.
+PUBLISHED_MANIFEST = "f06529245d962dc683f15013f50a6e6526b49dab6caf561d0e0839d3f2dd05b2"
 
 
 def validate(folder, files=None):
-    provenance = json.loads((folder / "provenance.json").read_text())
-    for field, path in [
-        ("generator_sha256", ROOT / "scripts/spektrafilm/export.py"),
-        ("positive_driver_sha256", ROOT / "scripts/spektrafilm/positive.py"),
-        ("reference_driver_sha256", ROOT / "scripts/spektrafilm/reference.py"),
-        ("characteristic_sha256", ROOT / "scripts/spektrafilm/characteristic.py"),
-        ("characteristic_definition_sha256", ROOT / "assets/looks/reference-negative.json"),
-        ("reference_helper_sha256", ROOT / "native/spektrafilm/reference.cpp"),
-        ("environment_lock_sha256", ROOT / "scripts/spektrafilm/requirements.lock"),
-        ("build_tool_sha256", ROOT / "scripts/spektrafilm/build.py"),
-        ("authoring_reference_sha256", ROOT / "assets/ocio/authoring-reference.json"),
-    ]:
-        if hashlib.sha256(path.read_bytes()).hexdigest() != provenance[field]:
-            raise ValueError("producer identity changed: " + field)
+    manifest = (folder / "provenance.json").read_bytes()
+    provenance = json.loads(manifest)
+    published = folder.resolve() == ASSETS.resolve() and (
+        hashlib.sha256(manifest).hexdigest() == PUBLISHED_MANIFEST
+    )
+    if not published:
+        if provenance.get("schema") != 2:
+            raise ValueError("unsupported generator provenance")
+        for field, path in [
+            ("generator_sha256", ROOT / "scripts/spektrafilm/export.py"),
+            ("characteristic_sha256", ROOT / "scripts/spektrafilm/characteristic.py"),
+            ("characteristic_definition_sha256", ROOT / "assets/looks/reference-negative.json"),
+            ("reference_helper_sha256", ROOT / "native/spektrafilm/reference.cpp"),
+            ("environment_lock_sha256", ROOT / "scripts/spektrafilm/requirements.lock"),
+            ("build_tool_sha256", ROOT / "scripts/spektrafilm/build.py"),
+            ("authoring_reference_sha256", ROOT / "assets/ocio/authoring-reference.json"),
+        ]:
+            if hashlib.sha256(path.read_bytes()).hexdigest() != provenance[field]:
+                raise ValueError("producer identity changed: " + field)
     if files is None:
         files = {
             name: (folder / name).read_bytes()
@@ -43,7 +46,7 @@ def validate(folder, files=None):
         data = (
             (
                 (ROOT / "tests/fixtures/spektrafilm/conformance.json")
-                if folder.resolve() == (ROOT / "assets/spektrafilm").resolve()
+                if folder.resolve() == ASSETS.resolve()
                 else folder / name
             ).read_bytes()
             if name == "conformance.json"
@@ -76,21 +79,12 @@ def validate(folder, files=None):
         raise ValueError("spectral family shape")
     if not all(float("-inf") < v[0] < float("inf") for v in struct.iter_unpack("<e", spectra)):
         raise ValueError("nonfinite spectral family")
-    if (
-        set(provenance["positive_drivers"]) != paper
-        or set(provenance["paper_output_validation"]) != paper
-    ):
-        raise ValueError("incomplete reference entry/finishing coverage")
-    if provenance["paper_reference"] != reference_source():
-        raise ValueError("paper-reference definition/calibration changed")
-    basis = next(f for f in catalog["negative"] if f["id"] == NEGATIVE)
+    if set(provenance["paper_output_validation"]) != paper:
+        raise ValueError("incomplete paper finishing coverage")
     for medium in catalog["paper"]:
-        pair = next(
-            p for p in catalog["pairs"] if p["negative"] == NEGATIVE and p["paper"] == medium["id"]
-        )
-        driver = prepare(basis, pair, medium["positive_gray_logH"])
-        if driver.source() != provenance["positive_drivers"][medium["id"]]:
-            raise ValueError("reference driver/provenance mismatch")
+        gray = medium["positive_gray_logH"]
+        if len(gray) != 3 or not all(math.isfinite(v) for v in gray):
+            raise ValueError("invalid paper grey exposure")
         values = zlib.decompress(files[medium["scanner_file"]])
         if len(values) != size**3 * 12:
             raise ValueError("scanner component shape")
@@ -111,4 +105,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", type=Path)
     args = parser.parse_args()
-    print(json.dumps(validate(args.candidate or ROOT / "assets/spektrafilm"), indent=2))
+    print(json.dumps(validate(args.candidate or ASSETS), indent=2))

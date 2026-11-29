@@ -1,5 +1,6 @@
 use super::*;
-#[cfg(feature = "ocio-reference")]
+#[cfg(feature = "render")]
+mod direct;
 mod sampling;
 
 #[test]
@@ -14,30 +15,7 @@ fn native_treatment_matches_source_and_reports_final_bake_approximation() {
             .await
             .unwrap();
         let cancel = AtomicBool::new(false);
-        let f = fixtures();
-        let cases = f
-            .cases
-            .into_iter()
-            .map(|c| {
-                (
-                    Selection {
-                        negative: Some(Negative::from_id(&c.negative).unwrap()),
-                        paper: Paper::from_id(&c.paper).unwrap(),
-                    },
-                    c.input,
-                    c.reference_rgb,
-                )
-            })
-            .chain(f.paper_only.into_iter().map(|c| {
-                (
-                    Selection {
-                        negative: None,
-                        paper: Paper::from_id(&c.paper).unwrap(),
-                    },
-                    c.input,
-                    c.reference_rgb,
-                )
-            }));
+        let cases = fixtures().cases;
         let mut scene = Vec::new();
         let mut expected = Vec::new();
         let mut baked_scene = Vec::new();
@@ -45,15 +23,17 @@ fn native_treatment_matches_source_and_reports_final_bake_approximation() {
         let mut baked_count = 0;
         let mut contexts = Vec::new();
         let mut baked_contexts = Vec::new();
-        for (selection, input, targets) in cases {
+        for case in cases {
+            let negative = Negative::from_id(&case.negative).unwrap();
+            let selection = Selection {
+                negative: Some(negative),
+                paper: Paper::from_id(&case.paper).unwrap(),
+            };
             let model = Model::new(selection, &cancel).unwrap();
-            let representative_negative = selection
-                .negative
-                .is_none_or(|n| n.id() == "kodak_portra_400")
-                || (selection.paper == Paper::default()
-                    && selection
-                        .negative
-                        .is_some_and(|n| n.id() == "kodak_ektar_100"));
+            let input = case.input;
+            let targets = case.reference_rgb;
+            let representative_negative = negative.id() == "kodak_portra_400"
+                || (selection.paper == Paper::default() && negative.id() == "kodak_ektar_100");
             let baked = if representative_negative {
                 baked_count += 1;
                 let asset = model
@@ -117,8 +97,8 @@ fn native_treatment_matches_source_and_reports_final_bake_approximation() {
         );
         assert_eq!(
             baked_count,
-            Paper::all().len() * 2 + 1,
-            "every medium must exercise paper-only and selected-negative production-size baking"
+            Paper::all().len() + 1,
+            "every medium must exercise selected-negative production-size baking"
         );
         let actual = reference
             .apply(&device, &queue, false, &baked_scene)

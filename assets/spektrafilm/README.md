@@ -10,21 +10,57 @@ The Rust [consumer](../../src/looks/spektrafilm.rs) uses [paper-independent stoc
 
 Each print medium has a sampled density-to-readout component combined with the pinned inverse authoring DRT. All media compress gamut directly in the same wide authoring reference, without a separate lightness rolloff. Neutral exposure calibration and final readout use this common finish. The component is not a measured scanner-device profile. The component stores ACEScct/AP1 coordinates; ordinary selected-output ACES still follows the accepted final LUT. End users need neither Python, an OCIO installation nor a compiler.
 
-The camera-negative entry contains upstream negative-film profiles, not reversal films needing a different positive-output interpretation. Printing media include papers and upstream printing-film profiles. Without a selected negative, the interpreted positive enters the shared spectral reference adapter. Full film+paper uses the selected negative's formation and spectral projection, with print time calibrated to viewed Y=0.1 through the common finish.
-
-Paper-only processing forms one hypothetical negative as `a = g B F(A AP1)`. Matrix A chooses exposure records; the [shared forward characteristic](../../src/looks/characteristic.rs) develops each record; matrix B maps them into effective dye coordinates. The curve shares Frontier's toe, knee and density slope 0.6, while Frontier retains its own exposure/code calibration. Both matrices preserve the neutral axis. Their [definition](../looks/paper-reference.json) is fixed at build time, not fitted to individual photographs.
-
-The [calibration record](../looks/paper-reference-calibration.json) retains the standardized training colours and frozen contrast reference: apply the Endura-matched neutral curve independently to AP1 channels, then the ordinary P3 output transform. The matrices fit hue directions and broad-group colour strength jointly through Portra Endura, Crystal Archive Type II and Ektacolor Edge. For comparison, rendered XYZ is scaled to a common Y before conversion to D65 Lab; actual image brightness is unchanged. The objective combines pointwise unit-hue differences with squared group-mean log chroma ratios, equally weighting media and reference hue/exposure groups. This avoids penalizing a uniformly darker colour or requiring every patch's chroma to match. The record specifies reference-only control eligibility, grouping and the current fit's feasible family. Neutral calibration remains fixed; tone, other media and held-out colours are checked separately. Regeneration uses the recorded matrices rather than refitting them or cloning one appearance independently for every medium.
-
-Effective 250D dye spectra are divided by their positive native peaks, so coefficients express peak-OD contributions rather than chemical concentrations. Signed coefficients and spectra remain intact: total density is base plus the summed dye contributions, and transmission is `10^-density`. A fixed 1.5 OD neutral addition and reciprocal lamp scaling give a passive spectral-filter realization over the authored input cube without changing paper dose. This defines the hypothetical reference, not real negative-film chemistry. Unsupported wavelengths remain opaque. The TH-KG3 lamp, paper sensitivities and source exposure convention determine receiver doses; fixed per-medium printing balance places AP1 gray 0.18 at the common authoring gray. Tone and tint then follow the shared formation and each medium's development/readout. Nonpositive exposure records use the curve's black endpoint; working AP1 is not clipped or replaced according to its luminance. Independent scalar Python observations and spectral-Y fixtures check the native implementation.
+The camera-negative entry contains upstream negative-film profiles; printing media include papers and printing-film profiles. With a selected negative, the driver uses that stock's formation and spectral projection, with print time calibrated to viewed Y=0.1 through the common finish. With **Negative None**, the driver uses direct paper exposure.
 
 Only final numeric LUTs execute on photographic pixels. Treatments use the shared 65³ float32 authoring grid; explicit bake dimensions remain available for diagnostics.
 
 Source interpretation, photographic grading and existing grain remain upstream of this treatment. The [output guide](../../docs/colour-and-output.md) owns selection and viewing, and [project storage](../../docs/projects.md#embed-accepted-colour-assets) owns saved numeric assets.
 
+## Direct-paper calibration target
+
+The [direct driver](../../src/looks/spektrafilm/direct_paper.rs) applies one shared AP1 matrix, compresses weak records relative to the strongest, and subtracts their [reference-negative density](../../src/looks/characteristic.rs) from paper log exposure. Each paper keeps its own curves and fixed grey exposure. [Recorded parameters](../looks/direct-paper.json) supply the matrix and the compressor ratios to both the native baker and the fitting tool.
+
+The [direct-paper benchmark](../looks/direct-paper-calibration.json) defines authored linear AP1 colour paths for calibrating and comparing shared matrices. Its sky, foliage and skin-like anchors are synthetic controls, not measurements of those subjects. Other anchors and a separate paper are held out; fabric-like reds and blues probe generalization rather than defining the target. The shared matrix is fit on these controls; private scans are not inputs to the fit.
+
+### Reference and eligibility
+
+The contrast reference measures the chroma produced by applying the same contrast adjustment independently to the three AP1 channels. For each paper, sample its equal-channel luminance ramp and invert the ACES neutral response to find the scalar curve that gives the same luminance. Apply that curve to each AP1 channel before ACES. This transfers contrast, not the paper's neutral tint.
+
+For input AP1 colour `x`, let `n` be an equal-channel input with the same linear AP1 luminance, using the Y row of [AP1 to XYZ](../../src/color.rs). In D65 CIELAB after the 100-nit Display P3 output, measure the change from `n` to `x` through both the identity-matrix paper driver and the contrast-matched ACES reference. Start the target at the paper's Lab for `n`, then add:
+
+- **Lightness:** the reference's `ΔL*`.
+- **Hue:** the direction of the paper's `(Δa*, Δb*)`. Use the reference direction if the paper's chromatic difference vanishes.
+- **Chroma:** the length of the reference's `(Δa*, Δb*)`. If the paper's length is smaller, start at the paper's length and move the recorded fraction toward the reference. A fraction of 0.5 aims halfway.
+
+This preserves the neutral ramp and guides separation in ordinary colours, rather than prescribing an optical print. The fit and bake use the same compression parameters: an 18%-of-peak knee and an asymptotic 10% floor.
+
+For each anchor, scale its AP1 ratios to the recorded `Y`. The colour path interpolates linearly from equal-luminance grey to the anchor. The exposure path scales a fixed RGB ratio by powers of two over one stop either side of `center_ev` (default 0). First interpolate from grey to the anchor by `exposure_chroma_fraction` (default 1) to set that path's fixed ratio. Both paths include their endpoints. The fraction tempers the exposure path independently of the full colour path.
+
+Determine reachability for each path and paper before testing any candidate A. Vary the three modeled paper densities independently within their represented ranges, inset by the recorded fraction at each end, and test whether the resulting display Lab can come within the recorded ΔE76 tolerance of the target. Keep the contiguous reachable segment containing the grey end of the colour path or the centre of the exposure path. Exclude the colour path's grey sample from scoring; it is invariant. An unreachable point is outside the calibration score, not assigned a boundary colour to chase. Report retained counts and empty segments along with scores.
+
+### Score and interpretation
+
+At each retained point, subtract the target from the rendered Lab and score `4 ΔL*² + Δa*² + Δb*²`. The factor of four comes from doubling the lightness residual before squaring. Average over points within each paper/path, then over nonempty paper/path combinations within each family, then equally across fitting families. Take the square root for reporting. Report lightness RMS and opponent-colour RMS separately so a drop in the aggregate cannot hide darker colours or a colour shift. Score the holdout anchors and holdout paper separately from fitting.
+
+Fit the six off-diagonal coefficients together, setting each diagonal to one minus the sum of the other two entries in its row. This preserves equal records for neutral input at any exposure. The calibration uses a deterministic multistart minimization from identity and seeded perturbations of identity; a previously fitted matrix is not part of the objective or required as an initial guess.
+
+The objective measures performance in the modeled interior. Check neutral preservation, smooth behaviour on saturated colour and exposure ramps, and the baked LUT separately; those checks answer questions the interior score cannot.
+
+### Regenerate the matrix
+
+In a Python 3.11 virtual environment, install the [pinned calibration dependencies](../../scripts/spektrafilm/direct-paper-requirements.txt) and run:
+
+```sh
+python -m pip install -r scripts/spektrafilm/direct-paper-requirements.txt
+python scripts/spektrafilm/calibrate_direct.py --check
+python scripts/spektrafilm/calibrate_direct.py --output .cache/direct-paper-candidate
+```
+
+`--check` compares against the recorded coefficients with a numerical tolerance. `--output` writes candidate parameters, fitting and holdout scores, neutral contrast errors, and input digests. Review the candidate and the baked response before replacing the recorded parameters. This command uses the checked-in paper tables; it does not require an upstream checkout or run during Cargo builds.
+
 ## Regeneration
 
-Normal Cargo builds and packages embed the versioned components here. Scientific Python and an upstream checkout are needed only for explicit regeneration, currently on macOS Apple Silicon.
+Normal Cargo builds and packages embed the versioned components here. Explicit upstream regeneration uses scientific Python and the upstream checkout, currently on macOS Apple Silicon.
 
 Use an existing Python **3.14.6** interpreter and the normal [pinned OCIO setup](../../docs/build-and-run.md#build-and-run), or set `OCIO_PREFIX` to a compatible shared installation. The [build tool](../../scripts/spektrafilm/build.py) fetches the immutable source revision into `.cache/spektrafilm/upstream` and creates a local virtual environment from [hash-locked headless wheels](../../scripts/spektrafilm/requirements.lock). It does not install the upstream GUI or a system interpreter.
 
@@ -34,7 +70,7 @@ python3 scripts/spektrafilm/build.py generate --output .cache/spektrafilm-candid
 python3 scripts/spektrafilm/build.py check
 ```
 
-Generation rejects a modified or differently pinned upstream checkout and writes only a fresh candidate. Its output includes numeric source observations and provenance for the source, dependency lock, exporter, reference helper and component bytes. The checker validates candidates before anything is copied into maintained assets. `--upstream` and `--python` allow reuse of an existing verified checkout/environment.
+Generation requires a clean pinned upstream checkout and writes only a fresh candidate. The checker validates its producer and component identities before anything is copied into maintained assets. The existing packed components retain the original producer manifest and are checked against its published digests. `--upstream` and `--python` allow reuse of an existing verified checkout or environment.
 
 Inspect the candidate and stage runtime `*.z`, `index.rs`, `selection.json` and `provenance.json` here, with `conformance.json` in [test fixtures](../../tests/fixtures/spektrafilm/). Then run the native/component GPU conformance tests before committing the components and fixtures together:
 

@@ -1,10 +1,12 @@
 """Source identities and current packed components, independent of the Rust reader."""
 
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from . import monochrome
 from .check import ROOT, validate
 
@@ -45,6 +47,19 @@ class Components(unittest.TestCase):
                 with self.subTest(path=name):
                     actual = subprocess.check_output([*git, "cat-file", "--filters", ":" + name])
                     self.assertEqual(actual, expected, "checkout changed provenance-bound bytes")
+
+    def test_published_manifest_exception_is_not_available_to_fresh_candidates(self):
+        manifest = b'{"paper_reference":{}}'
+        published_digest = hashlib.sha256(manifest).hexdigest()
+        (ROOT / ".cache").mkdir(exist_ok=True)
+        with (
+            tempfile.TemporaryDirectory(dir=ROOT / ".cache") as temporary,
+            patch(f"{validate.__module__}.PUBLISHED_MANIFEST", published_digest),
+        ):
+            candidate = Path(temporary)
+            (candidate / "provenance.json").write_bytes(manifest)
+            with self.assertRaisesRegex(ValueError, "unsupported generator provenance"):
+                validate(candidate)
 
     def test_corruption_is_rejected_without_mutating_any_asset(self):
         folder = ROOT / "assets/spektrafilm"

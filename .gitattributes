@@ -7,6 +7,7 @@
 # Component provenance hashes producer and payload bytes, including on Windows checkouts.
 /scripts/spektrafilm/*.py text eol=lf
 /scripts/spektrafilm/requirements.lock text eol=lf
+/scripts/spektrafilm/direct-paper-requirements.txt text eol=lf
 /native/spektrafilm/*.cpp text eol=lf
 /native/authoring/*.cpp text eol=lf
 /assets/spektrafilm/*.json text eol=lf
