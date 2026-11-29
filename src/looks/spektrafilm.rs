@@ -4,7 +4,7 @@
 //! https://github.com/andreavolpato/spektrafilm, revision below.
 //! See assets/spektrafilm/LICENSE-code.txt. Evaluated profiles/tables are
 //! CC BY-SA 4.0; see LICENSE-data.txt and CHANGELOG.txt in that directory.
-//! The positive-to-paper adapter and application/LUT plumbing are Antitone additions.
+//! The direct-paper driver and application/LUT plumbing are Antitone additions.
 use super::{LookAsset, LookOrigin, failure, require};
 use crate::Error;
 use glam::{DMat3, DVec3};
@@ -13,9 +13,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 mod data;
+mod direct_paper;
 mod grid;
 mod negative;
-mod positive;
 use grid::CubicGrid;
 pub(super) use negative::{Formation, fingerprint as negative_fingerprint};
 
@@ -80,7 +80,7 @@ impl Selection {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
             revision: REVISION.into(),
-            generator: fingerprint().into(),
+            generator: fingerprint(self.negative.is_none()).into(),
             attribution: ATTRIBUTION.into(),
         }
     }
@@ -103,22 +103,18 @@ impl Selection {
     }
 }
 
-fn fingerprint() -> &'static str {
-    static VALUE: OnceLock<String> = OnceLock::new();
-    VALUE.get_or_init(|| {
+fn fingerprint(direct: bool) -> &'static str {
+    static FILM: OnceLock<String> = OnceLock::new();
+    static DIRECT: OnceLock<String> = OnceLock::new();
+    let value = if direct { &DIRECT } else { &FILM };
+    value.get_or_init(|| {
         let mut hash = blake3::Hasher::new();
         for bytes in [
             include_bytes!("spektrafilm.rs").as_slice(),
-            include_bytes!("characteristic.rs").as_slice(),
-            super::characteristic::DEFINITION,
-            positive::DEFINITION,
             include_bytes!("authoring.rs").as_slice(),
             include_bytes!("sampling.rs").as_slice(),
             include_bytes!("spektrafilm/data.rs").as_slice(),
             include_bytes!("spektrafilm/grid.rs").as_slice(),
-            include_bytes!("spektrafilm/negative.rs").as_slice(),
-            include_bytes!("spektrafilm/positive.rs").as_slice(),
-            include_bytes!("spektrafilm/positive/reference.rs").as_slice(),
             include_bytes!("lookup.rs").as_slice(),
         ] {
             hash.update(bytes);
@@ -127,7 +123,17 @@ fn fingerprint() -> &'static str {
             hash.update(name.as_bytes());
             hash.update(bytes);
         }
-        format!("spektrafilm-native-v1:{}", hash.finalize().to_hex())
+        let model = if direct {
+            hash.update(include_bytes!("spektrafilm/direct_paper.rs"));
+            hash.update(direct_paper::DEFINITION);
+            hash.update(include_bytes!("characteristic.rs"));
+            hash.update(super::characteristic::DEFINITION);
+            "spektrafilm-direct-paper-a-v1"
+        } else {
+            hash.update(include_bytes!("spektrafilm/negative.rs"));
+            "spektrafilm-native-v1"
+        };
+        format!("{model}:{}", hash.finalize().to_hex())
     })
 }
 
@@ -227,7 +233,7 @@ fn print_log_exposure(mut raw: DVec3, pair: &data::Pair) -> DVec3 {
 
 enum Input {
     Negative(Filming),
-    Reference(positive::Driver),
+    Direct(direct_paper::Driver),
 }
 
 pub struct Model {
@@ -239,25 +245,27 @@ pub struct Model {
 impl Model {
     pub fn new(selection: Selection, cancel: &AtomicBool) -> Result<Self, Error> {
         let paper = &data::catalog().paper[selection.paper.0];
+        let input = match selection.negative {
+            Some(negative) => Input::Negative(Filming::new(negative, selection.paper, cancel)?),
+            None => Input::Direct(direct_paper::Driver::new(paper.positive_gray_log_h)),
+        };
         Ok(Self {
             selection,
-            input: match selection.negative {
-                Some(negative) => Input::Negative(Filming::new(negative, selection.paper, cancel)?),
-                None => Input::Reference(positive::Driver::new(paper)?),
-            },
+            input,
             paper,
             scanner: data::scanner(paper)?,
         })
     }
-    fn paper_exposure(&self, rgb: DVec3) -> Result<DVec3, Error> {
+
+    fn paper_exposure(&self, rgb: DVec3) -> DVec3 {
         match &self.input {
-            Input::Negative(film) => Ok(film.printing.sample(film.formation.density(rgb))),
-            Input::Reference(driver) => driver.expose(rgb),
+            Input::Negative(film) => film.printing.sample(film.formation.density(rgb)),
+            Input::Direct(driver) => driver.expose(rgb),
         }
     }
     pub fn encoded(&self, rgb: DVec3) -> Result<DVec3, Error> {
         require(rgb.is_finite(), "nonfinite spektrafilm input")?;
-        let density = develop_print_morph(self.paper, self.paper_exposure(rgb)?);
+        let density = develop_print_morph(self.paper, self.paper_exposure(rgb));
         let value = self.scanner.sample(density);
         require(value.is_finite(), "nonfinite spektrafilm output")?;
         Ok(value)

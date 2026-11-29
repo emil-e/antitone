@@ -1,8 +1,7 @@
 use super::*;
-use crate::{
-    photographic::stages::look::{Kernel, Lut},
-    rendering::{CpuRenderer, OutputTarget},
-};
+use crate::photographic::stages::look::{Kernel, Lut};
+#[cfg(feature = "ocio-reference")]
+use crate::rendering::{CpuRenderer, OutputTarget};
 use std::{sync::mpsc, time::Duration};
 use wgpu::util::DeviceExt;
 
@@ -88,33 +87,53 @@ fn check(input: Vec<DVec3>) {
                 .iter()
                 .map(|&p| asset.lut().apply(p).unwrap())
                 .collect();
-            let renderer = CpuRenderer::new(OutputTarget::DisplayP3).unwrap();
-            let actual = OutputTarget::DisplayP3
-                .encode_u16(&renderer.render(&actual).unwrap())
-                .unwrap();
-            let expected = OutputTarget::DisplayP3
-                .encode_u16(&renderer.render(&expected).unwrap())
-                .unwrap();
-            let maximum = actual
-                .iter()
-                .zip(&expected)
-                .flat_map(|(a, e)| (0..3).map(move |c| a[c].abs_diff(e[c]) as f64 / 257.))
-                .fold(0., f64::max);
-            println!(
-                "{} production{} {} GPU/scalar sites: maxRGB8 error {maximum}",
-                input.len(),
-                asset.lut().size(),
-                paper.id()
-            );
-            // Computational agreement of the accepted numeric asset, not fidelity of
-            // its sampled approximation to the continuous material or physical print truth.
-            assert!(
-                maximum < 0.02,
-                "{} GPU/scalar sampling error {maximum}",
-                paper.id()
-            );
+            for (&a, &b) in actual.iter().zip(&expected) {
+                let scale = b.abs().max(DVec3::ONE);
+                assert!(
+                    ((a - b) / scale).abs().max_element() < 4e-5,
+                    "{}: {a:?} vs {b:?}",
+                    paper.id()
+                );
+            }
+            #[cfg(feature = "ocio-reference")]
+            check_display_sampling(paper, input.len(), asset.lut().size(), &actual, &expected);
         }
     });
+}
+
+#[cfg(feature = "ocio-reference")]
+fn check_display_sampling(
+    paper: Paper,
+    count: usize,
+    size: u32,
+    actual: &[DVec3],
+    expected: &[DVec3],
+) {
+    let renderer = CpuRenderer::new(OutputTarget::DisplayP3).unwrap();
+    let actual = OutputTarget::DisplayP3
+        .encode_u16(&renderer.render(actual).unwrap())
+        .unwrap();
+    let expected = OutputTarget::DisplayP3
+        .encode_u16(&renderer.render(expected).unwrap())
+        .unwrap();
+    let maximum = actual
+        .iter()
+        .zip(&expected)
+        .flat_map(|(a, e)| (0..3).map(move |c| a[c].abs_diff(e[c]) as f64 / 257.))
+        .fold(0., f64::max);
+    println!(
+        "{} production{} {} GPU/scalar sites: maxRGB8 error {maximum}",
+        count,
+        size,
+        paper.id()
+    );
+    // Computational agreement of the accepted numeric asset, not fidelity of
+    // its sampled approximation to the continuous material or physical print truth.
+    assert!(
+        maximum < 0.02,
+        "{} GPU/scalar sampling error {maximum}",
+        paper.id()
+    );
 }
 
 #[test]

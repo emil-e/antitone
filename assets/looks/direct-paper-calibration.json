@@ -1,0 +1,62 @@
+{
+  "revision": 3,
+  "reference": {
+    "ocio_version": "2.6.0",
+    "display_parameters": [100, 0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329],
+    "contrast_samples": 4097,
+    "contrast_max_acescct": 1.0386752041977976
+  },
+  "fitting_media": [
+    "kodak_portra_endura",
+    "fujifilm_crystal_archive_typeii",
+    "kodak_ektacolor_edge"
+  ],
+  "holdout_media": ["kodak_supra_endura"],
+  "density_inset": 0.03,
+  "reachable_delta_e76": 0.08,
+  "lightness_residual_weight": 2,
+  "chroma_fraction_toward_reference": 0.5,
+  "colour_steps": 17,
+  "exposure_steps": 17,
+  "fitting_anchors": {
+    "sky": [
+      {"name": "clear blue", "ap1_ratios": [0.32, 0.54, 1], "Y": 0.30, "exposure_chroma_fraction": 0.35, "center_ev": -0.5},
+      {"name": "pale blue", "ap1_ratios": [0.72, 0.83, 1], "Y": 0.40, "exposure_chroma_fraction": 0.35, "center_ev": -0.5},
+      {"name": "deep low sky", "ap1_ratios": [0.18, 0.36, 1], "Y": 0.16, "exposure_chroma_fraction": 0.5},
+      {"name": "cyan-blue sky", "ap1_ratios": [0.24, 0.58, 1], "Y": 0.24, "exposure_chroma_fraction": 0.5},
+      {"name": "bright blue sky", "ap1_ratios": [0.44, 0.64, 1], "Y": 0.48, "exposure_chroma_fraction": 0.25, "center_ev": -0.75}
+    ],
+    "foliage": [
+      {"name": "shaded green", "ap1_ratios": [0.32, 1, 0.19], "Y": 0.08, "exposure_chroma_fraction": 0.45},
+      {"name": "leaf green", "ap1_ratios": [0.64, 1, 0.22], "Y": 0.16, "exposure_chroma_fraction": 0.45},
+      {"name": "yellow-green", "ap1_ratios": [0.82, 1, 0.40], "Y": 0.26}
+    ],
+    "skin-like": [
+      {"name": "deeper warm", "ap1_ratios": [1, 0.48, 0.33], "Y": 0.09},
+      {"name": "medium warm", "ap1_ratios": [1, 0.61, 0.46], "Y": 0.18},
+      {"name": "lighter warm", "ap1_ratios": [1, 0.76, 0.62], "Y": 0.28}
+    ]
+  },
+  "holdout_anchors": {
+    "sky": [
+      {"name": "medium blue", "ap1_ratios": [0.49, 0.66, 1], "Y": 0.34, "exposure_chroma_fraction": 0.35, "center_ev": -0.5}
+    ],
+    "foliage": [
+      {"name": "cool leaf green", "ap1_ratios": [0.44, 1, 0.31], "Y": 0.13, "exposure_chroma_fraction": 0.45},
+      {"name": "warm leaf green", "ap1_ratios": [0.74, 1, 0.33], "Y": 0.21}
+    ],
+    "skin-like": [
+      {"name": "deeper warm holdout", "ap1_ratios": [1, 0.54, 0.37], "Y": 0.12},
+      {"name": "lighter warm holdout", "ap1_ratios": [1, 0.7, 0.57], "Y": 0.24}
+    ],
+    "sky-stress": [
+      {"name": "deep violet-blue holdout", "ap1_ratios": [0.23, 0.38, 1], "Y": 0.22, "exposure_chroma_fraction": 0.45},
+      {"name": "blue-cyan holdout", "ap1_ratios": [0.33, 0.68, 1], "Y": 0.38, "exposure_chroma_fraction": 0.4, "center_ev": -0.5}
+    ],
+    "fabric-like": [
+      {"name": "red midtone", "ap1_ratios": [1, 0.34, 0.25], "Y": 0.18},
+      {"name": "dark red", "ap1_ratios": [1, 0.24, 0.18], "Y": 0.07, "exposure_chroma_fraction": 0.55},
+      {"name": "blue midtone", "ap1_ratios": [0.28, 0.45, 1], "Y": 0.14, "exposure_chroma_fraction": 0.55}
+    ]
+  }
+}

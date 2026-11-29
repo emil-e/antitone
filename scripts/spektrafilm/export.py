@@ -2,8 +2,7 @@
 """Export spektrafilm's nonspatial functions/data for the native application.
 
 Run in the pinned upstream environment. Upstream is a generation dependency only.
-No photograph inputs or runtime Python are involved. Paper-only formation uses
-Antitone's versioned, offline-calibrated reference matrices.
+No photograph inputs or runtime Python are involved.
 """
 
 from pathlib import Path
@@ -20,8 +19,6 @@ import zlib
 
 from build import LOCK, REVISION, verify_environment
 from characteristic import PARAMETERS
-from positive import expose, prepare
-from reference import NEGATIVE as REFERENCE_NEGATIVE, source as reference_source
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -155,20 +152,6 @@ def export(args, scratch):
         p.debug.lut_mode = True
         return api.digest_params(p)
 
-    def source_photometry(profile):
-        # Retain an independent spectral-Y basis in fixtures, not runtime driver data.
-        observer = importlib.import_module("spektrafilm.config").STANDARD_OBSERVER_CMFS.values
-        dyes = np.asarray(profile.data.channel_density)
-        base = np.asarray(profile.data.base_density)
-        support = np.isfinite(dyes).all(axis=1) & np.isfinite(base)
-        light = standard_illuminant(profile.info.viewing_illuminant)
-        weights = light * observer[:, 1]
-        weights /= weights.sum()
-        return {
-            "dyes": dyes[support].tolist(),
-            "weights": (weights[support] * 10 ** -base[support]).tolist(),
-        }
-
     paths = sorted((upstream / "src/spektrafilm/data/profiles").glob("*.json"))
     infos = {p.stem: json.loads(p.read_text())["info"] for p in paths}
     negative_ids = [
@@ -264,15 +247,13 @@ def export(args, scratch):
             [0.0, 0.0, 0.0],
         ]
     )
-    fixtures = {"revision": REVISION, "cases": [], "paper_only": []}
-    positive_drivers = {}
+    fixtures = {"revision": REVISION, "cases": []}
     output_validation = {}
     for name in paper_ids:
         p = params("kodak_portra_400", name)
-        paper_profile = p.print
         pipe = Pipeline(p)
-        stage = paper_stage = pipe._printing_stage
-        scanner = paper_scanner = pipe._scanning_stage
+        stage = pipe._printing_stage
+        scanner = pipe._scanning_stage
         axis = np.asarray(p.print.data.log_exposure)
         curves = stage.develop(np.repeat(axis[:, None], 3, axis=1).reshape(1, -1, 3)).reshape(-1, 3)
 
@@ -379,31 +360,6 @@ def export(args, scratch):
                     "reference_rgb": out.tolist(),
                 }
             )
-        reference_film = next(f for f in catalog["negative"] if f["id"] == REFERENCE_NEGATIVE)
-        reference_pair = next(
-            pair
-            for pair in catalog["pairs"]
-            if pair["negative"] == REFERENCE_NEGATIVE and pair["paper"] == name
-        )
-        driver = prepare(reference_film, reference_pair, result.x)
-        positive_drivers[name] = driver.source()
-        paper_h = np.asarray(expose(probes, driver))
-        out = read_h(paper_h)
-        density = paper_stage.develop(paper_h.reshape(1, -1, 3)).reshape(-1, 3)
-        fixtures["paper_only"].append(
-            {
-                "paper": name,
-                "input": probes.tolist(),
-                "photometry": source_photometry(paper_profile),
-                "paper_h": paper_h.tolist(),
-                "paper_density": density.tolist(),
-                "reference_rgb": out.tolist(),
-                # Undo the scanner's numeric log-zero epsilon for physical photometry.
-                "physical_y": (
-                    10 ** paper_scanner.cmy_to_log_xyz(density.reshape(1, -1, 3))[0, :, 1] - 1e-10
-                ).tolist(),
-            }
-        )
         print(name, "complete", flush=True)
     raw = json.dumps(catalog, separators=(",", ":"), allow_nan=False).encode()
     (output / "catalog.json.z").write_bytes(zlib.compress(raw, 9))
@@ -429,10 +385,11 @@ def export(args, scratch):
         for p in sorted((upstream / "src/spektrafilm").rglob("*.py"))
     }
     provenance = {
+        "schema": 2,
         "source": "https://github.com/andreavolpato/spektrafilm",
         "author": "Andrea Volpato",
         "revision": REVISION,
-        "modification": "Antitone factors the nonspatial model, uses a common wide-reference CAM16-UCS finish without separate lightness rolloff, and calibrates print time on neutral0.18 toY0.1. Paper-only uses calibrated pre/post matrices around the shared forward characteristic, peak-normalized signed250D effective dyes, fixed neutral filtration/reciprocal lamp scaling, and fixed per-medium printing. The matrices fit standardized colours jointly through three papers, not photographs. The hypothetical negative is a rendering reference, not recovered negative-film chemistry. Spektrafilm data derivatives CC BY-SA4.0; native algorithm ports GPLv3.",
+        "modification": "Antitone factors the nonspatial model, uses a common wide-reference CAM16-UCS finish without separate lightness rolloff, and calibrates print time on neutral 0.18 to Y=0.1. Spektrafilm data derivatives CC BY-SA 4.0; native algorithm ports GPLv3.",
         "source_code_sha256": sources,
         "environment_lock_sha256": sha(LOCK),
         "build_tool_sha256": sha(ROOT / "scripts/spektrafilm/build.py"),
@@ -446,12 +403,8 @@ def export(args, scratch):
             "OpenColorIO": "2.6.0",
         },
         "generator_sha256": sha(Path(__file__)),
-        "positive_driver_sha256": sha(Path(__file__).with_name("positive.py")),
-        "reference_driver_sha256": sha(Path(__file__).with_name("reference.py")),
         "characteristic_sha256": sha(Path(__file__).with_name("characteristic.py")),
         "characteristic_definition_sha256": sha(ROOT / "assets/looks/reference-negative.json"),
-        "paper_reference": reference_source(),
-        "positive_drivers": positive_drivers,
         "paper_output_validation": output_validation,
         "output_finishing": {
             "reference_parameters": reference,
