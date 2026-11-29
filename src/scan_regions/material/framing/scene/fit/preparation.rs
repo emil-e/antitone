@@ -1,56 +1,8 @@
 use super::*;
 use crate::{
     project::Development,
-    spatial_metadata::{Boundary, CommonSize, Group, Input, Region, SamplingAreas, SourceRegions},
+    spatial_metadata::{Boundary, Group, Input, Region, SamplingAreas, SourceRegions},
 };
-
-fn native_observation(
-    scene: &Scene,
-    capture: &Capture,
-    roles: &[Role],
-    baseline: &Areas,
-    selected: [Option<Line>; 4],
-    checkpoint: &impl Fn() -> Result<(), String>,
-) -> Result<(Option<PictureGeometry>, [Option<Line>; 4]), String> {
-    if let Some(frame) = physical::observe_native(scene, capture, roles, baseline) {
-        return Ok((Some(frame), selected));
-    }
-    // A pooled position prior can suppress a legitimate partial family when captures
-    // are translated differently. Reuse bounded existing native families, not a new
-    // pixel/pose search. Every supplied side still needs completed-span qualification.
-    for family in capture.group.families.iter().take(16) {
-        checkpoint()?;
-        let lines: [Option<Line>; 4] =
-            std::array::from_fn(|side| capture.selected_line(family, side).cloned());
-        let angles: Vec<_> = lines
-            .iter()
-            .enumerate()
-            .filter_map(|(side, line)| line.as_ref().map(|line| line.physical_angle(side)))
-            .collect();
-        if angles.is_empty() {
-            continue;
-        }
-        let angle = angles.iter().sum::<f64>() / angles.len() as f64;
-        let frame = PictureGeometry {
-            size: capture.size,
-            angle,
-            sides: std::array::from_fn(|side| {
-                lines[side]
-                    .as_ref()
-                    .and_then(|line| physical::rigid::native_bound(line, side, capture.size, angle))
-            }),
-        };
-        let areas = Areas {
-            picture_observed: frame.sides.map(|side| side.is_some()),
-            picture_geometry: Some(frame),
-            ..Areas::default()
-        };
-        if let Some(frame) = physical::observe_native(scene, capture, roles, &areas) {
-            return Ok((Some(frame), lines));
-        }
-    }
-    Ok((None, selected))
-}
 
 fn film_limits(capture: &Capture, roles: &[Role]) -> Option<Region> {
     let mut region = None;
@@ -108,13 +60,15 @@ pub(in super::super::super) fn run(
     evidence: &[Evidence],
     inputs: Vec<Input>,
     development: Development,
-    checkpoint: impl Fn() -> Result<(), String>,
+    workers: &SpatialWorkers,
+    checkpoint: &(impl Fn() -> Result<(), String> + Sync),
 ) -> Result<Group, String> {
     checkpoint()?;
     let model = RollModel::fit(captures).map_err(|e| e.to_string())?;
-    let scene = Scene::fit(captures, &model);
-    let prepared = Prepared::new(&scene, captures);
+    let references: Vec<_> = captures.iter().collect();
+    let (mut scene, candidates) = Scene::fit_with_candidates(&references, &model, true);
     let mut baselines = vec![];
+    let mut lines = vec![];
     for (index, capture) in captures.iter().enumerate() {
         checkpoint()?;
         baselines.push(
@@ -122,55 +76,21 @@ pub(in super::super::super) fn run(
                 .areas(index, capture, capture.size, &capture.rgb)
                 .map_err(|e| e.to_string())?,
         );
+        lines.push(selected_lines(&model, index, capture));
     }
     let mut sampling = baselines.clone();
     model
         .refine_areas(&mut sampling)
         .map_err(|e| e.to_string())?;
-    let mut source_lines = vec![];
-    let mut sources = vec![];
-    for (index, (capture, input)) in captures.iter().zip(inputs).enumerate() {
+
+    let mut sources = Vec::with_capacity(captures.len());
+    let holder = PictureGeometry {
+        size: scene.size,
+        angle: 0.,
+        sides: holder_limits(&scene, 0.),
+    };
+    for ((capture, input), sampling) in captures.iter().zip(inputs).zip(&sampling) {
         checkpoint()?;
-        let baseline = &mut baselines[index];
-        let (native, lines) = native_observation(
-            &scene,
-            capture,
-            &prepared.roles[index],
-            baseline,
-            selected_lines(&model, index, capture),
-            &checkpoint,
-        )?;
-        let observation = native
-            .as_ref()
-            .map(|frame| {
-                let mut region = Region::from_picture(
-                    frame,
-                    capture.area,
-                    frame.sides.map(|side| side.is_some()),
-                )?;
-                for (side, censored) in
-                    physical::camera_censoring(capture, &prepared.roles[index], frame)
-                        .into_iter()
-                        .enumerate()
-                {
-                    if censored {
-                        region.boundaries[side] = Boundary::CameraClipped;
-                    }
-                }
-                Ok::<_, Error>(region)
-            })
-            .transpose()
-            .map_err(|e| e.to_string())?;
-        if let Some(frame) = native {
-            baseline.picture_observed = frame.sides.map(|side| side.is_some());
-            baseline.picture_weak = [false; 4];
-            baseline.picture_geometry = Some(frame);
-        }
-        let holder = PictureGeometry {
-            size: capture.size,
-            angle: 0.,
-            sides: holder_limits(&scene, 0.),
-        };
         let holder_opening = holder
             .sides
             .iter()
@@ -180,53 +100,27 @@ pub(in super::super::super) fn run(
             .map_err(|e| e.to_string())?;
         sources.push(SourceRegions {
             input,
-            picture: observation.clone(),
-            observation,
-            film: film_limits(capture, &prepared.roles[index]),
+            picture: None,
+            observation: None,
+            film: None,
             holder_opening,
-            sampling: SamplingAreas::new(&sampling[index]),
-            material: baseline.material.clone(),
+            sampling: SamplingAreas::new(sampling),
+            material: sampling.material.clone(),
         });
-        source_lines.push(lines);
     }
-    let common_size = CommonSize::fit(&sources);
-    if let [Some(width), Some(height)] = common_size.extent {
-        let calibration = physical::rigid::group_model(captures, [width, height], &checkpoint)?;
-        for (index, capture) in captures.iter().enumerate() {
-            checkpoint()?;
-            let result = physical::rigid::run_group(
-                &scene,
-                Target {
-                    capture,
-                    evidence: &evidence[index],
-                    baseline: &baselines[index],
-                    lines: source_lines[index].clone(),
-                },
-                &prepared.roles[index],
-                &calibration,
-                &checkpoint,
-            )?;
-            // Failure to locate a complete frame need not erase independently qualified
-            // camera-limited coverage. A distinct competing-frame ambiguity still abstains.
-            let visible_only = if result.ambiguous() {
-                None
-            } else {
-                sources[index].picture.clone().filter(|region| {
-                    region
-                        .boundaries
-                        .iter()
-                        .any(|boundary| matches!(boundary, Boundary::CameraClipped))
-                })
-            };
-            sources[index].picture = result
-                .proposal
-                .map(|choice| Region::from_picture(&choice.physical, capture.area, choice.measured))
-                .transpose()
-                .map_err(|e| e.to_string())?
-                .or(visible_only);
-        }
+    let search = search::Search {
+        captures,
+        evidence,
+        model: &model,
+        baselines: &baselines,
+        lines: &lines,
+        workers,
+    };
+    let common_size = search.run(&mut scene, candidates, &mut sources, checkpoint)?;
+    for (capture, source) in captures.iter().zip(&mut sources) {
+        checkpoint()?;
+        source.film = film_limits(capture, &scene.roles(capture));
     }
-    checkpoint()?;
     Ok(Group {
         development,
         sources,

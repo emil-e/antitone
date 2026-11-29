@@ -15,6 +15,7 @@ mod physical;
 mod preparation;
 #[cfg(test)]
 mod preparation_tests;
+mod search;
 pub(in super::super) use preparation::run as prepare;
 mod pooled;
 #[cfg(test)]
@@ -31,6 +32,7 @@ struct Prepared {
     base_votes: Vec<usize>,
 }
 impl Prepared {
+    #[cfg(test)]
     fn new(scene: &Scene, captures: &[Capture]) -> Self {
         Self::new_refs(scene, &captures.iter().collect::<Vec<_>>())
     }

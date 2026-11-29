@@ -20,7 +20,7 @@ pub use store::{Request, Store};
 #[cfg(test)]
 mod tests;
 
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 8;
 
 fn invalid(message: &'static str) -> Error {
     Error::InvalidParameter(message)
@@ -311,8 +311,11 @@ pub struct CommonSize {
 
 impl CommonSize {
     pub fn fit(sources: &[SourceRegions]) -> Self {
-        let mut observations = [vec![], vec![]];
-        let extent = std::array::from_fn(|axis| {
+        Self::from_measurements(&Self::measurements(sources))
+    }
+
+    pub(crate) fn measurements(sources: &[SourceRegions]) -> [Vec<(SourceId, f64)>; 2] {
+        std::array::from_fn(|axis| {
             let mut values: Vec<_> = sources
                 .iter()
                 .filter_map(|source| {
@@ -323,16 +326,37 @@ impl CommonSize {
                     Some((source.input.source, size))
                 })
                 .collect();
-            values.sort_by_key(|(id, _)| id.0);
-            observations[axis] = values.iter().map(|(id, _)| *id).collect();
-            values.sort_by(|a, b| a.1.total_cmp(&b.1));
-            (!values.is_empty())
-                .then(|| (values[(values.len() - 1) / 2].1 + values[values.len() / 2].1) * 0.5)
+            values.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.0.cmp(&b.0.0)));
+            values
+        })
+    }
+
+    pub(crate) fn from_measurements(values: &[impl AsRef<[(SourceId, f64)]>; 2]) -> Self {
+        let extent = values.each_ref().map(|axis| {
+            let axis = axis.as_ref();
+            let n = axis.len();
+            (n > 0).then(|| 0.5 * (axis[(n - 1) / 2].1 + axis[n / 2].1))
+        });
+        let observations = values.each_ref().map(|axis| {
+            let mut ids: Vec<_> = axis.as_ref().iter().map(|(id, _)| *id).collect();
+            ids.sort_by_key(|id| id.0);
+            ids
         });
         Self {
             extent,
             observations,
         }
+    }
+
+    fn matches_observations(&self, sources: &[SourceRegions]) -> bool {
+        let mut values = Self::measurements(sources);
+        for (axis, donors) in values.iter_mut().zip(&self.observations) {
+            if donors.len() < 2 && donors.len() != axis.len() {
+                return false;
+            }
+            axis.retain(|(id, _)| donors.binary_search_by_key(&id.0, |id| id.0).is_ok());
+        }
+        *self == Self::from_measurements(&values)
     }
 }
 
@@ -429,7 +453,7 @@ impl Metadata {
                     ));
                 }
             }
-            if group.common_size != CommonSize::fit(&group.sources) {
+            if !group.common_size.matches_observations(&group.sources) {
                 return Err(invalid(
                     "common dimensions do not match spatial observations",
                 ));

@@ -114,6 +114,25 @@ fn every_source_can_be_clipped_while_different_observations_establish_common_axe
 }
 
 #[test]
+fn a_size_hypothesis_records_only_the_measured_donors_used_for_its_median() {
+    let (_dir, _, mut metadata, _) = fixture();
+    let group = &mut metadata.groups[0];
+    group.sources[1].observation = Some(region([16., 110., 12., 84.]));
+    let [widths, heights] = CommonSize::measurements(&group.sources);
+    group.common_size = CommonSize::from_measurements(&[&widths[..2], &heights[..]]);
+    assert_eq!(group.common_size.extent, [Some(950.), Some(1440.)]);
+    assert_eq!(group.common_size.observations[0].len(), 2);
+    metadata.validate().unwrap();
+
+    let group = &mut metadata.groups[0];
+    group.common_size.extent[0] = Some(960.);
+    assert!(
+        metadata.validate().is_err(),
+        "another plausible size still needs the correct donors"
+    );
+}
+
+#[test]
 fn all_tops_clipped_leave_height_unknown_without_discarding_visible_picture_or_width() {
     let (_dir, _, mut metadata, _) = fixture();
     let group = &mut metadata.groups[0];

@@ -24,6 +24,12 @@ pub(in super::super) struct Calibration {
     template: Option<Template>,
 }
 
+impl Calibration {
+    pub(in super::super) fn set_source_size(&mut self, size: [f64; 2]) {
+        self.source_size = size;
+    }
+}
+
 #[derive(Serialize)]
 pub(in super::super) struct CalibrationReport {
     pub(in super::super) model: Option<Calibration>,
@@ -97,10 +103,12 @@ impl Outcome {
 
 pub(in super::super) fn group_model(
     captures: &[Capture],
+    model: &RollModel,
+    scene: &Scene,
     source_size: [f64; 2],
     checkpoint: impl Fn() -> Result<(), String>,
 ) -> Result<Calibration, String> {
-    let report = calibration::fit_group(captures, checkpoint)?;
+    let report = calibration::fit_group(captures, model, scene, checkpoint)?;
     let mut model = report.model.unwrap_or(Calibration {
         source_size,
         donors: vec![],

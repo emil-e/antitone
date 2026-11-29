@@ -13,6 +13,8 @@ mod rectangles;
 mod sampler;
 pub use lines::{Capture, Evidence};
 pub use material::RollModel;
+#[cfg(feature = "editor")]
+pub(crate) use material::framing::SpatialWorkers;
 pub use material::framing::{FrameInput, prepare_spatial};
 
 pub type Quad = [[f64; 2]; 4];

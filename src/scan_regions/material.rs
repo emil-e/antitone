@@ -96,18 +96,36 @@ fn connected(allowed: &[bool], w: usize, h: usize) -> BTreeSet<usize> {
 }
 
 fn fit_base(grids: &[Vec<[f32; 3]>]) -> Option<Base> {
+    base_peaks(grids, true).into_iter().next()
+}
+
+fn base_peaks(grids: &[Vec<[f32; 3]>], bright_tail: bool) -> Vec<Base> {
+    let logs: Vec<Vec<_>> = grids
+        .iter()
+        .map(|grid| grid.iter().filter_map(|&value| logs(value)).collect())
+        .collect();
+    // Anchor the candidate bins in the roll's log RGB. A common gain or WB
+    // translates the data and the bin origin together, preserving peak membership.
+    let origin = if bright_tail {
+        [0.; 3]
+    } else {
+        std::array::from_fn(|ch| quantile(logs.iter().flatten().map(|v| v[ch]), 0.5).unwrap_or(0.))
+    };
+    let bin = |v: &[f64; 3]| std::array::from_fn(|ch| ((v[ch] - origin[ch]) / 0.25).floor() as i32);
     let mut hist: BTreeMap<[i32; 3], Vec<f64>> = BTreeMap::new();
     let mut selected = vec![];
-    for (n, grid) in grids.iter().enumerate() {
-        let valid: Vec<_> = grid.iter().filter_map(|&v| logs(v)).collect();
-        let cut = quantile(valid.iter().map(|v| v.iter().sum::<f64>() / 3.), 0.75);
+    for (n, valid) in logs.into_iter().enumerate() {
+        let cut = bright_tail
+            .then(|| quantile(valid.iter().map(|v| v.iter().sum::<f64>() / 3.), 0.75))
+            .flatten();
         let bright: Vec<_> = valid
             .into_iter()
-            .filter(|v| cut.is_some_and(|cut| v.iter().sum::<f64>() / 3. >= cut))
+            .filter(|v| !bright_tail || cut.is_some_and(|cut| v.iter().sum::<f64>() / 3. >= cut))
             .collect();
         for v in &bright {
-            let key = v.map(|v| (v / 0.25).floor() as i32);
-            hist.entry(key).or_insert_with(|| vec![0.; grids.len()])[n] += 1. / grid.len() as f64;
+            let key = bin(v);
+            hist.entry(key).or_insert_with(|| vec![0.; grids.len()])[n] +=
+                1. / grids[n].len() as f64;
         }
         selected.extend(bright);
     }
@@ -136,23 +154,32 @@ fn fit_base(grids: &[Vec<[f32; 3]>]) -> Option<Base> {
     }
 
     peaks.sort_by(|(a, ap), (b, bp)| {
-        b.iter()
-            .sum::<i32>()
-            .cmp(&a.iter().sum())
+        let brightness = if bright_tail {
+            b.iter().sum::<i32>().cmp(&a.iter().sum())
+        } else {
+            std::cmp::Ordering::Equal
+        };
+        brightness
             .then_with(|| bp.total_cmp(ap))
             .then_with(|| a.cmp(b))
     });
 
-    let key = peaks.first()?.0;
-    let values: Vec<_> = selected
+    peaks
         .into_iter()
-        .filter(|v| (0..3).all(|c| ((v[c] / 0.25).floor() as i32 - key[c]).abs() <= 1))
-        .collect();
-    let mean = std::array::from_fn(|c| quantile(values.iter().map(|v| v[c]), 0.5).unwrap());
-    let spread = std::array::from_fn(|c| {
-        (1.4826 * quantile(values.iter().map(|v| (v[c] - mean[c]).abs()), 0.5).unwrap()).max(0.125)
-    });
-    Some(Base { mean, spread })
+        .take(if bright_tail { 1 } else { 4 })
+        .map(|(key, _)| {
+            let values: Vec<_> = selected
+                .iter()
+                .filter(|v| bin(v).into_iter().zip(key).all(|(a, b)| a.abs_diff(b) <= 1))
+                .collect();
+            let mean = std::array::from_fn(|c| quantile(values.iter().map(|v| v[c]), 0.5).unwrap());
+            let spread = std::array::from_fn(|c| {
+                (1.4826 * quantile(values.iter().map(|v| (v[c] - mean[c]).abs()), 0.5).unwrap())
+                    .max(0.125)
+            });
+            Base { mean, spread }
+        })
+        .collect()
 }
 
 fn line_position(capture: &Capture, side: usize, line: &Line) -> f64 {

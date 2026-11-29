@@ -61,6 +61,12 @@ fn frames(inputs: &[Input], kind: &str) -> Vec<FrameInput> {
             if kind == "blank" {
                 capture.rgb.fill([20000.; 3]);
             }
+            if matches!(kind, "weak_top" | "weak_interior") {
+                let y = if kind == "weak_top" { 12. } else { 24. };
+                evidence
+                    .lines
+                    .insert("top".into(), vec![super::tests::line(y, false)]);
+            }
             if kind == "edge_strip" {
                 for y in 0..3 {
                     for x in 16..112 {
@@ -166,6 +172,77 @@ fn shared_preparation_produces_common_geometry_and_independent_consumer_insets()
         assert!(source.picture_sampling(f64::NAN).is_err());
         assert!(source.picture_sampling(360.).is_err());
     }
+}
+
+#[test]
+fn native_frames_choose_clear_film_over_recurring_bare_light_after_roll_rgb_scaling() {
+    let (_dir, inputs) = inputs();
+    let size = [128, 96];
+    for gain in [[1.; 3], [0.5; 3], [3.2, 2., 1.3], [0.65, 1., 1.6]] {
+        let frames = inputs
+            .iter()
+            .enumerate()
+            .map(|(index, input)| {
+                let left = 24 + 2 * index as u32;
+                let rgb: Vec<_> = (0..size[1])
+                    .flat_map(|y| {
+                        (0..size[0]).map(move |x| {
+                            let rgb = if !(4..124).contains(&x) {
+                                [80., 70., 60.]
+                            } else if !(left - 10..left + 90).contains(&x) || !(12..84).contains(&y)
+                            {
+                                [73000., 84000., 69000.]
+                            } else if (left..left + 80).contains(&x)
+                                && (22..74).contains(&y)
+                                && !(x > left + 20 && x < left + 33 && y < 28)
+                            {
+                                let texture =
+                                    1. + ((x / 5 + y / 6 + index as u32) % 5) as f32 * 0.1;
+                                [9000., 6000., 3500.].map(|v| v * texture)
+                            } else {
+                                [28000., 22000., 14000.]
+                            };
+                            std::array::from_fn(|channel| rgb[channel] * gain[channel])
+                        })
+                    })
+                    .collect();
+                let evidence = Evidence::observe(size, &rgb).unwrap();
+                FrameInput::new(input.clone(), size, rgb, evidence).unwrap()
+            })
+            .collect();
+        let metadata = run(frames);
+        let group = &metadata.groups[0];
+        for (index, source) in group.sources.iter().enumerate() {
+            let crop = crate::auto_crop::propose_spatial(source)
+                .unwrap_or_else(|error| panic!("source {index}, gain {gain:?}: {error}"));
+            let expected = [651. + 20. * index as f64, 497.];
+            assert!((crop.center[0] - expected[0]).abs() <= 15., "{crop:?}");
+            assert!((crop.center[1] - expected[1]).abs() <= 15., "{crop:?}");
+            assert!(crop.size[0].abs_diff(800) <= 20, "{crop:?}");
+            assert!(crop.size[1].abs_diff(520) <= 20, "{crop:?}");
+        }
+    }
+}
+
+#[test]
+fn a_weak_native_cue_can_supply_height_but_an_interior_cue_cannot() {
+    let (_dir, inputs) = inputs();
+    let recovered = run(frames(&inputs, "weak_top"));
+    let group = &recovered.groups[0];
+    assert_eq!(group.common_size.extent[1], Some(720.));
+    assert_eq!(group.common_size.observations[1].len(), 3);
+    for source in &group.sources {
+        assert!(source.observation.as_ref().unwrap().boundaries[2].is_measured());
+    }
+
+    let unsupported = run(frames(&inputs, "weak_interior"));
+    assert_eq!(unsupported.groups[0].common_size.extent[1], None);
+    assert!(
+        unsupported.groups[0]
+            .sources
+            .iter()
+            .all(|source| crate::auto_crop::propose_spatial(source).is_err())
+    );
 }
 
 #[test]
@@ -356,6 +433,45 @@ fn known_dimensions_recover_nominal_picture_without_measuring_the_cut_as_its_edg
 }
 
 #[test]
+fn parallel_photo_work_preserves_source_order_and_cancels_inside_the_pool() {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    let (_dir, inputs) = inputs();
+    let run = |workers, checkpoint: &(dyn Fn() -> Result<(), String> + Sync)| {
+        SpatialWorkers::with_limit(workers).prepare(
+            frames(&inputs, "cut_member"),
+            Development::new("test-backend".into(), [1.; 4]),
+            checkpoint,
+        )
+    };
+    let serial = run(1, &|| Ok(())).unwrap();
+    let ran_in_pool = AtomicBool::new(false);
+    let in_photo_pool = || {
+        std::thread::current()
+            .name()
+            .is_some_and(|name| name.starts_with("spatial-photo-"))
+    };
+    let parallel = run(2, &|| {
+        if in_photo_pool() {
+            ran_in_pool.store(true, Relaxed);
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert!(ran_in_pool.load(Relaxed));
+    assert_eq!(serial, parallel);
+
+    let cancelled = run(2, &|| {
+        if in_photo_pool() {
+            Err("photo work cancelled".into())
+        } else {
+            Ok(())
+        }
+    });
+    assert!(matches!(cancelled, Err(reason) if reason == "photo work cancelled"));
+}
+
+#[test]
 fn preparation_is_source_keyed_and_cancelled_work_has_no_partial_result() {
     let (_dir, inputs) = inputs();
     let normal = run(frames(&inputs, "complete"));
@@ -363,13 +479,13 @@ fn preparation_is_source_keyed_and_cancelled_work_has_no_partial_result() {
     reversed.reverse();
     assert_eq!(run(reversed), normal);
     for stop in [1, 8] {
-        let calls = std::cell::Cell::new(0);
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        let calls = AtomicUsize::new(0);
         let result = prepare_spatial(
             frames(&inputs, "complete"),
             Development::new("test-backend".into(), [1.; 4]),
             || {
-                calls.set(calls.get() + 1);
-                if calls.get() >= stop {
+                if calls.fetch_add(1, Relaxed) + 1 >= stop {
                     Err("cancelled".into())
                 } else {
                     Ok(())

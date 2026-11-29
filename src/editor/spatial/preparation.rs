@@ -4,7 +4,7 @@ use crate::{
     background,
     cancellation::Cancellation,
     scan::AnalysisInput,
-    scan_regions::{Evidence, FrameInput, prepare_spatial},
+    scan_regions::{Evidence, FrameInput, SpatialWorkers},
     source::SourceProvider,
     spatial_metadata::Metadata,
 };
@@ -34,19 +34,17 @@ struct GeometryFrame {
 
 fn geometry_frames(
     captures: Vec<CapturedSource>,
-    checkpoint: &impl Fn() -> Result<(), String>,
+    workers: &SpatialWorkers,
+    checkpoint: &(impl Fn() -> Result<(), String> + Sync),
 ) -> Result<Vec<GeometryFrame>, Error> {
-    captures
-        .into_iter()
-        .map(|capture| {
-            let (size, rgb) = geometry_preview(&capture.camera.pixels(), 768, checkpoint)?;
-            Ok(GeometryFrame {
-                input: capture.input,
-                size,
-                rgb,
-            })
+    workers.map(captures, |capture| {
+        let (size, rgb) = geometry_preview(&capture.camera.pixels(), 768, checkpoint)?;
+        Ok(GeometryFrame {
+            input: capture.input,
+            size,
+            rgb,
         })
-        .collect()
+    })
 }
 
 /// Geometry uses the whole uncorrected raster, including dark holder/film sites.
@@ -167,16 +165,18 @@ pub(in crate::editor) async fn prepare(
                     Ok(())
                 }
             };
-            let frames = geometry_frames(frames, &checkpoint)?
-                .into_iter()
-                .map(|frame| {
-                    checkpoint().map_err(Error::Project)?;
-                    let evidence = Evidence::observe(frame.size, &frame.rgb)?;
-                    FrameInput::new(frame.input, frame.size, frame.rgb, evidence)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let metadata =
-                prepare_spatial(frames, development, checkpoint).map_err(Error::Project)?;
+            let workers = SpatialWorkers::new(frames.len());
+            let started = std::time::Instant::now();
+            let frames = geometry_frames(frames, &workers, &checkpoint)?;
+            log::debug!(seconds = started.elapsed().as_secs_f64(), photos = frames.len(); "spatial geometry previews");
+            let started = std::time::Instant::now();
+            let frames = workers.map(frames, |frame| {
+                checkpoint().map_err(Error::Project)?;
+                let evidence = Evidence::observe(frame.size, &frame.rgb)?;
+                FrameInput::new(frame.input, frame.size, frame.rgb, evidence)
+            })?;
+            log::debug!(seconds = started.elapsed().as_secs_f64(), photos = frames.len(); "spatial line discovery");
+            let metadata = workers.prepare(frames, development, checkpoint).map_err(Error::Project)?;
             if metadata.matching(&document.project, &inputs) != metadata {
                 return Err(Error::UnusableSample(
                     "source changed during spatial preparation",
