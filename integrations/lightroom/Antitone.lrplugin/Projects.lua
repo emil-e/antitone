@@ -21,9 +21,12 @@ function projects.choose(linked, chooseSaved)
         return nil
     end
     if LrFileUtils.exists(linked) == "file" then
-        if LrDialogs.confirm("Open saved Antitone project?", linked, "Open Project", "Cancel") == "ok" then
-            return "open", linked
-        end
+        local choice = LrDialogs.confirm("Choose an Antitone project",
+            linked .. "\n\nA new project starts from the selected originals."
+                .. " If you save it, Lightroom will offer the new project next time.",
+            "Open Linked Project", "Cancel", "Create New Project")
+        if choice == "ok" then return "open", linked end
+        if choice == "other" then return "new", nil, linked end
         return nil
     end
     local choice = LrDialogs.confirm("Linked Antitone project is missing",

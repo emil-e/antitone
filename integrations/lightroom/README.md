@@ -14,11 +14,11 @@ For a source checkout, follow [native setup and build](../../docs/build-and-run.
 
 ## Edit and return
 
-Select originals and choose **Library → Plug-in Extras → Edit in Antitone**. If Lightroom knows about a saved project, it offers to reopen it. Otherwise Antitone opens a new project without asking where to save. To open a project Lightroom doesn't know about, choose **Open Saved Antitone Project…** instead. An existing project must already contain every selected original.
+Select originals and choose **Library → Plug-in Extras → Edit in Antitone**. If a linked project is available, choose **Open Linked Project**, **Create New Project**, or **Cancel**. With no link, Antitone starts a new project directly. To pick a saved project for unlinked originals, use **Open Saved Antitone Project…** instead. An existing project must already contain every selected original.
 
 The project can live anywhere. Each returned TIFF is written beside its original RAW, allowing Lightroom to stack it with that original. Selections spanning several folders activate all returned folders and select all returned images.
 
-Use **File → Save** to keep working later. For a new project, Antitone suggests the first RAW's folder and asks where to put the `.antitone` file. Lightroom remembers the association when Antitone exits, without importing TIFFs. **Save As** makes a copy without changing an established association.
+Use **File → Save** to keep working later. For a new project, Antitone suggests the first RAW's folder and asks where to put the `.antitone` file. Lightroom links the saved project when Antitone exits, without importing TIFFs. If you started fresh from linked originals, closing without saving keeps their old link; save to a different file to keep the previous project intact. **Save As** makes a copy without changing an established association.
 
 Choose **Send to Lightroom** in Antitone's header to render the requested photographs from their current accepted edits. Apply drafts and finish pending calculations first if you want their results included. Lightroom imports the TIFFs while Antitone stays open. Send does not save the project, and you can send again after further edits.
 
