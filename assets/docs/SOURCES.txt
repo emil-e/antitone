@@ -1,4 +1,6 @@
-Antitone 0.2.0, captured 2026-11-27
-Window 1440x900, harness density
-Input: 36 real scans, DSC04379.ARW to DSC04414.ARW
+Antitone 0.2.0, captured 2026-11-30
+Window 1440x900, harness density, sRGB preview
+Input: 13 real scans, DSC04285.ARW to DSC04297.ARW
+README hero: DSC04294.ARW (saved project)
+Walkthrough: fresh import and Analyze; Photo and Rendering on DSC04293.ARW
 Regenerate with the procedure in assets/docs/README.md.

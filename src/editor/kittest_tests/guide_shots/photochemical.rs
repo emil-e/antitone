@@ -9,7 +9,7 @@ use crate::looks::{
 
 pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, prefix: &str) {
     std::fs::create_dir_all(directory).unwrap();
-    tab(harness, "Rendering");
+    stage(harness, "Rendering");
     let input = harness.read(|e| e.document.project.input);
     let grain = harness.read(|e| e.document.project.output.grain);
     let mut routes = vec![
