@@ -151,6 +151,11 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
         let hdr = OutputTarget::Rec2020_2000;
         h.update(|editor| {
             editor.document.set_target(hdr);
+            crate::platform::host::App::preview_changed(
+                editor,
+                OutputTarget::DisplayP3,
+                glam::DMat3::IDENTITY,
+            );
             assert_eq!(editor.preview_target(), OutputTarget::DisplayP3);
             let id = editor.document.project.order[0];
             let crop = editor

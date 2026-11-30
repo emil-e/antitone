@@ -6,7 +6,7 @@ use crate::{
     gpu::{FULLSCREEN_VERTEX, allocation::DeviceAllocationExt, fullscreen_pipeline},
     rendering::OutputTarget,
 };
-use glam::Vec4;
+use glam::{DMat3, Vec4};
 
 const DISPLAY: &str = r#"
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -55,6 +55,7 @@ pub struct Presentation {
     device: wgpu::Device,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    linear_srgb_to_composite: DMat3,
 }
 
 impl Presentation {
@@ -68,7 +69,13 @@ impl Presentation {
             device: device.clone(),
             layout: pipeline.get_bind_group_layout(0),
             pipeline,
+            linear_srgb_to_composite: DMat3::IDENTITY,
         })
+    }
+
+    #[cfg(feature = "editor")]
+    pub(crate) fn set_composite(&mut self, linear_srgb_to_composite: DMat3) {
+        self.linear_srgb_to_composite = linear_srgb_to_composite;
     }
 
     pub fn bind(
@@ -78,7 +85,7 @@ impl Presentation {
         mapping: impl Into<TextureMapping>,
     ) -> Result<Draw, Error> {
         let mapping = mapping.into();
-        let matrix = target.linear_to_srgb();
+        let matrix = self.linear_srgb_to_composite * target.linear_to_srgb();
         let parameters = Parameters {
             columns: [matrix.x_axis, matrix.y_axis, matrix.z_axis].map(|v| v.as_vec3().extend(0.)),
             size: [image.width(), image.height(), 0, 0],
@@ -94,6 +101,7 @@ impl Presentation {
         Ok(Draw {
             pipeline: self.pipeline.clone(),
             group,
+            linear_srgb_to_composite: self.linear_srgb_to_composite,
             mapping,
         })
     }
@@ -104,12 +112,19 @@ impl Presentation {
 pub struct Draw {
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
+    linear_srgb_to_composite: DMat3,
     mapping: TextureMapping,
 }
 
 impl Draw {
+    #[cfg(feature = "editor")]
     pub(super) fn mapping(&self) -> TextureMapping {
         self.mapping
+    }
+
+    fn matches(&self, presentation: &Presentation, mapping: TextureMapping) -> bool {
+        self.mapping == mapping
+            && self.linear_srgb_to_composite == presentation.linear_srgb_to_composite
     }
 
     pub fn paint(&self, pass: &mut wgpu::RenderPass<'static>) {
@@ -135,7 +150,9 @@ impl Bindings {
         mapping: TextureMapping,
     ) -> Result<Draw, Error> {
         if mapping == TextureMapping::IDENTITY {
-            if let Some(draw) = &self.identity {
+            if let Some(draw) = &self.identity
+                && draw.matches(presentation, mapping)
+            {
                 return Ok(draw.clone());
             }
             let draw = presentation.bind(image, target, mapping)?;
@@ -144,7 +161,7 @@ impl Bindings {
         }
 
         if let Some(draw) = &self.mapped
-            && draw.mapping() == mapping
+            && draw.matches(presentation, mapping)
         {
             return Ok(draw.clone());
         }
@@ -154,9 +171,66 @@ impl Bindings {
     }
 
     #[cfg(feature = "editor")]
-    pub(super) fn retained(&self) -> Option<Draw> {
-        self.mapped.as_ref().or(self.identity.as_ref()).cloned()
+    pub(super) fn retained_mapping(&self) -> TextureMapping {
+        self.mapped
+            .as_ref()
+            .map_or(TextureMapping::IDENTITY, Draw::mapping)
     }
+}
+
+#[cfg(all(test, feature = "editor"))]
+#[test]
+fn cached_draws_are_rebound_when_the_composite_changes() {
+    pollster::block_on(async {
+        let adapter = crate::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        let (device, _) = crate::gpu::submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap();
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let mut presentation = Presentation::new(&device).await.unwrap();
+        let mut bindings = Bindings::default();
+        let target = OutputTarget::DisplayP3;
+        let identity = TextureMapping::IDENTITY;
+        let mapped = TextureMapping {
+            origin: [0.25, 0.],
+            ..identity
+        };
+        let first_identity = bindings
+            .prepare(&presentation, &texture, target, identity)
+            .unwrap();
+        let first_mapped = bindings
+            .prepare(&presentation, &texture, target, mapped)
+            .unwrap();
+
+        presentation.set_composite(DMat3::from_diagonal(glam::DVec3::splat(0.5)));
+        assert_eq!(bindings.retained_mapping(), mapped);
+        for (mapping, first) in [(identity, first_identity), (mapped, first_mapped)] {
+            let updated = bindings
+                .prepare(&presentation, &texture, target, mapping)
+                .unwrap();
+            assert_ne!(updated.group, first.group);
+            let reused = bindings
+                .prepare(&presentation, &texture, target, mapping)
+                .unwrap();
+            assert_eq!(updated.group, reused.group);
+        }
+    });
 }
 
 fn make_presentation_group(

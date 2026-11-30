@@ -1,3 +1,4 @@
+mod presentation;
 mod window_placement;
 
 use windows_sys::Win32::Foundation::HWND;
@@ -5,34 +6,76 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetMenu, HMENU, SetMenu};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Fullscreen, Window};
 
-use super::Presentation;
-use super::host::Result as HostResult;
-use crate::Error;
+use super::{
+    host::Result as HostResult,
+    presentation::{COMPOSITE_FORMAT, Conversion, Output},
+};
+use crate::color::OutputTarget;
+pub(super) use presentation::NativePresentation;
 pub(crate) use window_placement::WindowPlacement;
 
-/// SDR presentation uses 10-bit where offered, 8-bit otherwise. Both formats store the pipeline's
-/// sRGB-encoded values directly, so the host's copy pass needs no transfer conversion. Vulkan can
-/// expose scRGB and HDR10 on HDR displays; using them needs monitor-aware selection and matching
-/// output encoding rather than this SDR copy path.
-pub(crate) fn presentation() -> Presentation {
-    Presentation {
-        color_space: wgpu::SurfaceColorSpace::Auto,
-        formats: &[
-            wgpu::TextureFormat::Rgb10a2Unorm,
-            wgpu::TextureFormat::Bgra8Unorm,
-        ],
+const PRESENTATION_SHADER: &str = include_str!("windows/presentation.wgsl");
+
+/// The SDR swapchain stores the encoded composite without another transfer.
+const SRGB_PATH: Output = Output {
+    color_space: wgpu::SurfaceColorSpace::Auto,
+    formats: &[
+        wgpu::TextureFormat::Rgb10a2Unorm,
+        wgpu::TextureFormat::Bgra8Unorm,
+    ],
+    additional_targets: &[],
+    linear_srgb_to_composite: glam::DMat3::IDENTITY,
+    conversion: Some(Conversion {
+        shader: PRESENTATION_SHADER,
+        fragment: "fs",
+        scale: 1.,
+    }),
+};
+
+pub(super) fn sc_rgb_output(sdr_white_nits: f32) -> Output {
+    Output {
+        formats: &[COMPOSITE_FORMAT],
+        color_space: wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
+        additional_targets: &OutputTarget::ALL,
+        // The composite uses Windows SDR-white units; the photo uses 100-nit units.
+        linear_srgb_to_composite: glam::DMat3::from_diagonal(glam::DVec3::splat(
+            100. / f64::from(sdr_white_nits),
+        )),
+        conversion: Some(Conversion {
+            shader: PRESENTATION_SHADER,
+            fragment: "fs_sc_rgb",
+            scale: sdr_white_nits / 80.,
+        }),
     }
 }
 
-pub(crate) fn hdr_available(_window: &Window) -> bool {
-    false
+fn query_extended_path(surface: &wgpu::Surface<'_>, adapter: &wgpu::Adapter) -> Output {
+    select_hdr_preview(
+        &surface.display_hdr_info(adapter),
+        &surface.get_capabilities(adapter),
+    )
 }
 
-pub(crate) fn configure_presentation(
-    _surface: &wgpu::Surface<'_>,
-    _hdr: bool,
-) -> Result<(), Error> {
-    Ok(())
+fn select_hdr_preview(
+    display: &wgpu::DisplayHdrInfo,
+    capabilities: &wgpu::SurfaceCapabilities,
+) -> Output {
+    // On Win32 the pinned wgpu DXGI query reports the monitor's active mode here.
+    let hdr_enabled = display
+        .coarse
+        .is_some_and(|range| range.high_dynamic_range == Some(true));
+    let sc_rgb = capabilities
+        .color_spaces(wgpu::TextureFormat::Rgba16Float)
+        .contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR);
+    if !hdr_enabled || !sc_rgb {
+        return SRGB_PATH;
+    }
+    let sdr_white_nits = display
+        .luminance
+        .and_then(|luminance| luminance.sdr_white_nits)
+        .filter(|nits| nits.is_finite() && *nits > 0.)
+        .unwrap_or(80.);
+    sc_rgb_output(sdr_white_nits)
 }
 
 /// Reuse the caller's console for CLI output if there is one, without opening a new window.
@@ -126,6 +169,9 @@ impl FullscreenPresentation {
 
 #[cfg(test)]
 mod fullscreen_tests;
+
+#[cfg(test)]
+mod hdr_tests;
 
 pub(crate) struct QuitGuard;
 

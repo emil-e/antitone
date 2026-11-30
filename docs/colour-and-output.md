@@ -42,7 +42,9 @@ Canvas and source-preview thumbnails use a common **+1 EV** ACES inspection base
 
 ## Let the OS handle the monitor
 
-The canvas and filmstrip convert finished target-linear pixels to encoded extended sRGB for OS monitor conversion. On macOS, selecting HDR enables EDR on the float Metal layer when the window's display supports it. Otherwise the preview and scopes automatically use the 100-nit Display P3 transform without changing the saved target. Windows presents through its SDR Vulkan swapchain.
+The canvas, filmstrip and scopes use the requested rendering target if the window's presentation path can carry its gamut and luminance. Otherwise they use the 100-nit Display P3 transform if the path can carry it, or sRGB. This changes the preview render, not the project or export. The OS handles conversion to the physical monitor.
+
+The canvas and filmstrip share an encoded extended-sRGB float attachment with the UI. The macOS layer can carry P3 without EDR and enables EDR for brighter targets when available. On Windows, the ordinary swapchain carries only sRGB. For wider targets, the Windows host monitors display settings and uses FP16 scRGB when Windows HDR is active and Vulkan offers it. The photo shader encodes relative to Windows' SDR white, then the swapchain pass decodes the composite to linear scRGB (80 nits per unit). Opaque photo pixels retain absolute luminance while UI white follows the system setting.
 
 ## Render and encode a file
 
@@ -63,7 +65,7 @@ Selected/all-filmstrip exports run sequentially from captured recipes and source
 ## Working on this area
 
 - [Display rendering](../src/photographic/stages/display_rendering.rs) and [native transform definition](../native/rendering_transform.h): pinned ACES and the independent OCIO reference. [Encoding](../src/rendering.rs) handles output transfer and quantization.
-- Presentation: [shared host](../src/platform/host.rs), [macOS layer tagging](../src/platform/macos.rs) and [Windows surface selection](../src/platform/windows.rs).
+- [Window presentation](../src/platform/presentation.rs) owns the surface and final conversion. The [shared host](../src/platform/host.rs) draws the composite; [macOS](../src/platform/macos.rs) and [Windows](../src/platform/windows.rs) choose the output.
 - [Export](../src/export.rs) and [profiles](../src/profiles.rs): file encoding, colour tagging and destination safety.
 - [Rendering tests](../tests/rendering.rs), [export tests](../tests/export.rs) and [geometry exports](../tests/geometry_export.rs): reference agreement and numerical reopening.
 

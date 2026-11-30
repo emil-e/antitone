@@ -1078,7 +1078,7 @@ fn select_target(harness: &mut Harness<'_, Editor>, target: OutputTarget) {
 }
 
 #[test]
-fn hdr_target_controls_remember_peak_while_preview_automatically_falls_back() {
+fn rendering_target_controls_preserve_the_project_when_preview_falls_back() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| {
             editor.document.project.input = crate::processing::InputSettings::Digital;
@@ -1101,7 +1101,10 @@ fn hdr_target_controls_remember_peak_while_preview_automatically_falls_back() {
         );
         choose(&mut harness, "Target", "Rec.2020 HDR");
         harness.read(|editor| {
-            assert!(host::App::hdr_preview_requested(editor));
+            assert_eq!(
+                host::App::requested_preview_target(editor),
+                OutputTarget::Rec2020_1000
+            );
             assert_eq!(editor.document.target(), OutputTarget::Rec2020_1000);
         });
         choose(&mut harness, "Target peak", "2000 nit");
@@ -1118,21 +1121,19 @@ fn hdr_target_controls_remember_peak_while_preview_automatically_falls_back() {
                     .ready_count(&editor.document, target)
                     == 1
         };
-        wait_for(&mut harness, |editor| {
-            painted(editor, OutputTarget::DisplayP3)
-        });
+        wait_for(&mut harness, |editor| painted(editor, target));
         let accepted = harness.read(|editor| {
             assert_eq!(editor.document.target(), target);
             editor.document.project.clone()
         });
 
-        // Inject the host's display decision only; view and thumbnail jobs are ordinary production work.
-        harness.update(|editor| host::App::hdr_preview_changed(editor, true));
-        wait_for(&mut harness, |editor| painted(editor, target));
-        harness.update(|editor| host::App::hdr_preview_changed(editor, false));
-        wait_for(&mut harness, |editor| {
-            painted(editor, OutputTarget::DisplayP3)
-        });
+        // Inject the host's effective target only; view and thumbnail jobs are production work.
+        for preview in [OutputTarget::DisplayP3, OutputTarget::Srgb, target] {
+            harness.update(|editor| {
+                host::App::preview_changed(editor, preview, glam::DMat3::IDENTITY)
+            });
+            wait_for(&mut harness, |editor| painted(editor, preview));
+        }
 
         harness.read(|editor| assert_eq!(editor.document.project, accepted));
         scroll_to_control(&mut harness, role, "Target peak");

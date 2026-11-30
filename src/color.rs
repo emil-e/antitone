@@ -25,7 +25,7 @@ impl OutputTarget {
         Self::Rec2020_4000,
     ];
 
-    #[cfg(all(feature = "gpu", feature = "render"))]
+    #[cfg(any(feature = "ui", all(feature = "gpu", feature = "render")))]
     pub(crate) const ALL: [Self; 6] = [
         Self::Srgb,
         Self::DisplayP3,

@@ -1,16 +1,22 @@
 use std::time::{Duration, Instant};
 use std::{cell::RefCell, sync::Arc};
-
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
 use super::{
-    QuitGuard, WindowPlacement, configure_presentation, fullscreen::PhotoFullscreen, hdr_available,
-    latency::Trace, menu, presentation, quit_cancel_on_unwind,
+    QuitGuard, WindowPlacement,
+    fullscreen::PhotoFullscreen,
+    latency::Trace,
+    menu,
+    presentation::{COMPOSITE_FORMAT, WindowPresentation},
+    quit_cancel_on_unwind,
 };
-use crate::application::{Application, UiContext};
+use crate::{
+    application::{Application, UiContext},
+    color::OutputTarget,
+};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -57,10 +63,11 @@ pub trait App: Sized {
     }
     /// Delivered after window presentation is changed; UI restoration uses the next frame's bounds.
     fn photo_fullscreen_changed(&mut self, _active: bool) {}
-    fn hdr_preview_requested(&self) -> bool {
-        false
+    fn requested_preview_target(&self) -> OutputTarget {
+        OutputTarget::Srgb
     }
-    fn hdr_preview_changed(&mut self, _active: bool) {}
+    /// The effective render target and transform from linear sRGB into the window composite.
+    fn preview_changed(&mut self, _target: OutputTarget, _linear_srgb_to_composite: glam::DMat3) {}
     fn on_exit(&mut self) {}
 }
 
@@ -417,15 +424,14 @@ impl<
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 state.capture_windowed_placement();
-                state.gpu.needs_configure = true;
+                state.gpu.presentation.window_resized();
                 state.gpu.window.request_redraw();
                 Ok(())
             }
             WindowEvent::Moved(_) => {
                 state.capture_windowed_placement();
-                if state.app.read(App::hdr_preview_requested) {
-                    state.gpu.window.request_redraw();
-                }
+                state.gpu.presentation.window_moved();
+                state.gpu.window.request_redraw();
                 Ok(())
             }
             WindowEvent::Occluded(occluded) => {
@@ -557,66 +563,20 @@ impl<A: App> State<'_, A> {
 
     fn draw(&mut self, context: &egui::Context, event_loop: &ActiveEventLoop) -> Result<()> {
         let mut timing = self.gpu.trace.as_mut().map(Trace::begin);
-        let hdr_requested = self.app.read(App::hdr_preview_requested);
-        let hdr = hdr_requested && hdr_available(&self.gpu.window);
-        if hdr != self.gpu.hdr {
-            self.gpu.hdr = hdr;
-            self.gpu.needs_configure = true;
-            self.app.with_mut(|app| app.hdr_preview_changed(hdr));
+        let requested_target = self.app.read(App::requested_preview_target);
+        let (changed, frame) = self.gpu.presentation.begin(
+            requested_target,
+            &self.app,
+            context,
+            self.gpu.trace.as_ref(),
+            timing.as_mut(),
+        )?;
+        if let Some(preview) = changed {
+            self.app.with_mut(|app| {
+                app.preview_changed(preview.target, preview.linear_srgb_to_composite)
+            });
+            log::info!(requested:? = requested_target, effective:? = preview.target; "preview_changed");
         }
-        let size = self.gpu.window.inner_size();
-        let frame = if size.width == 0 || size.height == 0 {
-            None
-        } else {
-            if self.gpu.needs_configure
-                || size.width != self.gpu.config.width
-                || size.height != self.gpu.config.height
-            {
-                self.gpu.configure()?;
-            }
-            if let Some(timing) = &mut timing {
-                timing.acquire_start = Some(Instant::now());
-            }
-            let acquired = self.gpu.surface.get_current_texture();
-            if let Some(timing) = &mut timing {
-                timing.acquire_end = Some(Instant::now());
-                timing.acquire_status = match &acquired {
-                    wgpu::CurrentSurfaceTexture::Success(_) => "success",
-                    wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
-                    wgpu::CurrentSurfaceTexture::Outdated => "outdated",
-                    wgpu::CurrentSurfaceTexture::Lost => "lost",
-                    wgpu::CurrentSurfaceTexture::Timeout => "timeout",
-                    wgpu::CurrentSurfaceTexture::Occluded => "occluded",
-                    wgpu::CurrentSurfaceTexture::Validation => "validation",
-                };
-            }
-            match acquired {
-                wgpu::CurrentSurfaceTexture::Success(frame) => Some(frame),
-                wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
-                    self.gpu.needs_configure = true;
-                    Some(frame)
-                }
-                wgpu::CurrentSurfaceTexture::Outdated => {
-                    self.gpu.configure()?;
-                    self.gpu.window.request_redraw();
-                    None
-                }
-                wgpu::CurrentSurfaceTexture::Lost => {
-                    self.gpu.surface = self.gpu.instance.create_surface(self.gpu.window.clone())?;
-                    self.gpu.configure()?;
-                    self.gpu.window.request_redraw();
-                    None
-                }
-                wgpu::CurrentSurfaceTexture::Timeout => {
-                    context.request_repaint_after(Duration::from_millis(16));
-                    None
-                }
-                wgpu::CurrentSurfaceTexture::Occluded => None,
-                wgpu::CurrentSurfaceTexture::Validation => {
-                    return Err("surface acquisition validation failed".into());
-                }
-            }
-        };
         // Input and close/cancel commands still run when a drawable is unavailable.
         egui_winit::update_viewport_info(&mut self.viewport, context, &self.gpu.window, false);
         let clipboard = self
@@ -633,7 +593,7 @@ impl<A: App> State<'_, A> {
             timing.ui_start = Some(Instant::now());
         }
         let mut output = context.run_ui(raw, |ui| self.app.with_mut(|app| app.ui(ui, &self.app)));
-        if hdr_requested != self.app.read(App::hdr_preview_requested) {
+        if requested_target != self.app.read(App::requested_preview_target) {
             self.gpu.window.request_redraw();
         }
         if let (Some(menus), Some(state)) = (&mut self.menus, self.app.read(App::menu_state)) {
@@ -663,7 +623,7 @@ impl<A: App> State<'_, A> {
                 timing.encode_start = Some(Instant::now());
             }
             let screen = egui_wgpu::ScreenDescriptor {
-                size_in_pixels: [self.gpu.config.width, self.gpu.config.height],
+                size_in_pixels: frame.size,
                 pixels_per_point: output.pixels_per_point,
             };
             let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
@@ -674,14 +634,12 @@ impl<A: App> State<'_, A> {
                 &jobs,
                 &screen,
             );
-            let view = frame.texture.create_view(&Default::default());
-            // Application pipelines always render in the float staging format.
-            let staged = self.gpu.staged.as_ref();
+            let view = frame.composition();
             {
                 let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("managed image and egui UI"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: staged.map_or(&view, |staged| &staged.view),
+                        view,
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
@@ -695,24 +653,7 @@ impl<A: App> State<'_, A> {
                     .renderer
                     .render(&mut pass.forget_lifetime(), &jobs, &screen);
             }
-            if let (Some(bridge), Some(staged)) = (&self.gpu.bridge, staged) {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("presentation copy"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
-                });
-                pass.set_pipeline(&bridge.pipeline);
-                pass.set_bind_group(0, &staged.bind, &[]);
-                pass.draw(0..3, 0..1);
-            }
+            frame.finish(&mut encoder);
             let commands = commands.into_iter().chain([encoder.finish()]);
             if let (Some(trace), Some(timing)) = (&mut self.gpu.trace, &mut timing) {
                 trace.submitting(timing);
@@ -723,8 +664,7 @@ impl<A: App> State<'_, A> {
             } else {
                 self.gpu.queue.submit(commands);
             }
-            self.gpu.window.pre_present_notify();
-            self.gpu.queue.present(frame);
+            frame.present();
             if let Some(timing) = &mut timing {
                 timing.present_end = Some(Instant::now());
             }
@@ -807,121 +747,12 @@ impl<A: App> State<'_, A> {
     }
 }
 
-/// The format every application pipeline renders in; the swapchain bridges from it.
-const STAGED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-
-fn staged_format(bridge: &Option<Bridge>, surface: wgpu::TextureFormat) -> wgpu::TextureFormat {
-    match bridge {
-        Some(_) => STAGED_FORMAT,
-        None => surface,
-    }
-}
-
-/// One copy pass from the float staging image into a non-float swapchain image.
-struct Bridge {
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
-}
-
-struct StagedTarget {
-    view: wgpu::TextureView,
-    bind: wgpu::BindGroup,
-}
-
-impl Bridge {
-    fn new(device: &wgpu::Device, surface: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("presentation copy"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("host/presentation_copy.wgsl").into()),
-        });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("presentation source"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("presentation copy"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("presentation copy"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: surface,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self { pipeline, layout }
-    }
-
-    fn target(&self, device: &wgpu::Device, width: u32, height: u32) -> StagedTarget {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("presentation staging"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: STAGED_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("presentation staging"),
-            layout: &self.layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
-        });
-        StagedTarget { view, bind }
-    }
-}
-
 struct Gpu {
-    surface: wgpu::Surface<'static>,
+    presentation: WindowPresentation,
     window: Arc<Window>,
-    instance: wgpu::Instance,
-    adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: crate::gpu::submission::Queue,
-    config: wgpu::SurfaceConfiguration,
-    /// The pipeline's float target, bridged to a non-float swapchain by one copy pass.
-    bridge: Option<Bridge>,
-    staged: Option<StagedTarget>,
     renderer: egui_wgpu::Renderer,
-    needs_configure: bool,
-    hdr: bool,
     presented: u64,
     trace: Option<Trace>,
 }
@@ -944,60 +775,32 @@ impl Gpu {
             },
         )
         .await?;
-        let size = window.inner_size();
-        let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
-            .ok_or("surface configuration unavailable")?;
-        let requested = presentation();
-        let supported = surface.get_capabilities(&adapter).formats;
-        config.format = *requested
-            .formats
-            .iter()
-            .find(|format| supported.contains(format))
-            .ok_or_else(|| {
-                format!(
-                    "no supported presentation format: wanted {:?} of {:?}",
-                    requested.formats, supported
-                )
-            })?;
-        config.view_formats = vec![config.format];
-        config.color_space = requested.color_space;
-        let bridge = (config.format != wgpu::TextureFormat::Rgba16Float)
-            .then(|| Bridge::new(&device, config.format));
+        log::info!(adapter:? = adapter.get_info(); "gpu_initialized");
+        let presentation = WindowPresentation::new(
+            window.clone(),
+            instance,
+            surface,
+            adapter,
+            device.clone(),
+            queue.clone(),
+        )?;
         let renderer = egui_wgpu::Renderer::new(
             &device,
-            staged_format(&bridge, config.format),
+            COMPOSITE_FORMAT,
             egui_wgpu::RendererOptions {
                 dithering: false,
                 ..Default::default()
             },
         );
-        let mut gpu = Self {
-            surface,
+        Ok(Self {
+            presentation,
             window,
-            instance,
-            adapter,
             device,
             queue,
-            config,
-            bridge,
-            staged: None,
             renderer,
-            needs_configure: true,
-            hdr: false,
             presented: 0,
             trace: Trace::from_env(),
-        };
-        // No application or background submitters exist during initial configuration.
-        gpu.configure()?;
-        log::info!(
-            adapter:? = gpu.adapter.get_info(),
-            format:? = gpu.config.format,
-            color_space:? = gpu.config.color_space;
-            "gpu_initialized"
-        );
-
-        Ok(gpu)
+        })
     }
 
     fn drain_trace(&self) -> Result<()> {
@@ -1009,45 +812,6 @@ impl Gpu {
                 })?;
             }
             trace.summary();
-        }
-        Ok(())
-    }
-
-    fn configure(&mut self) -> Result<()> {
-        let trace_start = self.trace.as_ref().map(|_| Instant::now());
-        if !self
-            .surface
-            .get_capabilities(&self.adapter)
-            .formats
-            .contains(&self.config.format)
-        {
-            return Err(format!(
-                "presentation format {:?} is unavailable on this surface",
-                self.config.format
-            )
-            .into());
-        }
-        let size = self.window.inner_size();
-        if size.width == 0 || size.height == 0 {
-            return Ok(());
-        }
-        self.config.width = size.width;
-        self.config.height = size.height;
-        log::debug!(
-            visible:? = self.window.is_visible(),
-            minimized:? = self.window.is_minimized(),
-            focused = self.window.has_focus();
-            "window_configured"
-        );
-
-        self.queue.configure(&self.surface, &self.config);
-        configure_presentation(&self.surface, self.hdr)?;
-        if let Some(bridge) = &self.bridge {
-            self.staged = Some(bridge.target(&self.device, self.config.width, self.config.height));
-        }
-        self.needs_configure = false;
-        if let (Some(trace), Some(start)) = (&self.trace, trace_start) {
-            trace.configured(start, self.config.width, self.config.height);
         }
         Ok(())
     }

@@ -1,3 +1,5 @@
+use std::{rc::Rc, sync::Arc};
+
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSApplicationPresentationOptions, NSView, NSWindow};
@@ -7,26 +9,79 @@ use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use crate::Error;
+use crate::{Error, application::UiContext, color::OutputTarget};
 
-use super::Presentation;
+use super::presentation::{COMPOSITE_FORMAT, Output};
 pub(crate) use super::termination::{
     Guard as QuitGuard, cancel_on_unwind as quit_cancel_on_unwind,
 };
 
-/// The tagged extended sRGB layer consumes the pipeline's encoded values directly.
-pub(crate) fn presentation() -> Presentation {
-    Presentation {
-        color_space: wgpu::SurfaceColorSpace::Auto,
-        formats: &[wgpu::TextureFormat::Rgba16Float],
+/// The tagged extended sRGB layer consumes the encoded composite directly.
+const SDR_OUTPUT: Output = Output {
+    color_space: wgpu::SurfaceColorSpace::Auto,
+    formats: &[COMPOSITE_FORMAT],
+    additional_targets: &[OutputTarget::DisplayP3],
+    linear_srgb_to_composite: glam::DMat3::IDENTITY,
+    conversion: None,
+};
+
+pub(super) struct NativePresentation;
+
+impl NativePresentation {
+    pub(crate) fn new() -> Self {
+        Self
+    }
+
+    pub(super) fn initial_output(&self) -> Output {
+        SDR_OUTPUT
+    }
+
+    pub(super) fn invalidate(&mut self) {}
+
+    pub(super) fn output<A>(
+        &mut self,
+        window: &Arc<Window>,
+        _surface: &Rc<wgpu::Surface<'static>>,
+        _adapter: &wgpu::Adapter,
+        requested: OutputTarget,
+        _tasks: &UiContext<'_, A>,
+    ) -> Output {
+        // Current headroom can be 1 until an EDR layer is enabled.
+        let above_white = requested.peak_nits() > 100
+            && ns_window(window)
+                .and_then(|window| window.screen())
+                .is_some_and(|screen| {
+                    screen.maximumPotentialExtendedDynamicRangeColorComponentValue() > 1.
+                });
+        if above_white {
+            Output {
+                additional_targets: &OutputTarget::ALL,
+                ..SDR_OUTPUT
+            }
+        } else {
+            SDR_OUTPUT
+        }
+    }
+
+    pub(super) fn configure(
+        &self,
+        surface: &wgpu::Surface<'_>,
+        previous: Option<Output>,
+        output: Output,
+    ) -> Result<(), Error> {
+        let edr = uses_edr(output);
+        if previous.is_some_and(|previous| uses_edr(previous) == edr) {
+            return Ok(());
+        }
+        configure_extended_layer(surface, edr)
     }
 }
 
-pub(crate) fn hdr_available(window: &Window) -> bool {
-    // Current headroom can be 1 until an EDR layer is enabled.
-    ns_window(window)
-        .and_then(|window| window.screen())
-        .is_some_and(|screen| screen.maximumPotentialExtendedDynamicRangeColorComponentValue() > 1.)
+fn uses_edr(output: Output) -> bool {
+    output
+        .additional_targets
+        .iter()
+        .any(|target| target.peak_nits() > 100)
 }
 
 #[cfg(feature = "editor")]
@@ -105,8 +160,9 @@ fn set_application_icon() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Reapply after every configuration: wgpu's SDR configuration resets the layer.
-pub(crate) fn configure_presentation(surface: &wgpu::Surface<'_>, hdr: bool) -> Result<(), Error> {
+/// An EDR change alone can update the layer in place. Reapply after swapchain configuration,
+/// because wgpu resets the layer.
+fn configure_extended_layer(surface: &wgpu::Surface<'_>, edr: bool) -> Result<(), Error> {
     // The HAL guard and layer lock prevent concurrent surface access while setting native properties.
     let native = unsafe { surface.as_hal::<wgpu::hal::api::Metal>() }
         .ok_or_else(|| Error::Gpu("managed presentation requires the Metal backend".into()))?;
@@ -116,12 +172,12 @@ pub(crate) fn configure_presentation(surface: &wgpu::Surface<'_>, hdr: bool) -> 
     let space = CGColorSpace::with_name(Some(name))
         .ok_or_else(|| Error::Gpu("extended sRGB color space unavailable".into()))?;
     layer.setColorspace(Some(&space));
-    layer.setWantsExtendedDynamicRangeContent(hdr);
+    layer.setWantsExtendedDynamicRangeContent(edr);
     let actual = layer
         .colorspace()
         .and_then(|space| CGColorSpace::name(Some(&space)))
         .ok_or_else(|| Error::Gpu("Metal layer is untagged".into()))?;
-    if actual.to_string() != name.to_string() || layer.wantsExtendedDynamicRangeContent() != hdr {
+    if actual.to_string() != name.to_string() || layer.wantsExtendedDynamicRangeContent() != edr {
         return Err(Error::Gpu(
             "Metal layer presentation configuration did not persist".into(),
         ));
@@ -129,7 +185,7 @@ pub(crate) fn configure_presentation(surface: &wgpu::Surface<'_>, hdr: bool) -> 
     log::debug!(
         color_space = actual.to_string().as_str(),
         pixel_format:? = layer.pixelFormat(),
-        edr = hdr,
+        edr,
         drawable_size:? = layer.drawableSize();
         "presentation_layer"
     );
