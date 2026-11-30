@@ -1,70 +1,46 @@
 # Documentation screenshots
 
-The screenshots referenced by the root README and the [user guide](../../guide/README.md)
-are committed here. A capture comes from real negatives, so these images are part of the
-product's first impression and part of the change that alters them.
-
-The PNGs are committed at 1× (1440×900, about 1.6 MB each). GitHub displays them at their
-CSS size, and the smaller set keeps a regeneration an ordinary commit. Capturing at 2×
-would commit 22 MB per refresh, which is why the harness default is used.
+The root README shows a finished photograph from the maintainer's Hasselblad roll. The
+user guide starts a fresh project from the same scans so readers can see what changes at
+each step. Keep the RAW scans and `.antitone` project private; publish only the captures
+and their `SOURCES.txt` record.
 
 ## Regenerate
 
-1. **Get the roll.** The committed set came from one complete roll of 36 scans,
-   `DSC04379.ARW`–`DSC04414.ARW`, from the maintainer's archive. Any complete roll
-   reproduces the workflow, but only the same roll keeps the new images comparable with
-   the old ones.
-2. **Run the capture** from the repository root, after [build and run](../../docs/build-and-run.md#build-and-run):
+1. Use the finished project for the roll `DSC04285.ARW`–`DSC04297.ARW`, with all 13 scans
+   available. The project in the README capture is named `Autumn in the mountains.antitone`.
+   The harness reads the project’s scan list and shared orientation for the walkthrough,
+   then reopens the saved project separately for the hero. It never saves to either project.
+2. After [native setup](../../docs/build-and-run.md#build-and-run), run from the repository root:
 
    ```sh
-   ANTITONE_DOC_SCANS=/absolute/path/to/roll ANTITONE_UI_CAPTURE=assets/docs \
-     cargo test --locked --features ui-tests \
-     --lib editor::kittest_tests::guide_shots
+   ANTITONE_DOC_PROJECT='/absolute/path/to/Autumn in the mountains.antitone' \
+   ANTITONE_DOC_HERO=DSC04294.ARW ANTITONE_DOC_GUIDE_PHOTO=DSC04293.ARW \
+   ANTITONE_UI_CAPTURE="$PWD/.cache/doc-shots" \
+     cargo test --locked --release --features ui-tests --lib \
+     editor::kittest_tests::guide_shots::documented_states_render
    ```
 
-   Expect about seven minutes for 36 scans: it analyzes the roll and develops every frame
-   before the shots of the settled grade.
-3. **Inspect all five PNGs** against the list below before committing. The test asserts the
-   states are reachable, not that the pictures are right.
-4. **Commit `*.png` and `SOURCES.txt`** with the change that made them stale, and run
-   `python3 scripts/check-docs.py` so the image links still resolve.
+3. Inspect the PNGs before replacing the files here. The test checks that the states are
+   reachable and the views are settled, not that the photographs look right. Captures are
+   1440×900 at 1× with an sRGB preview; check the README hero at GitHub width too.
+4. Copy the PNGs and `SOURCES.txt` here, then run `python3 scripts/check-docs.py --base HEAD`.
 
-## What a correct capture looks like
+Without `ANTITONE_DOC_PROJECT`, the harness exercises the walkthrough on synthetic RAW
+fixtures and omits the hero. Keep those test-pattern shots under `.cache/`.
 
-In every shot:
+## What to inspect
 
-- **Upright.** The scans are read from the emulsion side, so the capture applies the shared
-  baseline's vertical flip before analyzing.
-- **No pointer.** The capture drops the harness pointer before each render; a cursor arrow
-  baked over a control means an older capture.
-- **Native menus.** The capture installs the macOS menus, so the window matches the app
-  people download rather than showing an in-window menu strip.
+| Capture | State to show |
+| --- | --- |
+| `readme-hero` | Finished hiker-and-dog frame in Photo, with the saved crop and grade. |
+| `getting-started-filmstrip` | Oriented source negative with the imported scans and no calibration yet. |
+| `analyze-review` | Uncropped source negative with the Opening and Picture overlays, before accepting Analyze. |
+| `window-overview` | Analyzed, cropped positives in the viewer and filmstrip, with the Roll panel open. |
+| `grading-photo` | The valley frame with its exposure refined in Photo, before adding a paper look. |
+| `viewer-bar` | Viewer help open over the same photograph. |
+| `rendering-paper` | Paper applied, Negative set to None. |
+| `export-dialog` | The export options, with counts matching the filmstrip and current selection. |
 
-In the four shots taken after analysis (`getting-started-filmstrip`, `viewer-bar`,
-`export-dialog`, `window-overview`):
-
-- **Neutral.** A cast means the input was not one whole roll — a partial set, or the exposed
-  leader and frame-edge frames from the start of a strip, skews Dmin and the shared white
-  balance for every photograph.
-- **Settled.** The viewer bar shows no spinner; the capture waits for the displayed view
-  to match the current processing.
-- **Developed.** Filmstrip cards show graded positives rather than empty previews.
-- **Consistent.** The export dialog counts match the roll you loaded.
-
-`analyze-review` is the exception: it records the review *before* the roll is graded, so it
-correctly shows the uncropped source negative with its sampling areas, unmeasured
-calibration and undeveloped filmstrip cards.
-
-## Without real scans
-
-Omitting `ANTITONE_DOC_SCANS` drives the same states on the committed synthetic fixtures in
-`tests/fixtures/raw/`, which contain no photograph, camera sample or private metadata. They
-prove the states stay reachable in about ten seconds, but render test patterns, so a
-fixture capture is never committed here: write it somewhere under `.cache/` instead.
-
-## Provenance
-
-The capture writes `SOURCES.txt` beside the images: the app version, the capture date, the
-window size, and how many scans produced them. If a change alters what a documented screen
-looks like and `SOURCES.txt` keeps an older date in the same commit, the screenshots were
-not regenerated.
+All shots should be upright, with no pointer, spinner, or fallback previews where the
+walkthrough shows finished positives. The offscreen window omits the OS menu bar.

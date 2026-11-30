@@ -13,8 +13,6 @@ Your original files are referenced in place and never modified;
 [projects and saving](projects.md) explains what a project stores and why the scans must
 stay available.
 
-![The filmstrip with several scans added and one selected](../assets/docs/getting-started-filmstrip.png)
-
 ## 2. Check the scan setup (Roll panel)
 
 Open the **Roll** tab and look through the shared setup in order:
@@ -26,7 +24,10 @@ Open the **Roll** tab and look through the shared setup in order:
 3. **Calibration** — Analyze measures this in the next step; manual picks are here
    ([the Roll panel](roll.md)).
 
-See [The Roll panel](roll.md) for what each control does.
+See [The Roll panel](roll.md) for what each control does. Before calibration, the viewer
+shows the oriented source negative.
+
+![An upright source negative and the imported roll before Analyze](../assets/docs/getting-started-filmstrip.png)
 
 ## 3. Let Analyze find a starting grade
 
@@ -49,6 +50,8 @@ contrast and saturation work the way you expect; the tool shelf adds **Crop &
 straighten** and **Dust repair**. The **Layers** section manages ordered whole-image and
 gradient adjustments. Everything on this tab is
 per-photograph — see [Grading a photograph](grading.md).
+
+![The Photo panel showing a cropped valley frame with its exposure adjusted after Analyze](../assets/docs/grading-photo.png)
 
 ## 5. Choose the look and export
 

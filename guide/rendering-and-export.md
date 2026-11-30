@@ -27,6 +27,8 @@ working positive before the film/paper response. Switching between colour and B&
 before clearing the negative or choosing a matching default paper. Changing a stock
 prepares a new treatment in the background; Cancel keeps the accepted choices.
 
+![The Rendering panel with Supra Endura paper applied and Negative set to None](../assets/docs/rendering-paper.png)
+
 ## Display-rendered or scene-linear?
 
 - **Display-rendered** output is the finished photograph, with LUT and Film & paper

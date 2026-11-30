@@ -48,4 +48,4 @@ one you are working on. Rendering is a project-wide output choice.
 For today's input support, platform scope and what is not implemented yet, see
 [current state](../README.md#current-state).
 
-![The Antitone window with a roll loaded: filmstrip, viewer and the Roll panel](../assets/docs/window-overview.png)
+![An analyzed roll in Antitone: graded photographs in the filmstrip, the viewer, and the Roll panel](../assets/docs/window-overview.png)

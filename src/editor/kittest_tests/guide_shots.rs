@@ -1,219 +1,301 @@
 use super::*;
+use crate::{geometry::QuarterTurns, looks::spektrafilm::Paper, platform::menu::Action};
 use std::path::Path;
 mod photochemical;
 
-/// Documentation screenshots for `guide/` and the README.
-///
-/// The test always drives the documented states on the synthetic fixtures, so the
-/// documentation's views must stay reachable. PNGs are written only when
-/// `ANTITONE_UI_CAPTURE` names an output directory. The committed screenshots come
-/// from real scans via `ANTITONE_DOC_SCANS` (a directory of one roll's ARW files),
-/// because the fixtures render test patterns rather than photographs:
-///
-/// ```sh
-/// ANTITONE_DOC_SCANS=/absolute/roll ANTITONE_UI_CAPTURE=assets/docs \
-///   cargo test --locked --features ui-tests \
-///   --lib editor::kittest_tests::guide_shots
-/// ```
-///
-/// `assets/docs/README.md` owns the regeneration procedure; the capture also writes
-/// `SOURCES.txt` recording what produced the images, so a stale set is recognisable.
+const WAIT: Duration = Duration::from_secs(600);
+
+/// The walkthrough starts with just the scans and their shared orientation. Opening the
+/// finished project is a separate capture, so its grade cannot leak into the walkthrough.
 #[test]
 fn documented_states_render() {
-    let scans = doc_scans();
-    assert!(
-        scans.len() >= 2,
-        "the screenshots need at least two scans; ANTITONE_DOC_SCANS holds {}",
-        scans.len()
-    );
-    let roll_size = scans.len();
-    let first_label = file_label(&scans[0]);
-    let second_label = file_label(&scans[1]);
-    let last_label = file_label(scans.last().unwrap());
-    let real_scans = std::env::var_os("ANTITONE_DOC_SCANS").is_some();
-    // 1× keeps the committed screenshots small enough that regenerating them is an
-    // ordinary commit; the builder sets density because runtime changes break
-    // kittest event mapping.
+    let roll = CaptureRoll::load();
+    let roll_size = roll.scans.len();
     editor_harness_with_gpu(true, |mut harness, _, _, _| {
-        harness.set_size(egui::vec2(1440., 900.));
-        // The macOS host installs native menus, so the window has no in-window
-        // menu strip; captures show what the downloaded app shows.
-        harness.update(host::App::native_menu_installed);
-        harness.step();
-        harness.enter(|editor, cx| editor.add_raws(scans, cx));
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
-        });
+        prepare_window(&mut harness);
+        harness.enter(|editor, cx| editor.add_raws(roll.scans.clone(), cx));
+        wait_for_photo(&mut harness);
+        assert_eq!(
+            harness.read(|editor| editor.document.project.order.len()),
+            roll_size,
+            "all scans must be imported"
+        );
+        orient_roll(&mut harness, roll.orientation);
         harness.read(|editor| {
-            assert!(
-                editor.document.visit.canvas.ready.is_some(),
-                "{}",
-                editor.status
-            )
+            assert!(editor.calibration().is_none());
+            assert!(editor.document.project.output.film_and_paper.is_none());
         });
-
-        // The scans read from the emulsion side arrive top/bottom mirrored; the
-        // shared scan baseline corrects all photos at once, before analysis.
-        harness
-            .get_by_role_and_label(egui::accesskit::Role::Button, "Flip vertical")
-            .click();
-        harness.step();
-        wait_for(&mut harness, |e| !e.interaction_blocked());
-
-        // Analyze's sampling-area review, entered immediately after loading like
-        // the analysis tests do; interaction before it can change tool
-        // availability.
-        harness
-            .get_by_role_and_label(egui::accesskit::Role::Button, "Analyze")
-            .scroll_to_me();
-        frames(&mut harness);
-        harness
-            .get_by_role_and_label(egui::accesskit::Role::Button, "Analyze")
-            .click();
-        harness.step();
-        harness.step();
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            e.document.analysis_review().is_some() || !e.interaction_blocked()
-        });
-        harness.read(|editor| {
-            assert!(
-                editor.document.analysis_review().is_some(),
-                "{}",
-                editor.status
-            )
-        });
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |editor| {
-            editor
-                .active_canvas()
-                .original
-                .settled()
-                .is_some_and(|(_, image)| {
-                    editor
-                        .canvas_frame
-                        .displayed
-                        .as_ref()
-                        .is_some_and(|painted| {
-                            painted.view.capture.is_inspection()
-                                && Arc::ptr_eq(&painted.view.image, &image)
+        wait_for_with_timeout(&mut harness, WAIT, |e| {
+            !e.document.visit.working_view.updating
+                && e.canvas_frame.displayed.as_ref().is_some_and(|painted| {
+                    painted.view.capture.is_inspection()
+                        && e.active_canvas().last_layout.is_some_and(|(layout, _)| {
+                            painted.view.spec.frame().composition == layout.composition
                         })
                 })
         });
-        capture(&mut harness, "analyze-review");
-
-        // Confirm the review so every later shot shows the analyzed grade, the
-        // state the workflow actually leaves the roll in.
-        let mut buttons = harness
-            .get_all_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll")
-            .filter(|node| !node.accesskit_node().is_disabled());
-        buttons
-            .next()
-            .expect("enabled reviewed Analyze action")
-            .click();
-        drop(buttons);
-        harness.step();
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            !e.interaction_blocked() && e.document.analysis_review().is_none()
-        });
-        harness.read(|editor| assert!(editor.dmin().is_some(), "{}", editor.status));
-
-        // The Photo tab with the second photograph selected. The canvas shows
-        // the developed, roll-graded photograph only once the visit is ready,
-        // and filmstrip cards paint graded positives only once development
-        // lands; capturing earlier would record preview fallbacks instead of
-        // the documented grade.
-        harness.get_by_label(&second_label).click();
-        harness.step();
-        wait_for(&mut harness, |e| !e.interaction_blocked());
-        tab(&mut harness, "Photo");
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
-        });
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            e.document
-                .thumbnails
-                .ready_count(&e.document, e.document.target())
-                == roll_size
-        });
-        settle_view(&mut harness);
         capture(&mut harness, "getting-started-filmstrip");
 
-        // The viewer bar with its help popover open.
-        harness.get_by_label("Viewer help").click();
-        frames(&mut harness);
-        assert!(egui::Popup::is_any_open(&harness.ctx));
+        visit(&mut harness, roll.guide_photo);
+        analyze(&mut harness);
+
+        if roll.finished.is_some() {
+            // The scan borders belong in the review, but not in the photographs we grade/export.
+            click(&mut harness, "Auto-crop roll");
+            wait_for_with_timeout(&mut harness, WAIT, |e| {
+                e.document.auto_crop.reviewing() && e.document.spatial_preparing.is_none()
+            });
+            click(&mut harness, "Apply");
+            wait_for(&mut harness, |e| !e.document.auto_crop.reviewing());
+            harness.read(|editor| assert!(editor.photo_crop().is_some(), "{}", editor.status));
+        }
+
+        visit(&mut harness, 0);
+        settle_positive(&mut harness);
+        capture(&mut harness, "window-overview");
+
+        visit(&mut harness, roll.guide_photo);
+        stage(&mut harness, "Photo");
         settle_view(&mut harness);
+        let exposure = harness.read(|e| e.photo_settings().exposure);
+        let refined = (exposure * 100.).round() / 100. + 0.25;
+        workflow::enter_numeric(&mut harness, "Exposure", &format!("{refined:.2}"));
+        harness.read(|e| assert!((e.photo_settings().exposure - refined).abs() < 1e-6));
+        settle_positive(&mut harness);
+        capture(&mut harness, "grading-photo");
+
+        click(&mut harness, "Viewer help");
+        assert!(egui::Popup::is_any_open(&harness.ctx));
         capture(&mut harness, "viewer-bar");
         harness.event(escape());
-        harness.step();
+        frames(&mut harness);
         assert!(!egui::Popup::is_any_open(&harness.ctx));
 
-        // The export dialog.
-        harness.update(|editor| {
-            editor.document.export.form = Some(crate::editor::export::Form::new(
-                crate::editor::export::Draft::new(OutputTarget::Srgb, PathBuf::from("/exports")),
-                &editor.workspace_input,
-            ));
-        });
+        stage(&mut harness, "Rendering");
+        select_paper(&mut harness, roll.paper());
+        settle_positive(&mut harness);
+        capture(&mut harness, "rendering-paper");
+
+        harness.update(|editor| editor.preferences.export_folder = Some("/exports".into()));
+        native_file_action(&mut harness, Action::Export);
+        wait_for(&mut harness, |e| e.document.export.form.is_some());
         frames(&mut harness);
-        settle_view(&mut harness);
         capture(&mut harness, "export-dialog");
-        harness.update(|editor| editor.document.export.form = None);
+    });
+    if let Some((path, index)) = &roll.finished {
+        editor_harness_with_gpu(true, |mut harness, _, _, _| {
+            prepare_window(&mut harness);
+            open_project(&mut harness, path.clone());
+            wait_for_photo(&mut harness);
+            visit(&mut harness, *index);
+            stage(&mut harness, "Photo");
+            settle_positive(&mut harness);
+            harness.read(|e| assert!(!e.document.dirty()));
+            capture(&mut harness, "readme-hero");
+        });
+    }
+    write_capture_sources(&roll);
+}
 
-        // The overview last, back on the first photograph: both photographs are
-        // developed by now, so the filmstrip and the canvas show graded
-        // positives even for full-resolution scans.
-        harness.get_by_label(&first_label).click();
-        harness.step();
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
-        });
-        tab(&mut harness, "Roll");
-        wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
-            e.document
-                .thumbnails
-                .ready_count(&e.document, e.document.target())
-                == roll_size
-        });
-        settle_view(&mut harness);
-        capture(&mut harness, "window-overview");
-        if let Some(directory) = std::env::var_os("ANTITONE_PHOTOCHEMICAL_DEMO") {
-            photochemical::capture_demo(&mut harness, Path::new(&directory), "negative");
+struct CaptureRoll {
+    scans: Vec<PathBuf>,
+    orientation: RollOrientation,
+    guide_photo: usize,
+    finished: Option<(PathBuf, usize)>,
+}
+
+impl CaptureRoll {
+    fn load() -> Self {
+        let Some(path) = std::env::var_os("ANTITONE_DOC_PROJECT").map(PathBuf::from) else {
+            return Self {
+                scans: vec![fixture("roll-0.dng"), fixture("roll-1.dng")],
+                orientation: RollOrientation {
+                    vertical: true,
+                    ..Default::default()
+                },
+                guide_photo: 1,
+                finished: None,
+            };
+        };
+        let project = crate::project::Project::load(&path).unwrap();
+        let scans: Vec<_> = project
+            .order
+            .iter()
+            .map(|&id| project.resolve_path(id, &path).unwrap())
+            .collect();
+        assert!(scans.len() >= 2, "the walkthrough needs a roll");
+        let find = |variable: &str| {
+            let filename = std::env::var(variable).unwrap_or_else(|_| panic!("set {variable}"));
+            scans
+                .iter()
+                .position(|path| file_label(path) == filename)
+                .unwrap_or_else(|| panic!("{variable}: {filename} is not in the project"))
+        };
+        let guide_photo = find("ANTITONE_DOC_GUIDE_PHOTO");
+        let hero = find("ANTITONE_DOC_HERO");
+        Self {
+            scans,
+            orientation: project.orientation,
+            guide_photo,
+            finished: Some((path, hero)),
         }
+    }
+
+    fn paper(&self) -> Paper {
+        if self.finished.is_some() {
+            Paper::from_id("kodak_supra_endura").expect("walkthrough paper")
+        } else {
+            Paper::default()
+        }
+    }
+}
+
+fn prepare_window(harness: &mut Harness<'_, Editor>) {
+    harness.set_size(egui::vec2(1440., 900.));
+    harness.update(|editor| {
+        host::App::native_menu_installed(editor);
+        host::App::preview_changed(editor, OutputTarget::Srgb, glam::DMat3::IDENTITY);
     });
-    write_capture_sources(&CaptureSources {
-        scans: roll_size,
-        first: &first_label,
-        last: &last_label,
-        real_scans,
+    harness.step();
+}
+
+fn wait_for_photo(harness: &mut Harness<'_, Editor>) {
+    wait_for_with_timeout(harness, WAIT, |e| {
+        assert!(!e.dialogs.is_open(), "{}", e.status);
+        !e.interaction_blocked()
+            && !e.document.visit.source.pending()
+            && e.document.visit.canvas.ready.is_some()
     });
 }
 
-/// Records what produced the captured images. Review compares it with the UI changes
-/// in the same commit: unchanged sources behind a changed screen means the screenshots
-/// were not regenerated.
-struct CaptureSources<'a> {
-    scans: usize,
-    first: &'a str,
-    last: &'a str,
-    real_scans: bool,
+fn visit(harness: &mut Harness<'_, Editor>, index: usize) {
+    harness.enter(|e, cx| {
+        let id = e.document.project.order[index];
+        e.browse_photo(id, cx);
+    });
+    wait_for_photo(harness);
 }
 
-fn write_capture_sources(sources: &CaptureSources<'_>) {
+fn click(harness: &mut Harness<'_, Editor>, label: &str) {
+    let role = egui::accesskit::Role::Button;
+    scroll_to_control(harness, role, label);
+    harness.get_by_role_and_label(role, label).click();
+    frames(harness);
+}
+
+fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: RollOrientation) {
+    let turns: &[&str] = match orientation.turns {
+        QuarterTurns::Zero => &[],
+        QuarterTurns::One => &["Turn right"],
+        QuarterTurns::Two => &["Turn right", "Turn right"],
+        QuarterTurns::Three => &["Turn left"],
+    };
+    for action in turns
+        .iter()
+        .copied()
+        .chain(orientation.horizontal.then_some("Flip horizontal"))
+        .chain(orientation.vertical.then_some("Flip vertical"))
+    {
+        click(harness, action);
+    }
+    harness.read(|e| assert_eq!(e.document.project.orientation, orientation));
+}
+
+fn analyze(harness: &mut Harness<'_, Editor>) {
+    click(harness, "Analyze");
+    wait_for_with_timeout(harness, WAIT, |e| {
+        e.document.analysis_review().is_some() || !e.interaction_blocked()
+    });
+    harness.read(|e| assert!(e.document.analysis_review().is_some(), "{}", e.status));
+    settle_inspection(harness);
+    capture(harness, "analyze-review");
+
+    harness
+        .get_all_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll")
+        .find(|node| !node.accesskit_node().is_disabled())
+        .expect("enabled reviewed Analyze action")
+        .click();
+    frames(harness);
+    wait_for_with_timeout(harness, WAIT, |e| {
+        !e.interaction_blocked() && e.document.analysis_review().is_none()
+    });
+    harness.read(|e| assert!(e.calibration().is_some(), "{}", e.status));
+}
+
+fn settle_inspection(harness: &mut Harness<'_, Editor>) {
+    wait_for_with_timeout(harness, WAIT, |editor| {
+        editor
+            .active_canvas()
+            .original
+            .settled()
+            .is_some_and(|(_, image)| {
+                editor
+                    .canvas_frame
+                    .displayed
+                    .as_ref()
+                    .is_some_and(|painted| {
+                        painted.view.capture.is_inspection()
+                            && Arc::ptr_eq(&painted.view.image, &image)
+                    })
+            })
+    });
+}
+
+fn settle_positive(harness: &mut Harness<'_, Editor>) {
+    wait_for_with_timeout(harness, WAIT, |e| {
+        e.document
+            .thumbnails
+            .ready_count(&e.document, e.preview_target())
+            == e.document.project.order.len()
+    });
+    settle_view(harness);
+}
+
+fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
+    let role = egui::accesskit::Role::ComboBox;
+    scroll_to_control(harness, role, "Paper");
+    harness.get_by_role_and_label(role, "Paper").click();
+    frames(harness);
+    harness.get_by_label(paper.name()).scroll_to_me();
+    frames(harness);
+    harness.get_by_label(paper.name()).click();
+    frames(harness);
+    wait_for_with_timeout(harness, WAIT, |e| {
+        e.document.film_and_paper.pending.is_none()
+    });
+    harness.read(|e| {
+        let asset = e
+            .document
+            .project
+            .output
+            .film_and_paper
+            .as_ref()
+            .expect("paper applied");
+        assert_eq!(asset.name(), paper.name());
+    });
+}
+
+fn write_capture_sources(roll: &CaptureRoll) {
     let Some(directory) = std::env::var_os("ANTITONE_UI_CAPTURE") else {
         return;
     };
-    let input = if sources.real_scans {
+    let input = if let Some((_, index)) = &roll.finished {
         format!(
-            "{} real scans, {} to {}",
-            sources.scans, sources.first, sources.last
+            "{} real scans, {} to {}\nREADME hero: {} (saved project)\nWalkthrough: fresh import and Analyze; Photo and Rendering on {}",
+            roll.scans.len(),
+            file_label(&roll.scans[0]),
+            file_label(roll.scans.last().unwrap()),
+            file_label(&roll.scans[*index]),
+            file_label(&roll.scans[roll.guide_photo]),
         )
     } else {
-        format!("{} synthetic fixtures (not for publication)", sources.scans)
+        format!(
+            "{} synthetic fixtures (not for publication)",
+            roll.scans.len()
+        )
     };
-    // A recorded commit cannot survive rebasing, and a capture always precedes the
-    // commit that adds the images; the date changes whenever they are regenerated.
     let record = format!(
-        "Antitone {}, captured {}\nWindow 1440x900, harness density\nInput: {input}\n\
+        "Antitone {}, captured {}\nWindow 1440x900, harness density, sRGB preview\nInput: {input}\n\
          Regenerate with the procedure in assets/docs/README.md.\n",
         env!("CARGO_PKG_VERSION"),
         utc_date()
@@ -244,28 +326,6 @@ fn utc_date() -> String {
     };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     format!("{year:04}-{month:02}-{day:02}")
-}
-
-fn doc_scans() -> Vec<PathBuf> {
-    match std::env::var_os("ANTITONE_DOC_SCANS") {
-        Some(directory) => {
-            let mut scans: Vec<_> = std::fs::read_dir(directory)
-                .unwrap()
-                .map(|entry| entry.unwrap().path())
-                .filter(|path| {
-                    path.extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("arw"))
-                })
-                .collect();
-            scans.sort();
-            assert!(
-                !scans.is_empty(),
-                "ANTITONE_DOC_SCANS contains no ARW files"
-            );
-            scans
-        }
-        None => vec![fixture("roll-0.dng"), fixture("roll-1.dng")],
-    }
 }
 
 fn file_label(path: &Path) -> String {
@@ -308,7 +368,7 @@ fn settle_view(harness: &mut Harness<'_, Editor>) {
                 .displayed
                 .as_ref()
                 .is_some_and(|view| {
-                    view.processing() == expected.clone() && view.target == e.document.target()
+                    view.processing() == expected.clone() && view.target == e.preview_target()
                 })
     });
     frames(harness);
@@ -321,11 +381,4 @@ fn capture(harness: &mut Harness<'_, Editor>, name: &str) {
     harness.event(egui::Event::PointerGone);
     harness.step();
     save_capture(&harness.render().unwrap(), name);
-}
-
-fn tab(harness: &mut Harness<'_, Editor>, name: &str) {
-    harness
-        .get_by_role_and_label(egui::accesskit::Role::Tab, name)
-        .click();
-    frames(harness);
 }

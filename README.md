@@ -9,7 +9,7 @@
 camera, and Antitone develops them into positive photographs you can grade with ordinary
 photographic controls and export.
 
-![Antitone editing a roll of camera-scanned negatives](assets/docs/window-overview.png)
+![Antitone’s Photo panel with a finished Hasselblad frame of a hiker and dog above an autumn valley](assets/docs/readme-hero.png)
 
 ## Grading that behaves
 
