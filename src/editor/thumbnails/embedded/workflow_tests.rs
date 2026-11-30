@@ -98,6 +98,120 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
 }
 
 #[test]
+fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views() {
+    let (document, _directory) = document(2);
+    let [first, second] = document.project.order[..] else {
+        unreachable!("two preview fixtures")
+    };
+    let editor = editor(document, None);
+    let context = egui::Context::default();
+    with_application(editor, |app| {
+        app.enter(|editor, cx| request(editor, cx, &context));
+        app.run_until(Duration::from_secs(5), |editor| {
+            !editor.document.thumbnails.embedded.pending()
+        });
+        let textures = app.read(|editor| {
+            [first, second].map(|id| {
+                let source = editor.document.project.source(id).unwrap();
+                assert!(source.orientation.is_identity());
+                let texture = editor
+                    .document
+                    .thumbnails
+                    .embedded
+                    .get(&key(&editor.document, id).source)
+                    .unwrap();
+                assert_eq!(texture.size(), [8, 16]);
+                texture.id()
+            })
+        });
+        app.update(|editor| editor.set_view_mode(super::super::super::viewer_ui::Mode::Lightbox));
+
+        let paint = |app: &mut crate::application::test_support::TestApplication<'_, Editor>| {
+            let mut output = app.enter(|editor, cx| {
+                context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1100., 800.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| crate::platform::host::App::ui(editor, ui, cx),
+                )
+            });
+            output.textures_delta.clear();
+            output
+        };
+        let assert_drawn = |output: &egui::FullOutput, texture, ratio: f32, corners| {
+            let draws: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == texture => Some(mesh),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(draws.len(), 2, "camera texture on Lightbox and filmstrip");
+            for mesh in draws {
+                let rect = mesh.calc_bounds();
+                assert!((rect.aspect_ratio() - ratio).abs() < 1e-4);
+                for (position, uv) in [
+                    rect.left_top(),
+                    rect.right_top(),
+                    rect.left_bottom(),
+                    rect.right_bottom(),
+                ]
+                .into_iter()
+                .zip(corners)
+                {
+                    assert!(mesh.vertices.iter().any(|vertex| {
+                        vertex.pos == position && vertex.uv == egui::Pos2::from(uv)
+                    }));
+                }
+            }
+        };
+
+        paint(app);
+        let output = paint(app);
+        for texture in textures {
+            assert_drawn(
+                &output,
+                texture,
+                0.5_f32,
+                [[0., 0.], [1., 0.], [0., 1.], [1., 1.]],
+            );
+        }
+        app.update(|editor| {
+            let mut edit = editor.edit_project("Orient the previews").unwrap();
+            edit.update(|project| {
+                project.orientation.turn_clockwise();
+                let source = project.source_mut(second).unwrap();
+                source.orientation.flips.horizontal = true;
+                let area: Rect = source.development.active_area.into();
+                source.crop = Some(Crop::from_region(Rect {
+                    width: area.width / 2,
+                    ..area
+                }));
+            });
+            editor.commit_project(edit).unwrap();
+        });
+        let output = paint(app);
+        assert_drawn(
+            &output,
+            textures[0],
+            2.,
+            [[0., 1.], [0., 0.], [1., 1.], [1., 0.]],
+        );
+        assert_drawn(
+            &output,
+            textures[1],
+            2.,
+            [[0., 0.], [0., 1.], [1., 0.], [1., 1.]],
+        );
+    });
+}
+
+#[test]
 fn composed_modal_keeps_camera_demand_and_textures_at_normal_and_narrow_sizes() {
     for width in [1100., 800.] {
         let (document, _directory) = document(2);

@@ -121,6 +121,28 @@ fn jpeg_decode_is_bounded_oriented_and_display_referred_without_upscaling() {
 }
 
 #[test]
+fn cached_camera_pixels_undo_capture_orientation_without_changing_the_decoded_reference() {
+    let upright = image::RgbImage::from_fn(2, 3, |x, y| image::Rgb([(2 * y + x + 1) as u8, 0, 0]));
+    for (capture_flip, size, expected_red) in [
+        (6, [3, 2], [2, 4, 6, 1, 3, 5]),
+        (4, [3, 2], [1, 3, 5, 2, 4, 6]),
+    ] {
+        let preview = crate::embedded_preview::Preview::srgb_fixture(upright.clone(), capture_flip);
+        let image = colour_image(&preview).unwrap();
+        assert_eq!(image.size, size);
+        assert_eq!(
+            image
+                .pixels
+                .iter()
+                .map(|pixel| pixel.r())
+                .collect::<Vec<_>>(),
+            expected_red
+        );
+        assert_eq!(preview.rgb, upright);
+    }
+}
+
+#[test]
 fn adobe_rgb_camera_placeholder_is_converted_for_display_instead_of_relabelled() {
     let image = decode(crate::raw::EmbeddedThumbnail {
         data: vec![64, 128, 192],

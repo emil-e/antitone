@@ -174,7 +174,7 @@ pub(super) struct Drag {
     order: Vec<SourceId>,
     moved: HashSet<SourceId>,
     name: String,
-    preview: Option<egui::TextureHandle>,
+    camera_preview: Option<thumbnails::CameraPreviewDraw>,
 }
 
 impl Drag {
@@ -183,7 +183,7 @@ impl Drag {
         lead: SourceId,
         selection: &RollSelection,
         name: String,
-        preview: Option<egui::TextureHandle>,
+        camera_preview: Option<thumbnails::CameraPreviewDraw>,
     ) -> Self {
         let moved = if selection.contains(lead) {
             order
@@ -198,7 +198,7 @@ impl Drag {
             order,
             moved,
             name,
-            preview,
+            camera_preview,
         }
     }
 
@@ -277,10 +277,12 @@ impl Drag {
             egui::FontId::proportional(12.),
             ui.visuals().text_color(),
         );
-        let preview_size = self.preview.as_ref().map_or(egui::Vec2::ZERO, |texture| {
-            let size = texture.size_vec2();
-            size * (116. / size.x).min(72. / size.y)
-        });
+        let preview_size = self
+            .camera_preview
+            .as_ref()
+            .map_or(egui::Vec2::ZERO, |preview| {
+                preview.fitted_size(egui::vec2(116., 72.))
+            });
         let size = egui::vec2(
             galley.size().x.max(preview_size.x) + 16.,
             galley.size().y + preview_size.y + 12.,
@@ -297,17 +299,12 @@ impl Drag {
             egui::Stroke::new(1., ink),
             egui::StrokeKind::Inside,
         );
-        if let Some(texture) = &self.preview {
+        if let Some(preview) = &self.camera_preview {
             let image = egui::Rect::from_center_size(
                 egui::pos2(rect.center().x, rect.top() + 4. + preview_size.y / 2.),
                 preview_size,
             );
-            foreground.image(
-                texture.id(),
-                image,
-                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                egui::Color32::WHITE,
-            );
+            preview.paint(&foreground, image);
         }
         foreground.galley(
             egui::pos2(rect.left() + 8., rect.top() + 6. + preview_size.y),

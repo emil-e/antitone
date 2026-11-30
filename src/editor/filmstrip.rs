@@ -165,7 +165,7 @@ fn show_cards(
                     };
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
                     let drag_preview = starts_drag
-                        .then(|| contents.image.camera.cloned())
+                        .then(|| contents.image.camera_preview.clone())
                         .flatten();
                     let error = contents.show(ui, &card, &name);
 
