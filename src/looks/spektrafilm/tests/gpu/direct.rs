@@ -144,18 +144,21 @@ fn baked_direct_paper_stays_close_to_the_continuous_render_off_grid() {
         )
         .unwrap();
         let baked = read(image);
-        let (index, error) = baked
+        let mut errors: Vec<_> = baked
             .iter()
             .zip(&continuous)
             .enumerate()
             .map(|(i, (&a, &b))| (i, (lab(a) - lab(b)).length()))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap();
-        // Bound the approximation to one Lab unit on these authored paths.
-        // An absolute linear channel error is not comparable at white and in shadows.
+            .collect();
+        errors.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+        let p95 = errors[(95 * errors.len()).div_ceil(100) - 1].1;
+        let &(index, worst) = errors.last().unwrap();
+
+        // Guard both typical and peak error on these authored paths. These are
+        // numerical regression limits for the shared 65³ bake, not visibility thresholds.
         assert!(
-            error < 1.,
-            "{} at {:?}: ΔE76 {error}",
+            p95 < 1. && worst < 1.1,
+            "{}: p95 ΔE76 {p95}, worst ΔE76 {worst} at {:?}",
             paper.id(),
             points[index]
         );

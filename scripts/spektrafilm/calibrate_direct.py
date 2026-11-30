@@ -178,7 +178,7 @@ class Paper:
         # Apply one contrast curve independently, without transferring neutral tint.
         return self.display.lab(decode(np.interp(encode(x), self.contrast_grid, self.contrast)))
 
-    def reachable(self, targets, inset, tolerance, center):
+    def reachable(self, targets, inset, tolerance):
         span = self.high - self.low
         preceding = np.full(3, 0.5)
         keep = []
@@ -198,15 +198,7 @@ class Paper:
                 if best < tolerance:
                     break
             keep.append(best < tolerance)
-        mask = np.zeros(len(keep), dtype=bool)
-        if keep[center]:
-            lo = hi = center
-            while lo > 0 and keep[lo - 1]:
-                lo -= 1
-            while hi + 1 < len(keep) and keep[hi + 1]:
-                hi += 1
-            mask[lo : hi + 1] = True
-        return mask
+        return np.asarray(keep, dtype=bool)
 
 
 def paths(anchor, config):
@@ -222,21 +214,33 @@ def paths(anchor, config):
     yield color * 2 ** ev[:, None], len(ev) // 2
 
 
-def target(paper, x, chroma_fraction):
+def target(paper, x):
     n = gray(x @ AP1_Y)
     baseline = paper.render(n, IDENTITY)
     paper_ab = (paper.render(x, IDENTITY) - baseline)[:, 1:]
     delta = paper.reference(x) - paper.reference(n)
     paper_c = np.linalg.norm(paper_ab, axis=1, keepdims=True)
     ref_c = np.linalg.norm(delta[:, 1:], axis=1, keepdims=True)
-    c = ref_c - (1 - chroma_fraction) * np.maximum(ref_c - paper_c, 0)
     # A zero paper departure has no hue; fall back to the reference direction.
     direction = np.divide(paper_ab, paper_c, where=paper_c > 1e-8, out=np.zeros_like(paper_ab))
-    delta[:, 1:] = np.where(paper_c > 1e-8, c * direction, delta[:, 1:])
-    return baseline + delta
+    delta[:, 1:] = np.where(paper_c > 1e-8, ref_c * direction, delta[:, 1:])
+    return baseline + delta, ref_c[:, 0]
 
 
-def make_suite(config, papers, split, media):
+def contiguous_segment(keep, center):
+    if not keep[center]:
+        return slice(0, 0)
+
+    lo = hi = center
+    while lo > 0 and keep[lo - 1]:
+        lo -= 1
+    while hi + 1 < len(keep) and keep[hi + 1]:
+        hi += 1
+    # The grey endpoint of a colour path is invariant and doesn't count toward its score.
+    return slice(max(lo, 1) if center == 0 else lo, hi + 1)
+
+
+def make_suite(config, papers, split, media, *, max_chroma_per_lightness=None):
     suite, counts = {}, {}
     for family, anchors in config[f"{split}_anchors"].items():
         samples, coverage = [], []
@@ -244,15 +248,17 @@ def make_suite(config, papers, split, media):
             paper = papers[key]
             for anchor in anchors:
                 for path, center in paths(anchor, config):
-                    aim = target(paper, path, config["chroma_fraction_toward_reference"])
+                    aim, chroma = target(paper, path)
                     keep = paper.reachable(
-                        aim, config["density_inset"], config["reachable_delta_e76"], center
+                        aim, config["density_inset"], config["reachable_delta_e76"]
                     )
-                    if center == 0:
-                        keep[0] = False  # The colour path's grey point is invariant.
-                    coverage.append(int(keep.sum()))
-                    if keep.any():
-                        samples.append((paper, path[keep], aim[keep]))
+                    if max_chroma_per_lightness is not None:
+                        keep &= chroma <= max_chroma_per_lightness * aim[:, 0]
+                    segment = contiguous_segment(keep, center)
+                    retained = path[segment]
+                    coverage.append(len(retained))
+                    if len(retained):
+                        samples.append((paper, retained, aim[segment]))
         if not samples:
             raise ValueError(f"empty {split} family: {family}")
         suite[family] = samples
@@ -280,7 +286,13 @@ def calibrate(config, parameters):
     y, index = np.unique(np.maximum.accumulate(levels), return_index=True)
     neutral_match = {key: p.reference_curve(grid, (y, codes[index])) for key, p in papers.items()}
 
-    fitting, counts = make_suite(config, papers, "fitting", config["fitting_media"])
+    fitting, counts = make_suite(
+        config,
+        papers,
+        "fitting",
+        config["fitting_media"],
+        max_chroma_per_lightness=config["fitting_max_chroma_per_lightness"],
+    )
     weights = np.array([config["lightness_residual_weight"] ** 2, 1, 1])
 
     def objective(q):
