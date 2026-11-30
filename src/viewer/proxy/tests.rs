@@ -120,9 +120,8 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     gate.observe_submissions(Arc::new(move || {
         observed.fetch_add(1, Ordering::Relaxed);
     }));
-    let invalid = AuthoredPhotograph::from(
-        ProcessingParameters::source_preview_with_transform(None, 0., DMat3::ZERO).unwrap(),
-    );
+    let invalid =
+        AuthoredPhotograph::from(ProcessingParameters::source_preview(0., DMat3::ZERO).unwrap());
     assert!(
         proxy
             .preview(

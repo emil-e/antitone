@@ -32,15 +32,6 @@ pub(crate) const STAGE_DIGITAL: u32 = 2;
 // A common ACES source-display convention, not a camera exposure calibration or JPEG fit.
 const SOURCE_PREVIEW_EXPOSURE: f64 = 1.0;
 
-pub(crate) fn source_preview_gain(white_balance: Option<[f64; 4]>) -> f64 {
-    let headroom = white_balance.and_then(|wb| {
-        let gain = crate::processing::libraw_green_scale(wb).ok()?;
-        // Bound preview gain for pathological development WB.
-        (gain.is_finite() && gain <= crate::processing::MAX_EXPOSURE.exp2()).then_some(gain)
-    });
-    headroom.unwrap_or(1.) * SOURCE_PREVIEW_EXPOSURE.exp2()
-}
-
 impl ProcessingParameters {
     pub const BYTE_LEN: usize = std::mem::size_of::<Self>();
 
@@ -74,19 +65,9 @@ impl ProcessingParameters {
         }
     }
 
-    /// Display-only source convention; inspection EV is relative to the preview baseline.
-    /// Pass WB only for LibRaw samples still on its max-normalized scale.
-    /// `DevelopedSource` and SDK samples use `None`.
-    pub fn source_preview(white_balance: Option<[f64; 4]>, exposure: f64) -> Result<Self, Error> {
-        Self::source_preview_with_transform(white_balance, exposure, DMat3::IDENTITY)
-    }
-
-    pub(crate) fn source_preview_with_transform(
-        white_balance: Option<[f64; 4]>,
-        exposure: f64,
-        transform: DMat3,
-    ) -> Result<Self, Error> {
-        let gain = source_preview_gain(white_balance) * exposure_multiplier(exposure)?;
+    /// Apply a resolved AP1 viewing transform and EV relative to the source-preview baseline.
+    pub fn source_preview(exposure: f64, transform: DMat3) -> Result<Self, Error> {
+        let gain = SOURCE_PREVIEW_EXPOSURE.exp2() * exposure_multiplier(exposure)?;
         Self::source_with_matrix(transform * gain)
     }
 

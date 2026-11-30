@@ -50,8 +50,7 @@ impl Metadata {
 
 fn native_transform(basis: DMat3, fixed: [f64; 4], desired: [f64; 4]) -> Option<DMat3> {
     let normalized = |wb: [f64; 4]| {
-        // Development uses f32 gains. Green-relative ratios pair with the source
-        // preview's separate compensation for LibRaw's max-gain normalization.
+        // Development uses f32 gains, and DevelopedSource exposes green-relative light.
         let [r, g, b, _] = wb.map(|v| f64::from(v as f32));
         let rgb = DVec3::new(r, g, b);
         (rgb.is_finite() && rgb.min_element() > 0.).then(|| rgb / g)

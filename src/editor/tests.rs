@@ -345,21 +345,6 @@ impl UiFixture for crate::application::test_support::TestApplication<'_, Editor>
 }
 
 #[test]
-fn sdk_source_inspection_does_not_repeat_libraw_wb_headroom_compensation() {
-    // SDK development is already balanced; only LibRaw's max-gain normalization compensates.
-    let sdk = ProcessingParameters::source_preview(None, 0.).unwrap();
-    let baseline = ProcessingParameters::source_preview(None, 0.).unwrap();
-    assert_eq!(bytemuck::bytes_of(&sdk), bytemuck::bytes_of(&baseline));
-    let native = ProcessingParameters::source_preview(Some([4., 1., 3., 1.]), 0.).unwrap();
-    let compensated = ProcessingParameters::source_preview(Some([4., 1., 3., 1.]), 0.).unwrap();
-    assert_eq!(
-        bytemuck::bytes_of(&native),
-        bytemuck::bytes_of(&compensated)
-    );
-    assert_ne!(bytemuck::bytes_of(&native), bytemuck::bytes_of(&sdk));
-}
-
-#[test]
 fn refinement_worker_submits_through_the_editor_queue() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();

@@ -35,19 +35,27 @@ fn differing_preview_defaults_share_native_storage_and_preserve_existing_interpr
 #[test]
 fn source_reads_restore_green_scale_without_rewriting_native_rgb16() {
     let file = fixture::bayer_dng();
-    for (wb, gain) in [
-        ([1.; 4], 1.),
-        ([1e-6; 4], 1.),
-        ([4., 1., 2., 1.], 4.),
-        ([8., 2., 4., 2.], 4.),
-        ([0.5, 1., 0.25, 1.], 1.),
-        ([1., 1., 0.5, 3.5], 3.5),
+    for (wb, normalization_gain) in [
+        ([1.; 4], Some(1.)),
+        ([1e-6; 4], None), // LibRaw skips normalization for these gains.
+        ([4., 1., 2., 1.], Some(4.)),
+        ([8., 2., 4., 2.], Some(4.)),
+        ([2.13, 1., 1.77, 1.], Some(f64::from(2.13_f32))),
+        ([0.5, 1., 0.25, 1.], Some(1.)),
+        ([1., 1., 0.5, 3.5], Some(3.5)),
     ] {
         let scan =
             DevelopedSource::from_raw(RawFile::open_uncorrected(file.path()).unwrap(), Some(wb))
                 .unwrap();
         let native = scan.raw.camera_image().unwrap();
         let codes = native.pixel_codes(32, 32).unwrap();
+        if let Some(gain) = normalization_gain {
+            // LibRaw reports its applied scale; the source restores it independently.
+            let reported_gain = 1. / native.pre_mul[1];
+            assert!((reported_gain - gain).abs() <= 1e-6 * gain, "{wb:?}");
+        }
+        let gain = normalization_gain.unwrap_or(1.);
+
         let view = scan.camera_image().unwrap();
         let samples = view.pixel_samples(32, 32).unwrap();
         for c in 0..3 {
