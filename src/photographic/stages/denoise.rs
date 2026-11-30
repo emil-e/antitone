@@ -63,8 +63,7 @@ impl DenoiseSettings {
         let broad = 0.8 * smooth_unit((center - 3.) / 2.);
         // Overlapping scale weights retain a smooth response through the octave centers.
         std::array::from_fn(|i| {
-            // The added 16-pixel band starts at zero at 8 px, preserving
-            // the fine-scale response through the first four octave centers.
+            // The 16-pixel band starts above 8 px so fine scales leave broader texture alone.
             let radius = if i == 4 && center < 4. { 1. } else { 1.5 };
             let t = (1. - (center - i as f64).abs() / radius).max(0.);
             let peak = smooth_unit(t);

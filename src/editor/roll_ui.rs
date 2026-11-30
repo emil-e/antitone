@@ -36,29 +36,29 @@ pub(super) fn noise_reduction_controls(
                 .help("Higher values target larger texture, measured in original-image pixels.")
                 .show(ui, &mut scale)
                 .edit;
-                detail_edit(editor, response, |settings| settings.scale = scale);
+                edit_noise_reduction(editor, response, |settings| settings.scale = scale);
 
-                let (response, luminance) = detail_amount(
+                let (response, luminance) = noise_reduction_amount(
                     ui,
                     "denoise-luminance",
                     "Luminance",
                     "Reduce brightness variations in the targeted texture.",
                     settings.luminance,
                 );
-                detail_edit(editor, response, |settings| settings.luminance = luminance);
+                edit_noise_reduction(editor, response, |settings| settings.luminance = luminance);
 
-                let (response, chroma) = detail_amount(
+                let (response, chroma) = noise_reduction_amount(
                     ui,
                     "denoise-chroma",
                     "Chroma",
                     "Reduce colour variations without smoothing luminance grain.",
                     settings.chroma,
                 );
-                detail_edit(editor, response, |settings| settings.chroma = chroma);
+                edit_noise_reduction(editor, response, |settings| settings.chroma = chroma);
             },
         );
         if action.reset {
-            detail_edit(
+            edit_noise_reduction(
                 editor,
                 ui::ControlResponse::action(ui.make_persistent_id("reset-noise-reduction"), true),
                 |settings| *settings = defaults,
@@ -67,7 +67,7 @@ pub(super) fn noise_reduction_controls(
     });
 }
 
-fn detail_amount(
+fn noise_reduction_amount(
     ui: &mut egui::Ui,
     key: &str,
     label: &str,
@@ -86,7 +86,7 @@ fn detail_amount(
     (response, percent / 100.)
 }
 
-fn detail_edit(
+fn edit_noise_reduction(
     editor: &mut Editor,
     response: ui::ControlResponse,
     write: impl FnOnce(&mut DenoiseSettings),

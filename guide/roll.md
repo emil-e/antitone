@@ -78,15 +78,6 @@ and brightest highlights roll off; 0 turns the shoulder off. New rolls start at 
 with the shoulder off; a toe of 1 with no shoulder removes that shaping, and gamma still
 sets the contrast between the anchors.
 
-## White balance
-
-This is ordinary photographic white balance, applied to the developed positive and shared
-by the roll: **Warmth** and **Tint**, the **White balance wheel** beside them, or the
-eyedropper in the section header on a grey/neutral area of the scene.
-
-Roll Warmth and Tint range from −1.5 to +1.5, leaving room for gamma compensation.
-Photo white balance and Gamma Balance still range from −1 to +1.
-
 ## Noise Reduction
 
 For **Film negative** scans, use **Chroma** to reduce colour mottling and **Luminance** to
@@ -100,6 +91,15 @@ whole photo: the temporary navigation preview doesn’t show noise reduction.
 The settings apply across the roll and are used in export. Analyze leaves them alone.
 Switching to Digital discards them along with the other Film negative settings; Undo restores
 the previous settings.
+
+## White balance
+
+This is ordinary photographic white balance, applied to the developed positive and shared
+by the roll: **Warmth** and **Tint**, the **White balance wheel** beside them, or the
+eyedropper in the section header on a grey/neutral area of the scene.
+
+Roll Warmth and Tint range from −1.5 to +1.5, leaving room for gamma compensation.
+Photo white balance and Gamma Balance still range from −1 to +1.
 
 ## Exposure
 
