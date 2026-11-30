@@ -13,5 +13,4 @@ extern "C" {
 void antitone_rawspeed_prepare(rawspeed3_handle_t handle, const AntitoneRawSpeedRequest *request);
 int antitone_rawspeed_status(rawspeed3_handle_t handle);
 uint64_t antitone_rawspeed_retained_bytes(rawspeed3_handle_t handle);
-const char *antitone_rawspeed_version();
 }

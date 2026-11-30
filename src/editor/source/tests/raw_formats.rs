@@ -242,27 +242,10 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 }
             }
             let project_path = output_root.join(format!("{index}-{mode}.antitone"));
-            let mut captured = document.capture();
-            captured
-                .project
-                .source_mut(id)
-                .unwrap()
-                .development
-                .decode
-                .backend_version = "0.22.0-Release".into();
+            let captured = document.capture();
             captured
                 .save(&project_path, crate::project::Save::New)
                 .unwrap();
-            assert_eq!(
-                crate::project::Project::load(&project_path)
-                    .unwrap()
-                    .source(id)
-                    .unwrap()
-                    .development
-                    .decode
-                    .backend_version,
-                "0.22.0-Release"
-            );
             let reopened: DocumentScope = Document::open(&project_path).unwrap().into();
             assert_eq!(
                 reopened.project.source(id).unwrap().development,

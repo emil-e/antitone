@@ -309,7 +309,6 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         let id = project.add_source(record(&scan, path)).unwrap();
         let decode = &project.source(id).unwrap().development.decode;
         assert!(!decode.uses_sdk());
-        assert_eq!(decode.backend_version, antitone::raw::development_version());
         let saved = directory.path().join("prebalanced.antitone");
         project.save(&saved, Save::Replace).unwrap();
         drop(scan);

@@ -232,7 +232,7 @@ impl Metadata {
         if let Some(nikon) = self.nikon_optics
             && let Some(geometry) = nikon.geometry(self)?
         {
-            return Ok(Some((geometry, b"nikon-z-fx-optics-v1")));
+            return Ok(Some(geometry));
         }
         if let Some(geometry) = self.vendor.panasonic_lens.geometry(self)? {
             return Ok(Some((geometry, b"panasonic-full-sensor-distortion-v1")));
@@ -417,7 +417,6 @@ pub(crate) struct EmbeddedThumbnail {
 
 unsafe extern "C" {
     fn antitone_raw_version() -> *const c_char;
-    fn antitone_rawspeed_version() -> *const c_char;
     fn antitone_raw_unpack_backend(handle: *const c_void) -> *const c_char;
     fn antitone_raw_unpack_status(handle: *const c_void) -> c_int;
     fn antitone_raw_open(
@@ -461,21 +460,6 @@ pub fn version() -> String {
     unsafe { CStr::from_ptr(antitone_raw_version()) }
         .to_string_lossy()
         .into_owned()
-}
-
-/// Pixel-producer provenance, including changes to our pinned LibRaw development choices.
-pub fn development_version() -> String {
-    // The adapter owns a static, NUL-terminated build identity.
-    let unpacker = unsafe { CStr::from_ptr(antitone_rawspeed_version()) }.to_string_lossy();
-    let demosaic = if cfg!(feature = "gpu") {
-        "bayer-dht-gpu-v1-or-libraw-v2"
-    } else {
-        "bayer-dht-v2"
-    };
-    format!(
-        "{};rawspeed={unpacker};{demosaic};blend-highlights-v4;rw2-distortion-v1;nikon-z-optics-v1",
-        version()
-    )
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

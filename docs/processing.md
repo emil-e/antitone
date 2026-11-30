@@ -40,7 +40,7 @@ Both developers apply shared CPU camera-RGB Blend after LibRaw development or SD
 
 An original developed sample reaching decoded white admits the frame. In capture-balanced units, Blend compares chroma with a common-white-limited signal, mixes channels through quadratic shoulders, then progressively desaturates high lightness. A hue-direction bound keeps the result inside nonnegative camera light for negative inversion. This deliberately trades brightness and colour for smoother clipped highlights; it neither preserves the original RGB sum nor reconstructs missing detail. Below common balanced white the operation is identity, but genuine brighter colour can change even far from clipping. There is no neighbourhood map.
 
-Blend can lift weaker channels above normalized sensor white. Before SDK warps, a temporary power-of-two scale protects that headroom and is restored at final output, raising the warps' effective clipping ceiling. Completed source pixels supply measurements, proxies and rendering alike. Decoder provenance and cache keys identify this pixel producer separately from older development.
+Blend can lift weaker channels above normalized sensor white. Before SDK warps, a temporary power-of-two scale protects that headroom and is restored at final output, raising the warps' effective clipping ceiling. Completed source pixels supply measurements, proxies and rendering alike.
 
 ### Embedded Sony lens correction
 
@@ -56,9 +56,9 @@ Panasonic RW2 development applies enabled distortion profiles from `DistortionIn
 
 ### Embedded Nikon Z lens correction
 
-Nikon Z development applies enabled distortion and vignetting independently on supported FX captures (Z 6, Z 6II, Z 7, Z 8, Z 9 and Z f). Both use the active half-diagonal and stabilizer-dependent optical centre. [Distortion](https://github.com/storytold/lightcraft/blob/main/docs/nikon-lens-corrections.md) also uses the recorded zoom to map output radii to RAW locations; only geometric correction can trim the output.
+Nikon Z development applies enabled [distortion](https://github.com/storytold/lightcraft/blob/main/docs/nikon-lens-corrections.md) on supported FX captures (Z 6, Z 6II, Z 7, Z 8, Z 9 and Z f) and 3:2 captures from the Z 30, Z 50, Z 50II and Z fc. The warp uses the stabilizer-dependent optical centre, the recorded zoom and the capture's active half-diagonal. DX uses its own active raster despite recording the same 21.6 mm radius field as FX. Reconstruction trims only for valid source support; unvalidated framings keep native development.
 
-Vignetting multiplies linear camera RGB at the source samples before bilinear reconstruction. The embedded strength scales four even radial terms to give `1 + strength × (a r² + b r⁴ + c r⁶ + d r⁸)`, consistent with controlled NX Studio exports. Camera Off and unsupported records skip that component without disabling the other. DX framing and lateral chromatic aberration are outside this correction's scope.
+Supported FX and DX captures also apply vignetting independently. The embedded strength scales four even radial terms to give `1 + strength × (a r² + b r⁴ + c r⁶ + d r⁸)`, consistent with controlled NX Studio exports. The gain uses the same active half-diagonal and multiplies linear camera RGB at the source samples before bilinear reconstruction. Camera Off and unsupported records skip that component without disabling the other. Lateral chromatic aberration is not applied.
 
 ## Digital starting brightness
 

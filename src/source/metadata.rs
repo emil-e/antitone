@@ -61,7 +61,7 @@ fn source_record(
 }
 
 pub(crate) fn verify_source(expected: &Source, actual: &Source) -> Result<()> {
-    if !expected.development.same_processing(&actual.development) {
+    if expected.development != actual.development {
         return Err(failure(format!(
             "{}: RAW development identity differs",
             actual.path.display()
@@ -72,7 +72,7 @@ pub(crate) fn verify_source(expected: &Source, actual: &Source) -> Result<()> {
 
 pub(crate) fn verify_development(source: &Source, developed: &DevelopedSource) -> Result<()> {
     let actual = SourceDevelopment::from_developed(developed)?;
-    if !source.development.same_processing(&actual) {
+    if source.development != actual {
         return Err(failure(
             "developed RAW differs from its recorded header identity",
         ));

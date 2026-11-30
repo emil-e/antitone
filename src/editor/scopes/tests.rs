@@ -508,7 +508,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
                 id: SourceId(0),
                 path,
                 development: crate::project::SourceDevelopment {
-                    decode: Development::new("test-backend".into(), [1.; 4]),
+                    decode: Development::new([1.; 4]),
                     dimensions: [7040, 3072],
                     active_area: [12, 34, 7000, 3000],
                     camera_model: "test-camera".into(),

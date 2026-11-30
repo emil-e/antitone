@@ -2,7 +2,7 @@ use super::*;
 use crate::editor::{Document, document_scope::DocumentScope};
 use std::path::Path;
 
-mod decoder_version;
+mod development_reopen;
 #[cfg(feature = "ocio-reference")]
 mod exposure;
 #[cfg(target_os = "macos")]

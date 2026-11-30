@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-foreach(input RAWSPEED_SOURCE PUGIXML_SOURCE RAWSPEED_REVISION)
+foreach(input RAWSPEED_SOURCE PUGIXML_SOURCE)
   if(NOT DEFINED ${input})
     message(FATAL_ERROR "${input} must identify the pinned native dependency")
   endif()

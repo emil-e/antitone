@@ -825,7 +825,7 @@ fn fixture() -> Editor {
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
                 development: crate::project::SourceDevelopment {
-                    decode: Development::new("test-backend".into(), [1.; 4]),
+                    decode: Development::new([1.; 4]),
                     dimensions: [900, 600],
                     active_area: [0, 0, 900, 600],
                     camera_model: "test-camera".into(),
@@ -838,7 +838,7 @@ fn fixture() -> Editor {
                 orientation: Default::default(),
                 crop: None,
             },
-            Development::new(crate::raw::version(), [1.; 4]),
+            Development::new([1.; 4]),
         )
         .unwrap();
     editor.document.visit.current_source = Some(editor.document.state.project.order[0]);

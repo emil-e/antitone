@@ -129,7 +129,7 @@ pub(super) fn dng_with_red_as_shot(bytes: &[u8]) -> Vec<u8> {
 }
 
 pub(super) fn with_registered_photo(editor: &mut Editor) {
-    let development = Development::new(crate::raw::version(), [1.; 4]);
+    let development = Development::new([1.; 4]);
     editor
         .document
         .register_with_development(
@@ -485,7 +485,7 @@ fn fit_reference_and_picker_actions_stay_inside_the_visible_viewer() {
                         id: SourceId(0),
                         path,
                         development: crate::project::SourceDevelopment {
-                            decode: Development::new(crate::raw::version(), [1.; 4]),
+                            decode: Development::new([1.; 4]),
                             dimensions: [8704, 6144],
                             active_area: [12, 12, 8640, 5760],
                             camera_model: "test-camera".into(),
@@ -914,7 +914,7 @@ fn neutral_proposals_have_independent_scopes_and_reject_out_of_range_controls() 
             id: SourceId(0),
             path: "test-camera.ARW".into(),
             development: crate::project::SourceDevelopment {
-                decode: Development::new(crate::raw::version(), [1.; 4]),
+                decode: Development::new([1.; 4]),
                 dimensions: [900, 600],
                 active_area: [0, 0, 900, 600],
                 camera_model: "test-camera".into(),
@@ -1148,7 +1148,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .sources
         .first()
         .map(|source| source.development.decode.clone())
-        .unwrap_or_else(|| Development::new(crate::raw::version(), [1.; 4]));
+        .unwrap_or_else(|| Development::new([1.; 4]));
     let record = Source {
         capture_time: None,
         development_mode: crate::project::DevelopmentMode::Unity,
@@ -2648,7 +2648,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
                     id: SourceId(0),
                     path: path.into(),
                     development: crate::project::SourceDevelopment {
-                        decode: Development::new(crate::raw::version(), [1.; 4]),
+                        decode: Development::new([1.; 4]),
                         dimensions: [900, 600],
                         active_area: [0, 0, 900, 600],
                         camera_model: "test-camera".into(),
@@ -2661,7 +2661,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
                     orientation: Default::default(),
                     crop: None,
                 },
-                Development::new(crate::raw::version(), [1.; 4]),
+                Development::new([1.; 4]),
             )
             .unwrap();
     }

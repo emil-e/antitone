@@ -34,9 +34,7 @@ impl Metadata {
             let source = project.source(entry.source)?;
             entry.development.validate()?;
             require_geometry(&source.development, &entry.development)?;
-            if entry.mode == source.development_mode
-                && !entry.development.same_processing(&source.development)
-            {
+            if entry.mode == source.development_mode && entry.development != source.development {
                 return Err(Error::Project(
                     "recorded development differs from the registered baseline".into(),
                 ));
@@ -237,7 +235,7 @@ impl Development {
                             require_geometry(&registered, &source.development)?;
                             if known
                                 .as_ref()
-                                .is_some_and(|known| !known.same_processing(&source.development))
+                                .is_some_and(|known| known != &source.development)
                             {
                                 return Err(Error::UnusableSample(
                                     "source viewing metadata differs from its recorded development",

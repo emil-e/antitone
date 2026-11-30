@@ -121,10 +121,10 @@ fn reopening_keeps_the_recorded_baseline_when_legacy_fingerprints_differ() {
     // real source compatible, but make both saved estimator fingerprints differ.
     let mut encoded: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&project).unwrap()).unwrap();
-    let mut previous_development = document.project.source(id).unwrap().development.clone();
-    previous_development.decode.backend_version = "previous developer version".into();
     encoded["exposure_metadata"]["entries"][0]["development"] =
-        serde_json::to_value(previous_development).unwrap();
+        serde_json::to_value(&document.project.source(id).unwrap().development).unwrap();
+    encoded["exposure_metadata"]["entries"][0]["development"]["decode"]["white_balance"] =
+        serde_json::json!([2., 1., 1., 1.]);
     encoded["exposure_metadata"]["entries"][0]["revision"] =
         serde_json::to_value(crate::source::FileRevision::read(raw.path()).unwrap()).unwrap();
     std::fs::write(&project, serde_json::to_vec(&encoded).unwrap()).unwrap();

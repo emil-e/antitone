@@ -437,13 +437,12 @@ impl SourceKey {
     pub(crate) fn same_pixels(&self, other: &Self) -> bool {
         self.id == other.id
             && self.file == other.file
-            && self.source.decode.backend_version == other.source.decode.backend_version
             && self
                 .development
                 .resolved()
                 .ok()
                 .zip(other.development.resolved().ok())
-                .is_some_and(|(a, b)| a.same_processing(b))
+                .is_some_and(|(a, b)| a == b)
     }
 
     #[cfg(test)]
@@ -468,7 +467,7 @@ impl SourceKey {
         development: crate::development_metadata::Development,
     ) -> Self {
         if let Ok(resolved) = development.resolved() {
-            self.source = resolved.for_current_producer();
+            self.source = resolved.clone();
         }
         self.development = development;
         self
@@ -489,7 +488,7 @@ impl SourceKey {
         Self {
             id: source.id,
             file,
-            source: source.development.for_current_producer(),
+            source: source.development.clone(),
             development,
         }
     }
@@ -575,11 +574,9 @@ impl ImageKey {
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
-        let development = &self.source.source.decode;
         std::mem::size_of::<Self>()
             + self.source.file.path.capacity()
             + self.source.source.camera_model.capacity()
-            + development.version().len()
             + self
                 .field
                 .as_ref()

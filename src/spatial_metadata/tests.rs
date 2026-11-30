@@ -23,7 +23,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         let path = dir.path().join(format!("source-{i}.raw"));
         std::fs::write(&path, [i as u8; 16]).unwrap();
         let development = SourceDevelopment {
-            decode: Development::new("test-backend".into(), [1.; 4]),
+            decode: Development::new([1.; 4]),
             dimensions: [1300, 1960],
             active_area: [13, 29, 1280, 1920],
             camera_model: "fixture".into(),

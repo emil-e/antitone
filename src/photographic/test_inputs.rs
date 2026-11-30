@@ -410,7 +410,7 @@ mod tests {
                 id: SourceId(0),
                 path: "authored.dng".into(),
                 development: SourceDevelopment {
-                    decode: Development::new("test".into(), [1.; 4]),
+                    decode: Development::new([1.; 4]),
                     dimensions: [624, 424],
                     active_area: [12, 12, 600, 400],
                     camera_model: "test".into(),

@@ -93,7 +93,7 @@ fn persisted_locals_export_at_source_centres_before_rotated_reconstruction() {
             development_mode: antitone::project::DevelopmentMode::Unity,
             path: "read-only-not-loaded.ARW".into(),
             development: SourceDevelopment {
-                decode: Development::new("test-backend".into(), [1.; 4]),
+                decode: Development::new([1.; 4]),
                 dimensions: [20, 30],
                 active_area: [10, 20, 6, 6],
                 camera_model: "test-camera".into(),

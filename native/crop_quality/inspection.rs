@@ -34,7 +34,7 @@ impl Original {
 
 fn verify_development(expected: &SourceDevelopment, scan: &DevelopedSource) -> Result<()> {
     let actual = SourceDevelopment::from_developed(scan)?;
-    if !expected.same_processing(&actual) {
+    if expected != &actual {
         return Err("original development differs from the recorded source".into());
     }
     Ok(())

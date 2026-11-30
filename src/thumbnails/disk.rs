@@ -11,6 +11,8 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"ANTTHM05";
+// Bump when RAW development changes cached camera pixels or their framing.
+const REVISION: u32 = 6;
 const LIMIT: u64 = 128 << 20;
 
 #[derive(Serialize, Deserialize)]
@@ -45,6 +47,10 @@ impl DiskCache {
     }
 
     fn path(&self, key: &SourceKey) -> io::Result<PathBuf> {
+        self.path_at_revision(key, REVISION)
+    }
+
+    fn path_at_revision(&self, key: &SourceKey, revision: u32) -> io::Result<PathBuf> {
         if key.file.revision.is_none() {
             return Err(invalid("source file stats unavailable for thumbnail reuse"));
         }
@@ -53,7 +59,7 @@ impl DiskCache {
             .map_err(|error| invalid(&error.to_string()))?;
         // File stats are disposable cache freshness, not persisted photograph identity.
         let identity = serde_json::to_vec(&(
-            5,
+            revision,
             crate::exposure_metadata::VERSION,
             SOURCE_SIZE,
             Proxy::SAMPLING_VERSION,
@@ -191,7 +197,7 @@ mod tests {
 
     fn fixture() -> (SourceKey, Proxy) {
         let development = SourceDevelopment {
-            decode: Development::new("test".into(), [1.; 4]),
+            decode: Development::new([1.; 4]),
             dimensions: [2, 1],
             active_area: [0, 0, 2, 1],
             camera_model: "test".into(),
@@ -251,16 +257,17 @@ mod tests {
     }
 
     #[test]
-    fn decoder_version_changes_are_cache_misses_not_file_admission_errors() {
+    fn old_raw_development_cache_revision_is_a_miss_with_the_same_source() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::at(directory.path().into());
         let (key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
-        let mut current = key.clone();
-        current.source.decode.backend_version.push_str("-new");
-        assert!(key.source.same_processing(&current.source));
-        assert!(cache.load(&current).unwrap().is_none());
         assert_eq!(cache.load(&key).unwrap().unwrap().pixels, proxy.pixels);
+
+        let old_path = cache.path_at_revision(&key, REVISION - 1).unwrap();
+        fs::rename(cache.path(&key).unwrap(), &old_path).unwrap();
+        assert!(old_path.is_file());
+        assert!(cache.load(&key).unwrap().is_none());
     }
 
     #[test]

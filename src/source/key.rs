@@ -29,7 +29,7 @@ impl SourceKey {
         Self {
             locator: path.to_path_buf(),
             file,
-            source: source.for_current_producer(),
+            source: source.clone(),
         }
     }
 
@@ -81,43 +81,5 @@ impl SourceKey {
 impl PartialEq for SourceKey {
     fn eq(&self, other: &Self) -> bool {
         self.file == other.file && self.source == other.source
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn acquisition_targets_current_libraw_while_cache_identity_distinguishes_pixel_producers() {
-        let file = crate::raw::sony_fixture::source(
-            crate::raw::sony_fixture::Order::Little,
-            vec![],
-            false,
-            false,
-        );
-        let wb = Some([1.; 4]);
-        let (raw, mut recorded) = SourceDevelopment::read_header(file.path(), wb).unwrap();
-        let developed = DevelopedSource::from_raw(raw, wb).unwrap();
-        assert!(!recorded.decode.uses_sdk());
-        // The same LibRaw release without our development revision is a different producer.
-        recorded.decode.backend_version = crate::raw::version();
-        let current = SourceKey::capture(file.path(), &recorded).unwrap();
-        assert_eq!(
-            current.development().decode.backend_version,
-            crate::raw::development_version()
-        );
-        let mut previous_producer = current.clone();
-        previous_producer.source.decode.backend_version = recorded.decode.backend_version.clone();
-        assert_ne!(
-            previous_producer, current,
-            "pixels produced by different runtimes must not share a cache identity"
-        );
-        assert!(
-            recorded.same_processing(&SourceDevelopment::from_developed(&developed).unwrap()),
-            "old recorded provenance must not block compatible developed pixels"
-        );
-        assert!(current.matches(&developed));
-        assert!(!previous_producer.matches(&developed));
     }
 }

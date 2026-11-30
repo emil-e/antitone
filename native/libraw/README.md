@@ -1,6 +1,6 @@
 # LibRaw DHT corrections
 
-[dht.patch](dht.patch) corrects allocation, concurrency, range and border handling in LibRaw's Bayer DHT implementation. It applies to [`src/demosaic/dht_demosaic.cpp` in LibRaw 0.22.3](https://github.com/LibRaw/LibRaw/blob/cf02d66eb5c19d4e46df7aee0582e47a4918509a/src/demosaic/dht_demosaic.cpp). The patch contains library corrections only; Antitone's demosaicer selection and pixel-producer revision live outside it.
+[dht.patch](dht.patch) corrects allocation, concurrency, range and border handling in LibRaw's Bayer DHT implementation. It applies to [`src/demosaic/dht_demosaic.cpp` in LibRaw 0.22.3](https://github.com/LibRaw/LibRaw/blob/cf02d66eb5c19d4e46df7aee0582e47a4918509a/src/demosaic/dht_demosaic.cpp). The patch contains library corrections only; Antitone selects the demosaicer separately.
 
 ## Problems and solutions
 
