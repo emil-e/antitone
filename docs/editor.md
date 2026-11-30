@@ -186,11 +186,11 @@ The editor uses several image representations for different jobs:
 | Accepted target-linear view | Shared viewer/scope input; never graded or composed again |
 | Original-sample regional result | Precision-tool refinement |
 | Cached pending preview | Temporary display while the selected RAW prepares |
-| Embedded camera preview | Filmstrip navigation placeholder and Digital brightness reference |
+| Embedded camera preview | Roll navigation placeholder and Digital brightness reference |
 
 A compatible camera proxy supplies temporary feedback while the requested rendering prepares, even when it omits repairs. The photo and Flat canvases use the same [render request](../src/viewer/view/rendering.rs) as the working view: record when possible, otherwise produce on a worker. The canvas [owns the fallback](../src/editor/canvas_view.rs) and retires it when the preferred view is ready. Navigation, grading and geometry editing remain available. Precision consumers acquire original data asynchronously; preview pixels never become measurement or export inputs.
 
-An embedded preview is already camera-rendered and carries a **Camera** badge. Its colour-managed luminance can seed [Digital starting brightness](processing.md#digital-starting-brightness), but RAW pixels still supply inversion, correction, measurements and exports. Completed current-recipe thumbnails supersede the camera image.
+An embedded preview is already camera-rendered and carries a **Camera** badge. Its display texture uses source axes so the filmstrip and Lightbox can apply the current Roll and Photo orientation without reloading the preview. The placeholder keeps the camera's framing until the processed thumbnail is ready. Its colour-managed luminance can seed [Digital starting brightness](processing.md#digital-starting-brightness), but RAW pixels still supply inversion, correction, measurements and exports.
 
 ## Select and remove roll photos
 

@@ -146,8 +146,8 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
             let path = editor.document.source_path(id).unwrap();
             demand
                 .lookup(editor, photo, &path)
-                .photograph
-                .map(|result| result.map(|photo| photo.image))
+                .thumbnail
+                .map(|result| result.map(|thumbnail| thumbnail.image))
         });
         (demand, images)
     };

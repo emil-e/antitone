@@ -85,6 +85,23 @@ impl Preview {
         }
     }
 
+    /// Put the display texture on source axes so project orientation replaces the capture pose.
+    #[cfg(feature = "editor")]
+    pub(crate) fn source_srgb(&self) -> Result<Cow<'_, image::RgbImage>, String> {
+        let rgb = self.srgb()?;
+        let capture = libraw_orientation(self.capture_flip)
+            .ok_or("unsupported capture orientation for embedded preview")?;
+        let inverse = match capture {
+            Orientation::NoTransforms => return Ok(rgb),
+            Orientation::Rotate90 => Orientation::Rotate270,
+            Orientation::Rotate270 => Orientation::Rotate90,
+            reflection_or_half_turn => reflection_or_half_turn,
+        };
+        let mut image = image::DynamicImage::ImageRgb8(rgb.into_owned());
+        image.apply_orientation(inverse);
+        Ok(Cow::Owned(image.into_rgb8()))
+    }
+
     pub(crate) fn retained_bytes(&self) -> u64 {
         (std::mem::size_of::<Self>() + self.rgb.as_raw().capacity()) as u64
     }
@@ -105,7 +122,10 @@ pub(crate) fn read(
     };
     let mut preview = decode(thumbnail)?;
     if let Some(preview) = &mut preview {
-        preview.capture_flip = raw.metadata.flip;
+        preview.capture_flip = raw
+            .metadata
+            .capture_flip()
+            .map_err(|error| error.to_string())?;
     }
     Ok(preview.map(std::sync::Arc::new))
 }
@@ -150,15 +170,8 @@ pub(crate) fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<
     if profile.is_none() && declared.is_none() {
         return Ok(None);
     }
-    let orientation = match orientation {
-        Some(orientation) => orientation,
-        None => match thumbnail.flip {
-            0 => Orientation::NoTransforms,
-            3 => Orientation::Rotate180,
-            5 => Orientation::Rotate270,
-            6 => Orientation::Rotate90,
-            _ => return Ok(None),
-        },
+    let Some(orientation) = orientation.or_else(|| libraw_orientation(thumbnail.flip)) else {
+        return Ok(None);
     };
     image.apply_orientation(orientation);
     let edge = crate::scan::CameraProxy::MAX_EDGE;
@@ -178,6 +191,11 @@ pub(crate) fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<
         capture_flip: thumbnail.flip,
         color_space,
     }))
+}
+
+fn libraw_orientation(flip: i32) -> Option<Orientation> {
+    let exif = *[1, 2, 4, 3, 5, 8, 6, 7].get(flip as usize)?;
+    Orientation::from_exif(exif)
 }
 
 fn to_srgb(rgb: &mut image::RgbImage, input: &lcms2::Profile) -> Result<(), String> {

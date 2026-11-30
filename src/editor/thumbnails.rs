@@ -615,17 +615,67 @@ pub(super) mod card;
 #[derive(Default)]
 pub(super) struct ThumbnailProvider {
     wanted: Vec<ImageKey>,
-    camera_wanted: Vec<(usize, ImageKey, PathBuf)>,
+    camera_previews_wanted: Vec<(usize, ImageKey, PathBuf)>,
     awaiting_correction: bool,
 }
 
-pub(super) struct NavigationImage<'a> {
-    pub photograph: Option<Result<NavigationPhotograph<'a>, String>>,
-    pub camera: Option<&'a egui::TextureHandle>,
+pub(super) struct CardImage<'a> {
+    pub thumbnail: Option<Result<ThumbnailDraw<'a>, String>>,
+    pub camera_preview: Option<CameraPreviewDraw>,
     pub updating: bool,
 }
 
-pub(super) struct NavigationPhotograph<'a> {
+#[derive(Clone)]
+pub(super) struct CameraPreviewDraw {
+    texture: egui::TextureHandle,
+    size: egui::Vec2,
+    mapping: crate::geometry::TextureMapping,
+}
+
+impl CameraPreviewDraw {
+    fn new(texture: &egui::TextureHandle, composition: Composition) -> Self {
+        use crate::geometry::FramePoint;
+
+        let composition = composition.uncropped();
+        let mapping = composition.texture_mapping(
+            FramePoint([0., 0.]),
+            FramePoint(composition.size().map(f64::from)),
+            composition.area(),
+        );
+        let mut size = texture.size_vec2();
+        if mapping.x_axis[1] != 0. {
+            size = egui::vec2(size.y, size.x);
+        }
+        Self {
+            texture: texture.clone(),
+            size,
+            mapping,
+        }
+    }
+
+    pub(super) fn fitted_size(&self, slot: egui::Vec2) -> egui::Vec2 {
+        self.size * (slot.x / self.size.x).min(slot.y / self.size.y)
+    }
+
+    pub(super) fn paint(&self, painter: &egui::Painter, rect: egui::Rect) {
+        let mut mesh = egui::Mesh::with_texture(self.texture.id());
+        mesh.add_rect_with_uv(
+            rect,
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(1.)),
+            egui::Color32::WHITE,
+        );
+        for vertex in &mut mesh.vertices {
+            let egui::Pos2 { x, y } = vertex.uv;
+            let [u, v] = std::array::from_fn(|i| {
+                self.mapping.origin[i] + x * self.mapping.x_axis[i] + y * self.mapping.y_axis[i]
+            });
+            vertex.uv = egui::pos2(u, v);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+}
+
+pub(super) struct ThumbnailDraw<'a> {
     image: Arc<GpuImage>,
     parameters: Option<crate::photographic::graph::request::PhotographRequest>,
     composition: Composition,
@@ -633,7 +683,7 @@ pub(super) struct NavigationPhotograph<'a> {
     presentation: &'a Result<Presentation, Error>,
 }
 
-impl NavigationPhotograph<'_> {
+impl ThumbnailDraw<'_> {
     pub(super) fn fitted_rect(&self, slot: egui::Rect) -> egui::Rect {
         let [width, height] = self.composition.size();
         let aspect = width as f32 / height as f32;
@@ -731,23 +781,27 @@ impl ThumbnailProvider {
         editor: &'a Editor,
         source: &Source,
         path: &std::path::Path,
-    ) -> NavigationImage<'a> {
+    ) -> CardImage<'a> {
         let key = editor.thumbnail_key(source, path);
         let thumbnails = &editor.document.thumbnails;
-        let camera = thumbnails.embedded.get(&key.source);
-        let thumbnail = thumbnails.processed.image(&key);
-        let updating = match &thumbnail {
+        let composition = editor.thumbnail_composition(source);
+        let camera_preview = thumbnails
+            .embedded
+            .get(&key.source)
+            .map(|texture| CameraPreviewDraw::new(texture, composition));
+        let processed = thumbnails.processed.image(&key);
+        let updating = match &processed {
             Some(Ok(thumbnail)) => !thumbnail.current,
             Some(Err(_)) => false,
-            None => camera.is_none(),
+            None => camera_preview.is_none(),
         };
-        if thumbnail.is_none() {
-            self.camera_wanted
+        if processed.is_none() {
+            self.camera_previews_wanted
                 .push((self.wanted.len(), key.clone(), path.to_owned()));
         }
         self.wanted.push(key);
 
-        let photograph = thumbnail.map(|result| {
+        let thumbnail = processed.map(|result| {
             let thumbnail = result?;
             let correction = editor.correction();
             let parameters = if thumbnail.graded {
@@ -757,17 +811,17 @@ impl ThumbnailProvider {
                 self.awaiting_correction |= correction.pending();
                 Some(request)
             };
-            Ok(NavigationPhotograph {
+            Ok(ThumbnailDraw {
                 image: thumbnail.image,
                 parameters,
-                composition: editor.thumbnail_composition(source),
+                composition,
                 correction,
                 presentation: &editor.presentation,
             })
         });
-        NavigationImage {
-            photograph,
-            camera,
+        CardImage {
+            thumbnail,
+            camera_preview,
             updating,
         }
     }
@@ -791,10 +845,11 @@ impl ThumbnailProvider {
                     .filter(|key| seen.insert(key.source.id)),
             );
         }
-        self.camera_wanted.extend(lower_priority.camera_wanted);
-        let mut seen_cameras = std::collections::HashSet::new();
-        self.camera_wanted
-            .retain(|(_, key, _)| seen_cameras.insert(key.source.id));
+        self.camera_previews_wanted
+            .extend(lower_priority.camera_previews_wanted);
+        let mut seen_previews = std::collections::HashSet::new();
+        self.camera_previews_wanted
+            .retain(|(_, key, _)| seen_previews.insert(key.source.id));
         self.awaiting_correction |= lower_priority.awaiting_correction;
     }
 
@@ -806,7 +861,7 @@ impl ThumbnailProvider {
     ) {
         let Self {
             wanted,
-            camera_wanted,
+            camera_previews_wanted,
             awaiting_correction,
         } = self;
         editor.document.thumbnails.processed.touch_visible(&wanted);
@@ -817,7 +872,7 @@ impl ThumbnailProvider {
         let thumbnails = &mut editor.document.thumbnails;
         thumbnails.repaint.get_or_init(|| context.clone());
         thumbnails.visible = wanted.iter().map(|key| key.source.id).collect();
-        thumbnails.embedded.request_visible(&camera_wanted);
+        thumbnails.embedded.request_visible(&camera_previews_wanted);
         editor.schedule_with_visible_keys(cx, std::time::Instant::now(), false, wanted);
         start_next_embedded_preview(editor, context, cx);
         if editor.document.thumbnails.processed.has_pending()

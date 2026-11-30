@@ -422,17 +422,17 @@ fn load(request: &Request, active: &impl Fn() -> bool) -> Result<Option<egui::Co
 }
 
 fn colour_image(preview: &crate::embedded_preview::Preview) -> Result<egui::ColorImage, String> {
-    let rgb = preview.srgb()?;
-    Ok(egui::ColorImage::from_rgb(
-        [rgb.width() as usize, rgb.height() as usize],
-        rgb.as_raw(),
-    ))
+    let rgb = preview.source_srgb()?;
+    Ok(rgb_image(&rgb))
+}
+
+fn rgb_image(rgb: &image::RgbImage) -> egui::ColorImage {
+    egui::ColorImage::from_rgb([rgb.width() as usize, rgb.height() as usize], rgb.as_raw())
 }
 
 #[cfg(test)]
 fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<egui::ColorImage>, String> {
     crate::embedded_preview::decode(thumbnail)?
-        .as_ref()
-        .map(colour_image)
+        .map(|preview| preview.srgb().map(|rgb| rgb_image(&rgb)))
         .transpose()
 }

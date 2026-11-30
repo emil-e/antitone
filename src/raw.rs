@@ -280,11 +280,15 @@ impl Metadata {
     /// composition setting. Every TIFF orientation is representable as turns plus
     /// flips, including the mirrored and transposed cases.
     pub fn photo_orientation(&self) -> Result<crate::geometry::PhotoOrientation, Error> {
+        photo_orientation_from_libraw_flip(self.capture_flip()?)
+    }
+
+    pub(crate) fn capture_flip(&self) -> Result<i32, Error> {
         #[cfg(feature = "dng-sdk")]
         if let Some(header) = self.sdk {
-            return photo_orientation_from_tiff(header.orientation);
+            return libraw_flip_from_tiff(header.orientation);
         }
-        photo_orientation_from_libraw_flip(self.flip)
+        Ok(self.flip)
     }
 
     pub fn image_area(&self) -> Result<Rect, Error> {
@@ -367,14 +371,12 @@ fn photo_orientation_from_libraw_flip(
     Ok(PhotoOrientation { turns, flips })
 }
 
-fn photo_orientation_from_tiff(
-    orientation: u32,
-) -> Result<crate::geometry::PhotoOrientation, Error> {
+#[cfg(any(feature = "dng-sdk", test))]
+fn libraw_flip_from_tiff(orientation: u32) -> Result<i32, Error> {
     if !(1..=8).contains(&orientation) {
         return Err(Error::Raw("invalid DNG orientation tag".into()));
     }
-    let flip = (b"50132467"[(orientation & 7) as usize] - b'0') as i32;
-    photo_orientation_from_libraw_flip(flip)
+    Ok([0, 1, 3, 2, 4, 6, 7, 5][orientation as usize - 1])
 }
 
 pub use crate::geometry::SourceRegion as Rect;
@@ -1313,7 +1315,7 @@ mod tests {
             (8, 5, turned(QuarterTurns::Three)),
         ] {
             assert_eq!(
-                photo_orientation_from_tiff(tiff).unwrap(),
+                photo_orientation_from_libraw_flip(libraw_flip_from_tiff(tiff).unwrap()).unwrap(),
                 expected,
                 "tiff {tiff}"
             );
@@ -1323,8 +1325,8 @@ mod tests {
                 "flip {flip}"
             );
         }
-        assert!(photo_orientation_from_tiff(0).is_err());
-        assert!(photo_orientation_from_tiff(9).is_err());
+        assert!(libraw_flip_from_tiff(0).is_err());
+        assert!(libraw_flip_from_tiff(9).is_err());
         assert!(photo_orientation_from_libraw_flip(-1).is_err());
         assert!(photo_orientation_from_libraw_flip(8).is_err());
     }
