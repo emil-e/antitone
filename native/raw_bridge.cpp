@@ -21,10 +21,9 @@
 #include <windows.h>
 #endif
 
-static_assert(sizeof(AntitoneRawMetadata) == 728);
-static_assert(sizeof(AntitoneRawSonyLens) == 160);
-static_assert(sizeof(AntitoneRawPanasonicLens) == 44);
-static_assert(sizeof(AntitoneRawNefInfo) == 4100);
+static_assert(sizeof(AntitoneRawMetadata) == 520);
+static_assert(sizeof(AntitoneRawTag) == 40);
+static_assert(LIBRAW_IFD_MAXCOUNT == 10); // Matches Rust's bounded callback directory table.
 static_assert(sizeof(AntitoneRawView) == 72);
 static_assert(sizeof(AntitoneRawThumbnail) == 32);
 
@@ -282,178 +281,10 @@ int check_threads(int threads, char *error, size_t size) {
     return -1;
 }
 
-enum SonyLensField : uint32_t {
-    DistortionParameters = 1,
-    CaParameters = 2,
-    DistortionSetting = 4,
-    CaSetting = 8,
-    VignettingParameters = 16,
-};
-
-struct TiffLensPage {
-    AntitoneRawSonyLens lens{};
-    INT64 data_offset = -1;
-    uint32_t photometric = 0;
-    INT64 nef_offset = -1;
-    int nef_count = 0;
-};
-
-struct TiffLensCapture {
-    std::array<TiffLensPage, LIBRAW_IFD_MAXCOUNT> pages{};
-};
-
-bool read_words(LibRaw_abstract_datastream &stream, unsigned order, uint16_t *words, int count) {
-    std::array<uint8_t, 66> bytes{};
-    if (count < 1 || count > 33 || (order != 0x4949 && order != 0x4d4d))
-        return false;
-    const auto position = stream.tell();
-    const auto size = stream.size();
-    if (position < 0 || position > size || count * 2 > size - position)
-        return false;
-    const auto read = stream.read(bytes.data(), 1, count * 2);
-    const auto restored = stream.seek(position, SEEK_SET);
-    if (read != count * 2 || restored != 0)
-        return false;
-    for (int i = 0; i < count; ++i) {
-        const auto a = bytes[i * 2], b = bytes[i * 2 + 1];
-        words[i] = order == 0x4949 ? uint16_t(a | (b << 8)) : uint16_t((a << 8) | b);
-    }
-    return true;
-}
-
-bool read_unsigned(LibRaw_abstract_datastream &stream, int type, unsigned order, uint32_t &value) {
-    uint16_t words[2]{};
-    if ((type != 3 && type != 4) || !read_words(stream, order, words, type == 3 ? 1 : 2))
-        return false;
-    if (type == 3)
-        value = words[0];
-    else if (order == 0x4949)
-        value = uint32_t(words[0]) | (uint32_t(words[1]) << 16);
-    else
-        value = (uint32_t(words[0]) << 16) | words[1];
-    return true;
-}
-
-void tiff_lens_tag(TiffLensCapture &capture, int encoded_tag, int type, int count, unsigned order,
-                   LibRaw_abstract_datastream &stream, INT64 base) {
-    // Pinned LibRaw encodes TIFF IFD indexes above bit 20; EXIF/maker-note paths use other bits.
-    const auto tag = uint32_t(encoded_tag);
-    const auto ifd = tag >> 20;
-    if (!ifd || ifd > LIBRAW_IFD_MAXCOUNT || (tag & 0xf0000))
-        return;
-    auto &page = capture.pages[ifd - 1];
-    const auto id = tag & 0xffff;
-    uint32_t value = 0;
-    if (id == 0x0106 && count == 1 && read_unsigned(stream, type, order, value))
-        page.photometric = value;
-    if (id == 0x0111 && count > 0 && read_unsigned(stream, type, order, value) && base >= 0 &&
-        base <= stream.size() && value <= uint64_t(stream.size() - base))
-        page.data_offset = base + value;
-    // LibRaw selects the tile-offset table itself for tiled Sony lossless-compressed RAWs.
-    if (id == 0x0144 && type == 4 && count > 0) {
-        if (count > 1)
-            page.data_offset = stream.tell();
-        else if (read_unsigned(stream, type, order, value))
-            page.data_offset = value;
-    }
-    uint32_t bit;
-    switch (id) {
-    case 0xc7d5:
-        // TIFF can also contain decoy/preview IFDs. Remember the span until LibRaw selects RAW.
-        page.nef_offset =
-            page.nef_count == 0 && type == 7 && count > 4 && base == 0 ? stream.tell() : -1;
-        page.nef_count = count > 4 ? count : -1;
-        return;
-    case 0x7032:
-        bit = VignettingParameters;
-        break;
-    case 0x7037:
-        bit = DistortionParameters;
-        break;
-    case 0x7035:
-        bit = CaParameters;
-        break;
-    case 0x7036:
-        bit = DistortionSetting;
-        break;
-    case 0x7034:
-        bit = CaSetting;
-        break;
-    default:
-        return;
-    }
-    auto &lens = page.lens;
-    if (lens.present & bit)
-        lens.invalid |= bit;
-    lens.present |= bit;
-    if (bit == DistortionSetting || bit == CaSetting) {
-        if (count != 1 || type != 3 || !read_unsigned(stream, type, order, value))
-            lens.invalid |= bit;
-        else if (bit == DistortionSetting)
-            lens.distortion_setting = uint16_t(value);
-        else
-            lens.ca_setting = uint16_t(value);
-        return;
-    }
-    uint16_t words[33]{};
-    const auto capacity = bit == CaParameters ? 33 : 17;
-    if (type != 8 || count < 1 || count > capacity || !read_words(stream, order, words, count)) {
-        lens.invalid |= bit;
-        return;
-    }
-    auto *target = bit == DistortionParameters ? lens.distortion
-                   : bit == CaParameters       ? lens.ca
-                                               : lens.vignetting;
-    for (int i = 0; i < count; ++i)
-        target[i] = int16_t(words[i] <= 32767 ? int32_t(words[i]) : int32_t(words[i]) - 65536);
-    auto &length = bit == DistortionParameters ? lens.distortion_length
-                   : bit == CaParameters       ? lens.ca_length
-                                               : lens.vignetting_length;
-    length = uint32_t(count);
-}
-
-struct PanasonicLensCapture {
-    AntitoneRawPanasonicLens lens{};
-    uint32_t seen_bounds = 0;
-    bool invalid_bounds = false;
-
-    void tag(int id, int type, int count, unsigned order, LibRaw_abstract_datastream &stream,
-             INT64 base) {
-        // LibRaw labels the native PanasonicRaw namespace separately from standard TIFF.
-        if (base != 0)
-            return;
-        if (id == 0x30119) {
-            // DistortionInfo is a byte blob containing little-endian words.
-            lens.status = lens.status == 0 && type == 7 && count == 32 &&
-                                  read_words(stream, 0x4949, lens.words, 16)
-                              ? 1
-                              : 2;
-        } else if (id >= 0x30004 && id <= 0x30007) {
-            const auto index = id - 0x30004;
-            const auto bit = 1u << index;
-            if ((seen_bounds & bit) || type != 3 || count != 1 ||
-                !read_words(stream, order, &lens.sensor_bounds[index], 1))
-                invalid_bounds = true;
-            seen_bounds |= bit;
-        }
-    }
-
-    AntitoneRawPanasonicLens selected(const libraw_iparams_t &format) const {
-        if (format.maker_index != LIBRAW_CAMERAMAKER_Panasonic || format.dng_version)
-            return {};
-        auto selected = lens;
-        if (invalid_bounds || seen_bounds != 0xf) {
-            // No reliable normalization; disabled profiles don't need these bounds.
-            std::fill(std::begin(selected.sensor_bounds), std::end(selected.sensor_bounds), 0);
-        }
-        return selected;
-    }
-};
-
 struct HeaderCapture {
     PreviewRaw &raw;
-    TiffLensCapture lens;
-    PanasonicLensCapture panasonic{};
+    AntitoneRawTagVisitor visitor;
+    void *context;
     std::array<char, 20> capture_time{};
     bool conflicting_time = false;
 };
@@ -463,8 +294,10 @@ void header_tag(void *context, int tag, int type, int count, unsigned order, voi
     auto &capture = *static_cast<HeaderCapture *>(context);
     capture.raw.capture_orientation(tag);
     auto &stream = *static_cast<LibRaw_abstract_datastream *>(input);
-    tiff_lens_tag(capture.lens, tag, type, count, order, stream, base);
-    capture.panasonic.tag(tag, type, count, order, stream, base);
+    if (capture.visitor) {
+        const AntitoneRawTag entry{tag, type, count, order, base, stream.tell(), stream.size()};
+        capture.visitor(capture.context, &entry, input);
+    }
 
     // DateTimeOriginal in the Exif IFD, not DateTime or DateTimeDigitized.
     if (tag == 0x9003 && type == 2 && count == 20 && !capture.conflicting_time) {
@@ -475,54 +308,6 @@ void header_tag(void *context, int tag, int type, int count, unsigned order, voi
             capture.capture_time = value;
         }
     }
-}
-
-AntitoneRawSonyLens selected_sony_lens(LibRaw &raw, const TiffLensCapture &capture) {
-    if (raw.imgdata.idata.maker_index != LIBRAW_CAMERAMAKER_Sony || raw.imgdata.idata.dng_version)
-        return {};
-    const auto offset = raw.get_internal_data_pointer()->unpacker_data.data_offset;
-    const AntitoneRawSonyLens *selected = nullptr;
-    for (const auto &page : capture.pages) {
-        if ((page.photometric != 32803 && page.photometric != 6) || page.data_offset != offset)
-            continue;
-        if (selected) {
-            AntitoneRawSonyLens ambiguous{};
-            ambiguous.invalid = DistortionParameters | CaParameters | DistortionSetting |
-                                CaSetting | VignettingParameters;
-            return ambiguous;
-        }
-        selected = &page.lens;
-    }
-    return selected ? *selected : AntitoneRawSonyLens{};
-}
-
-void read_selected_nef_info(LibRaw &raw, const TiffLensCapture &capture, AntitoneRawNefInfo &out) {
-    out.size = 0;
-    if (raw.imgdata.idata.maker_index != LIBRAW_CAMERAMAKER_Nikon || raw.imgdata.idata.dng_version)
-        return;
-    const auto &internal = *raw.get_internal_data_pointer();
-    const TiffLensPage *selected = nullptr;
-    for (const auto &page : capture.pages) {
-        if (page.photometric != 32803 || page.data_offset != internal.unpacker_data.data_offset)
-            continue;
-        if (selected)
-            return;
-        selected = &page;
-    }
-    if (!selected || selected->nef_offset < 0 || selected->nef_count <= 0 ||
-        size_t(selected->nef_count) > sizeof(out.bytes))
-        return;
-    auto &stream = *internal.internal_data.input;
-    const auto position = stream.tell();
-    const auto size = stream.size();
-    const auto start = selected->nef_offset;
-    const auto count = selected->nef_count;
-    if (position < 0 || position > size || start > size || count > size - start)
-        return;
-    const auto read = stream.seek(start, SEEK_SET) == 0 ? stream.read(out.bytes, 1, count) : 0;
-    const auto restored = stream.seek(position, SEEK_SET);
-    if (read == count && restored == 0)
-        out.size = uint32_t(count);
 }
 
 void metadata(LibRaw &raw, AntitoneRawMetadata &out) {
@@ -551,7 +336,6 @@ void metadata(LibRaw &raw, AntitoneRawMetadata &out) {
     out.colors = d.idata.colors;
     out.filters = d.idata.filters;
     out.raw_bps = c.raw_bps;
-    out.vendor.sony_file_type = d.makernotes.sony.SonyRawFileType;
     out.black = c.black;
     out.maximum = c.maximum;
     for (int i = 0; i < 4; ++i) {
@@ -636,12 +420,37 @@ static std::wstring wide_path(const char *path) {
 }
 #endif
 
+extern "C" int antitone_raw_read_tag(void *input, uint8_t *bytes, size_t count) try {
+    auto &stream = *static_cast<LibRaw_abstract_datastream *>(input);
+    const auto position = stream.tell();
+    const auto size = stream.size();
+    if (position < 0 || position > size || count > INT32_MAX || count > uint64_t(size - position))
+        return 0;
+    int read = 0;
+    try {
+        read = stream.read(bytes, 1, count);
+    } catch (...) {
+        stream.seek(position, SEEK_SET);
+        return 0;
+    }
+    const auto restored = stream.seek(position, SEEK_SET);
+    return restored == 0 && read >= 0 && size_t(read) == count;
+} catch (...) {
+
+    return 0;
+}
+
+extern "C" int64_t antitone_raw_data_offset(void *handle) {
+    return static_cast<LibRaw *>(handle)->get_internal_data_pointer()->unpacker_data.data_offset;
+}
+
 extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
-                                   AntitoneRawNefInfo *nef, char *error, size_t size) try {
+                                   AntitoneRawTagVisitor visitor, void *context, char *error,
+                                   size_t size) try {
     antitone::NativeLog diagnostic("raw", "open");
     auto raw = std::make_unique<PreviewRaw>();
     raw->imgdata.params.use_camera_matrix = 1;
-    HeaderCapture capture{*raw, {}};
+    HeaderCapture capture{*raw, visitor, context};
     raw->set_exifparser_handler(header_tag, &capture);
 #if defined(_WIN32)
     int code = raw->open_file(wide_path(path).c_str());
@@ -667,10 +476,6 @@ extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
         }
     }
     metadata(*raw, *out);
-    out->vendor.sony_lens = selected_sony_lens(*raw, capture.lens);
-    out->vendor.panasonic_lens = capture.panasonic.selected(raw->imgdata.idata);
-    if (nef)
-        read_selected_nef_info(*raw, capture.lens, *nef);
     if (capture.conflicting_time)
         capture.capture_time.fill(0);
     std::memcpy(out->capture_time, capture.capture_time.data(), capture.capture_time.size());

@@ -1,49 +1,82 @@
 //! Native RW2 DistortionInfo, in the fixed-point layout documented by ExifTool and
 //! the half-diagonal radial model used by darktable 5.8.
-use super::{Metadata, Rect};
+use super::{Metadata, Rect, optics::Tag};
 use crate::{
     Error,
     lens::{EmbeddedLensGeometry, EmbeddedLensProfile},
 };
 
-#[repr(C)]
+#[derive(Default)]
+pub(super) struct Capture {
+    distortion: Option<Result<[u8; 32], ()>>,
+    sensor_bounds: [u16; 4],
+    seen_bounds: u8,
+    invalid_bounds: bool,
+}
+
+impl Capture {
+    pub(super) fn visit(&mut self, encoded: u32, tag: &Tag<'_>) {
+        // LibRaw separates the native PanasonicRaw namespace from ordinary TIFF tags.
+        if tag.base() != 0 {
+            return;
+        }
+        match encoded {
+            0x30119 => {
+                self.distortion = Some(
+                    if self.distortion.is_none() && tag.kind() == 7 && tag.count() == 32 {
+                        tag.array().ok_or(())
+                    } else {
+                        Err(())
+                    },
+                );
+            }
+            0x30004..=0x30007 => {
+                let index = (encoded - 0x30004) as usize;
+                let bit = 1 << index;
+                if self.seen_bounds & bit == 0
+                    && tag.kind() == 3
+                    && tag.count() == 1
+                    && let Some(word) = tag.array().and_then(|bytes| tag.word(bytes))
+                {
+                    self.sensor_bounds[index] = word;
+                } else {
+                    self.invalid_bounds = true;
+                }
+                self.seen_bounds |= bit;
+            }
+            _ => (),
+        }
+    }
+
+    pub(super) fn decode(&self) -> Option<LensData> {
+        let distortion = match self.distortion.as_ref()? {
+            Ok(bytes) => Distortion::read(bytes).transpose()?,
+            Err(()) => Err("malformed DistortionInfo tag"),
+        };
+        let sensor_bounds = if self.invalid_bounds || self.seen_bounds != 0xf {
+            [0; 4]
+        } else {
+            self.sensor_bounds
+        };
+        Some(LensData {
+            distortion,
+            sensor_bounds,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LensData {
-    status: u32,
-    words: [u16; 16],
+    distortion: Result<Distortion, &'static str>,
     sensor_bounds: [u16; 4],
 }
 
+#[derive(Debug, Clone, Copy)]
 struct Distortion([f64; 3]);
 
 impl LensData {
-    fn distortion(&self) -> Result<Option<Distortion>, Error> {
-        match self.status {
-            0 => return Ok(None),
-            1 => (),
-            _ => return Err(invalid("malformed DistortionInfo tag")),
-        }
-        if self.words[7] & 0xf != 1 {
-            return Ok(None);
-        }
-        let scale = 32768. + f64::from(self.words[5] as i16);
-        if scale == 0. {
-            return Err(invalid("invalid distortion scale"));
-        }
-        let coefficients = [8, 4, 11].map(|i| f64::from(self.words[i] as i16) / scale);
-        if coefficients == [0.; 3] {
-            return Ok(None);
-        }
-        Ok(Some(Distortion(coefficients)))
-    }
-
-    pub(super) fn geometry(
-        &self,
-        metadata: &Metadata,
-    ) -> Result<Option<EmbeddedLensGeometry>, Error> {
-        let Some(distortion) = self.distortion()? else {
-            return Ok(None);
-        };
+    pub(super) fn geometry(&self, metadata: &Metadata) -> Result<EmbeddedLensGeometry, Error> {
+        let distortion = self.distortion.map_err(invalid)?;
         let [top, left, bottom, right] = self.sensor_bounds.map(u32::from);
         let active = Rect::from([
             left.checked_sub(metadata.left_margin)
@@ -61,11 +94,25 @@ impl LensData {
             active,
             metadata.native_image_area()?,
         )
-        .map(Some)
     }
 }
 
 impl Distortion {
+    fn read(bytes: &[u8; 32]) -> Result<Option<Self>, &'static str> {
+        // The blob is little-endian regardless of the enclosing TIFF directory's byte order.
+        let words = bytes.as_chunks::<2>().0;
+        let word = |index: usize| i16::from_le_bytes(words[index]);
+        if word(7) & 0xf != 1 {
+            return Ok(None);
+        }
+        let scale = 32768. + f64::from(word(5));
+        if scale == 0. {
+            return Err("invalid distortion scale");
+        }
+        let coefficients = [8, 4, 11].map(|i| f64::from(word(i)) / scale);
+        Ok((coefficients != [0.; 3]).then_some(Self(coefficients)))
+    }
+
     fn forward(&self, radius: f64) -> f64 {
         let [a, b, c] = self.0;
         let square = radius * radius;
@@ -121,23 +168,27 @@ mod tests {
     };
     use glam::DVec2;
 
-    fn payload() -> LensData {
-        let mut words = [0; 16];
-        words[7] = 0xa001;
-        words[5] = (-16384_i16) as u16;
-        words[8] = (-2048_i16) as u16;
-        words[4] = 1024;
-        words[11] = 512;
-        LensData {
-            status: 1,
-            words,
-            sensor_bounds: [0; 4],
+    fn payload() -> [u8; 32] {
+        let mut bytes = [0; 32];
+        for (index, value) in [
+            (7, 0xa001_u16),
+            (5, -16384_i16 as u16),
+            (8, -2048_i16 as u16),
+            (4, 1024),
+            (11, 512),
+        ] {
+            bytes[index * 2..index * 2 + 2].copy_from_slice(&value.to_le_bytes());
         }
+        bytes
     }
 
     #[test]
     fn distortion_payload_inverts_the_documented_signed_polynomial() {
-        let profile = payload().distortion().unwrap().unwrap().profile().unwrap();
+        let profile = Distortion::read(&payload())
+            .unwrap()
+            .unwrap()
+            .profile()
+            .unwrap();
         for source in [0.125_f64, 0.5, 0.875, 0.975] {
             let destination =
                 source - source.powi(3) / 8. + source.powi(5) / 16. + source.powi(7) / 32.;
@@ -156,27 +207,20 @@ mod tests {
     }
 
     #[test]
-    fn absent_and_disabled_payloads_do_not_enable_distortion() {
-        let mut lens = payload();
-        lens.words[7] &= !0xf;
-        assert!(lens.distortion().unwrap().is_none());
-        lens.status = 0;
-        lens.words[7] = 1;
-        assert!(lens.distortion().unwrap().is_none());
-        lens.status = 1;
-        lens.words = [0; 16];
-        lens.words[7] = 1;
-        assert!(lens.distortion().unwrap().is_none());
+    fn disabled_and_identity_payloads_do_not_enable_distortion() {
+        let mut disabled = payload();
+        disabled[14] &= !0xf;
+        assert!(Distortion::read(&disabled).unwrap().is_none());
+        let mut identity = [0; 32];
+        identity[14] = 1;
+        assert!(Distortion::read(&identity).unwrap().is_none());
     }
 
     #[test]
-    fn malformed_or_folding_distortion_is_rejected() {
-        let mut lens = payload();
-        lens.status = 2;
-        assert!(lens.distortion().is_err());
-        lens.status = 1;
-        lens.words[5] = i16::MIN as u16;
-        assert!(lens.distortion().is_err());
+    fn zero_scale_or_folding_distortion_is_rejected() {
+        let mut bytes = payload();
+        bytes[10..12].copy_from_slice(&i16::MIN.to_le_bytes());
+        assert!(Distortion::read(&bytes).is_err());
         assert!(Distortion([-0.5, 0., 0.]).profile().is_err());
     }
 

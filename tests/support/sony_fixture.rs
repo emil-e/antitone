@@ -1,4 +1,4 @@
-//! Authored CFA TIFF with selected-IFD Sony lens data, not a proprietary decoder fixture.
+//! Authored CFA TIFF fixtures with independent RAW and rendered-directory tags.
 #![allow(dead_code)]
 use crate::fixture_path::FixturePath;
 
@@ -60,14 +60,28 @@ pub(crate) fn source_oriented(
     decoy: bool,
     orientation: u16,
 ) -> FixturePath {
-    source_image(order, tags, dng, decoy, orientation, |x, y| {
-        let base = match (x % 2, y % 2) {
-            (0, 0) => 4000,
-            (1, 1) => 10000,
-            _ => 7000,
-        };
-        base + x as u16 * 31 + y as u16 * 17
-    })
+    let rendered_tags = decoy.then(|| {
+        [
+            (0x7037, 8, order.signed(&[2, 8192, 8192])),
+            (0x7032, 8, order.signed(&[2, 16384, 16384])),
+        ]
+    });
+    source_image(
+        order,
+        tags,
+        dng,
+        rendered_tags.as_ref().map(|tags| tags.as_slice()),
+        orientation,
+        ("fixture.arw", b"SONY\0", b"ILCE-1M2\0"),
+        |x, y| {
+            let base = match (x % 2, y % 2) {
+                (0, 0) => 4000,
+                (1, 1) => 10000,
+                _ => 7000,
+            };
+            base + x as u16 * 31 + y as u16 * 17
+        },
+    )
 }
 
 /// Uncompressed Sony-tagged Bayer samples authored independently of the developer.
@@ -77,15 +91,36 @@ pub(crate) fn source_with_pixels(pixel: impl Fn(u32, u32) -> u16) -> FixturePath
         (50714, 5, [order.long(512), order.long(1)].concat()),
         (50717, 4, order.long(16383)),
     ];
-    source_image(order, levels, false, false, 1, pixel)
+    source_image(
+        order,
+        levels,
+        false,
+        None,
+        1,
+        ("fixture.arw", b"SONY\0", b"ILCE-1M2\0"),
+        pixel,
+    )
+}
+
+pub(crate) fn nikon_tiff_with_ifd_tags(raw: Vec<Entry>, rendered: &[Entry]) -> FixturePath {
+    source_image(
+        Order::Little,
+        raw,
+        false,
+        Some(rendered),
+        1,
+        ("fixture.nef", b"NIKON CORPORATION\0", b"NIKON Z 30\0"),
+        |_, _| 4000,
+    )
 }
 
 fn source_image(
     order: Order,
     tags: Vec<Entry>,
     dng: bool,
-    decoy: bool,
+    rendered_tags: Option<&[Entry]>,
     orientation: u16,
+    (name, make, model): (&str, &[u8], &[u8]),
     pixel: impl Fn(u32, u32) -> u16,
 ) -> FixturePath {
     let mut bytes = match order {
@@ -93,7 +128,10 @@ fn source_image(
         Order::Big => b"MM\0\x2a\0\0\0\x08".to_vec(),
     };
     let mut next_ifd = None;
-    for rendered in [false, true].into_iter().take(if decoy { 2 } else { 1 }) {
+    for rendered in [false, true]
+        .into_iter()
+        .take(1 + usize::from(rendered_tags.is_some()))
+    {
         let ifd_offset = bytes.len() as u32;
         if let Some(offset) = next_ifd {
             bytes[offset..offset + 4].copy_from_slice(&order.long(ifd_offset));
@@ -110,8 +148,8 @@ fn source_image(
             (258, 3, order.short(bits)),
             (259, 3, order.short(1)),
             (262, 3, order.short(photometric)),
-            (271, 2, b"SONY\0".to_vec()),
-            (272, 2, b"ILCE-1M2\0".to_vec()),
+            (271, 2, make.to_vec()),
+            (272, 2, model.to_vec()),
             (273, 4, order.long(0)),
             (277, 3, order.short(samples)),
             (278, 4, order.long(side)),
@@ -123,10 +161,7 @@ fn source_image(
             (284, 3, order.short(1)),
         ];
         if rendered {
-            entries.extend([
-                (0x7037, 8, order.signed(&[2, 8192, 8192])),
-                (0x7032, 8, order.signed(&[2, 16384, 16384])),
-            ]);
+            entries.extend_from_slice(rendered_tags.unwrap());
         } else {
             entries.extend([
                 (33421, 3, [order.short(2), order.short(2)].concat()),
@@ -217,5 +252,5 @@ fn source_image(
             }
         }
     }
-    FixturePath::write("fixture.arw", &bytes)
+    FixturePath::write(name, &bytes)
 }

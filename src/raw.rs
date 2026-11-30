@@ -11,8 +11,10 @@ use crate::lens::EmbeddedLensGeometry;
 use crate::sampling::mean;
 
 mod nikon;
+mod optics;
 mod panasonic;
 mod sony;
+use optics::EmbeddedOptics;
 pub use sony::{SonyLensData, SonyLensDataStatus};
 #[cfg(feature = "gpu")]
 pub mod demosaic;
@@ -67,19 +69,9 @@ pub struct NativeMetadata {
     pub cam_mul: [f64; 4],
     pub daylight_mul: [f64; 4],
     rgb_cam: [f64; 9],
-    pub vendor: VendorMetadata,
     lens_disabled: u32,
     as_shot_wb_applied: u32,
     capture_time: [u8; 20],
-}
-
-/// Embedded vendor metadata captured from native RAW containers.
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-pub struct VendorMetadata {
-    pub sony_file_type: u32,
-    pub sony_lens: SonyLensData,
-    panasonic_lens: panasonic::LensData,
 }
 
 /// Shared source descriptor. LibRaw supplies the header/container fields; SDK DNG
@@ -87,7 +79,7 @@ pub struct VendorMetadata {
 #[derive(Debug, Clone, Copy)]
 pub struct Metadata {
     native: NativeMetadata,
-    nikon_optics: Option<nikon::Optics>,
+    optics: Option<EmbeddedOptics>,
     #[cfg(feature = "dng-sdk")]
     sdk: Option<crate::dng::Header>,
 }
@@ -108,7 +100,7 @@ impl Metadata {
     fn from_native(native: NativeMetadata) -> Self {
         Self {
             native,
-            nikon_optics: None,
+            optics: None,
             #[cfg(feature = "dng-sdk")]
             sdk: None,
         }
@@ -225,19 +217,30 @@ impl Metadata {
         Ok(self.embedded_lens()?.map(|(geometry, _)| geometry))
     }
 
+    /// Sony's selected lens tables and component status, including when development bypasses optics.
+    pub fn sony_lens_data(&self) -> Option<&SonyLensData> {
+        match &self.optics {
+            Some(EmbeddedOptics::Sony(lens)) => Some(lens),
+            _ => None,
+        }
+    }
+
     fn embedded_lens(&self) -> Result<Option<(EmbeddedLensGeometry, &'static [u8])>, Error> {
         if self.uses_sdk() || self.lens_disabled != 0 {
             return Ok(None);
         }
-        if let Some(nikon) = self.nikon_optics
-            && let Some(geometry) = nikon.geometry(self)?
-        {
-            return Ok(Some(geometry));
-        }
-        if let Some(geometry) = self.vendor.panasonic_lens.geometry(self)? {
-            return Ok(Some((geometry, b"panasonic-full-sensor-distortion-v1")));
-        }
-        let Some(profile) = self.vendor.sony_lens.profile()? else {
+        let sony = match &self.optics {
+            Some(EmbeddedOptics::Nikon(nikon)) => return nikon.geometry(self),
+            Some(EmbeddedOptics::Panasonic(panasonic)) => {
+                return Ok(Some((
+                    panasonic.geometry(self)?,
+                    b"panasonic-full-sensor-distortion-v1",
+                )));
+            }
+            Some(EmbeddedOptics::Sony(sony)) => sony,
+            None => return Ok(None),
+        };
+        let Some(profile) = sony.profile()? else {
             return Ok(None);
         };
         if !profile.has_distortion() && !profile.has_ca() && !profile.has_vignetting() {
@@ -422,7 +425,8 @@ unsafe extern "C" {
     fn antitone_raw_open(
         path: *const c_char,
         metadata: *mut NativeMetadata,
-        nef: *mut nikon::NefInfo,
+        visitor: optics::TagVisitor,
+        context: *mut c_void,
         error: *mut c_char,
         size: usize,
     ) -> *mut c_void;
@@ -433,8 +437,8 @@ unsafe extern "C" {
         error: *mut c_char,
         size: usize,
     ) -> c_int;
-    #[cfg(feature = "dng-sdk")]
     fn antitone_raw_is_dng(handle: *const c_void) -> c_int;
+    fn antitone_raw_data_offset(handle: *mut c_void) -> i64;
     fn antitone_raw_unpack(
         handle: *mut c_void,
         threads: c_int,
@@ -547,30 +551,21 @@ impl RawFile {
         let path = CString::new(source_path.as_os_str().as_encoded_bytes())
             .map_err(|_| Error::Raw("source path contains NUL".into()))?;
         let mut metadata = std::mem::MaybeUninit::<NativeMetadata>::zeroed();
-        let mut nef = std::mem::MaybeUninit::<nikon::NefInfo>::zeroed();
+        let mut capture = optics::Capture::default();
         let mut error = [0; 512];
-        // Metadata contains only numeric fields and fixed char arrays. The bridge fills it on success.
+        // The bridge fills metadata on success and borrows capture only during this call.
         let handle = unsafe {
             antitone_raw_open(
                 path.as_ptr(),
                 metadata.as_mut_ptr(),
-                if lens_correction {
-                    nef.as_mut_ptr()
-                } else {
-                    std::ptr::null_mut()
-                },
+                optics::visit,
+                std::ptr::from_mut(&mut capture).cast(),
                 error.as_mut_ptr(),
                 error.len(),
             )
         };
         let handle = NonNull::new(handle).ok_or_else(|| native_error("open", &error))?;
-        let mut metadata = Metadata::from_native(unsafe { metadata.assume_init() });
-        // The bounded NEFInfo buffer is only open-time scratch; retain the decoded values.
-        let nef = unsafe { nef.assume_init() };
-        metadata.nikon_optics = nef
-            .bytes
-            .get(..nef.size as usize)
-            .and_then(nikon::Optics::read);
+        let metadata = Metadata::from_native(unsafe { metadata.assume_init() });
         let mut raw = Self {
             handle,
             metadata,
@@ -588,8 +583,18 @@ impl RawFile {
             #[cfg(feature = "dng-sdk")]
             dng_source: None,
         };
+        if capture.panicked {
+            return Err(Error::Raw("embedded optics capture panicked".into()));
+        }
+        let is_dng = unsafe { antitone_raw_is_dng(handle.as_ptr()) } != 0;
+        if !is_dng {
+            let offset = unsafe { antitone_raw_data_offset(handle.as_ptr()) };
+            raw.metadata.optics = capture.resolve(&raw.metadata.make(), offset);
+        }
+        drop(capture);
+
         #[cfg(feature = "dng-sdk")]
-        if lens_correction && unsafe { antitone_raw_is_dng(raw.handle.as_ptr()) } != 0 {
+        if lens_correction && is_dng {
             let header = crate::dng::Header::read(
                 source_path,
                 sdk_options(white_balance)?,
@@ -1535,10 +1540,8 @@ mod tests {
 
     #[test]
     fn bridge_layout_matches_native_static_assertions() {
-        assert_eq!(size_of::<NativeMetadata>(), 728);
-        assert_eq!(size_of::<SonyLensData>(), 160);
-        assert_eq!(size_of::<panasonic::LensData>(), 44);
-        assert_eq!(size_of::<nikon::NefInfo>(), 4100);
+        assert_eq!(size_of::<NativeMetadata>(), 520);
+        assert_eq!(size_of::<optics::NativeTag>(), 40);
         assert_eq!(size_of::<NativeView>(), 72);
         #[cfg(feature = "editor")]
         assert_eq!(size_of::<NativeThumbnail>(), 32);
@@ -1822,11 +1825,7 @@ mod tests {
             // These samples exercise three-colour Bayer cameras.
             assert_eq!(metadata.colors, 3);
             assert_ne!(metadata.filters, 0);
-            assert_eq!(
-                metadata.vendor.sony_lens.distortion_status(),
-                SonyLensDataStatus::Absent,
-                "{path}"
-            );
+            assert!(metadata.sony_lens_data().is_none(), "{path}");
             let wb = metadata.as_shot_wb();
             assert!(wb.iter().all(|v| v.is_finite() && *v > 0.), "{path}");
             let area = metadata.image_area().unwrap();
