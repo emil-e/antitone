@@ -5,7 +5,7 @@ use crate::{
     development_metadata::Development,
     exposure_reference::ReferenceExposure,
     photo_preparation::PreparedSource,
-    processing::InputSettings,
+    processing::InputInterpretation,
     project::{DevelopmentMode, Source},
     scan::CameraPixels,
 };
@@ -33,7 +33,7 @@ pub(crate) struct Photograph {
 pub(crate) struct Input {
     path: PathBuf,
     file: FileKey,
-    input: InputSettings,
+    input: InputInterpretation,
     reference: Arc<OnceLock<ReferenceExposure>>,
     definition: Definition,
 }
@@ -114,14 +114,14 @@ impl Input {
     pub fn photo(
         path: PathBuf,
         file: FileKey,
-        input: InputSettings,
+        input: impl Into<InputInterpretation>,
         reference: Arc<OnceLock<ReferenceExposure>>,
         photo: Photograph,
     ) -> Self {
         Self {
             path,
             file,
-            input,
+            input: input.into(),
             reference,
             definition: Definition::Photo(Arc::new(photo)),
         }
@@ -131,13 +131,13 @@ impl Input {
         path: PathBuf,
         file: FileKey,
         white_balance: Option<[f64; 4]>,
-        input: InputSettings,
+        input: impl Into<InputInterpretation>,
         reference: Arc<OnceLock<ReferenceExposure>>,
     ) -> Self {
         Self {
             path,
             file,
-            input,
+            input: input.into(),
             reference,
             definition: Definition::Reference {
                 white_balance,
@@ -168,7 +168,7 @@ impl Input {
         &self.path
     }
     #[cfg(test)]
-    pub fn input(&self) -> InputSettings {
+    pub fn input(&self) -> InputInterpretation {
         self.input
     }
     pub fn reference_exposure(&self) -> Arc<OnceLock<ReferenceExposure>> {

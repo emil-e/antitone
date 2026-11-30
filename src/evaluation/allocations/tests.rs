@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn physical_storage_is_counted_once_across_distinct_image_wrappers() {
-    let (device, _, _) = crate::photographic::test_support::render_context();
+    let (device, _) = crate::gpu::test_device();
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: 4096,

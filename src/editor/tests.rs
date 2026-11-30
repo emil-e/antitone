@@ -3305,12 +3305,15 @@ fn input_stage_switch_requires_confirmation_before_discarding_negative_settings(
 #[test]
 fn digital_can_be_selected_after_an_empty_negative_import_failure() {
     let mut editor = Editor::state();
-    let negative = InputSettings::Negative {
-        dmin: None,
-        dmax: None,
-        response: crate::processing::Response::film(),
-        gamma: crate::processing::DEFAULT_GAMMA,
-        balance: Balance::default(),
+    let negative = InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative {
+            dmin: None,
+            dmax: None,
+            response: crate::processing::Response::film(),
+            gamma: crate::processing::DEFAULT_GAMMA,
+            balance: Balance::default(),
+        },
+        noise_reduction: Default::default(),
     };
     editor.document.state.project.input = negative;
     editor.load_input(negative);

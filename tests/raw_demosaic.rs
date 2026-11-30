@@ -258,15 +258,18 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
         (device.clone(), queue.clone(), renderer)
     });
     let base = DVec3::from_array(BASE) / RANGE;
-    let input = InputSettings::Negative {
-        dmin: Some(base * 2.),
-        dmax: Some(base * 0.5),
-        response: Response {
-            toe: 1.,
-            shoulder: 0.,
+    let input = InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative {
+            dmin: Some(base * 2.),
+            dmax: Some(base * 0.5),
+            response: Response {
+                toe: 1.,
+                shoulder: 0.,
+            },
+            gamma: 1.,
+            balance: Default::default(),
         },
-        gamma: 1.,
-        balance: Default::default(),
+        noise_reduction: Default::default(),
     };
     let composition = Composition::with_crop(
         scan.area(),

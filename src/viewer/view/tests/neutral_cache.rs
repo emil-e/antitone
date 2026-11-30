@@ -151,7 +151,10 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         assert!(repeated.same_pixels_as(&source));
         let program = *wanted.program().unwrap();
         let mut changed_input = program.input();
-        if let InputSettings::Negative { gamma, .. } = &mut changed_input {
+        if let crate::processing::InputInterpretation::Film(
+            crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ) = &mut changed_input
+        {
             *gamma = gamma.next_up();
         }
         let changed_program = InputTransform::new(changed_input, program.matrix()).unwrap();

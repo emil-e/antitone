@@ -193,12 +193,15 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
     let path = file.path().to_str().unwrap();
     let dmin = DVec3::splat(0.5);
     let dmax = DVec3::splat(0.025);
-    let negative = InputSettings::Negative {
-        dmin: Some(dmin),
-        dmax: Some(dmax),
-        response: crate::processing::Response::film(),
-        gamma: crate::processing::DEFAULT_GAMMA,
-        balance: Balance::default(),
+    let negative = InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative {
+            dmin: Some(dmin),
+            dmax: Some(dmax),
+            response: crate::processing::Response::film(),
+            gamma: crate::processing::DEFAULT_GAMMA,
+            balance: Balance::default(),
+        },
+        noise_reduction: Default::default(),
     };
 
     for input in [InputSettings::Digital, negative] {

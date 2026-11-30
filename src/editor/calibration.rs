@@ -229,7 +229,11 @@ pub(super) async fn pick_gamma(cx: UiContext<'_, Editor>) {
 
 fn apply_roll_balance(editor: &mut Editor, fit: query::RollBalancePick) -> Result<(), String> {
     let mut input = editor.input();
-    let InputSettings::Negative { balance, .. } = &mut input else {
+    let InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+        ..
+    } = &mut input
+    else {
         return Err("Roll balance requires a negative input".into());
     };
     *balance = fit.gamma;
@@ -255,7 +259,11 @@ fn apply_roll_balance(editor: &mut Editor, fit: query::RollBalancePick) -> Resul
 
 pub(super) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
     change_input(editor, |candidate| {
-        let InputSettings::Negative { dmin, .. } = candidate else {
+        let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
+            ..
+        } = candidate
+        else {
             return Err("Reference picks require a scan input".into());
         };
         *dmin = Some(value);
@@ -267,7 +275,11 @@ pub(super) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> 
 
 pub(super) fn set_dmax(editor: &mut Editor, value: DVec3) -> Result<(), String> {
     change_input(editor, |candidate| {
-        let InputSettings::Negative { dmax, .. } = candidate else {
+        let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
+            ..
+        } = candidate
+        else {
             return Err("Reference picks require a scan input".into());
         };
         *dmax = Some(value);
@@ -281,7 +293,11 @@ pub(super) fn set_dmax(editor: &mut Editor, value: DVec3) -> Result<(), String> 
 pub(super) fn set_gamma_balance(editor: &mut Editor, value: Balance) -> Result<(), String> {
     value.validate().map_err(|error| error.to_string())?;
     change_input(editor, |candidate| {
-        let InputSettings::Negative { balance, .. } = candidate else {
+        let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+            ..
+        } = candidate
+        else {
             return Err("Gamma balance requires a scan input".into());
         };
         *balance = value;

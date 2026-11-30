@@ -1,5 +1,11 @@
-use super::{Editor, InputSettings, UiContext, measurement, ui::ControlResponse};
-use crate::{Error, color::Balance, coverage::Coverage, geometry::SourceRegion};
+use super::{Editor, UiContext, measurement, ui::ControlResponse};
+use crate::{
+    Error,
+    color::Balance,
+    coverage::Coverage,
+    geometry::SourceRegion,
+    processing::{FilmInterpretation, InputInterpretation},
+};
 use futures_util::{
     FutureExt,
     future::{LocalBoxFuture, Shared},
@@ -15,13 +21,12 @@ struct Reference {
     evidence: query::Evidence,
 }
 
-type Pair = (InputSettings, Balance);
+type Pair = (InputInterpretation, Balance);
 type ReferenceWork = Shared<LocalBoxFuture<'static, Result<Arc<Reference>, String>>>;
 
 struct Gesture {
     id: egui::Id,
     initial: Pair,
-    accepted: Pair,
     reference: ReferenceWork,
 }
 
@@ -36,14 +41,19 @@ pub(super) struct State {
 }
 
 struct Pending {
-    input: InputSettings,
+    gamma: (f64, Balance),
     response: ControlResponse,
     _task: async_executor::Task<()>,
 }
 
 impl State {
-    pub(super) fn requested_input(&self) -> Option<InputSettings> {
-        self.pending.as_ref().map(|pending| pending.input)
+    pub(super) fn retire_gesture(&mut self) {
+        self.gesture = None;
+        self.pending = None;
+    }
+
+    pub(super) fn requested_gamma(&self) -> Option<(f64, Balance)> {
+        self.pending.as_ref().map(|pending| pending.gamma)
     }
 
     #[cfg(test)]
@@ -62,12 +72,14 @@ impl State {
     }
 }
 
-pub(super) fn same_gamma(a: InputSettings, b: InputSettings) -> bool {
+pub(super) fn same_gamma(a: InputInterpretation, b: InputInterpretation) -> bool {
     a.gamma() == b.gamma() && a.balance() == b.balance()
 }
 
-fn basis_input(mut input: InputSettings) -> InputSettings {
-    if let InputSettings::Negative { gamma, balance, .. } = &mut input {
+fn basis_input(mut input: InputInterpretation) -> InputInterpretation {
+    if let InputInterpretation::Film(FilmInterpretation::Negative { gamma, balance, .. }) =
+        &mut input
+    {
         *gamma = crate::processing::DEFAULT_GAMMA;
         *balance = Balance::default();
     }
@@ -75,14 +87,17 @@ fn basis_input(mut input: InputSettings) -> InputSettings {
 }
 
 impl Editor {
-    fn gamma_pivot_available(&self, input: InputSettings) -> bool {
+    fn gamma_pivot_available(&self, input: InputInterpretation) -> bool {
         self.document.visit.current_source.is_some()
             && input
                 .calibration()
                 .is_some_and(|calibration| calibration.validate().is_ok())
     }
 
-    pub(super) fn gamma_pivot_tool(&self, input: InputSettings) -> super::ui::SectionTool<'static> {
+    pub(super) fn gamma_pivot_tool(
+        &self,
+        input: InputInterpretation,
+    ) -> super::ui::SectionTool<'static> {
         let available = self.tool_start_available() && self.gamma_pivot_available(input);
         let enabled = self.document.gamma_pivot.enabled();
         super::ui::SectionTool {
@@ -121,8 +136,8 @@ impl Editor {
 
     pub(super) fn gamma_compensation_required(
         &self,
-        starting: InputSettings,
-        proposed: InputSettings,
+        starting: InputInterpretation,
+        proposed: InputInterpretation,
     ) -> bool {
         !same_gamma(starting, proposed)
             && basis_input(starting) == basis_input(proposed)
@@ -139,13 +154,9 @@ impl Editor {
     }
 
     pub(super) fn gamma_control_response(&mut self, response: ControlResponse) {
-        let project = &self.document.state.project;
         let state = &mut self.document.gamma_pivot;
-        if state.gesture(response).is_some_and(|gesture| {
-            gesture.accepted != (project.input, project.roll.wb)
-                || response.started
-                || response.cancelled
-                || (!response.active && !response.changed)
+        if state.gesture(response).is_some_and(|_| {
+            response.started || response.cancelled || (!response.active && !response.changed)
         }) {
             state.gesture = None;
         }
@@ -165,7 +176,7 @@ impl Editor {
             return gesture.initial;
         }
         let initial = self.control_initial(response, false);
-        (initial.input, initial.roll.wb)
+        (initial.input.interpretation(), initial.roll.wb)
     }
 
     pub(super) fn clear_gamma_proposal(&mut self) {
@@ -174,30 +185,24 @@ impl Editor {
 
     pub(super) fn gamma_value_accepted(&mut self, response: ControlResponse) {
         let state = &mut self.document.gamma_pivot;
-        if let Some(gesture) = &mut state.gesture
-            && gesture.id == response.id
-        {
-            if response.active {
-                let project = &self.document.state.project;
-                gesture.accepted = (project.input, project.roll.wb);
-            } else {
-                state.gesture = None;
-            }
+        if !response.active && state.gesture(response).is_some() {
+            state.gesture = None;
         }
     }
 
     pub(super) fn compensate_gamma(
         &mut self,
         initial: Pair,
-        candidate: InputSettings,
+        candidate: InputInterpretation,
         response: ControlResponse,
         cx: &UiContext<'_, Self>,
     ) {
+        let gamma = (candidate.gamma(), candidate.balance());
         let state = &mut self.document.gamma_pivot;
         let continuing = state.gesture(response).is_some();
         if let Some(pending) = &mut state.pending
             && continuing
-            && pending.input == candidate
+            && pending.gamma == gamma
             && pending.response.id == response.id
         {
             pending.response = response;
@@ -222,15 +227,10 @@ impl Editor {
             }
         };
         let (starting_input, starting_wb) = initial;
-        let expected = (
-            self.document.state.project.input,
-            self.document.state.project.roll.wb,
-        );
         if response.active {
             self.document.gamma_pivot.gesture = Some(Gesture {
                 id: response.id,
                 initial,
-                accepted: expected,
                 reference: reference.clone(),
             });
         }
@@ -278,18 +278,18 @@ impl Editor {
             cx.update(|editor| {
                 let state = &mut editor.document.gamma_pivot;
                 let pending = state.pending.take().expect("live gamma proposal");
-                let project = &editor.document.state.project;
-                if (project.input, project.roll.wb) != expected {
-                    state.gesture = None;
-                    return;
-                }
                 let accepted = result.and_then(|wb| {
                     let mut edit = editor
                         .edit_project("Gamma & balance")
                         .map_err(|error| error.to_string())?;
                     edit.update(|project| {
-                        project.input = candidate;
-                        project.roll.wb = wb;
+                        if let Some(FilmInterpretation::Negative { gamma, balance, .. }) =
+                            project.input.film_interpretation_mut()
+                        {
+                            *gamma = candidate.gamma();
+                            *balance = candidate.balance();
+                            project.roll.wb = wb;
+                        }
                     });
                     Editor::validate_roll_values(&edit.preview().snapshot().unwrap())
                         .map_err(|error| error.to_string())?;
@@ -307,14 +307,14 @@ impl Editor {
             return;
         };
         self.document.gamma_pivot.pending = Some(Pending {
-            input: candidate,
+            gamma,
             response,
             _task: task,
         });
     }
 }
 
-fn capture_reference(editor: &Editor, input: InputSettings) -> Result<ReferenceWork, String> {
+fn capture_reference(editor: &Editor, input: InputInterpretation) -> Result<ReferenceWork, String> {
     let coverage = automatic_reference(editor)?;
     let source = editor.capture_source_context()?;
     let gpu = measurement::capture_gpu(editor);

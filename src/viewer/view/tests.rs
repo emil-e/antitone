@@ -89,12 +89,15 @@ fn calibration() -> Calibration {
 
 pub(super) fn negative(gamma: f64) -> InputSettings {
     let calibration = calibration();
-    InputSettings::Negative {
-        dmin: Some(calibration.dmin),
-        dmax: Some(calibration.dmax),
-        response: crate::processing::Response::film(),
-        gamma,
-        balance: crate::color::Balance::default(),
+    InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative {
+            dmin: Some(calibration.dmin),
+            dmax: Some(calibration.dmax),
+            response: crate::processing::Response::film(),
+            gamma,
+            balance: crate::color::Balance::default(),
+        },
+        noise_reduction: Default::default(),
     }
 }
 
@@ -107,7 +110,7 @@ fn frame(scan: &DevelopedSource) -> FrameRaster {
 
 fn processing_input(
     device: &wgpu::Device,
-    input: impl Into<InputSettings>,
+    input: impl Into<crate::processing::InputInterpretation>,
     roll: RollSettings,
     photo: AdjustmentLayerSettings,
     scan: &DevelopedSource,
@@ -203,13 +206,21 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         let original = native(&scan, frame, settings, None);
         assert!(original.same_definition(&native(&scan, frame, settings, None)));
         let mut gamma_changed = settings;
-        if let InputSettings::Negative { gamma, .. } = &mut gamma_changed {
+        if let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+            ..
+        } = &mut gamma_changed
+        {
             *gamma += 0.01;
         }
         assert!(!original.same_definition(&native(&scan, frame, gamma_changed, None)));
         let mut calibration_changed = settings;
-        if let InputSettings::Negative {
-            dmin: Some(dmin), ..
+        if let InputSettings::Film {
+            interpretation:
+                crate::processing::FilmInterpretation::Negative {
+                    dmin: Some(dmin), ..
+                },
+            ..
         } = &mut calibration_changed
         {
             *dmin *= 1.01;

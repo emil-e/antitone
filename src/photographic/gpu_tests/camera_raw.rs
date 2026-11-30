@@ -21,15 +21,18 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
         exposure: 0.5,
         ..RollSettings::default()
     };
-    let input = InputSettings::Negative {
-        dmin: Some(cal.dmin),
-        dmax: Some(cal.dmax),
-        response: Response::film(),
-        gamma: DEFAULT_GAMMA,
-        balance: Balance {
-            warmth: 0.17,
-            tint: -0.11,
+    let input = InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative {
+            dmin: Some(cal.dmin),
+            dmax: Some(cal.dmax),
+            response: Response::film(),
+            gamma: DEFAULT_GAMMA,
+            balance: Balance {
+                warmth: 0.17,
+                tint: -0.11,
+            },
         },
+        noise_reduction: Default::default(),
     };
     let photo = AdjustmentLayerSettings {
         exposure: 0.25,

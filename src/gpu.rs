@@ -19,6 +19,19 @@ pub fn instance() -> wgpu::Instance {
     })
 }
 
+#[cfg(test)]
+pub(crate) fn test_device() -> (wgpu::Device, submission::Queue) {
+    pollster::block_on(async {
+        let adapter = instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap()
+    })
+}
+
 #[cfg(feature = "render")]
 pub(crate) const FULLSCREEN_VERTEX: &str = r#"
 struct Vertex {

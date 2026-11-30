@@ -7,6 +7,8 @@ use crate::project::{Development, Project, Source, SourceDevelopment, SourceId};
 use glam::{DMat3, DVec3};
 
 #[cfg(feature = "editor")]
+mod denoise_routes;
+#[cfg(feature = "editor")]
 mod reuse;
 #[cfg(feature = "editor")]
 mod routing;
@@ -64,19 +66,25 @@ fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
 fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(Default::default());
-    project.input = crate::processing::InputSettings::Negative {
-        dmin: Some(DVec3::ONE),
-        dmax: Some(DVec3::splat(0.125)),
-        response: crate::processing::Response {
-            toe: 1.,
-            shoulder: 0.,
+    project.input = crate::processing::InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative {
+            dmin: Some(DVec3::ONE),
+            dmax: Some(DVec3::splat(0.125)),
+            response: crate::processing::Response {
+                toe: 1.,
+                shoulder: 0.,
+            },
+            gamma: 1.,
+            balance: Default::default(),
         },
-        gamma: 1.,
-        balance: Default::default(),
+        noise_reduction: Default::default(),
     };
     let captured = Arc::new(project.image_recipe(id).unwrap());
     let mut question = (*captured).clone();
-    if let crate::processing::InputSettings::Negative { gamma, .. } = &mut question.neutral.input {
+    if let crate::processing::InputInterpretation::Film(
+        crate::processing::FilmInterpretation::Negative { gamma, .. },
+    ) = &mut question.neutral.input
+    {
         *gamma = 2.;
     }
     assert_eq!(captured.neutral.input.gamma(), 1.);
@@ -424,8 +432,14 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = [29, 23];
-    let (view, plan) =
-        physical_view(&device.limits(), codes.clone(), None, &recipe, frame).unwrap();
+    let (view, plan) = physical_view(
+        &device.limits(),
+        codes.clone(),
+        None,
+        &recipe,
+        (frame, PreviewQuality::Detail),
+    )
+    .unwrap();
     let (view_direct, direct_plan) = authoring::PhotographTaps::preview_with_input(
         &device.limits(),
         codes,

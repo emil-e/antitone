@@ -3,7 +3,6 @@
 use crate::source::FileRevision;
 use crate::{
     Error,
-    processing::InputSettings,
     project::{Source, SourceDevelopment, SourceId},
     rendering::OutputTarget,
     source::{self as source_loading, FileKey, SourceKey as NativeKey},
@@ -474,15 +473,10 @@ impl SourceKey {
     }
 
     pub(crate) fn new(source: &Source, file: FileKey) -> Self {
-        let input = if source.development_mode == crate::project::DevelopmentMode::Unity {
-            Default::default()
-        } else {
-            InputSettings::Digital
-        };
         let development = crate::development_metadata::Development::captured(
             source,
             &file.path,
-            input,
+            source.development_mode,
             &Default::default(),
         );
         Self {

@@ -26,7 +26,11 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
         dmin: DVec3::splat(0.7),
         dmax: DVec3::splat(0.14),
     });
-    if let InputSettings::Negative { gamma, .. } = &mut input {
+    if let InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut input
+    {
         *gamma = 0.125;
     }
     let matrix = DMat3::from_diagonal(DVec3::splat(1e33));

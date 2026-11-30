@@ -111,12 +111,12 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
             picture,
         })
         .collect();
-    let input = InputSettings::negative(Calibration {
+    let negative = NegativeInput::from(Calibration {
         dmin: DVec3::splat(0.5),
         dmax: DVec3::splat(0.03),
     });
     let mut proposal = Proposal {
-        input,
+        negative,
         roll: RollSettings::default(),
         photos: vec![AdjustmentLayerSettings::default(); 3],
         frames: vec![
@@ -184,12 +184,10 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure() {
     ];
     let camera = std::array::from_fn::<_, 3, _>(|i| [matrices[i].inverse() * positives[i]]);
     let picture = SampleBatch::new(camera.iter().map(|p| p.as_slice()));
-    let negative = InputSettings::negative(Calibration {
+    let negative = NegativeInput::from(Calibration {
         dmin: DVec3::splat(0.5),
         dmax: DVec3::splat(0.03),
-    })
-    .negative_input()
-    .unwrap();
+    });
     let (wb, counts) = estimate(
         &picture,
         negative,

@@ -72,12 +72,15 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
                     shoulder: 0.02,
                 },
             ] {
-                let input = InputSettings::Negative {
-                    dmin: Some(calibration.dmin),
-                    dmax: Some(calibration.dmax),
-                    response,
-                    gamma: DEFAULT_GAMMA,
-                    balance: Default::default(),
+                let input = InputSettings::Film {
+                    interpretation: antitone::processing::FilmInterpretation::Negative {
+                        dmin: Some(calibration.dmin),
+                        dmax: Some(calibration.dmax),
+                        response,
+                        gamma: DEFAULT_GAMMA,
+                        balance: Default::default(),
+                    },
+                    noise_reduction: Default::default(),
                 };
                 let roll = RollSettings::default();
                 let photo = AdjustmentLayerSettings::default();

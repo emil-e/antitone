@@ -161,7 +161,11 @@ fn gamma_edits_reuse_budgeted_source_values_and_pressure_preserves_completed_fra
     .unwrap();
     let spec = |value| {
         let mut settings = crate::processing::InputSettings::from(calibration);
-        if let crate::processing::InputSettings::Negative { gamma, .. } = &mut settings {
+        if let crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+            ..
+        } = &mut settings
+        {
             *gamma = value;
         }
         SourceRequest::new(frame_spec.frame(), settings, scan.camera_to_ap1(), None).unwrap()

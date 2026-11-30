@@ -39,11 +39,11 @@ fn proposal(
 }
 
 fn negative(p: &antitone::roll_analysis::Proposal) -> NegativeInput {
-    p.input.negative_input().unwrap()
+    p.negative
 }
 
 fn calibration(p: &antitone::roll_analysis::Proposal) -> Calibration {
-    p.input.calibration().unwrap()
+    p.negative.calibration
 }
 
 fn close(a: DVec3, b: DVec3) {
@@ -96,7 +96,7 @@ fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
     ])
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            unity.input,
+            unity.negative,
             unity.roll,
             layers,
             matrix,
@@ -108,7 +108,7 @@ fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
     ])
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            scaled.input,
+            scaled.negative,
             scaled.roll,
             layers,
             matrix,
@@ -193,7 +193,7 @@ fn shared_roll_exposure_preserves_dark_and_bright_frame_placement() {
         ])
         .unwrap();
         let pipeline = antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            p.input,
+            p.negative,
             p.roll,
             layers,
             DMat3::IDENTITY,
@@ -408,7 +408,7 @@ fn isolated_hdr_sample_does_not_move_median_exposure_or_clip_working_pixels() {
     ])
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            after.input,
+            after.negative,
             after.roll,
             layers,
             DMat3::IDENTITY,

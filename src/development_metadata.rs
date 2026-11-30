@@ -1,7 +1,6 @@
 //! Recorded interpretation-specific developments, independent of optional pixel retention.
 use crate::{
     Error,
-    processing::InputSettings,
     project::{DevelopmentMode, Project, Source, SourceDevelopment, SourceId},
 };
 use serde::{Deserialize, Serialize};
@@ -115,10 +114,9 @@ impl Development {
     pub fn captured(
         source: &Source,
         origin: &Path,
-        input: InputSettings,
+        mode: DevelopmentMode,
         metadata: &Metadata,
     ) -> Self {
-        let mode = DevelopmentMode::for_input(input);
         let recorded = (source.development_mode == mode)
             .then(|| source.development.clone())
             .or_else(|| {
@@ -299,12 +297,7 @@ impl Store {
         for entry in &metadata.entries {
             if let (Ok(source), Some(origin)) = (project.source(entry.source), origin(entry.source))
             {
-                let input = if entry.mode == DevelopmentMode::Unity {
-                    InputSettings::default()
-                } else {
-                    InputSettings::Digital
-                };
-                store.request(source, &origin, input, metadata);
+                store.request(source, &origin, entry.mode, metadata);
             }
         }
         store
@@ -314,10 +307,9 @@ impl Store {
         &self,
         source: &Source,
         origin: &Path,
-        input: InputSettings,
+        mode: DevelopmentMode,
         recorded: &Metadata,
     ) -> Development {
-        let mode = DevelopmentMode::for_input(input);
         let mut values = self.values.lock().unwrap();
         if let Some(value) = values.iter().find(|value| {
             value.definition.source == source.id
@@ -327,7 +319,7 @@ impl Store {
         }) {
             return value.clone();
         }
-        let value = Development::captured(source, origin, input, recorded);
+        let value = Development::captured(source, origin, mode, recorded);
         values.push(value.clone());
         value
     }

@@ -1,6 +1,9 @@
 //! Described image requests become view products through common evaluation.
 use super::*;
-use crate::evaluation::{Context, Evaluation, ImageDelivery, PendingImages, RecordedImage, Value};
+use crate::{
+    evaluation::{Context, Evaluation, ImageDelivery, PendingImages, RecordedImage, Value},
+    image_recipe::quality::PreviewQuality,
+};
 
 #[cfg(test)]
 mod tests;
@@ -155,19 +158,19 @@ impl Request {
             developed.identity(),
         ));
         let limits = context.device().limits();
-        let request_view = |spec: SourceRequest| {
+        let request_view = |spec: SourceRequest, quality: PreviewQuality| {
             let image = photograph(
                 &limits,
                 developed,
                 field.clone(),
                 capture,
-                spec,
+                (spec, quality),
                 looks,
                 transform,
             )?;
             Self::new(context.clone(), kernels.clone(), vec![image])
         };
-        let mut request = request_view(spec.clone())?;
+        let mut request = request_view(spec.clone(), PreviewQuality::Detail)?;
         if request.pending.get_mut().unwrap().is_some()
             && let Some(previous) = previous.filter(|previous| {
                 previous.same_source(&spec)
@@ -176,12 +179,17 @@ impl Request {
             })
         {
             // A provisional view is useful only if it can draw without waiting.
-            let provisional = request_view(previous.clone())?;
+            let provisional = request_view(previous.clone(), PreviewQuality::Detail)?;
             request.ready = provisional.ready;
         }
         let underlay = underlay_frame(spec.frame())
             .and_then(SourceRequest::for_frame)
-            .and_then(|underlay| request_view(underlay.with_identity(spec.identity.clone())));
+            .and_then(|underlay| {
+                request_view(
+                    underlay.with_identity(spec.identity.clone()),
+                    PreviewQuality::Navigation,
+                )
+            });
         match underlay {
             Ok(underlay) => request.underlay = Some(Box::new(underlay)),
             Err(error) => {
@@ -248,11 +256,11 @@ pub(crate) fn photograph(
     developed: &Arc<crate::scan::DevelopedSource>,
     field: Option<Arc<GpuFlatField>>,
     capture: &PhotographRequest,
-    spec: SourceRequest,
+    request: (SourceRequest, PreviewQuality),
     looks: &crate::photographic::stages::look::Looks,
     transform: &crate::photographic::stages::display_rendering::Target,
 ) -> Result<ImageRequest, Error> {
     let (definition, spec) =
-        capture.preview_output(limits, developed, field, spec, looks, transform)?;
+        capture.preview_output(limits, developed, field, request, looks, transform)?;
     ImageRequest::new(definition, spec)
 }

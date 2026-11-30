@@ -24,7 +24,7 @@ fn anchor_spans_set_proportional_channel_gammas_without_moving_the_anchors() {
     )
     .unwrap()
     .unwrap();
-    let negative = result.input.negative_input().unwrap();
+    let negative = result.negative;
     assert!((negative.calibration.dmin - base).abs().max_element() < 1e-12);
     assert!((negative.calibration.dmax - dense).abs().max_element() < 1e-12);
     assert_eq!(negative.gamma, 0.60);
@@ -63,7 +63,7 @@ fn isolated_black_pixels_do_not_block_calibration_but_a_black_anchor_does() {
     };
 
     let proposal = estimate(&picture).unwrap().unwrap();
-    let calibration = proposal.input.calibration().unwrap();
+    let calibration = proposal.negative.calibration;
     assert!((calibration.dmin - base).abs().max_element() < 1e-12);
     assert!((calibration.dmax - dense).abs().max_element() < 1e-12);
 
@@ -101,5 +101,5 @@ fn unrepresentable_anchor_spans_keep_the_incoming_balance_without_clamping() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(result.input.balance(), input.balance);
+    assert_eq!(result.negative.balance, input.balance);
 }

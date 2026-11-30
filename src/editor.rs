@@ -397,12 +397,15 @@ impl Editor {
 
     fn state() -> Self {
         let document = Document::default();
-        let input = InputSettings::Negative {
-            dmin: None,
-            dmax: None,
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            balance: Balance::default(),
+        let input = InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative {
+                dmin: None,
+                dmax: None,
+                response: crate::processing::Response::film(),
+                gamma: crate::processing::DEFAULT_GAMMA,
+                balance: Balance::default(),
+            },
+            noise_reduction: Default::default(),
         };
         let mut document: document_scope::DocumentScope = document.into();
         document.project.input = input;
@@ -465,7 +468,7 @@ impl Editor {
     }
 
     fn validate_roll_values(project: &crate::project::Project) -> Result<(), Error> {
-        project.input.validate_controls()?;
+        project.input.interpretation().validate_controls()?;
         crate::processing::exposure_multiplier(project.roll.exposure)?;
         project.roll.wb.validate_roll_wb()?;
         Ok(())
@@ -487,8 +490,8 @@ impl Editor {
         };
         let accepted = self.document.state.project.clone();
         edit.update(write);
-        let proposed = edit.preview().snapshot().unwrap().input;
-        let gamma_changed = !gamma_pivot::same_gamma(accepted.input, proposed);
+        let proposed = edit.preview().snapshot().unwrap().input.interpretation();
+        let gamma_changed = !gamma_pivot::same_gamma(accepted.input.interpretation(), proposed);
         if gamma_changed && self.gamma_compensation_required(starting_input, proposed) {
             drop(edit);
             self.compensate_gamma((starting_input, starting_wb), proposed, response, cx);
@@ -770,14 +773,21 @@ impl Editor {
     #[cfg(test)]
     fn dmin(&self) -> Option<DVec3> {
         match self.document.project.input {
-            InputSettings::Negative { dmin, .. } => dmin,
+            InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
+                ..
+            } => dmin,
             InputSettings::Digital => None,
         }
     }
 
     #[cfg(test)]
     fn set_dmin(&mut self, value: Option<DVec3>) {
-        if let InputSettings::Negative { dmin, .. } = self.negative_mut() {
+        if let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
+            ..
+        } = self.negative_mut()
+        {
             *dmin = value;
         }
         self.document.state.project.input = self.document.project.input;
@@ -786,14 +796,21 @@ impl Editor {
     #[cfg(test)]
     fn dmax(&self) -> Option<DVec3> {
         match self.document.project.input {
-            InputSettings::Negative { dmax, .. } => dmax,
+            InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
+                ..
+            } => dmax,
             InputSettings::Digital => None,
         }
     }
 
     #[cfg(test)]
     fn set_dmax(&mut self, value: Option<DVec3>) {
-        if let InputSettings::Negative { dmax, .. } = self.negative_mut() {
+        if let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
+            ..
+        } = self.negative_mut()
+        {
             *dmax = value;
         }
         self.document.state.project.input = self.document.project.input;
@@ -802,14 +819,21 @@ impl Editor {
     #[cfg(test)]
     fn balance(&self) -> Balance {
         match self.document.project.input {
-            InputSettings::Negative { balance, .. } => balance,
+            InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+                ..
+            } => balance,
             InputSettings::Digital => Balance::default(),
         }
     }
 
     #[cfg(test)]
     fn set_balance(&mut self, value: Balance) {
-        if let InputSettings::Negative { balance, .. } = self.negative_mut() {
+        if let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+            ..
+        } = self.negative_mut()
+        {
             *balance = value;
         }
         self.document.state.project.input = self.document.project.input;
@@ -817,7 +841,11 @@ impl Editor {
 
     #[cfg(test)]
     fn set_gamma(&mut self, value: f64) {
-        if let InputSettings::Negative { gamma, .. } = self.negative_mut() {
+        if let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+            ..
+        } = self.negative_mut()
+        {
             *gamma = value;
         }
         self.document.state.project.input = self.document.project.input;
@@ -825,7 +853,11 @@ impl Editor {
 
     #[cfg(test)]
     fn set_response(&mut self, value: crate::processing::Response) {
-        if let InputSettings::Negative { response, .. } = self.negative_mut() {
+        if let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
+            ..
+        } = self.negative_mut()
+        {
             *response = value;
         }
         self.document.state.project.input = self.document.project.input;
@@ -834,12 +866,15 @@ impl Editor {
     #[cfg(test)]
     fn negative_mut(&mut self) -> &mut InputSettings {
         if !self.document.project.input.is_negative() {
-            self.document.project.input = InputSettings::Negative {
-                dmin: None,
-                dmax: None,
-                response: crate::processing::Response::film(),
-                gamma: crate::processing::DEFAULT_GAMMA,
-                balance: Balance::default(),
+            self.document.project.input = InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative {
+                    dmin: None,
+                    dmax: None,
+                    response: crate::processing::Response::film(),
+                    gamma: crate::processing::DEFAULT_GAMMA,
+                    balance: Balance::default(),
+                },
+                noise_reduction: Default::default(),
             };
         }
         &mut self.document.project.input
@@ -854,7 +889,10 @@ impl Editor {
     #[cfg(test)]
     fn response_of(input: InputSettings) -> Option<crate::processing::Response> {
         match input {
-            InputSettings::Negative { response, .. } => Some(response),
+            InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
+                ..
+            } => Some(response),
             InputSettings::Digital => None,
         }
     }
@@ -862,7 +900,10 @@ impl Editor {
     #[cfg(test)]
     fn gamma(&self) -> f64 {
         match self.document.project.input {
-            InputSettings::Negative { gamma, .. } => gamma,
+            InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+                ..
+            } => gamma,
             InputSettings::Digital => crate::processing::DEFAULT_GAMMA,
         }
     }
@@ -912,16 +953,6 @@ impl Editor {
         self.document.project.input = input;
     }
 
-    fn negative_input(&self) -> InputSettings {
-        InputSettings::Negative {
-            dmin: None,
-            dmax: None,
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            balance: Balance::default(),
-        }
-    }
-
     fn request_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
         if target.is_negative() == self.document.project.input.is_negative() {
             return;
@@ -940,7 +971,7 @@ impl Editor {
             let response = self.dialogs.show(move |context, id, escape| {
                 ui::DecisionDialog::new(
                     "Switch input stage?",
-                    "Switching stages discards the current stage's settings: calibration, gamma, balance, response and flat-field correction. Your source files are not changed.",
+                    "Switching to Digital discards the Film negative settings, including calibration, flat-field correction, and noise reduction. Your source files are not changed.",
                     "Switch stage",
                 ).destructive().show(context, id, escape)
             });
@@ -989,13 +1020,18 @@ impl Editor {
         }
     }
 
+    fn retire_input_mode(&mut self) {
+        self.document.gamma_pivot.retire_gesture();
+        self.cancel_spatial();
+        self.document.hosted_tool = Default::default();
+    }
+
     fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {
         self.document.source = !self.document.project.input.ready();
         self.document
             .state
             .capture_initialization(&self.document.initialization);
-        self.cancel_spatial();
-        self.document.hosted_tool = Default::default();
+        self.retire_input_mode();
         self.reinterpret_photo();
         if let Some(id) = self.document.visit.current_source
             && let Ok(path) = self.document.source_path(id)
@@ -1021,7 +1057,7 @@ impl Editor {
         use ui::SectionHeader;
 
         let grade = self.document.project_snapshot();
-        let requested_input = self.document.gamma_pivot.requested_input();
+        let requested_gamma = self.document.gamma_pivot.requested_gamma();
         let mut stage_target = None;
         let mut toggle_pivot = false;
         let previous_orientation = (self.document.project.orientation, self.photo_orientation());
@@ -1075,7 +1111,7 @@ impl Editor {
                         let next = ui::input_selector(ui, negative, input_enabled);
                         if next != negative {
                             stage_target = Some(if next {
-                                self.negative_input()
+                                InputSettings::default()
                             } else {
                                 InputSettings::Digital
                             });
@@ -1085,7 +1121,7 @@ impl Editor {
                             if input.capabilities().flat_field {
                                 self.flat_controls(ui, cx);
                             }
-                            if let InputSettings::Negative { dmin, dmax, .. } = input {
+                            if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. }, .. } = input {
                                 let calibration_summary = match (dmin.is_some(), dmax.is_some()) {
                                     (true, true) => "Dmin + Dmax measured",
                                     (false, false) => "Dmin + Dmax not measured",
@@ -1129,14 +1165,15 @@ impl Editor {
                                     },
                                 );
                             }
-                            if let InputSettings::Negative {
+                            if let crate::processing::InputInterpretation::Film(crate::processing::FilmInterpretation::Negative {
                                 mut response,
-                                mut gamma,
-                                mut balance,
+                                gamma,
+                                balance,
                                 dmin,
                                 dmax,
-                            } = requested_input.unwrap_or(grade.input)
+                            }) = input.interpretation()
                             {
+                                let (mut gamma, mut balance) = requested_gamma.unwrap_or((gamma, balance));
                                 let calibrated = dmin.is_some() && dmax.is_some();
                                 let inversion_changed = gamma != crate::processing::DEFAULT_GAMMA
                                     || balance != Balance::default();
@@ -1168,7 +1205,7 @@ impl Editor {
                                         }),
                                         default_open: Some(true),
                                     },
-                                    self.gamma_pivot_tool(grade.input),
+                                    self.gamma_pivot_tool(grade.input.interpretation()),
                                     |ui| {
                                         ui.add_enabled_ui(
                                             editable,
@@ -1183,10 +1220,10 @@ impl Editor {
                                                 .show(ui, &mut gamma)
                                                 .edit;
                                                 self.roll_control(response, cx, |project| {
-                                                    if let InputSettings::Negative {
+                                                    if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
                                                         gamma: value,
                                                         ..
-                                                    } = &mut project.input
+                                                    }, .. } = &mut project.input
                                                     {
                                                         *value = gamma;
                                                     }
@@ -1203,10 +1240,10 @@ impl Editor {
                                                 .show(ui, &mut balance)
                                                 {
                                                     self.roll_control(response, cx, |project| {
-                                                        if let InputSettings::Negative {
+                                                        if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
                                                             balance: value,
                                                             ..
-                                                        } = &mut project.input
+                                                        }, .. } = &mut project.input
                                                         {
                                                             *value = balance;
                                                         }
@@ -1228,9 +1265,9 @@ impl Editor {
                                         ),
                                         cx,
                                         |project| {
-                                            if let InputSettings::Negative {
+                                            if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
                                                 gamma, balance, ..
-                                            } = &mut project.input
+                                            }, .. } = &mut project.input
                                             {
                                                 *gamma = crate::processing::DEFAULT_GAMMA;
                                                 *balance = Balance::default();
@@ -1268,10 +1305,10 @@ impl Editor {
                                             .show(ui, &mut response.toe)
                                             .edit;
                                             self.roll_control(edit, cx, |project| {
-                                                if let InputSettings::Negative {
+                                                if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
                                                     response: value,
                                                     ..
-                                                } = &mut project.input
+                                                }, .. } = &mut project.input
                                                 {
                                                     value.toe = response.toe;
                                                 }
@@ -1288,10 +1325,10 @@ impl Editor {
                                             .show(ui, &mut response.shoulder)
                                             .edit;
                                             self.roll_control(edit, cx, |project| {
-                                                if let InputSettings::Negative {
+                                                if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
                                                     response: value,
                                                     ..
-                                                } = &mut project.input
+                                                }, .. } = &mut project.input
                                                 {
                                                     value.shoulder = response.shoulder;
                                                 }
@@ -1307,7 +1344,7 @@ impl Editor {
                                         ),
                                         cx,
                                         |project| {
-                                            if let InputSettings::Negative { response, .. } =
+                                            if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative { response, .. }, .. } =
                                                 &mut project.input
                                             {
                                                 *response = crate::processing::Response::film();
@@ -1316,6 +1353,10 @@ impl Editor {
                                     );
                                 }
                             }
+                        }
+
+                        if let Some(settings) = input.noise_reduction() {
+                            roll_ui::noise_reduction_controls(self, ui, settings, editable);
                         }
 
                         ui.scope(|ui| {

@@ -67,7 +67,7 @@ fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
     for (prepared, proxy, gain) in [(&first, &first_proxy, 2.), (&second, &second_proxy, 4.)] {
         assert_eq!(prepared_matrix(prepared), scan.camera_to_ap1() * gain);
         assert_eq!(
-            proxy.positive_matrix(&InputSettings::Digital).unwrap(),
+            proxy.positive_matrix(InputSettings::Digital).unwrap(),
             scan.camera_to_ap1() * gain
         );
         assert!(

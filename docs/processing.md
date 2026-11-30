@@ -9,7 +9,8 @@ developed camera RGB
   → Negative: optional scan-illumination correction and per-channel inversion
     Digital: scene-referred positive
   → camera-to-AP1 conversion, including fixed Digital brightness normalization
-  → normalized, ungraded working positive (optional source-owned dust repair here)
+  → normalized, ungraded working positive → optional dust repair
+  → Film scan: optional noise reduction
   → Roll exposure and photographic white balance
   → ordered adjustment layers: exposure, white balance, tone and saturation
   → optional emulation: image MTF → halation → grain
@@ -128,9 +129,17 @@ The provisional Dust tool heals here. RAW-development WB, gamma balance and fixe
 
 Healing and nonlinear grading do not commute, so pre-grade donor matching can differ from matching graded input. Full-resolution repair composition precedes view filtering; saved repairs identify this stage through an explicit [project repair contract](projects.md#source-owned-dust-repairs). Viewer and export consume those repairs; [navigation thumbnails](editor.md#positive-thumbnail-reuse) and measurement inputs omit them.
 
+### Negative noise reduction
+
+**Noise Reduction** in the Roll tab is a shared Film negative setting. It starts off, survives Analyze, and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). **Luminance** and **Chroma** control how much brightness and colour texture to remove; both at zero bypass filtering. Higher **Scale** targets larger texture, measured continuously in original-image pixels independently of crop, zoom or export size.
+
+[Denoise](../src/photographic/stages/denoise.rs) filters the repaired AP1 positive before grading or emulated grain. It uses colour-guided smoothing for broader chroma while preserving AP1 luminance. The sharp view and export use the same original-grid filter. Digital, temporary navigation underlays, camera proxies and measurement inputs omit it.
+
+The stage aligns its units to the source origin so overlapping views can reuse completed regions. Each unit declares a halo for its filter and materializes interpreted, repaired AP1 over that halo once in scratch. The evaluator can fuse upstream math into the write, but the filter taps and recombination read the stored samples. Scratch follows the unit's last use rather than entering image retention.
+
 ### One complete image recipe
 
-[ImageRecipe](../src/image_recipe.rs) captures complete photographic intent: source/development, interpretation/correction, enabled repair instructions, ordered grading, MTF/grain, halation, composition and immutable LUT/Film & paper assets. Accepted-document and live-editor capture gather their intended values directly: accepted records, working edits, available exposure facts and unfinished repair instructions have distinct owners. Ordinary value fields become a shared snapshot through ownership, immutable borrows and `Arc`. Authoring another interpretation can clone and modify that value. Shared [source preparation](../src/photo_preparation.rs) resolves missing starting exposure and returns compatible physical inputs and a recipe in the same representation. A recorded reference takes precedence over transient preparation facts; execution consumers use the prepared capture. An uncalibrated negative can be captured; requesting a positive validates calibration. Navigation retains complete intent while graph quality chooses approximations. The consumer chooses the output target: scene-linear export bypasses both colour assets. Dust donor search reads the same unrepaired prefix through a [Dust source adapter](../src/dust_repair/image_source.rs).
+[ImageRecipe](../src/image_recipe.rs) captures complete photographic intent: source/development, interpretation/correction, enabled repair instructions, denoise, ordered grading, MTF/grain, halation, composition and immutable LUT/Film & paper assets. Accepted-document and live-editor capture gather their intended values directly: accepted records, working edits, available exposure facts and unfinished repair instructions have distinct owners. Ordinary value fields become a shared snapshot through ownership, immutable borrows and `Arc`. Authoring another interpretation can clone and modify that value. Shared [source preparation](../src/photo_preparation.rs) resolves missing starting exposure and returns compatible physical inputs and a recipe in the same representation. A recorded reference takes precedence over transient preparation facts; execution consumers use the prepared capture. An uncalibrated negative can be captured; requesting a positive validates calibration. Navigation retains complete intent while graph quality chooses approximations. The consumer chooses the output target: scene-linear export bypasses both colour assets. Dust donor search reads the same unrepaired prefix through a [Dust source adapter](../src/dust_repair/image_source.rs).
 
 Request equality tracks complete captured intent; graph identities determine computational compatibility. Reuse also needs available pixels on the requested grid: a fused intermediate need not have stored output. Prefix requests choose an endpoint without removing captured assets. Repair bookkeeping and disabled controls remain captured values rather than additional mathematical operation arguments.
 
@@ -204,7 +213,7 @@ Continuous signed contrast and the film-base continuation retain explicit zero-i
 
 ### Physical-view processing is an approximation
 
-The physical-view quality variant places Roll and layer grading after early AP1 reconstruction: original camera samples receive correction and calibrated inversion before affine-footprint filtering into signed/HDR f32 AP1. This describes mathematical order; evaluation chooses fusion and intermediate storage for the complete requested endpoint, including look/output when requested.
+The physical-view quality variant places Roll and layer grading after early AP1 reconstruction. Interpretation, repair and any sharp-view denoise precede affine-footprint filtering of the signed/HDR f32 AP1 positive. This describes mathematical order; evaluation chooses fusion and intermediate storage for the complete requested endpoint, including look/output when requested.
 
 Preview composition chooses a preferred working pitch that puts the narrowest active MTF or halation sigma at 0.6 working cells. Acquisition subdivides presentation cells integrally, stopping at source resolution and bounding refinement including neighbours to roughly five million cells (larger presentations retain their requested grid). The budget can leave effects under-resolved. [Acquisition](../src/acquisition/graph.rs) on original and frame grids queries the photographic graph’s declared unit reads. Plans retain the resulting geometry, while graph construction retains operation arguments. Its rectangular input envelope includes natural-unit expansion and asymmetric neighbours; reuse checks every side of that window. These queries use the `gpu` feature without acquiring pixels or device resources.
 

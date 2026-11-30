@@ -94,12 +94,13 @@ impl Editor {
             neutral: crate::image_recipe::SourceRecipe {
                 source: source.id,
                 source_development: self.document.development_for(source, input),
-                input,
+                input: input.interpretation(),
                 reference: self.document.exposure_value(source),
                 correction: project
                     .active_flat_field()
                     .map(|correction| correction.map.clone()),
             },
+            denoise: input.noise_reduction(),
             roll,
             grade,
             composition: Composition::with_crop(

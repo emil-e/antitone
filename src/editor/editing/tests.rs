@@ -213,7 +213,12 @@ fn roll_controls_reject_nonfinite_values_and_output_controls_accept_target_edits
                         0 => project.roll.exposure = f64::NAN,
                         1 => project.roll.wb.warmth = f64::NAN,
                         _ => {
-                            let InputSettings::Negative { gamma, .. } = &mut project.input else {
+                            let InputSettings::Film {
+                                interpretation:
+                                    crate::processing::FilmInterpretation::Negative { gamma, .. },
+                                ..
+                            } = &mut project.input
+                            else {
                                 panic!("negative fixture");
                             };
                             *gamma = f64::NAN;

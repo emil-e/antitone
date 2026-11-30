@@ -10,12 +10,15 @@ use std::sync::Arc;
 
 fn fixture() -> Project {
     let mut project = Project {
-        input: InputSettings::Negative {
-            dmin: Some(DVec3::splat(0.2)),
-            dmax: Some(DVec3::splat(0.001)),
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Default::default(),
+        input: InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(DVec3::splat(0.2)),
+                dmax: Some(DVec3::splat(0.001)),
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Default::default(),
+            },
+            noise_reduction: Default::default(),
         },
         ..Project::default()
     };
@@ -163,11 +166,15 @@ fn dense_calibration_remains_usable_with_or_without_correction() {
         }
 
         let floor = anchor_scale * flat_gain / 65535.;
-        if let InputSettings::Negative {
-            dmin,
-            dmax,
-            gamma,
-            response,
+        if let InputSettings::Film {
+            interpretation:
+                antitone::processing::FilmInterpretation::Negative {
+                    dmin,
+                    dmax,
+                    gamma,
+                    response,
+                    ..
+                },
             ..
         } = &mut project.input
         {

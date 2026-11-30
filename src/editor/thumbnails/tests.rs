@@ -43,7 +43,9 @@ pub(super) fn service_job(
         .as_ref()
         .ok()
         .and_then(|recipe| recipe.as_ref())
-        .map_or_else(InputSettings::default, |recipe| recipe.neutral.input);
+        .map_or_else(crate::processing::InputInterpretation::default, |recipe| {
+            recipe.neutral.input
+        });
     let physical = crate::source::Input::photo(
         path.clone(),
         key.source.file.clone(),
@@ -2032,12 +2034,15 @@ fn disk_worker_reuses_camera_pixels_and_reopening_uses_a_new_identity() {
         let id = document
             .register_with_development(source, development.clone())
             .unwrap();
-        document.project.input = crate::processing::InputSettings::Negative {
-            dmin: None,
-            dmax: None,
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            balance: Default::default(),
+        document.project.input = crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative {
+                dmin: None,
+                dmax: None,
+                response: crate::processing::Response::film(),
+                gamma: crate::processing::DEFAULT_GAMMA,
+                balance: Default::default(),
+            },
+            noise_reduction: Default::default(),
         };
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));

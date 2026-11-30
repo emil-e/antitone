@@ -19,12 +19,23 @@ fn requested_image(
     source: &ViewImage,
     frame: &Frame,
 ) -> Result<crate::evaluation::Value, Error> {
+    use crate::image_recipe::quality::PreviewQuality;
+
+    let quality = if frame
+        .underlay
+        .as_ref()
+        .is_some_and(|view| std::ptr::eq(view.as_ref(), source))
+    {
+        PreviewQuality::Navigation
+    } else {
+        PreviewQuality::Detail
+    };
     crate::viewer::view::rendering::photograph(
         &source.context.device().limits(),
         &demand.pixels.source,
         demand.pixels.correction.gpu()?,
         &demand.capture,
-        source.spec.clone(),
+        (source.spec.clone(), quality),
         &frame.looks,
         frame.targets.get(demand.target),
     )

@@ -30,6 +30,7 @@ mod lightroom;
 mod looks;
 mod masks;
 mod menus;
+mod noise_reduction;
 mod orientation;
 mod picking;
 mod preview_failure;

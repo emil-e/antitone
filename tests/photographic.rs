@@ -478,11 +478,14 @@ fn current_photo_json_defaults_old_fields_and_retains_new_fields_strictly() {
 }
 
 fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::InputSettings {
-    antitone::processing::InputSettings::Negative {
-        dmin: Some(cal.dmin),
-        dmax: Some(cal.dmax),
-        response: antitone::processing::Response::film(),
-        gamma: antitone::processing::DEFAULT_GAMMA,
-        balance: antitone::color::Balance::default(),
+    antitone::processing::InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative {
+            dmin: Some(cal.dmin),
+            dmax: Some(cal.dmax),
+            response: antitone::processing::Response::film(),
+            gamma: antitone::processing::DEFAULT_GAMMA,
+            balance: antitone::color::Balance::default(),
+        },
+        noise_reduction: Default::default(),
     }
 }

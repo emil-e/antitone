@@ -1,5 +1,5 @@
 use super::*;
-use crate::processing::InputPipeline;
+use crate::processing::{InputInterpretation, InputPipeline};
 
 /// Resolved working-positive sampling in original source coordinates.
 pub struct ImageSource<'a> {
@@ -12,7 +12,7 @@ pub struct ImageSource<'a> {
 #[derive(Clone)]
 pub struct ImageIdentity {
     camera: CameraIdentity,
-    input: InputSettings,
+    input: InputInterpretation,
     matrix: DMat3,
     correction: Option<Arc<FlatField>>,
 }
@@ -29,7 +29,7 @@ impl PartialEq for ImageIdentity {
 impl ImageSource<'_> {
     pub fn new(
         source: &DevelopedSource,
-        input: impl Into<InputSettings>,
+        input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
         correction: Option<Arc<FlatField>>,
     ) -> Result<ImageSource<'_>> {
@@ -50,7 +50,7 @@ impl ImageSource<'_> {
 
     fn with_transform(
         source: &DevelopedSource,
-        input: InputSettings,
+        input: InputInterpretation,
         matrix: DMat3,
         correction: Option<Arc<FlatField>>,
     ) -> Result<ImageSource<'_>> {
@@ -111,17 +111,20 @@ mod tests {
     fn resolved_images_keep_their_normalization_and_identity_after_native_rebinding() {
         let file = crate::raw::fixture::bayer_dng();
         let native = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-        let first = ImageSource::new(&native, InputSettings::Digital, Some(1.), None).unwrap();
+        let first =
+            ImageSource::new(&native, InputInterpretation::Digital, Some(1.), None).unwrap();
         let before = first.sample([32, 32]).unwrap();
         let identity = first.identity().clone();
-        let second = ImageSource::new(&native, InputSettings::Digital, Some(2.), None).unwrap();
+        let second =
+            ImageSource::new(&native, InputInterpretation::Digital, Some(2.), None).unwrap();
         let after = second.sample([32, 32]).unwrap();
         assert!((after - before * 2.).abs().max_element() < 1e-12);
         assert!(first.identity() != second.identity());
         assert!(first.identity() == &identity);
         assert_eq!(first.sample([32, 32]).unwrap(), before);
         let reloaded = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-        let image = ImageSource::new(&reloaded, InputSettings::Digital, Some(1.), None).unwrap();
+        let image =
+            ImageSource::new(&reloaded, InputInterpretation::Digital, Some(1.), None).unwrap();
         assert!(
             image.identity() == first.identity(),
             "reload of matching captured pixels must preserve content identity"
@@ -133,8 +136,8 @@ mod tests {
         let file = crate::raw::fixture::bayer_dng();
         let first = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
         let second = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-        let image = ImageSource::new(&first, InputSettings::Digital, None, None).unwrap();
-        let reloaded = ImageSource::new(&second, InputSettings::Digital, None, None).unwrap();
+        let image = ImageSource::new(&first, InputInterpretation::Digital, None, None).unwrap();
+        let reloaded = ImageSource::new(&second, InputInterpretation::Digital, None, None).unwrap();
         assert!(image.identity() == reloaded.identity());
         assert_eq!(
             image.sample([32, 32]).unwrap(),
@@ -147,7 +150,7 @@ mod tests {
         let file = crate::raw::fixture::bayer_dng();
         let (identity, native) = {
             let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-            let image = ImageSource::new(&scan, InputSettings::Digital, None, None).unwrap();
+            let image = ImageSource::new(&scan, InputInterpretation::Digital, None, None).unwrap();
             (image.identity().clone(), Arc::downgrade(&scan.raw))
         };
         assert!(native.upgrade().is_none());

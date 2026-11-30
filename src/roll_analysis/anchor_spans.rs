@@ -20,7 +20,7 @@ pub(crate) fn balance_from_anchors(calibration: Calibration) -> Option<Balance> 
 
 pub(crate) fn estimate_anchor_spans(
     frames: &[FrameSamples<'_>],
-    input: InputSettings,
+    input: InputInterpretation,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Option<Proposal>, Error> {
@@ -31,12 +31,12 @@ pub(crate) fn estimate_anchor_spans(
     for &matrix in &matrices {
         validate_camera_matrix(matrix)?;
     }
-    let InputSettings::Negative {
+    let InputInterpretation::Film(FilmInterpretation::Negative {
         response,
         gamma,
         balance,
         ..
-    } = input
+    }) = input
     else {
         return Err(Error::InvalidParameter(
             "roll analysis requires a negative input",
@@ -76,13 +76,7 @@ pub(crate) fn estimate_anchor_spans(
         })
         .collect();
     Ok((!cancelled()).then(|| Proposal {
-        input: InputSettings::Negative {
-            dmin: Some(calibration.dmin),
-            dmax: Some(calibration.dmax),
-            response,
-            gamma,
-            balance: negative.balance,
-        },
+        negative,
         roll: RollSettings { wb, exposure },
         photos: vec![AdjustmentLayerSettings::default(); frames.len()],
         frames: statistics,

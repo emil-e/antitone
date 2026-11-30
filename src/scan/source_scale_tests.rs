@@ -23,11 +23,11 @@ fn differing_preview_defaults_share_native_storage_and_preserve_existing_interpr
     let second = CameraProxy::new(pixels, reference(2.));
     assert!(Arc::ptr_eq(&first.data, &second.data));
     assert_eq!(
-        first.positive_matrix(&InputSettings::Digital).unwrap(),
+        first.positive_matrix(InputSettings::Digital).unwrap(),
         scan.camera_to_ap1() * 2.
     );
     assert_eq!(
-        second.positive_matrix(&InputSettings::Digital).unwrap(),
+        second.positive_matrix(InputSettings::Digital).unwrap(),
         scan.camera_to_ap1() * 4.
     );
 }

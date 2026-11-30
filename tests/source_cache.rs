@@ -238,10 +238,7 @@ fn cache_destruction_drops_protected_proxy_ownership_not_active_leases() {
     );
     let view = antitone::scan::CameraProxy::new(proxy.clone(), None);
     let digital = antitone::processing::InputSettings::Digital;
-    assert_eq!(
-        view.positive_matrix(&digital).unwrap(),
-        scan.camera_to_ap1()
-    );
+    assert_eq!(view.positive_matrix(digital).unwrap(), scan.camera_to_ap1());
     assert!(
         access
             .upgrade()

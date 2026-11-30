@@ -213,8 +213,10 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
 fn exercise_analyze(harness: &mut Harness<'_, Editor>, picture: Rect, case: &str) {
     harness.update(|editor| {
         editor.set_gamma(0.7);
-        let crate::processing::InputSettings::Negative { dmin, dmax, .. } =
-            &mut editor.document.project.input
+        let crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+            ..
+        } = &mut editor.document.project.input
         else {
             panic!("Analyze fixture must use Negative");
         };

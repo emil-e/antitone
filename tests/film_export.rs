@@ -26,12 +26,15 @@ fn film_exports_reopen_with_unchanged_target_and_ap0_pixels() {
         exposure: 2.345678901,
         ..RollSettings::default()
     };
-    let input = InputSettings::Negative {
-        dmin: Some(cal.dmin),
-        dmax: Some(cal.dmax),
-        response,
-        gamma: DEFAULT_GAMMA,
-        balance: Balance::default(),
+    let input = InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative {
+            dmin: Some(cal.dmin),
+            dmax: Some(cal.dmax),
+            response,
+            gamma: DEFAULT_GAMMA,
+            balance: Balance::default(),
+        },
+        noise_reduction: Default::default(),
     };
     let photo = AdjustmentLayerSettings {
         contrast: 1.2,

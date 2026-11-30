@@ -1,4 +1,5 @@
 use super::*;
+use crate::processing::InputSettings;
 #[cfg(feature = "ocio-reference")]
 use crate::source::SourceCache;
 
@@ -134,7 +135,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
         assert_eq!(proxy.reference.as_ref().unwrap().ev(), expected_ev);
         for prepared in [&native_recipe, &*proxy_recipe] {
             let (input, matrix) = prepared.neutral.processing_transform().unwrap();
-            assert_eq!(input, InputSettings::Digital);
+            assert_eq!(input, InputInterpretation::Digital);
             assert_eq!(matrix, developed.camera_to_ap1() * expected_ev.exp2());
         }
         assert_eq!(authored.neutral.reference, recorded);

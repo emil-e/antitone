@@ -5,16 +5,16 @@
 //! Inspection branches before inversion; request routing and operation mathematics have separate owners.
 
 use super::*;
-#[cfg(feature = "editor")]
-use crate::frame_raster::FrameRaster;
-#[cfg(feature = "project")]
-use crate::image_recipe::ImageRecipe;
 use crate::photographic::stages::healing::operation as healing;
 use crate::photographic::stages::interpretation::InputTransform;
 use crate::photographic::stages::interpretation::operation::{Native, Working};
 use crate::photographic::stages::{
     grain::GrainResponse, halation::HalationParameters, image_mtf::ImageMtfParameters,
 };
+#[cfg(feature = "editor")]
+use crate::{frame_raster::FrameRaster, image_recipe::quality::PreviewQuality};
+#[cfg(feature = "project")]
+use crate::{image_recipe::ImageRecipe, photographic::stages::denoise};
 
 #[cfg(all(test, feature = "editor"))]
 mod sequence_tests;
@@ -172,8 +172,18 @@ pub(crate) fn processed_originals(
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    let neutral = original_neutral(codes, field, recipe)?;
-    finish_on_input_grid(limits, neutral, recipe, Mapping::Originals)
+    let repaired = original_neutral(codes, field, recipe)?;
+    let positive = denoise_positive(repaired, recipe)?;
+    finish_on_input_grid(limits, positive, recipe, Mapping::Originals)
+}
+
+#[cfg(feature = "project")]
+fn denoise_positive(repaired: Value, recipe: &ImageRecipe) -> Result<Value, Error> {
+    if let Some(settings) = recipe.denoise {
+        denoise::apply(repaired, settings)
+    } else {
+        Ok(repaired)
+    }
 }
 
 #[cfg(feature = "project")]
@@ -308,7 +318,7 @@ fn physical_view(
     codes: Value,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
-    frame: crate::frame_raster::FrameRaster,
+    (frame, quality): (FrameRaster, PreviewQuality),
 ) -> Result<(Value, crate::acquisition::Plan), Error> {
     use super::sampling::ViewSampling;
     use crate::acquisition::Sampling;
@@ -327,7 +337,11 @@ fn physical_view(
 
     let unrepaired = recipe_unrepaired(codes, field, recipe, matrix, Mapping::Originals, true)?;
     let repaired = healing::compose(unrepaired, &recipe.repairs)?;
-    let neutral = reconstruct_neutral(repaired, plan.output())?;
+    let positive = match quality {
+        PreviewQuality::Detail => denoise_positive(repaired, recipe)?,
+        PreviewQuality::Navigation => repaired,
+    };
+    let neutral = reconstruct_neutral(positive, plan.output())?;
     let graded = grading.compose(neutral)?;
     let output = PresentationMapping::new(frame, plan.output(), 8);
     let processed = film_effects(graded, grain, halation, seed, Some(output))?;
@@ -340,15 +354,15 @@ pub(crate) fn preview(
     developed: &Arc<crate::scan::DevelopedSource>,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
-    frame: crate::frame_raster::FrameRaster,
+    request: (FrameRaster, PreviewQuality),
 ) -> Result<(Value, crate::acquisition::Plan), Error> {
     let source = crate::acquisition::camera::camera_source(developed)?;
-    if frame.composition.area() != source.domain().finite()?.source()? {
+    if request.0.composition.area() != source.domain().finite()?.source()? {
         return Err(Error::InvalidParameter(
             "frame belongs to a different source grid",
         ));
     }
-    physical_view(limits, source, field, recipe, frame)
+    physical_view(limits, source, field, recipe, request)
 }
 
 #[cfg(all(feature = "project", feature = "ui", feature = "render"))]

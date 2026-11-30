@@ -4,7 +4,8 @@ use crate::{
     Error,
     color::roll_wb_matrix,
     processing::{
-        InputSettings, NegativeInput, RollSettings, exposure_multiplier, validate_camera_matrix,
+        InputInterpretation, NegativeInput, RollSettings, exposure_multiplier,
+        validate_camera_matrix,
     },
 };
 use bytemuck::Zeroable;
@@ -152,14 +153,16 @@ impl ProcessingParameters {
 
     /// Build packed parameters, interpreting source samples through `stage`.
     pub fn interpret(
-        input: impl Into<InputSettings>,
+        input: impl Into<InputInterpretation>,
         roll: RollSettings,
         camera_to_ap1: DMat3,
     ) -> Result<Self, Error> {
         let input = input.into();
         match input {
-            InputSettings::Digital => Self::digital(roll, camera_to_ap1),
-            InputSettings::Negative { .. } => {
+            InputInterpretation::Digital => Self::digital(roll, camera_to_ap1),
+            crate::processing::InputInterpretation::Film(
+                crate::processing::FilmInterpretation::Negative { .. },
+            ) => {
                 let negative = input.negative_input().ok_or(Error::InvalidCalibration {
                     channel: 0,
                     reason: "measure Dmin and Dmax",
@@ -171,7 +174,7 @@ impl ProcessingParameters {
 }
 
 pub(crate) fn input_parameters(
-    input: InputSettings,
+    input: InputInterpretation,
     matrix: DMat3,
 ) -> Result<ProcessingParameters, Error> {
     ProcessingParameters::interpret(input, RollSettings::default(), matrix)

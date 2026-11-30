@@ -78,6 +78,20 @@ and brightest highlights roll off; 0 turns the shoulder off. New rolls start at 
 with the shoulder off; a toe of 1 with no shoulder removes that shaping, and gamma still
 sets the contrast between the anchors.
 
+## Noise Reduction
+
+For **Film negative** scans, use **Chroma** to reduce colour mottling and **Luminance** to
+reduce brightness texture. Both start at 0%, which leaves the scan unchanged. Try Chroma
+first if you want to keep the grain but see uneven colour in an otherwise smooth area.
+
+**Scale** sets the texture size in original-image pixels. Increase it for broader mottling;
+zooming or cropping doesn’t change the setting. Check the sharp preview as well as the
+whole photo: the temporary navigation preview doesn’t show noise reduction.
+
+The settings apply across the roll and are used in export. Analyze leaves them alone.
+Switching to Digital discards them along with the other Film negative settings; Undo restores
+the previous settings.
+
 ## White balance
 
 This is ordinary photographic white balance, applied to the developed positive and shared

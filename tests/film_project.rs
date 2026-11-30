@@ -8,16 +8,19 @@ use glam::DVec3;
 
 fn project() -> Project {
     Project {
-        input: InputSettings::Negative {
-            dmin: Some(DVec3::new(
-                0.1685663501546697,
-                0.13359162596075455,
-                0.11715123642832656,
-            )),
-            dmax: Some(DVec3::new(0.008061, 0.003409, 0.001442)),
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+        input: InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(DVec3::new(
+                    0.1685663501546697,
+                    0.13359162596075455,
+                    0.11715123642832656,
+                )),
+                dmax: Some(DVec3::new(0.008061, 0.003409, 0.001442)),
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Balance::default(),
+            },
+            noise_reduction: Default::default(),
         },
         ..Project::default()
     }
@@ -55,7 +58,10 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
     );
     assert_eq!(
         match negative(&film) {
-            InputSettings::Negative { response, .. } => *response,
+            InputSettings::Film {
+                interpretation: antitone::processing::FilmInterpretation::Negative { response, .. },
+                ..
+            } => *response,
             InputSettings::Digital => unreachable!(),
         },
         Response::film()
@@ -67,8 +73,12 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
             shoulder: 0.003210987654321,
         },
     ] {
-        if let InputSettings::Negative {
-            response: selected, ..
+        if let InputSettings::Film {
+            interpretation:
+                antitone::processing::FilmInterpretation::Negative {
+                    response: selected, ..
+                },
+            ..
         } = &mut film.input
         {
             *selected = response;
@@ -76,13 +86,16 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
         film.save(&path, Save::Replace).unwrap();
         assert_eq!(Project::load(&path).unwrap(), film);
         let mut missing = serde_json::to_value(&film).unwrap();
-        missing["input"].as_object_mut().unwrap().remove("response");
+        missing["input"]["interpretation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("response");
         assert!(serde_json::from_value::<Project>(missing).is_err());
         let mut unknown = serde_json::to_value(&film).unwrap();
-        unknown["input"]["response"]["kind"] = "unknown".into();
+        unknown["input"]["interpretation"]["response"]["kind"] = "unknown".into();
         assert!(serde_json::from_value::<Project>(unknown).is_err());
         let mut unknown = serde_json::to_value(&film).unwrap();
-        unknown["input"]["response"]["unexpected"] = true.into();
+        unknown["input"]["interpretation"]["response"]["unexpected"] = true.into();
         assert!(serde_json::from_value::<Project>(unknown).is_err());
     }
 }
@@ -90,10 +103,14 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
 #[test]
 fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combinations() {
     let mut p = project();
-    if let InputSettings::Negative {
-        response,
-        gamma,
-        balance,
+    if let InputSettings::Film {
+        interpretation:
+            antitone::processing::FilmInterpretation::Negative {
+                response,
+                gamma,
+                balance,
+                ..
+            },
         ..
     } = &mut p.input
     {
@@ -105,10 +122,14 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
         *balance = Balance::default();
     }
     assert!(serde_json::to_value(&p).is_err());
-    if let InputSettings::Negative {
-        response,
-        gamma,
-        balance,
+    if let InputSettings::Film {
+        interpretation:
+            antitone::processing::FilmInterpretation::Negative {
+                response,
+                gamma,
+                balance,
+                ..
+            },
         ..
     } = &mut p.input
     {
@@ -123,7 +144,11 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
         };
     }
     serde_json::to_value(&p).unwrap();
-    if let InputSettings::Negative { gamma, balance, .. } = &mut p.input {
+    if let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, balance, .. },
+        ..
+    } = &mut p.input
+    {
         *gamma = 0.65;
         *balance = Balance::default();
     }

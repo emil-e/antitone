@@ -216,7 +216,11 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .unwrap(),
     );
     let mut changed_gamma = document.project.input;
-    let crate::processing::InputSettings::Negative { gamma, .. } = &mut changed_gamma else {
+    let crate::processing::InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut changed_gamma
+    else {
         panic!("negative fixture");
     };
     *gamma = 0.79;

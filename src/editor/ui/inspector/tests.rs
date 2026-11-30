@@ -47,10 +47,12 @@ fn inspector_rows_share_a_name_column_and_return_native_control_interactions() {
             for enabled in [true, false] {
                 let context = Context::default();
                 context.set_pixels_per_point(scale);
+                crate::editor::ui::configure_fonts(&context);
+                let names = ["Short", "Luminance"];
                 let render = |events| {
                     frame(&context, width, enabled, events, |ui| {
                         ui.vertical(|ui| {
-                            ["Short", "Long inspector name"].map(|label| {
+                            names.map(|label| {
                                 crate::editor::ui::inspector_row(ui, label, |ui, label_id| {
                                     ui.button("Choose").labelled_by(label_id)
                                 })
@@ -62,12 +64,13 @@ fn inspector_rows_share_a_name_column_and_return_native_control_interactions() {
                 };
                 let (first, _) = render(vec![]);
                 let (stable, output) = render(vec![]);
-                let label_bounds = ["Short", "Long inspector name"].map(|label| {
+                let label_bounds = names.map(|label| {
                     output
                         .shapes
                         .iter()
                         .find_map(|shape| match &shape.shape {
                             egui::Shape::Text(text) if text.galley.job.text == label => {
+                                assert!(!text.galley.elided, "{label} is truncated");
                                 Some(text.galley.rect.translate(text.pos.to_vec2()))
                             }
                             _ => None,

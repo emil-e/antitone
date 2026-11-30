@@ -138,7 +138,14 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let roll = || Grading::roll_image(original_neutral(codes.clone(), None, &recipe)?, recipe.roll);
     let roll_before = roll().unwrap();
     let native = processed_originals(&limits, codes.clone(), None, &recipe).unwrap();
-    let (physical, _) = preview(&limits, &scan, None, &recipe, view).unwrap();
+    let (physical, _) = preview(
+        &limits,
+        &scan,
+        None,
+        &recipe,
+        (view, PreviewQuality::Detail),
+    )
+    .unwrap();
     let (sampled, _) = capture
         .sampled_view(&limits, &camera, None, thumb.clone())
         .unwrap();
@@ -177,7 +184,10 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                         &scan,
                         None,
                         &capture,
-                        SourceRequest::for_frame(view).unwrap(),
+                        (
+                            SourceRequest::for_frame(view).unwrap(),
+                            PreviewQuality::Detail,
+                        ),
                         renderer.looks(),
                         renderer.drt(target),
                     )
@@ -376,9 +386,12 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
             &device.limits(),
             &scan,
             None,
-            SourceRequest::for_frame(frame)
-                .unwrap()
-                .with_identity(identity.clone()),
+            (
+                SourceRequest::for_frame(frame)
+                    .unwrap()
+                    .with_identity(identity.clone()),
+                PreviewQuality::Detail,
+            ),
             renderer.looks(),
             renderer.drt(OutputTarget::Srgb),
         )

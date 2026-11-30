@@ -439,12 +439,15 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         "lens fingerprints are not saved photographic choices"
     );
     let mut project = Project {
-        input: antitone::processing::InputSettings::Negative {
-            dmin: Some(DVec3::splat(0.7)),
-            dmax: Some(DVec3::splat(0.01)),
-            response: antitone::processing::Response::film(),
-            gamma: antitone::processing::DEFAULT_GAMMA,
-            balance: Default::default(),
+        input: antitone::processing::InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(DVec3::splat(0.7)),
+                dmax: Some(DVec3::splat(0.01)),
+                response: antitone::processing::Response::film(),
+                gamma: antitone::processing::DEFAULT_GAMMA,
+                balance: Default::default(),
+            },
+            noise_reduction: Default::default(),
         },
         ..Default::default()
     };

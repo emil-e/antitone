@@ -4,7 +4,10 @@ use super::view_source::SourceRequest;
 use super::*;
 use crate::acquisition::Sampling;
 use crate::acquisition::camera::camera_source;
-use crate::image_recipe::{ImageRecipe, quality::Quality};
+use crate::image_recipe::{
+    ImageRecipe,
+    quality::{PreviewQuality, Quality},
+};
 use crate::looks::LutChain;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::interpretation::InspectionView;
@@ -565,13 +568,13 @@ impl PhotographRequest {
         limits: &wgpu::Limits,
         developed: &Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
-        spec: SourceRequest,
+        (spec, quality): (SourceRequest, PreviewQuality),
         looks: &Looks,
         target: &drt::Target,
     ) -> Result<(Value, SourceRequest), Error> {
         let (image, plan) = match self {
             Self::Recipe(recipe) => {
-                composition::preview(limits, developed, field, recipe, spec.frame())?
+                composition::preview(limits, developed, field, recipe, (spec.frame(), quality))?
             }
             #[cfg(test)]
             Self::Fixture(input) if input.is_positive() => {

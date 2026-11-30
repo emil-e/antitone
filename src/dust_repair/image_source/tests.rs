@@ -165,7 +165,11 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
         dmin: DVec3::splat(0.7),
         dmax: DVec3::splat(0.14),
     });
-    if let InputSettings::Negative { gamma, .. } = &mut input {
+    if let InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut input
+    {
         *gamma = 0.1;
     }
     let region = SourceRegion::from([scan.area().x + 16, scan.area().y + 16, 2, 2]);

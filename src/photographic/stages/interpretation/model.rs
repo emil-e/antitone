@@ -2,7 +2,7 @@
 
 use crate::{
     Error,
-    processing::{InputSettings, NegativeInput},
+    processing::{InputInterpretation, NegativeInput},
 };
 use glam::{DMat3, DVec3};
 
@@ -169,11 +169,16 @@ pub struct InputPipeline {
 }
 
 impl InputPipeline {
-    pub fn new(input: impl Into<InputSettings>, camera_to_working: DMat3) -> Result<Self, Error> {
+    pub fn new(
+        input: impl Into<InputInterpretation>,
+        camera_to_working: DMat3,
+    ) -> Result<Self, Error> {
         validate_camera_matrix(camera_to_working)?;
         let interpretation = match input.into() {
-            InputSettings::Digital => Interpretation::Digital,
-            input @ InputSettings::Negative { .. } => {
+            InputInterpretation::Digital => Interpretation::Digital,
+            input @ crate::processing::InputInterpretation::Film(
+                crate::processing::FilmInterpretation::Negative { .. },
+            ) => {
                 let negative = input.negative_input().ok_or(Error::InvalidCalibration {
                     channel: 0,
                     reason: "measure Dmin and Dmax",

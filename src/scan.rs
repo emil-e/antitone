@@ -2,7 +2,6 @@ use crate::flat_field::FlatField;
 use crate::{
     Error,
     geometry::SourceRaster,
-    processing::InputSettings,
     raw::{Developed, FrozenRaw, Metadata, RawFile, Rect},
 };
 use glam::{DMat3, DVec3};
@@ -136,7 +135,10 @@ impl DevelopedSource {
         self.white_balance
     }
 
-    pub(crate) fn require_input(&self, input: &crate::processing::InputSettings) -> Result<()> {
+    pub(crate) fn require_input(
+        &self,
+        input: &crate::processing::InputInterpretation,
+    ) -> Result<()> {
         if input.is_negative() && self.white_balance != [1.; 4] {
             return Err(crate::Error::Raw(
                 "source white balance differs from input interpretation".into(),
@@ -333,8 +335,11 @@ impl CameraProxy {
         ))
     }
 
-    pub fn positive_matrix(&self, input: &crate::processing::InputSettings) -> Result<DMat3> {
-        input.positive_matrix(
+    pub fn positive_matrix(
+        &self,
+        input: impl Into<crate::processing::InputInterpretation>,
+    ) -> Result<DMat3> {
+        input.into().positive_matrix(
             self.matrix,
             self.reference.as_ref().map(|reference| reference.ev()),
         )

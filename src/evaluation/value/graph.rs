@@ -33,6 +33,9 @@ impl FunctionGraph {
         // not turn a small DAG into an exponentially expanded shader.
         const MAX_FUNCTION_VALUES: usize = 64;
         if nodes.len() > MAX_FUNCTION_VALUES
+            || nodes
+                .iter()
+                .any(|value| value.materialized_region().is_some())
             || !nodes.iter().any(|value| value.shape() == Shape::Pair)
         {
             return Ok(None);
@@ -276,7 +279,16 @@ fn required_regions(
         let primitive = node.primitive().ok_or(Error::InvalidParameter(
             "GPU value graph contains an undeclared boundary",
         ))?;
-        let region = primitive.output_region(regions[&node.pointer()]);
+        let demand = regions[&node.pointer()];
+        let region = match node.materialized_region() {
+            Some(region) if region.contains_region(demand) => region,
+            Some(_) => {
+                return Err(Error::InvalidParameter(
+                    "GPU graph demand exceeds scratch coverage",
+                ));
+            }
+            None => primitive.output_region(demand),
+        };
         if primitive
             .extent
             .is_some_and(|extent| !extent.contains_region(region))

@@ -32,9 +32,12 @@ impl Initialization {
         metadata: &development_metadata::Metadata,
     ) -> Result<Input, Error> {
         let record = project.source(id)?.clone();
-        let development = self
-            .developments
-            .request(&record, &file.path, project.input, metadata);
+        let development = self.developments.request(
+            &record,
+            &file.path,
+            crate::project::DevelopmentMode::for_input(project.input),
+            metadata,
+        );
         let reference = self.exposures.memo(id, &file.path);
         Ok(Input::photo(
             path,

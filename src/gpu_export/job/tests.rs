@@ -24,12 +24,15 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
     let a = scan.area();
     let source_development = SourceDevelopment::from_developed(scan).unwrap();
     let mut project = Project {
-        input: crate::processing::InputSettings::Negative {
-            dmin: Some(DVec3::splat(0.8)),
-            dmax: Some(DVec3::splat(0.02)),
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            balance: Default::default(),
+        input: crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative {
+                dmin: Some(DVec3::splat(0.8)),
+                dmax: Some(DVec3::splat(0.02)),
+                response: crate::processing::Response::film(),
+                gamma: crate::processing::DEFAULT_GAMMA,
+                balance: Default::default(),
+            },
+            noise_reduction: Default::default(),
         },
         roll: RollSettings::default(),
         ..Default::default()
@@ -82,7 +85,11 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
         dmin: DVec3::splat(0.7),
         dmax: DVec3::splat(0.14),
     });
-    if let InputSettings::Negative { gamma, .. } = &mut project.input {
+    if let InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut project.input
+    {
         *gamma = 0.1;
     }
     project.roll.exposure = 0.5;

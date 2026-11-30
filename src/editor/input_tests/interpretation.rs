@@ -115,7 +115,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
         let digital_b = app
             .read(|editor| acquire(&editor.document, ids[1], &loader))
             .unwrap();
-        app.enter(|editor, cx| editor.request_input(editor.negative_input(), cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         let negative_a = app
             .read(|editor| acquire(&editor.document, ids[0], &loader))
             .unwrap();
@@ -128,10 +128,14 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             edit.update(|project| {
                 project.set_dmin(Some([0.8; 3]));
                 project.set_dmax(Some([0.02; 3]));
-                if let InputSettings::Negative {
-                    gamma,
-                    response,
-                    balance,
+                if let InputSettings::Film {
+                    interpretation:
+                        crate::processing::FilmInterpretation::Negative {
+                            gamma,
+                            response,
+                            balance,
+                            ..
+                        },
                     ..
                 } = &mut project.input
                 {
@@ -188,7 +192,7 @@ fn correction_reference_is_independent_of_imported_camera() {
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });
-        app.enter(|editor, cx| editor.request_input(editor.negative_input(), cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });
@@ -264,7 +268,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
     editor.document = document.into();
     let loader = source_loading::SourceLoader::new();
     with_application(editor, |app| {
-        app.enter(|editor, cx| editor.request_input(editor.negative_input(), cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         let physical = app.read(|editor| editor.document.source_input(id).unwrap());
         pollster::block_on(physical.proxy(
             loader.provider(None).as_ref(),

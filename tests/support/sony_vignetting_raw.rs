@@ -197,12 +197,15 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let neutral = scan.camera_to_ap1() * (center_camera * estimated.gain([32., 32.]).unwrap());
     assert!((neutral - DVec3::splat(neutral.y)).abs().max_element() < 1e-12);
     let mut project = Project {
-        input: InputSettings::Negative {
-            dmin: Some(DVec3::splat(0.7)),
-            dmax: Some(DVec3::splat(0.01)),
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Default::default(),
+        input: InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(DVec3::splat(0.7)),
+                dmax: Some(DVec3::splat(0.01)),
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Default::default(),
+            },
+            noise_reduction: Default::default(),
         },
         ..Default::default()
     };
@@ -262,7 +265,11 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     );
     assert_eq!(recipe.neutral.correction.as_ref(), Some(&field));
     let mut low_light = reopened;
-    if let InputSettings::Negative { dmax, .. } = &mut low_light.input {
+    if let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { dmax, .. },
+        ..
+    } = &mut low_light.input
+    {
         *dmax = Some(DVec3::splat(1. / 65535.));
     }
     serde_json::to_value(&low_light).unwrap();

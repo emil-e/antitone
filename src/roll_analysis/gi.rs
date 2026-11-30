@@ -87,7 +87,7 @@ pub struct SpatialFrameSamples<'a> {
 /// No settings are installed; cancellation returns no proposal.
 pub fn estimate_spatial(
     frames: &[SpatialFrameSamples<'_>],
-    current: impl Into<InputSettings>,
+    current: impl Into<InputInterpretation>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<Option<Proposal>, Error> {
     estimate_spatial_with_model(frames, current, &mut model::ScalarReference, &mut cancelled)
@@ -95,7 +95,7 @@ pub fn estimate_spatial(
 
 pub(crate) fn estimate_spatial_with_model(
     frames: &[SpatialFrameSamples<'_>],
-    current: impl Into<InputSettings>,
+    current: impl Into<InputInterpretation>,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Option<Proposal>, Error> {
@@ -108,7 +108,7 @@ pub(crate) fn estimate_spatial_with_model(
 /// Spatial camera evidence is evaluated per photograph and released between selections.
 pub(crate) fn estimate_spatial_with_provider<S: AsRef<SpatialSamples>>(
     frames: &[FrameSamples<'_>],
-    current: impl Into<InputSettings>,
+    current: impl Into<InputInterpretation>,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
     image: impl FnMut(usize, &mut dyn FnMut() -> bool) -> Result<Option<S>, Error>,
@@ -140,10 +140,7 @@ fn refine_from<S: AsRef<SpatialSamples>>(
     mut image: impl FnMut(usize, &mut dyn FnMut() -> bool) -> Result<Option<S>, Error>,
 ) -> Result<Option<Proposal>, Error> {
     let matrices: Vec<_> = frames.iter().map(|f| f.camera_to_ap1).collect();
-    let initial = proposal
-        .input
-        .negative_input()
-        .expect("negative analysis seed");
+    let initial = proposal.negative;
     // This threshold gain stays at the seed grade throughout the single GI cycle.
     // It is not a WB pre-correction or an exposure-normalization step.
     let gain = exposure_multiplier(proposal.roll.exposure)?;
@@ -257,9 +254,7 @@ fn refine_from<S: AsRef<SpatialSamples>>(
     for (statistics, count) in proposal.frames.iter_mut().zip(counts) {
         statistics.exposure_samples = count;
     }
-    if let InputSettings::Negative { balance, .. } = &mut proposal.input {
-        *balance = negative.balance;
-    }
+    proposal.negative.balance = negative.balance;
     Ok((!cancelled()).then_some(proposal))
 }
 

@@ -37,13 +37,10 @@ fn local_records() -> AdjustmentLayers {
 
 fn proposal(document: &Document) -> roll_analysis::Proposal {
     roll_analysis::Proposal {
-        input: crate::processing::InputSettings::Negative {
-            dmin: Some(DVec3::new(0.8, 0.4, 0.2)),
-            dmax: Some(DVec3::new(0.04, 0.02, 0.01)),
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            balance: Default::default(),
-        },
+        negative: crate::processing::NegativeInput::from(crate::processing::Calibration {
+            dmin: DVec3::new(0.8, 0.4, 0.2),
+            dmax: DVec3::new(0.04, 0.02, 0.01),
+        }),
         roll: document.project.roll,
         photos: vec![
             AdjustmentLayerSettings {
@@ -76,11 +73,36 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
             editor.document.project.remove_from_filmstrip(id).unwrap();
         }
     }
+    let crate::processing::InputSettings::Film {
+        noise_reduction, ..
+    } = &mut editor.document.project.input
+    else {
+        panic!("analysis fixture must be negative");
+    };
+    noise_reduction.chroma = 0.7;
+    editor.set_gamma(0.83);
+    editor.set_response(crate::processing::Response {
+        toe: 1.4,
+        ..crate::processing::Response::film()
+    });
     let before = editor.document.state.project.clone();
     let picture = rect([52, 42, 720, 540]);
-    let candidate =
-        proposed_document(&editor.document, proposal(&editor.document), Some(picture)).unwrap();
+    let mut analyzed = proposal(&editor.document);
+    analyzed.roll.exposure = 0.5;
+    analyzed.negative.balance.warmth = 0.21;
+    let fitted = analyzed.negative;
+    let candidate = proposed_document(&editor.document, analyzed, Some(picture)).unwrap();
     assert_eq!(editor.document.state.project, before);
+    assert_eq!(candidate.project.roll.exposure, 0.5);
+    let negative = candidate.project.input.negative_input().unwrap();
+    assert_eq!(negative.calibration, fitted.calibration);
+    assert_eq!(negative.balance, fitted.balance);
+    assert_eq!(negative.gamma, 0.83);
+    assert_eq!(negative.response.toe, 1.4);
+    assert_eq!(
+        candidate.project.input.noise_reduction().unwrap().chroma,
+        0.7
+    );
     for prior in &before.sources {
         let mut source = candidate.project.source(prior.id).unwrap().clone();
         if before.order.contains(&prior.id) {

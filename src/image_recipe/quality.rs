@@ -13,3 +13,11 @@ impl Quality {
         self == Self::Originals
     }
 }
+
+/// Navigation coverage temporarily fills missing sharp detail.
+#[cfg(feature = "editor")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PreviewQuality {
+    Detail,
+    Navigation,
+}

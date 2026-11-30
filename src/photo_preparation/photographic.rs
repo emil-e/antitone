@@ -33,14 +33,14 @@ fn photographic_reference_initialization() {
         let develop_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         let memo = OnceLock::new();
-        let prepared = native(None, &memo, InputSettings::Digital, &source).unwrap();
+        let prepared = native(None, &memo, InputInterpretation::Digital, &source).unwrap();
         let proxy = prepared.proxy;
         let prepare_ms = tick.elapsed().as_secs_f64() * 1000.;
         let reference = memo.get().unwrap();
         let tick = Instant::now();
         for _ in 0..10 {
             assert!(
-                native(None, &memo, InputSettings::Digital, &source)
+                native(None, &memo, InputInterpretation::Digital, &source)
                     .unwrap()
                     .proxy
                     .is_none()
@@ -84,7 +84,7 @@ fn photographic_reference_initialization() {
         };
         let zero = render(proxy.matrix);
         let initialized = render(
-            InputSettings::Digital
+            InputInterpretation::Digital
                 .positive_matrix(proxy.matrix, Some(reference.ev()))
                 .unwrap(),
         );

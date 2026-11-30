@@ -34,12 +34,15 @@ fn negative(cal: Calibration, response: Response, balance: Balance) -> NegativeI
 }
 
 fn input(negative: NegativeInput) -> InputSettings {
-    InputSettings::Negative {
-        dmin: Some(negative.calibration.dmin),
-        dmax: Some(negative.calibration.dmax),
-        response: negative.response,
-        gamma: negative.gamma,
-        balance: negative.balance,
+    InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative {
+            dmin: Some(negative.calibration.dmin),
+            dmax: Some(negative.calibration.dmax),
+            response: negative.response,
+            gamma: negative.gamma,
+            balance: negative.balance,
+        },
+        noise_reduction: Default::default(),
     }
 }
 

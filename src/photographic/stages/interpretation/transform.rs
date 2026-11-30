@@ -2,7 +2,7 @@
 
 #[cfg(feature = "editor")]
 use crate::evaluation::{Function, Value, value};
-use crate::{Error, processing::InputSettings};
+use crate::{Error, processing::InputInterpretation};
 use crate::{
     acquisition::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
 };
@@ -98,7 +98,7 @@ pub(crate) fn has_filtered_inspection(image: &Value) -> bool {
 /// Source execution captured separately from photographic controls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InputTransform {
-    input: InputSettings,
+    input: InputInterpretation,
     matrix: DMat3,
 }
 
@@ -109,10 +109,10 @@ impl InputTransform {
         Self::new(input, matrix)
     }
 
-    pub fn new(input: impl Into<InputSettings>, matrix: DMat3) -> Result<Self, Error> {
+    pub fn new(input: impl Into<InputInterpretation>, matrix: DMat3) -> Result<Self, Error> {
         let input = input.into();
         crate::processing::validate_camera_matrix(matrix)?;
-        if !matches!(input, InputSettings::Digital) {
+        if !matches!(input, InputInterpretation::Digital) {
             input
                 .negative_input()
                 .ok_or(Error::InvalidCalibration {
@@ -124,7 +124,7 @@ impl InputTransform {
         Ok(Self { input, matrix })
     }
 
-    pub(crate) fn input(&self) -> InputSettings {
+    pub(crate) fn input(&self) -> InputInterpretation {
         self.input
     }
 
@@ -135,9 +135,10 @@ impl InputTransform {
     #[cfg(all(test, feature = "raw"))]
     pub(crate) fn for_source(
         source: &crate::scan::DevelopedSource,
-        input: InputSettings,
+        input: impl Into<InputInterpretation>,
         reference_ev: Option<f64>,
     ) -> Result<Self, Error> {
+        let input = input.into();
         Self::new(
             input,
             input.positive_matrix(source.camera_to_ap1(), reference_ev)?,
@@ -171,7 +172,7 @@ impl InputTransform {
 
     #[cfg(feature = "raw")]
     pub(crate) fn matches_proxy(&self, proxy: &crate::scan::CameraProxy) -> Result<bool, Error> {
-        Ok(proxy.positive_matrix(&self.input)? == self.matrix)
+        Ok(proxy.positive_matrix(self.input)? == self.matrix)
     }
 }
 
@@ -181,16 +182,21 @@ mod tests {
 
     #[test]
     fn input_content_is_not_the_packed_shader_encoding() {
-        let input = crate::processing::InputSettings::Negative {
-            dmin: Some(glam::DVec3::splat(0.8)),
-            dmax: Some(glam::DVec3::splat(0.02)),
-            response: crate::processing::Response::film(),
-            gamma: 0.75,
-            balance: Default::default(),
-        };
+        let input = crate::processing::InputInterpretation::Film(
+            crate::processing::FilmInterpretation::Negative {
+                dmin: Some(glam::DVec3::splat(0.8)),
+                dmax: Some(glam::DVec3::splat(0.02)),
+                response: crate::processing::Response::film(),
+                gamma: 0.75,
+                balance: Default::default(),
+            },
+        );
         let a = InputTransform::new(input, DMat3::IDENTITY).unwrap();
         let mut changed = input;
-        if let InputSettings::Negative { gamma, .. } = &mut changed {
+        if let crate::processing::InputInterpretation::Film(
+            crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ) = &mut changed
+        {
             *gamma = gamma.next_up();
         }
         let b = InputTransform::new(changed, DMat3::IDENTITY).unwrap();

@@ -99,10 +99,11 @@ pub(super) fn lowered(
             return lowered(expanded, region, budget, limits);
         }
     }
-    if calculation
-        .inputs()
-        .iter()
-        .any(|input| input.shape() != value::Shape::Pixel)
+    if calculation.materialized_region().is_some()
+        || calculation
+            .inputs()
+            .iter()
+            .any(|input| input.shape() != value::Shape::Pixel)
     {
         return Ok(Lowering::Deferred);
     }
@@ -169,7 +170,7 @@ pub(super) fn can_inline(
     }
 }
 
-pub(super) fn aligned_units(
+pub(crate) fn aligned_units(
     bounds: CellRegion,
     demand: CellRegion,
     size: [u32; 2],

@@ -12,8 +12,11 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             set_layout(&mut h, size, width);
             h.update(|editor| {
                 editor.document.project.input = input;
-                if let InputSettings::Negative { dmin, dmax, .. } =
-                    &mut editor.document.project.input
+                if let InputSettings::Film {
+                    interpretation:
+                        crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+                    ..
+                } = &mut editor.document.project.input
                 {
                     *dmax = if missing { None } else { *dmin };
                 }
