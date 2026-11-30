@@ -151,10 +151,7 @@ impl Editor {
         } else {
             glam::DMat3::IDENTITY
         };
-        ProcessingParameters::source_preview_with_transform(
-            // DevelopedSource already restores LibRaw's green-relative exposure scale.
-            None, exposure, transform,
-        )
+        ProcessingParameters::source_preview(exposure, transform)
     }
 
     pub(super) fn source_tool_warning(&self, id: SourceId) -> Option<String> {

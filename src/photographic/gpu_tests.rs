@@ -3,7 +3,6 @@ use crate::photographic::graph::test_support::CameraFixture;
 use crate::photographic::parameters::CameraMatrix;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::parameters::matrix_columns;
-use crate::photographic::parameters::source_preview_gain;
 use glam::{DMat3, DVec3, Vec4};
 
 mod adjustment_layer_performance;
@@ -53,82 +52,25 @@ fn source_inspection_is_zero_default_and_changes_only_the_source_post_matrix() {
 }
 
 #[test]
-fn source_preview_restores_green_referenced_headroom_and_keeps_inspection_relative() {
-    for (wb, headroom) in [
-        ([1.; 4], 1.),
-        ([2., 1., 1.5, 1.], 2.),
-        ([0.25, 1., 0.5, 1.], 1.),
-        ([1., 2., 4., 2.], 2.),
-        ([1., 1., 0.5, 3.5], 3.5),
-        ([1024., 512., 768., 512.], 2.),
-    ] {
-        for exposure in [-16.0_f64, -2., 0., 2., 16.] {
-            let adjusted = ProcessingParameters::source_preview(Some(wb), exposure).unwrap();
-            assert_eq!(
-                adjusted.post,
-                matrix_columns(DMat3::IDENTITY * (2. * headroom * exposure.exp2()))
-            );
-            let base = ProcessingParameters::source();
-            let mut unchanged = adjusted;
-            unchanged.post = base.post;
-            assert_eq!(bytemuck::bytes_of(&unchanged), bytemuck::bytes_of(&base));
-        }
+fn source_preview_applies_the_viewing_transform_and_relative_exposure_only() {
+    let transform = DMat3::from_cols(
+        DVec3::new(1.4, 0.1, -0.05),
+        DVec3::new(-0.2, 1.1, 0.05),
+        DVec3::new(0.1, -0.1, 0.8),
+    );
+    let base = ProcessingParameters::source();
+    for exposure in [-16.0_f64, -2., 0., 2., 16.] {
+        let adjusted = ProcessingParameters::source_preview(exposure, transform).unwrap();
+        assert_eq!(
+            adjusted.post,
+            matrix_columns(transform * (2. * exposure.exp2()))
+        );
+        let mut unchanged = adjusted;
+        unchanged.post = base.post;
+        assert_eq!(bytemuck::bytes_of(&unchanged), bytemuck::bytes_of(&base));
     }
     for exposure in [f64::NAN, f64::INFINITY, -17., 17.] {
-        assert!(ProcessingParameters::source_preview(Some([1.; 4]), exposure).is_err());
-    }
-    // Preserve the low-level identity constructor for processing diagnostics.
-    assert_eq!(
-        ProcessingParameters::source().post,
-        matrix_columns(DMat3::IDENTITY)
-    );
-}
-
-#[test]
-fn source_preview_falls_back_without_repairing_missing_or_unusable_wb() {
-    for wb in [
-        None,
-        Some([0.; 4]),
-        Some([1., 1., 1., 0.]),
-        Some([1., 0., 1., 1.]),
-        Some([1., f64::NAN, 1., 1.]),
-        Some([f64::INFINITY, 1., 1., 1.]),
-        Some([-1., 1., 1., 1.]),
-        Some([f64::MAX, 1., 1., 1.]),
-        Some([f64::MIN_POSITIVE; 4]),
-        Some([1e-6; 4]),
-        Some([1., 1e-30, 1., 1.]),
-        Some([65537., 1., 1., 1.]),
-    ] {
-        for exposure in [-16.0_f64, 0., 16.] {
-            let parameters = ProcessingParameters::source_preview(wb, exposure).unwrap();
-            assert_eq!(
-                parameters.post,
-                matrix_columns(DMat3::IDENTITY * (2. * exposure.exp2()))
-            );
-        }
-    }
-    assert_eq!(source_preview_gain(Some([65536., 1., 1., 1.])), 131072.);
-}
-
-#[cfg(feature = "raw")]
-#[test]
-fn authored_source_preview_scale_agrees_with_actual_libraw_development_gains() {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
-    for wb in [
-        [1.; 4],
-        [2.13, 1., 1.77, 1.],
-        [0.5, 1., 0.25, 0.75],
-        [1., 1., 0.5, 3.5],
-    ] {
-        let mut raw = crate::raw::RawFile::open_uncorrected(&path).unwrap();
-        let image = raw.develop_camera(wb).unwrap();
-        let before = image.pixel(32, 32).unwrap();
-        let gain = 2. / image.pre_mul[1];
-        let parameters = ProcessingParameters::source_preview(Some(wb), 0.).unwrap();
-        assert!((f64::from(parameters.post[0].x) - gain).abs() < 1e-6 * gain);
-        assert_eq!(image.pixel(32, 32).unwrap(), before);
+        assert!(ProcessingParameters::source_preview(exposure, transform).is_err());
     }
 }
 
@@ -177,13 +119,7 @@ fn source_inspection_gpu_matches_scaled_camera_to_ap1_with_zero_diagnostic_flags
                         exposure.exp2(),
                     ),
                     (
-                        ProcessingParameters::source_preview(Some([2., 1., 1.5, 1.]), exposure)
-                            .unwrap(),
-                        4. * exposure.exp2(),
-                    ),
-                    (
-                        ProcessingParameters::source_preview(Some([0.5, 1., 0.25, 1.]), exposure)
-                            .unwrap(),
+                        ProcessingParameters::source_preview(exposure, DMat3::IDENTITY).unwrap(),
                         2. * exposure.exp2(),
                     ),
                 ]
@@ -196,8 +132,7 @@ fn source_inspection_gpu_matches_scaled_camera_to_ap1_with_zero_diagnostic_flags
         let cases = cases
             .map(|(parameters, gain)| (parameters, DMat3::IDENTITY * gain))
             .chain([(
-                ProcessingParameters::source_preview_with_transform(Some([1.; 4]), 0.37, transform)
-                    .unwrap(),
+                ProcessingParameters::source_preview(0.37, transform).unwrap(),
                 transform * (2. * 0.37_f64.exp2()),
             )]);
         for (parameters, post) in cases {

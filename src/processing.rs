@@ -45,7 +45,7 @@ pub(crate) fn libraw_effective_wb(
 }
 
 /// Restores green-relative light from pinned LibRaw's highlight-safe WB normalization.
-#[cfg(any(feature = "raw", feature = "gpu"))]
+#[cfg(feature = "raw")]
 pub(crate) fn libraw_green_scale(wb: [f64; 4]) -> Result<f64, Error> {
     let wb = wb.map(|value| value as f32);
     if wb.iter().any(|value| !value.is_finite() || *value <= 0.) {

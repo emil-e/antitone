@@ -185,7 +185,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
             }
             for ev in [-16., -2., 0., 0.37, 2., 16.] {
                 let input = AuthoredPhotograph::from(
-                    ProcessingParameters::source_preview(Some([2., 1., 1.5, 1.]), ev).unwrap(),
+                    ProcessingParameters::source_preview(ev, DMat3::IDENTITY).unwrap(),
                 );
                 for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                     let view = RenderedView::inspection(
@@ -216,7 +216,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
                     for (pixel, neutral) in graded.iter().zip(&neutral) {
                         assert_eq!(pixel[3], neutral[3]);
                         for c in 0..3 {
-                            let expected = f64::from(neutral[c]) * 4. * ev.exp2();
+                            let expected = f64::from(neutral[c]) * 2. * ev.exp2();
                             assert!(
                                 (f64::from(pixel[c]) - expected).abs()
                                     <= 2e-5 + 2e-4 * expected.abs()
@@ -306,10 +306,8 @@ fn source_view_applies_camera_white_balance_after_acquisition_without_changing_s
         let transform =
             scan.camera_to_ap1() * DMat3::from_diagonal(gains) * scan.camera_to_ap1().inverse();
         let ev = 0.37_f64;
-        let input = AuthoredPhotograph::from(
-            ProcessingParameters::source_preview_with_transform(Some([1.; 4]), ev, transform)
-                .unwrap(),
-        );
+        let input =
+            AuthoredPhotograph::from(ProcessingParameters::source_preview(ev, transform).unwrap());
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             let view =
                 RenderedView::inspection(&device, source.clone(), &input, target, None).unwrap();
@@ -369,7 +367,7 @@ fn physical_view_source_inspection_composite_covers_missing_regional_support() {
         let detail = sources.pop().unwrap();
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             let input = AuthoredPhotograph::from(
-                ProcessingParameters::source_preview(Some(scan.white_balance()), 0.37).unwrap(),
+                ProcessingParameters::source_preview(0.37, DMat3::IDENTITY).unwrap(),
             );
             let a =
                 RenderedView::inspection(&device, detail.clone(), &input, target, None).unwrap();

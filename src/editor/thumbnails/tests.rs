@@ -796,9 +796,11 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
     editor.document.visit.current_source = Some(id);
     let before = editor.document.state.project.clone();
     let original_key = key(&editor.document, id);
-    for ev in [-16., 0., 2., 16.] {
+    for ev in [-16.0_f64, 0., 2., 16.] {
         editor.source_exposure = ev;
-        let expected = ProcessingParameters::source_preview(Some([1.; 4]), ev).unwrap();
+        let expected =
+            ProcessingParameters::source_with_matrix(glam::DMat3::IDENTITY * (2. * ev.exp2()))
+                .unwrap();
         for id in [id, other] {
             let thumbnail = editor
                 .thumbnail_parameters(editor.document.state.project.source(id).unwrap())
@@ -880,6 +882,55 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
 }
 
 #[test]
+fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_cards() {
+    use crate::raw::{SourceWhiteBalance, fixture, sony_fixture};
+    use glam::DMat3;
+
+    let sdk = fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
+    let native = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [4, 1, 2]);
+    let ev = 0.5_f64;
+    let display_gain = 2. * ev.exp2();
+    for (path, uses_sdk) in [(native.path(), false), (sdk.path(), true)] {
+        let editor = super::super::tests::authored_fixture(&[]);
+        let mut editor = super::super::tests::complete_document_operation(
+            editor,
+            Duration::from_secs(15),
+            |editor, cx| editor.add_raws(vec![path.into()], cx),
+        );
+        editor.source_exposure = ev;
+        editor.source_white_balance = SourceWhiteBalance::AsShot;
+        let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+        assert!(editor.input().is_negative() && !editor.input().ready());
+        assert_eq!(ready.record.development.decode.uses_sdk(), uses_sdk);
+        assert_eq!(ready.developed.white_balance(), crate::project::UNITY_WB);
+
+        // Use a separate as-shot development as the reference, not SourcePreview.
+        let balanced = DevelopedSource::open(path, None).unwrap();
+        assert_ne!(balanced.white_balance(), crate::project::UNITY_WB);
+        let source_ap1 = ready.developed.camera_to_ap1() * ready.developed.pixel(32, 32).unwrap();
+        let balanced_ap1 = balanced.camera_to_ap1() * balanced.pixel(32, 32).unwrap();
+        assert!((balanced_ap1 - source_ap1).abs().max_element() > 0.01);
+        let source = editor.document.project.source(ready.record.id).unwrap();
+        let canvas = editor.source_parameters(ev).unwrap();
+        let card = editor.thumbnail_parameters(source).unwrap().parameters();
+        for (consumer, parameters) in [("canvas", canvas), ("card", card)] {
+            let post = DMat3::from_cols_array_2d(
+                &parameters
+                    .post
+                    .map(|column| column.truncate().as_dvec3().to_array()),
+            );
+            let actual = post * source_ap1;
+            let expected = balanced_ap1 * display_gain;
+            // Separate development can quantize at different WB scales.
+            assert!(
+                (actual - expected).abs().max_element() <= 8. * display_gain / 65535.,
+                "{path:?} {consumer}: {actual:?} != {expected:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
     use crate::raw::SourceWhiteBalance;
     let directory = tempfile::tempdir().unwrap();
@@ -903,7 +954,7 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             .await
             .unwrap()
     });
-    for path in [path, native.path().to_owned()] {
+    for (path, uses_sdk) in [(path, true), (native.path().to_owned(), false)] {
         let mut editor = Editor::state();
         editor.initialize_viewer(&device, &queue);
         editor.document.state.project.input = InputSettings::Digital;
@@ -913,13 +964,12 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
         editor.source_exposure = 0.37;
         let id = editor.document.state.project.order[0];
         let source = editor.document.state.project.source(id).unwrap().clone();
+        assert_eq!(source.development.decode.uses_sdk(), uses_sdk);
         assert_ne!(
-            DevelopedSource::open(&source.path, None)
-                .unwrap()
-                .white_balance(),
+            source.development.decode.white_balance,
             crate::project::UNITY_WB
         );
-        let expected = ProcessingParameters::source_preview(None, 0.37).unwrap();
+        let expected = ProcessingParameters::source_inspection(1.37).unwrap();
         let positive = ProcessingParameters::digital(
             editor.document.project.roll,
             glam::DMat3::from_cols_array_2d(&source.development.camera_to_ap1),

@@ -116,7 +116,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
             // Inspection retains only its separate +1 EV convention, not another x4.
             assert_eq!(
                 bytemuck::bytes_of(&editor.source_parameters(0.).unwrap()),
-                bytemuck::bytes_of(&ProcessingParameters::source_preview(None, 0.).unwrap())
+                bytemuck::bytes_of(&ProcessingParameters::source_inspection(1.).unwrap())
             );
             let record = editor
                 .document
