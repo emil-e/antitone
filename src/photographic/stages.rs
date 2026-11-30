@@ -1,5 +1,6 @@
 //! Named photographic operations and the settings, mathematics and shaders they own.
 
+pub mod denoise;
 #[cfg(any(feature = "render", all(test, feature = "gpu", feature = "project")))]
 pub mod display_rendering;
 #[cfg(feature = "gpu")]

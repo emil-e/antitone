@@ -259,6 +259,8 @@ pub struct Project {
     // Custom filmstrip order, containing every registered photo exactly once.
     pub order: Vec<SourceId>,
     pub roll: RollSettings,
+    /// Shared post-repair noise reduction, independent of Analyze's starting grade.
+    pub roll_detail: crate::photographic::stages::denoise::DenoiseSettings,
     /// How source samples become a positive (per stage; owns the negative calibration).
     pub input: crate::processing::InputSettings,
     pub orientation: RollOrientation,
@@ -281,6 +283,7 @@ impl Default for Project {
             order: Vec::new(),
             input: crate::processing::InputSettings::default(),
             roll: RollSettings::default(),
+            roll_detail: Default::default(),
             orientation: RollOrientation::default(),
             output: Output::default(),
             flat_field: None,

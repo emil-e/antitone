@@ -7,6 +7,8 @@ use crate::project::{Development, Project, Source, SourceDevelopment, SourceId};
 use glam::{DMat3, DVec3};
 
 #[cfg(feature = "editor")]
+mod denoise_routes;
+#[cfg(feature = "editor")]
 mod reuse;
 #[cfg(feature = "editor")]
 mod routing;
@@ -424,8 +426,14 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = [29, 23];
-    let (view, plan) =
-        physical_view(&device.limits(), codes.clone(), None, &recipe, frame).unwrap();
+    let (view, plan) = physical_view(
+        &device.limits(),
+        codes.clone(),
+        None,
+        &recipe,
+        (frame, PreviewQuality::Detail),
+    )
+    .unwrap();
     let (view_direct, direct_plan) = authoring::PhotographTaps::preview_with_input(
         &device.limits(),
         codes,

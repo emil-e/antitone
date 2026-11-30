@@ -15,7 +15,7 @@ pub(super) const STAGE_RULE_INSET: f32 = 1.;
 pub(in crate::editor) const PARAMETER_SLIDER_HEIGHT: f32 = 20.;
 pub(in crate::editor) const PARAMETER_NUMERIC_WIDTH: f32 = 58.;
 /// Shared name column, including parameter rows alongside companion controls.
-const INSPECTOR_NAME_WIDTH: f32 = 62.;
+const INSPECTOR_NAME_WIDTH: f32 = 70.;
 /// Adjacent value rows sit closer together than sections or shelves.
 pub(in crate::editor) const PARAMETER_GAP: f32 = 2.;
 /// One spacing scale for the inspector column; the rest of the application keeps its own.

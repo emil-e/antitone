@@ -1,4 +1,109 @@
 use super::{Editor, Error, RollOrientation, UiContext, auto_crop, ui};
+use crate::photographic::stages::denoise::DenoiseSettings;
+
+pub(super) fn detail_controls(
+    editor: &mut Editor,
+    ui: &mut egui::Ui,
+    settings: DenoiseSettings,
+    editable: bool,
+) {
+    let defaults = DenoiseSettings::default();
+    let changed = !settings.is_default();
+
+    ui.add_enabled_ui(editable, |ui| {
+        let (_, action) = ui::section(
+            ui,
+            "roll-detail",
+            "Detail",
+            ui::SectionHeader {
+                summary: if settings.enabled() { "Denoise" } else { "" },
+                changed,
+                reset: Some(changed && editable),
+                tool: None,
+                default_open: Some(false),
+            },
+            |ui| {
+                let mut scale = settings.scale;
+                let response = ui::ParameterRow::new(
+                    "denoise-scale",
+                    "Scale",
+                    DenoiseSettings::MIN_SCALE..=DenoiseSettings::MAX_SCALE,
+                )
+                .default_value(defaults.scale)
+                .logarithmic(true)
+                .step(0.05)
+                .unit("px")
+                .help("Target texture size in original-image pixels, independent of zoom.")
+                .show(ui, &mut scale)
+                .edit;
+                detail_edit(editor, response, |settings| settings.scale = scale);
+
+                let (response, luminance) = detail_amount(
+                    ui,
+                    "denoise-luminance",
+                    "Luminance",
+                    "Reduce brightness variations in the targeted texture.",
+                    settings.luminance,
+                );
+                detail_edit(editor, response, |settings| settings.luminance = luminance);
+
+                let (response, chroma) = detail_amount(
+                    ui,
+                    "denoise-chroma",
+                    "Chroma",
+                    "Reduce colour variations without smoothing luminance grain.",
+                    settings.chroma,
+                );
+                detail_edit(editor, response, |settings| settings.chroma = chroma);
+            },
+        );
+        if action.reset {
+            detail_edit(
+                editor,
+                ui::ControlResponse::action(ui.make_persistent_id("reset-detail"), true),
+                |settings| *settings = defaults,
+            );
+        }
+    });
+}
+
+fn detail_amount(
+    ui: &mut egui::Ui,
+    key: &str,
+    label: &str,
+    help: &str,
+    value: f64,
+) -> (ui::ControlResponse, f64) {
+    let mut percent = value * 100.;
+    let response = ui::ParameterRow::new(key, label, 0. ..=100.)
+        .default_value(0.)
+        .step(1.)
+        .decimals(0)
+        .unit("%")
+        .help(help)
+        .show(ui, &mut percent)
+        .edit;
+    (response, percent / 100.)
+}
+
+fn detail_edit(
+    editor: &mut Editor,
+    response: ui::ControlResponse,
+    write: impl FnOnce(&mut DenoiseSettings),
+) {
+    let Some(mut edit) = editor.begin_control(response, false) else {
+        return;
+    };
+    let result = edit.update(|project| {
+        write(&mut project.roll_detail);
+        project.roll_detail.validate()
+    });
+    if let Err(error) = result {
+        editor.status = format!("Detail edit rejected: {error}");
+        return;
+    }
+    editor.commit_control(edit, response);
+}
 
 pub(super) fn tool_shelf(editor: &mut Editor, ui: &mut egui::Ui, cx: &UiContext<'_, Editor>) {
     use ui::icons::Icon;

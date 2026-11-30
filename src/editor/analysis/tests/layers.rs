@@ -76,11 +76,15 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
             editor.document.project.remove_from_filmstrip(id).unwrap();
         }
     }
+    editor.document.project.roll_detail.chroma = 0.7;
     let before = editor.document.state.project.clone();
     let picture = rect([52, 42, 720, 540]);
-    let candidate =
-        proposed_document(&editor.document, proposal(&editor.document), Some(picture)).unwrap();
+    let mut analyzed = proposal(&editor.document);
+    analyzed.roll.exposure = 0.5;
+    let candidate = proposed_document(&editor.document, analyzed, Some(picture)).unwrap();
     assert_eq!(editor.document.state.project, before);
+    assert_eq!(candidate.project.roll.exposure, 0.5);
+    assert_eq!(candidate.project.roll_detail, before.roll_detail);
     for prior in &before.sources {
         let mut source = candidate.project.source(prior.id).unwrap().clone();
         if before.order.contains(&prior.id) {

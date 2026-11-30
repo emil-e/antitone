@@ -100,6 +100,7 @@ impl Editor {
                     .active_flat_field()
                     .map(|correction| correction.map.clone()),
             },
+            denoise: project.roll_detail,
             roll,
             grade,
             composition: Composition::with_crop(

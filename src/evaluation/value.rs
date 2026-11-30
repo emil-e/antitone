@@ -383,6 +383,9 @@ pub(super) fn compile_unit(
         }
         return expanded.compile_with_limits(output, budget, limits);
     }
+    if let Some(terminal) = calculation.scratch_output(output)? {
+        return terminal.compile_with_limits(output, budget, limits);
+    }
     if let Some(boundaries) = constituents(calculation)? {
         return Ok(WorkUnit {
             inputs: boundaries.clone(),
@@ -396,7 +399,8 @@ pub(super) fn compile_unit(
 
 pub(super) fn sampler(node: &Calculation) -> Option<&compiler::Primitive> {
     let primitive = node.primitive()?;
-    (primitive.can_sample()
+    (node.materialized_region().is_none()
+        && primitive.can_sample()
         && node
             .inputs()
             .iter()

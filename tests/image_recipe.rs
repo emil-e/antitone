@@ -45,6 +45,44 @@ fn project() -> (Project, SourceId) {
 }
 
 #[test]
+fn saved_roll_detail_applies_to_every_photo_in_either_input_mode() {
+    let (mut project, first) = project();
+    let off = serde_json::to_value(&project).unwrap();
+    assert!(off.get("roll_detail").is_none());
+    let old_format: Project = serde_json::from_value(off).unwrap();
+    assert_eq!(
+        old_format.image_recipe(first).unwrap().denoise,
+        Default::default()
+    );
+
+    let mut second = project.source(first).unwrap().clone();
+    second.path = "other.ARW".into();
+    let second = project.add_source(second).unwrap();
+    let unfiltered = project.image_recipe(first).unwrap();
+    let settings = antitone::photographic::stages::denoise::DenoiseSettings {
+        scale: 3.7,
+        luminance: 0.15,
+        chroma: 0.65,
+    };
+    project.roll_detail = settings;
+    assert_eq!(unfiltered.denoise, Default::default());
+    let mut encoded = serde_json::to_value(&project).unwrap();
+    let mut reopened: Project = serde_json::from_value(encoded.clone()).unwrap();
+    for source in [first, second] {
+        assert_eq!(reopened.image_recipe(source).unwrap().denoise, settings);
+    }
+    reopened.input = InputSettings::Digital;
+    for source in [first, second] {
+        assert_eq!(reopened.image_recipe(source).unwrap().denoise, settings);
+    }
+
+    encoded["roll_detail"]["scale"] = 0.into();
+    assert!(serde_json::from_value::<Project>(encoded).is_err());
+    project.roll_detail.chroma = 1.1;
+    assert!(serde_json::to_value(&project).is_err());
+}
+
+#[test]
 fn uncalibrated_intent_can_be_captured_without_claiming_a_positive_is_ready() {
     let (mut project, id) = project();
     project.input = InputSettings::default();

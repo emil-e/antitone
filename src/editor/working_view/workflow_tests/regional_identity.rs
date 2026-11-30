@@ -73,7 +73,7 @@ fn repaired_previews_keep_the_neutral_dependency_when_pans_exclude_other_repairs
             &scan,
             None,
             &recipe,
-            left,
+            (left, crate::image_recipe::quality::PreviewQuality::Detail),
         )
         .unwrap();
         let codes = crate::acquisition::camera::camera_source(&scan).unwrap();

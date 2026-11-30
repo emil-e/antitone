@@ -13,6 +13,7 @@ mod auto_crop;
 mod correction;
 mod crop;
 mod departure;
+mod detail;
 mod dust;
 mod export;
 #[cfg(feature = "ocio-reference")]

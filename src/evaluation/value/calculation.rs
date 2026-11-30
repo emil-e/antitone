@@ -7,6 +7,10 @@ pub struct Calculation(Operand);
 enum Operand {
     Input(Value),
     Node(Arc<Instruction>),
+    Materialized {
+        node: Arc<Instruction>,
+        read: CellRegion,
+    },
 }
 #[derive(Clone)]
 struct Instruction {
@@ -26,9 +30,11 @@ impl Drop for Instruction {
     fn drop(&mut self) {
         let mut pending = std::mem::take(&mut self.inputs);
         while let Some(input) = pending.pop() {
-            if let Operand::Node(node) = input.0
-                && let Some(mut instruction) = Arc::into_inner(node)
-            {
+            let node = match input.0 {
+                Operand::Node(node) | Operand::Materialized { node, .. } => node,
+                Operand::Input(_) => continue,
+            };
+            if let Some(mut instruction) = Arc::into_inner(node) {
                 pending.append(&mut instruction.inputs);
             }
         }
@@ -75,6 +81,52 @@ impl Calculation {
             origin: None,
         }))))
     }
+    /// Evaluate the declared coverage once into a shared scratch raster in this unit.
+    /// Subregion reads share the same producer. No mathematical Value or cache entry is created.
+    #[cfg_attr(not(feature = "project"), allow(dead_code))]
+    pub(crate) fn materialize_in_unit(self) -> Result<Self, Error> {
+        let read = self.coverage();
+        let Self(Operand::Node(node)) = self.write_raster(read, "unit scratch write")? else {
+            unreachable!("raster writes author instruction nodes")
+        };
+        Ok(Self(Operand::Materialized { node, read }))
+    }
+
+    fn write_raster(self, region: CellRegion, label: &'static str) -> Result<Self, Error> {
+        let shape = self.shape();
+        let ty = shape.wgsl();
+        let store = Operation::new(
+            label,
+            (),
+            format!("fn pixel(p: vec2i, position: vec2f, value: {ty}) -> {ty} {{ return value; }}"),
+            "pixel",
+            Access::Pointwise,
+        )
+        .with_shape(shape);
+        Self::new(self.domain(), region, vec![self], store)
+    }
+
+    pub(super) fn scratch_output(&self, output: CellRegion) -> Result<Option<Self>, Error> {
+        let Some(region) = self.materialized_region() else {
+            return Ok(None);
+        };
+        if region == output {
+            return Ok(None);
+        }
+        // A narrowed terminal read still needs the full scratch producer; only
+        // the sink's output may shrink to the demanded rectangle.
+        self.request(output)?
+            .write_raster(output, "unit scratch output")
+            .map(Some)
+    }
+
+    pub(in crate::evaluation) fn materialized_region(&self) -> Option<CellRegion> {
+        match &self.0 {
+            Operand::Materialized { node, .. } => Some(node.region),
+            _ => None,
+        }
+    }
+
     pub(crate) fn from_value(root: Value) -> Result<Self, Error> {
         use std::collections::{HashMap, HashSet};
         let mut pending = vec![(root.clone(), false)];
@@ -148,11 +200,14 @@ impl Calculation {
             _ => None,
         }
     }
-    pub(in crate::evaluation) fn primitive(&self) -> Option<&Arc<compiler::Primitive>> {
+    fn instruction(&self) -> Option<&Arc<Instruction>> {
         match &self.0 {
-            Operand::Node(node) => Some(&node.primitive),
-            _ => None,
+            Operand::Input(_) => None,
+            Operand::Node(node) | Operand::Materialized { node, .. } => Some(node),
         }
+    }
+    pub(in crate::evaluation) fn primitive(&self) -> Option<&Arc<compiler::Primitive>> {
+        self.instruction().map(|node| &node.primitive)
     }
     pub(in crate::evaluation) fn pointer(&self) -> Id {
         match &self.0 {
@@ -161,13 +216,11 @@ impl Calculation {
                 || Id::Temporary(Arc::as_ptr(node).cast()),
                 |value| Id::Value(value.pointer()),
             ),
+            Operand::Materialized { node, .. } => Id::Temporary(Arc::as_ptr(node).cast()),
         }
     }
     pub(crate) fn inputs(&self) -> &[Self] {
-        match &self.0 {
-            Operand::Input(_) => &[],
-            Operand::Node(node) => &node.inputs,
-        }
+        self.instruction().map_or(&[], |node| &node.inputs)
     }
     pub(crate) fn input_value(&self, index: usize) -> Option<&Value> {
         if let Some(value) = self.value() {
@@ -179,25 +232,26 @@ impl Calculation {
     pub(crate) fn domain(&self) -> Domain {
         match &self.0 {
             Operand::Input(value) => value.domain(),
-            Operand::Node(node) => node.domain,
+            Operand::Node(node) | Operand::Materialized { node, .. } => node.domain,
         }
     }
     pub(crate) fn coverage(&self) -> CellRegion {
         match &self.0 {
             Operand::Input(value) => value.coverage(),
             Operand::Node(node) => node.region,
+            Operand::Materialized { read, .. } => *read,
         }
     }
     pub(crate) fn shape(&self) -> Shape {
         match &self.0 {
             Operand::Input(value) => value.shape(),
-            Operand::Node(node) => node.primitive.shape(),
+            Operand::Node(node) | Operand::Materialized { node, .. } => node.primitive.shape(),
         }
     }
     pub(super) fn access(&self) -> Access {
         match &self.0 {
             Operand::Input(value) => value.access,
-            Operand::Node(node) => node.access,
+            Operand::Node(node) | Operand::Materialized { node, .. } => node.access,
         }
     }
     fn metadata(&self) -> compiler::Input {
@@ -211,6 +265,17 @@ impl Calculation {
     pub(crate) fn request(&self, region: CellRegion) -> Result<Self, Error> {
         match &self.0 {
             Operand::Input(value) => value.request(region).map(Self::input),
+            Operand::Materialized { node, read } => {
+                if !read.contains_region(region) {
+                    return Err(Error::InvalidParameter(
+                        "calculation demand exceeds its declared region",
+                    ));
+                }
+                Ok(Self(Operand::Materialized {
+                    node: node.clone(),
+                    read: region,
+                }))
+            }
             Operand::Node(node) => {
                 if !node.domain.contains_region(region.validate()?)
                     || !node.region.contains_region(region)

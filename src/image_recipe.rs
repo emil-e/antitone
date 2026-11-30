@@ -26,6 +26,7 @@ pub struct SourceRecipe {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageRecipe {
     pub neutral: SourceRecipe,
+    pub denoise: crate::photographic::stages::denoise::DenoiseSettings,
     pub roll: RollSettings,
     pub grade: AdjustmentLayerSnapshot,
     pub composition: Composition,
@@ -142,6 +143,7 @@ impl Project {
                 reference,
                 correction: self.active_flat_field().map(|field| field.map.clone()),
             },
+            denoise: self.roll_detail,
             roll: self.roll,
             grade: source.grade_snapshot()?,
             composition: Composition::with_crop(

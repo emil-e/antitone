@@ -8,7 +8,7 @@ pub(super) fn record(
     fragment: &mut Fragment,
     planning: Planning<'_>,
 ) -> Result<Option<PlannedImage>, Error> {
-    if value::constituents(calculation)?.is_none() {
+    if calculation.materialized_region().is_none() && value::constituents(calculation)?.is_none() {
         return Ok(None);
     }
     let budget = Tiling {

@@ -1318,6 +1318,8 @@ impl Editor {
                             }
                         }
 
+                        roll_ui::detail_controls(self, ui, grade.roll_detail, editable);
+
                         ui.scope(|ui| {
                             let mut wb = grade.roll.wb;
                             let (responses, pick) = white_balance::controls(
