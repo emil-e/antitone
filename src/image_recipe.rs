@@ -41,7 +41,7 @@ impl SourceRecipe {
     pub fn require_source(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
         source.require_input(&self.input)?;
         let actual = crate::project::SourceDevelopment::from_developed(source)?;
-        if !self.source_development.resolved()?.same_processing(&actual) {
+        if self.source_development.resolved()? != &actual {
             return Err(Error::Raw(
                 "captured recipe differs from developed source".into(),
             ));
@@ -75,9 +75,7 @@ impl ImageRecipe {
     /// Conservative cache charge including referenced correction payload, without deduplicating Arcs.
     pub fn retained_bytes(&self) -> usize {
         let registered = self.neutral.source_development.registered();
-        let development = &registered.decode;
         std::mem::size_of::<Self>()
-            + development.version().len()
             + registered.camera_model.capacity()
             + self
                 .neutral

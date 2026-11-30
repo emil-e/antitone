@@ -114,7 +114,7 @@ pub(crate) fn read(
     let wb = Some(expected.decode.white_balance);
     let (mut raw, actual) =
         crate::project::SourceDevelopment::read_header(path, wb).map_err(|e| e.to_string())?;
-    if !actual.same_processing(expected) {
+    if &actual != expected {
         return Err("embedded preview source differs from the requested development".into());
     }
     let Some(thumbnail) = raw.embedded_thumbnail().map_err(|e| e.to_string())? else {

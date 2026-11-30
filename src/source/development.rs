@@ -40,15 +40,6 @@ impl SourceDevelopment {
             camera_to_ap1: source.camera_to_ap1().to_cols_array_2d(),
         })
     }
-
-    /// A request targets the installed producer, without rewriting the saved provenance.
-    pub(crate) fn for_current_producer(&self) -> Self {
-        let mut current = self.clone();
-        if let Some(version) = producer_version(current.decode.backend) {
-            current.decode.backend_version = version;
-        }
-        current
-    }
 }
 
 fn area_fields(area: Rect) -> [u32; 4] {
@@ -64,17 +55,6 @@ fn decoder(metadata: &Metadata, white_balance: [f64; 4]) -> Development {
     Development {
         white_balance,
         backend,
-        backend_version: producer_version(backend).expect("opened RAW uses an available decoder"),
-    }
-}
-
-fn producer_version(backend: Developer) -> Option<String> {
-    match backend {
-        Developer::LibRaw => Some(crate::raw::development_version()),
-        #[cfg(feature = "dng-sdk")]
-        Developer::DngSdk => Some(crate::dng::INTERPRETATION.into()),
-        #[cfg(not(feature = "dng-sdk"))]
-        Developer::DngSdk => None,
     }
 }
 

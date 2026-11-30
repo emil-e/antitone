@@ -131,7 +131,7 @@ fn fixture(directory: &Path) -> Document {
                     id: SourceId(0),
                     path,
                     development: SourceDevelopment {
-                        decode: Development::new("test-backend".into(), [1.; 4]),
+                        decode: Development::new([1.; 4]),
                         dimensions: [900, 600],
                         active_area: [0, 0, 900, 600],
                         camera_model: "test-camera".into(),
@@ -144,7 +144,7 @@ fn fixture(directory: &Path) -> Document {
                     orientation: Default::default(),
                     crop: None,
                 },
-                Development::new(crate::raw::version(), [1.; 4]),
+                Development::new([1.; 4]),
             )
             .unwrap();
     }

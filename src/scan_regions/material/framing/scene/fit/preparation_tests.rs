@@ -16,7 +16,7 @@ fn inputs() -> (tempfile::TempDir, Vec<Input>) {
                 revision: FileRevision::read(&path).unwrap(),
                 correction: None,
                 development: SourceDevelopment {
-                    decode: crate::project::Development::new("test-backend".into(), [1.; 4]),
+                    decode: crate::project::Development::new([1.; 4]),
                     dimensions: [1300, 1000],
                     active_area: [11, 17, 1280, 960],
                     camera_model: "fixture".into(),
@@ -101,12 +101,7 @@ fn frames(inputs: &[Input], kind: &str) -> Vec<FrameInput> {
 }
 
 fn run(frames: Vec<FrameInput>) -> Metadata {
-    prepare_spatial(
-        frames,
-        Development::new("test-backend".into(), [1.; 4]),
-        || Ok(()),
-    )
-    .unwrap()
+    prepare_spatial(frames, Development::new([1.; 4]), || Ok(())).unwrap()
 }
 
 #[test]
@@ -440,7 +435,7 @@ fn parallel_photo_work_preserves_source_order_and_cancels_inside_the_pool() {
     let run = |workers, checkpoint: &(dyn Fn() -> Result<(), String> + Sync)| {
         SpatialWorkers::with_limit(workers).prepare(
             frames(&inputs, "cut_member"),
-            Development::new("test-backend".into(), [1.; 4]),
+            Development::new([1.; 4]),
             checkpoint,
         )
     };
@@ -483,7 +478,7 @@ fn preparation_is_source_keyed_and_cancelled_work_has_no_partial_result() {
         let calls = AtomicUsize::new(0);
         let result = prepare_spatial(
             frames(&inputs, "complete"),
-            Development::new("test-backend".into(), [1.; 4]),
+            Development::new([1.; 4]),
             || {
                 if calls.fetch_add(1, Relaxed) + 1 >= stop {
                     Err("cancelled".into())

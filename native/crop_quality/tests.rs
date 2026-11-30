@@ -16,7 +16,7 @@ fn fixture(directory: &Path) -> PathBuf {
             id: SourceId(0),
             path: "unavailable.ARW".into(),
             development: SourceDevelopment {
-                decode: Development::new("test-backend".into(), [1.; 4]),
+                decode: Development::new([1.; 4]),
                 dimensions: [256, 160],
                 active_area: [12, 20, 200, 120],
                 camera_model: "authored".into(),

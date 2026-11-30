@@ -262,26 +262,8 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
         .unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
     let mut old_project = loaded.clone();
-    old_project
-        .source_mut(id)
-        .unwrap()
-        .development
-        .decode
-        .backend_version
-        .push_str("-previous");
-    let old = &old_project.source(id).unwrap().development;
-    let recipe = old_project.image_recipe(id).unwrap();
+    let recipe = loaded.image_recipe(id).unwrap();
     recipe.neutral.require_source(&reopened).unwrap();
-    let current = SourceKey::capture(file.path(), old).unwrap();
-    assert_eq!(
-        current, key,
-        "recorded provenance does not select a historical decoder"
-    );
-    assert_eq!(
-        current.development().decode.backend_version,
-        antitone::dng::INTERPRETATION
-    );
-    assert!(Arc::ptr_eq(&store.get(&current).unwrap(), &scan));
     let mut wrong = loaded.source(id).unwrap().development.clone();
     wrong.decode.white_balance[0] *= 2.;
     let stale = SourceKey::capture(file.path(), &wrong).unwrap();
@@ -297,7 +279,7 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
             .require_source(&reopened)
             .is_err()
     );
-    let legacy = antitone::project::Development::new(antitone::raw::version(), [1.; 4]);
+    let legacy = antitone::project::Development::new([1.; 4]);
     assert_ne!(
         legacy.backend, loaded.sources[0].development.decode.backend,
         "the DNG source keeps its own decode identity"

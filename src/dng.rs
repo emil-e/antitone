@@ -359,7 +359,6 @@ impl Source {
 
 fn hash_interpretation(v: &NativeView) -> [u8; 32] {
     let mut hash = blake3::Hasher::new();
-    hash.update(INTERPRETATION.as_bytes());
     for field in [
         v.width,
         v.height,

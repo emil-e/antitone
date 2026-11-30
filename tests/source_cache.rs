@@ -378,39 +378,17 @@ fn mismatched_native_basis_geometry_wb_and_processing_never_replace_working_entr
         let key = SourceKey::capture(input.file.path(), &expected).unwrap();
         assert!(store.publish(key, source.clone(), 10).is_err());
     }
-    for field in 0..3 {
-        let mut development = input.development.clone();
-        match field {
-            0 => {}
-            1 => development.backend_version.push_str(" wrong"),
-            _ => {
-                development.backend = if development.uses_sdk() {
-                    antitone::project::Developer::LibRaw
-                } else {
-                    antitone::project::Developer::DngSdk
-                }
-            }
-        }
-        let key = SourceKey::capture(
-            input.file.path(),
-            &SourceDevelopment {
-                decode: Development {
-                    white_balance: if field == 0 { [2., 1., 1., 1.] } else { WB },
-                    ..development
-                },
-                ..input.record.development.clone()
-            },
-        )
-        .unwrap();
-        if field == 1 {
-            assert_eq!(
-                key, input.key,
-                "requests use the current decoder, not recorded provenance"
-            );
-            assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &source));
-        } else {
-            assert!(store.publish(key, source.clone(), 10).is_err());
-        }
+    let mut wrong_wb = input.record.development.clone();
+    wrong_wb.decode.white_balance = [2., 1., 1., 1.];
+    let mut wrong_backend = input.record.development.clone();
+    wrong_backend.decode.backend = if input.development.uses_sdk() {
+        antitone::project::Developer::LibRaw
+    } else {
+        antitone::project::Developer::DngSdk
+    };
+    for expected in [wrong_wb, wrong_backend] {
+        let key = SourceKey::capture(input.file.path(), &expected).unwrap();
+        assert!(store.publish(key, source.clone(), 10).is_err());
     }
     assert_eq!(
         store.charges(),

@@ -387,7 +387,7 @@ impl Input {
         self.path == path
             && self
                 .record()
-                .is_ok_and(|expected| expected.development.same_processing(&record.development))
+                .is_ok_and(|expected| expected.development == record.development)
             && match &self.definition {
                 Definition::Photo(_) => &self.file == file,
                 Definition::Reference { header, .. } => {

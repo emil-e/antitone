@@ -25,7 +25,7 @@ fn fixture() -> Project {
         id: SourceId(0),
         path: "photo.ARW".into(),
         development: SourceDevelopment {
-            decode: Development::new("test-backend".into(), [1.; 4]),
+            decode: Development::new([1.; 4]),
             dimensions: [824, 624],
             active_area: [12, 12, 800, 600],
             camera_model: "test-camera".into(),
@@ -71,15 +71,6 @@ fn reference_provenance_stores_only_the_filename() {
     assert!(!json.contains("outside-the-roll"));
     let reopened: Project = serde_json::from_str(&json).unwrap();
     assert_eq!(reopened.flat_field().unwrap().reference_name, "light.ARW");
-}
-
-#[test]
-fn flat_field_use_does_not_require_matching_libraw_release_provenance() {
-    let mut project = fixture();
-    let original_map = project.flat_field().unwrap().clone();
-    project.sources[0].development.decode.backend_version = "another LibRaw release".into();
-    serde_json::to_value(&project).unwrap();
-    assert_eq!(project.flat_field().unwrap(), &original_map);
 }
 
 #[test]

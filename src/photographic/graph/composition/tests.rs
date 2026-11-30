@@ -45,7 +45,7 @@ fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
             id: SourceId(0),
             path: "graph-input.dng".into(),
             development: SourceDevelopment {
-                decode: Development::new("fixture".into(), [1.; 4]),
+                decode: Development::new([1.; 4]),
                 dimensions: [3, 1],
                 active_area: [0, 0, 3, 1],
                 camera_model: "fixture".into(),

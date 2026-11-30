@@ -18,7 +18,7 @@ fn captured(
         )
         .unwrap(),
         development: SourceDevelopment {
-            decode: Development::new("authored-camera-raster".into(), [1.; 4]),
+            decode: Development::new([1.; 4]),
             dimensions: [area.x + area.width, area.y + area.height],
             active_area: [area.x, area.y, area.width, area.height],
             camera_model: "authored".into(),

@@ -23,7 +23,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         id: SourceId(0),
         path: "local-fixture.ARW".into(),
         development: SourceDevelopment {
-            decode: Development::new("test-backend".into(), [1.; 4]),
+            decode: Development::new([1.; 4]),
             dimensions: [150, 100],
             active_area: [120, 73, 23, 19],
             camera_model: "test-camera".into(),
@@ -36,7 +36,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         orientation: Default::default(),
         crop: None,
     };
-    let development = crate::project::Development::new(crate::raw::version(), [1.; 4]);
+    let development = crate::project::Development::new([1.; 4]);
     let id = editor
         .document
         .register_with_development(record.clone(), development.clone())

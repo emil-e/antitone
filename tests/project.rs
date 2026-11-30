@@ -8,7 +8,7 @@ use antitone::{
 use glam::DVec3;
 
 fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
-    let decode = Development::new("0.22.0".into(), [1.; 4]);
+    let decode = Development::new([1.; 4]);
     let mut project = Project {
         input: InputSettings::Negative {
             dmin: Some(DVec3::new(
@@ -97,39 +97,22 @@ fn incomplete_calibration_still_validates_its_curve_controls() {
 }
 
 #[test]
-fn libraw_release_provenance_does_not_gate_project_or_source_compatibility() {
+fn project_development_stores_only_white_balance_and_a_known_backend() {
     let directory = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(directory.path());
-    let basis = project.sources[0].development.clone();
-    for version in ["0.22.0", "0.22.3", "future decoder", ""] {
-        let mut changed = project.clone();
-        changed.sources[0].development.decode.backend_version = version.into();
-        serde_json::to_value(&changed).unwrap();
-        assert!(basis.same_processing(&changed.sources[0].development));
-        if version != basis.decode.backend_version {
-            assert_ne!(
-                basis, changed.sources[0].development,
-                "provenance remains part of full identity used by caches"
-            );
-        }
-    }
-    let mut encoded = serde_json::to_value(&project).unwrap();
-    encoded["sources"][0]["development"]["decode"]
-        .as_object_mut()
-        .unwrap()
-        .remove("backend_version");
-    let unrecorded: Project = serde_json::from_value(encoded).unwrap();
-    serde_json::to_value(&unrecorded).unwrap();
-    assert!(
-        unrecorded.sources[0]
-            .development
-            .decode
-            .backend_version
-            .is_empty()
+    let current = serde_json::to_value(&project).unwrap();
+    assert_eq!(
+        current["sources"][0]["development"]["decode"],
+        serde_json::json!({ "backend": "lib_raw", "white_balance": [1., 1., 1., 1.] })
     );
-    let mut encoded = serde_json::to_value(&project).unwrap();
-    encoded["sources"][0]["development"]["decode"]["backend"] = "unknown_backend".into();
-    assert!(serde_json::from_value::<Project>(encoded).is_err());
+
+    let mut retired_field = current.clone();
+    retired_field["sources"][0]["development"]["decode"]["backend_version"] = "old".into();
+    assert!(serde_json::from_value::<Project>(retired_field).is_err());
+
+    let mut unknown_backend = current;
+    unknown_backend["sources"][0]["development"]["decode"]["backend"] = "unknown_backend".into();
+    assert!(serde_json::from_value::<Project>(unknown_backend).is_err());
 }
 
 #[test]
@@ -785,16 +768,14 @@ fn changed_photo_bytes_do_not_change_saved_state_or_invalidate_calibration() {
 }
 
 #[test]
-fn source_locators_and_decoder_provenance_preserve_calibration_while_unknown_models_reject() {
+fn source_locators_preserve_calibration_while_unknown_models_reject() {
     let dir = tempfile::tempdir().unwrap();
     let (mut project, dmin_source_id, _) = fixture(dir.path());
+    let calibration = project.calibration().unwrap();
     let moved = dir.path().join("renamed.ARW");
     std::fs::rename(dir.path().join("dmin.ARW"), &moved).unwrap();
     project.source_mut(dmin_source_id).unwrap().path = moved.clone();
     assert_eq!(project.source(dmin_source_id).unwrap().path, moved);
-    let calibration = project.calibration().unwrap();
-    project.sources[0].development.decode.backend_version = "different decoder release".into();
-    serde_json::to_value(&project).unwrap();
     assert_eq!(project.calibration().unwrap(), calibration);
     let mut incompatible = serde_json::to_value(&project).unwrap();
     incompatible["processing_model"] = (antitone::PROCESSING_MODEL_VERSION + 1).into();
@@ -966,7 +947,7 @@ fn mixed_source(path: &str, camera: &str, red_gain: f64, matrix: [[f64; 3]; 3]) 
         id: SourceId(0),
         path,
         development: SourceDevelopment {
-            decode: Development::new("0.22.0".into(), [red_gain, 1., 1., 1.]),
+            decode: Development::new([red_gain, 1., 1., 1.]),
             dimensions: [900, 600],
             active_area: [0, 0, 900, 600],
             camera_model: camera.into(),
@@ -1061,7 +1042,7 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
 }
 
 #[test]
-fn camera_descriptor_depends_on_coordinates_not_decoder_provenance() {
+fn camera_descriptor_depends_on_coordinates_not_development_wb() {
     let directory = tempfile::tempdir().unwrap();
     let source = mixed_source(
         directory.path().join("basis.ARW").to_str().unwrap(),
@@ -1070,13 +1051,10 @@ fn camera_descriptor_depends_on_coordinates_not_decoder_provenance() {
         [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
     );
     let basis = source.development.camera_basis();
-    let mut other_version = source.development.clone();
-    other_version
-        .decode
-        .backend_version
-        .push_str("-new-release");
-    assert_eq!(basis, other_version.camera_basis());
-    assert!(source.development.same_processing(&other_version));
+    let mut other_balance = source.development.clone();
+    other_balance.decode.white_balance[0] *= 2.;
+    assert_ne!(source.development, other_balance);
+    assert_eq!(basis, other_balance.camera_basis());
     let mut other_basis = source.development;
     other_basis.camera_model.push_str(" other camera");
     assert_ne!(basis, other_basis.camera_basis());

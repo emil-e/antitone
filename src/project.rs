@@ -24,7 +24,7 @@ mod stored;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 24;
+pub const SCHEMA_VERSION: u32 = 25;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 pub const OUTPUT_CONTRACT: &str = "ocio-2.6.0-aces2-100nit-antitone-srgb-displayp3-v2";
@@ -85,8 +85,6 @@ impl DevelopmentMode {
 pub struct Development {
     pub white_balance: [f64; 4],
     pub backend: Developer,
-    #[serde(default)]
-    pub backend_version: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,24 +95,15 @@ pub enum Developer {
 }
 
 impl Development {
-    pub fn new(version: String, white_balance: [f64; 4]) -> Self {
+    pub fn new(white_balance: [f64; 4]) -> Self {
         Self {
             white_balance,
             backend: Developer::LibRaw,
-            backend_version: version,
         }
     }
 
     pub fn uses_sdk(&self) -> bool {
         matches!(self.backend, Developer::DngSdk)
-    }
-
-    pub fn version(&self) -> &str {
-        &self.backend_version
-    }
-
-    fn same_processing(&self, other: &Self) -> bool {
-        self.backend == other.backend && self.white_balance == other.white_balance
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -156,15 +145,6 @@ pub struct SourceDevelopment {
 }
 
 impl SourceDevelopment {
-    /// Captured processing arguments, excluding diagnostic version.
-    pub fn same_processing(&self, other: &Self) -> bool {
-        self.decode.same_processing(&other.decode)
-            && self.dimensions == other.dimensions
-            && self.active_area == other.active_area
-            && self.camera_model == other.camera_model
-            && self.camera_to_ap1 == other.camera_to_ap1
-    }
-
     pub fn camera_basis(&self) -> CameraBasis {
         CameraBasis {
             camera_model: self.camera_model.clone(),

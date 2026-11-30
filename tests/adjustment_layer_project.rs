@@ -39,7 +39,7 @@ fn fixture() -> (Project, SourceId) {
             development_mode: antitone::project::DevelopmentMode::Unity,
             path: "one.ARW".into(),
             development: SourceDevelopment {
-                decode: Development::new("test-backend".into(), [1.; 4]),
+                decode: Development::new([1.; 4]),
                 dimensions: [900, 600],
                 active_area: [12, 7, 864, 576],
                 camera_model: "test-camera".into(),

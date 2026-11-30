@@ -494,10 +494,6 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     development.decode.white_balance[0] *= 2.;
     different.source_development = development.into();
     assert!(different.require_source(&scan).is_err());
-    let mut old = reopened;
-    old.set_flat_field(None);
-    old.sources[0].development.decode.backend_version = "older LibRaw release".into();
-    serde_json::to_value(&old).unwrap();
 }
 
 #[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]

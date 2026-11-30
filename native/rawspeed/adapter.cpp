@@ -58,10 +58,6 @@ extern "C" int rawspeed_get_number_of_processor_cores() {
     return omp_get_max_threads();
 }
 
-extern "C" const char *antitone_rawspeed_version() {
-    return ANTITONE_RAWSPEED_REVISION ";adapter-v1";
-}
-
 extern "C" rawspeed3_handle_t rawspeed3_initdefault() {
     try {
         return new Decoder;

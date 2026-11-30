@@ -144,7 +144,7 @@ fn observe_spatial_metadata_cached_roll() {
         let evidence = Evidence::observe(size, &rgb).unwrap();
         // This fixture identity describes old cached camera codes, not current SDK/Sony acceptance.
         let development = SourceDevelopment {
-            decode: Development::new("frozen-RGB16-geometry-fixture".into(), fixed),
+            decode: Development::new(fixed),
             dimensions: serde_json::from_value(meta["developed_size"].clone()).unwrap(),
             active_area: serde_json::from_value(meta["active_area"].clone()).unwrap(),
             camera_model: meta["camera"].as_str().unwrap().into(),
@@ -166,12 +166,7 @@ fn observe_spatial_metadata_cached_roll() {
         );
         stems.push(stem.to_owned());
     }
-    let metadata = prepare_spatial(
-        frames,
-        Development::new("frozen-RGB16-geometry-fixture".into(), [1.; 4]),
-        checkpoint,
-    )
-    .unwrap();
+    let metadata = prepare_spatial(frames, Development::new([1.; 4]), checkpoint).unwrap();
     let mut cases = vec![];
     for (index, stem) in stems
         .iter()

@@ -63,7 +63,7 @@ fn proxy() -> Arc<Proxy> {
 
 fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
     std::fs::write(&path, b"cache fixture, not a RAW").unwrap();
-    let development = crate::project::Development::new(crate::raw::version(), [1.; 4]);
+    let development = crate::project::Development::new([1.; 4]);
     let id = editor
         .document
         .register_with_development(
@@ -73,7 +73,7 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
                 id: SourceId(0),
                 path: path.clone(),
                 development: SourceDevelopment {
-                    decode: Development::new("test-backend".into(), [1.; 4]),
+                    decode: Development::new([1.; 4]),
                     dimensions: [900, 600],
                     active_area: [12, 7, 864, 576],
                     camera_model: "test-camera".into(),

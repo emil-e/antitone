@@ -7,7 +7,7 @@ use crate::{
 
 fn fixture(path: &std::path::Path) -> (Project, Metadata) {
     let development = SourceDevelopment {
-        decode: Development::new("declared".into(), [1.; 4]),
+        decode: Development::new([1.; 4]),
         dimensions: [64; 2],
         active_area: [0, 0, 64, 64],
         camera_model: "declared".into(),
@@ -97,14 +97,15 @@ fn legacy_identity_fields_do_not_discard_a_saved_photo_baseline() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("source.raw");
     std::fs::write(&path, b"first").unwrap();
-    let (mut project, metadata) = fixture(&path);
+    let (project, metadata) = fixture(&path);
     let mut encoded = serde_json::to_value(&metadata).unwrap();
     encoded["entries"][0]["development"] =
         serde_json::to_value(&project.sources[0].development).unwrap();
+    encoded["entries"][0]["development"]["decode"]["white_balance"] =
+        serde_json::json!([2., 1., 1., 1.]);
     encoded["entries"][0]["revision"] =
         serde_json::to_value(crate::source::FileRevision::read(&path).unwrap()).unwrap();
     std::fs::write(&path, b"a different capture revision").unwrap();
-    project.sources[0].development.decode.backend_version = "another decoder".into();
     let restored: Metadata = serde_json::from_value(encoded).unwrap();
     let store = Store::restored(&restored, |_| Some(path.clone()));
     assert_eq!(store.snapshot(&project, |_| Some(path.clone())), metadata);

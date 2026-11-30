@@ -21,7 +21,7 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
                     revision: FileRevision::read(&path).unwrap(),
                     correction: None,
                     development: SourceDevelopment {
-                        decode: Development::new("test-backend".into(), [1.; 4]),
+                        decode: Development::new([1.; 4]),
                         dimensions: [800, 600],
                         active_area: [12, 20, 768, 512],
                         camera_model: "opening fixture".into(),
@@ -37,12 +37,7 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
                 .unwrap()
             })
             .collect();
-        let metadata = prepare_spatial(
-            frames,
-            Development::new("test-backend".into(), [1.; 4]),
-            || Ok(()),
-        )
-        .unwrap();
+        let metadata = prepare_spatial(frames, Development::new([1.; 4]), || Ok(())).unwrap();
         assert_eq!(metadata.groups[0].sources.len(), 3);
         let mut checked_holder = 0;
         for (c, source) in captures.iter().zip(&metadata.groups[0].sources) {

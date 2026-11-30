@@ -36,7 +36,7 @@ cmake -S native/rawspeed -B "$prefix/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DRAWSPEED_SOURCE="$source" -DPUGIXML_SOURCE="$pugi" -DRAWSPEED_REVISION="$revision" \
+    -DRAWSPEED_SOURCE="$source" -DPUGIXML_SOURCE="$pugi" \
     '-DOpenMP_CXX_FLAGS=-Xclang -fopenmp' -DOpenMP_CXX_LIB_NAMES=omp \
     -DOpenMP_omp_LIBRARY="$openmp/lib/libomp.dylib" -DOpenMP_CXX_INCLUDE_DIR="$openmp/include"
 cmake --build "$prefix/build" --parallel 4

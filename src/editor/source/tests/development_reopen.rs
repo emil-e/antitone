@@ -21,9 +21,8 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     document.project.input = InputSettings::Digital;
     document.import(std::slice::from_ref(&path)).unwrap();
     let id = document.project.order[0];
-    let record = document.project.source_mut(id).unwrap();
+    let record = document.project.source(id).unwrap();
     assert_eq!(record.development.decode.white_balance, [2., 1., 3., 1.]);
-    record.development.decode.backend_version = "previous LibRaw release".into();
     let project_path = directory.path().join("accepted.antitone");
     document.save(&project_path, Save::New).unwrap();
     let baseline = DevelopedSource::open(&path, None).unwrap();
@@ -104,7 +103,6 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
     document.project.roll.exposure = 0.375;
     let observed = &mut document.project.source_mut(photo_id).unwrap().development;
     observed.camera_to_ap1[0][0] *= 1.01;
-    observed.decode.backend_version = "previous decoder".into();
     let recorded = document
         .project
         .source(photo_id)
@@ -126,7 +124,7 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
 }
 
 #[test]
-fn recorded_decoder_releases_do_not_block_open_preparation_or_export() {
+fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
     let source = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
     let source =
         crate::preview_fixture::append(source.path(), [32, 32], &[128; 32 * 32 * 3], true, Some(2));
@@ -156,7 +154,6 @@ fn recorded_decoder_releases_do_not_block_open_preparation_or_export() {
                 sdk,
                 "the fixture must exercise the named decoder"
             );
-            record.development.decode.backend_version = "previous decoder release".into();
             record.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment
                 .photo
@@ -192,16 +189,12 @@ fn recorded_decoder_releases_do_not_block_open_preparation_or_export() {
             }
             let project_path = directory
                 .path()
-                .join(format!("legacy-{sdk}-{digital}.antitone"));
+                .join(format!("cold-{sdk}-{digital}.antitone"));
             let saved = document.save(&project_path, Save::New).unwrap();
-            let legacy = Project::load(&project_path).unwrap();
-            let legacy_record = legacy.source(id).unwrap().clone();
-            assert_eq!(
-                legacy_record.development.decode.backend_version,
-                "previous decoder release"
-            );
+            let reopened_project = Project::load(&project_path).unwrap();
+            let record = reopened_project.source(id).unwrap();
             assert!(
-                crate::embedded_preview::read(&path, &legacy_record.development)
+                crate::embedded_preview::read(&path, &record.development)
                     .unwrap()
                     .is_some()
             );
@@ -214,7 +207,6 @@ fn recorded_decoder_releases_do_not_block_open_preparation_or_export() {
                 Correction::prepare(&device, opened.project.active_flat_field(), None).unwrap();
             assert_eq!(correction.is_some(), !digital);
             let loader = source_loading::SourceLoader::new();
-            // Acquisition uses the current pixel producer without rewriting saved provenance.
             let developed = Request {
                 source: opened.source_input(id).unwrap(),
                 sources: Some(loader.provider(Some(opened.cache.clone()))),
@@ -224,15 +216,8 @@ fn recorded_decoder_releases_do_not_block_open_preparation_or_export() {
             .unwrap();
             let context = developed.context.clone();
             assert_eq!(
-                crate::project::SourceDevelopment::from_developed(&context.source)
-                    .unwrap()
-                    .decode
-                    .backend_version,
-                if sdk {
-                    crate::dng::INTERPRETATION.into()
-                } else {
-                    crate::raw::development_version()
-                }
+                crate::project::SourceDevelopment::from_developed(&context.source).unwrap(),
+                record.development
             );
             if digital {
                 assert_eq!(developed.context.reference, Some(baseline));
@@ -246,16 +231,10 @@ fn recorded_decoder_releases_do_not_block_open_preparation_or_export() {
                 )
                 .unwrap();
             assert_eq!(ready.area, context.source.area());
-            let recipe = legacy.image_recipe(id).unwrap();
+            let recipe = reopened_project.image_recipe(id).unwrap();
             assert_eq!(
-                recipe
-                    .neutral
-                    .source_development
-                    .resolved()
-                    .unwrap()
-                    .decode
-                    .backend_version,
-                "previous decoder release"
+                recipe.neutral.source_development.resolved().unwrap(),
+                &record.development
             );
             let prepared_recipe = crate::photo_preparation::native_recipe(
                 &context.source,
@@ -270,7 +249,7 @@ fn recorded_decoder_releases_do_not_block_open_preparation_or_export() {
             );
             assert!(prepared_recipe.repairs.is_empty());
             let composition = recipe.composition;
-            let output = directory.path().join(format!("legacy-{sdk}-{digital}.tif"));
+            let output = directory.path().join(format!("cold-{sdk}-{digital}.tif"));
             crate::gpu_export::job::write(
                 renderer.evaluation(),
                 &queue,

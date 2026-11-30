@@ -147,7 +147,7 @@ pub(super) fn fixture() -> Document {
                     id: SourceId(0),
                     path,
                     development: SourceDevelopment {
-                        decode: Development::new("test-backend".into(), [1.; 4]),
+                        decode: Development::new([1.; 4]),
                         dimensions: [900, 600],
                         active_area: [0, 0, 900, 600],
                         camera_model: "test-camera".into(),
@@ -160,7 +160,7 @@ pub(super) fn fixture() -> Document {
                     orientation: Default::default(),
                     crop: None,
                 },
-                Development::new(crate::raw::version(), [1.; 4]),
+                Development::new([1.; 4]),
             )
             .unwrap();
     }
@@ -1978,7 +1978,7 @@ fn disk_worker_reuses_camera_pixels_and_reopening_uses_a_new_identity() {
         source.path = path.clone();
         source.development.dimensions = [2, 1];
         source.development.active_area = [0, 0, 2, 1];
-        let development = Development::new(crate::raw::version(), [1.; 4]);
+        let development = Development::new([1.; 4]);
         let id = document
             .register_with_development(source, development.clone())
             .unwrap();

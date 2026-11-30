@@ -15,7 +15,7 @@ fn project() -> Project {
                 capture_time: None,
                 development_mode: DevelopmentMode::Unity,
                 development: SourceDevelopment {
-                    decode: Development::new("test".into(), [1.; 4]),
+                    decode: Development::new([1.; 4]),
                     dimensions: [64, 48],
                     active_area: [0, 0, 64, 48],
                     camera_model: "test camera".into(),

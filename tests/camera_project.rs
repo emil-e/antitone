@@ -12,7 +12,7 @@ fn source(model: &str, matrix: DMat3) -> Source {
         id: SourceId(0),
         path: "test.ARW".into(),
         development: SourceDevelopment {
-            decode: Development::new("test-backend".into(), [1.; 4]),
+            decode: Development::new([1.; 4]),
             dimensions: [900, 600],
             active_area: [0, 0, 900, 600],
             camera_model: model.into(),

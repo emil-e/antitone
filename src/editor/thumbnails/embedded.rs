@@ -171,7 +171,6 @@ impl EmbeddedPreviews {
         std::mem::size_of::<SourceKey>()
             + key.file.path.capacity()
             + key.source.camera_model.capacity()
-            + key.source.decode.version().len()
             + 1024
             + width * height * 4
     }

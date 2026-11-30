@@ -14,7 +14,7 @@ fn digital(gain: f64) -> Project {
             development_mode: antitone::project::DevelopmentMode::AsShot,
             path: "source.arw".into(),
             development: SourceDevelopment {
-                decode: Development::new("test-backend".into(), [gain, 1., 1., 1.]),
+                decode: Development::new([gain, 1., 1., 1.]),
                 dimensions: [64; 2],
                 active_area: [0, 0, 64, 64],
                 camera_model: "authored".into(),
