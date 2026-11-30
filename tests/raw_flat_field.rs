@@ -214,6 +214,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
                 balance: Default::default(),
+                noise_reduction: Default::default(),
             },
             ..Project::default()
         };

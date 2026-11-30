@@ -92,11 +92,6 @@ struct ProjectRecord {
     order: Vec<SourceId>,
     #[serde(with = "roll")]
     roll: RollSettings,
-    #[serde(
-        default,
-        skip_serializing_if = "crate::photographic::stages::denoise::DenoiseSettings::is_default"
-    )]
-    roll_detail: crate::photographic::stages::denoise::DenoiseSettings,
     #[serde(with = "input")]
     input: crate::processing::InputSettings,
     #[serde(default, skip_serializing_if = "RollOrientation::is_identity")]
@@ -183,7 +178,6 @@ impl<'de> Deserialize<'de> for Project {
 }
 
 fn check_relations(project: &Project) -> Result<()> {
-    project.roll_detail.validate()?;
     let mut ids = HashSet::new();
     for source in &project.sources {
         require(

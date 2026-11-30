@@ -16,6 +16,7 @@ fn project() -> (Project, SourceId) {
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         },
         ..Default::default()
     };
@@ -45,14 +46,14 @@ fn project() -> (Project, SourceId) {
 }
 
 #[test]
-fn saved_roll_detail_applies_to_every_photo_in_either_input_mode() {
+fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unchanged() {
     let (mut project, first) = project();
     let off = serde_json::to_value(&project).unwrap();
-    assert!(off.get("roll_detail").is_none());
+    assert!(off["input"].get("noise_reduction").is_none());
     let old_format: Project = serde_json::from_value(off).unwrap();
     assert_eq!(
         old_format.image_recipe(first).unwrap().denoise,
-        Default::default()
+        Some(Default::default())
     );
 
     let mut second = project.source(first).unwrap().clone();
@@ -64,21 +65,43 @@ fn saved_roll_detail_applies_to_every_photo_in_either_input_mode() {
         luminance: 0.15,
         chroma: 0.65,
     };
-    project.roll_detail = settings;
-    assert_eq!(unfiltered.denoise, Default::default());
+    let InputSettings::Negative {
+        noise_reduction, ..
+    } = &mut project.input
+    else {
+        unreachable!("negative fixture");
+    };
+    *noise_reduction = settings;
+    assert_eq!(unfiltered.denoise, Some(Default::default()));
     let mut encoded = serde_json::to_value(&project).unwrap();
     let mut reopened: Project = serde_json::from_value(encoded.clone()).unwrap();
     for source in [first, second] {
-        assert_eq!(reopened.image_recipe(source).unwrap().denoise, settings);
+        assert_eq!(
+            reopened.image_recipe(source).unwrap().denoise,
+            Some(settings)
+        );
     }
+    assert_eq!(
+        reopened.image_recipe(first).unwrap().neutral,
+        unfiltered.neutral
+    );
     reopened.input = InputSettings::Digital;
     for source in [first, second] {
-        assert_eq!(reopened.image_recipe(source).unwrap().denoise, settings);
+        assert!(reopened.image_recipe(source).unwrap().denoise.is_none());
     }
+    let mut digital = serde_json::to_value(&reopened).unwrap();
+    digital["input"]["noise_reduction"] = encoded["input"]["noise_reduction"].clone();
+    assert!(serde_json::from_value::<Project>(digital).is_err());
 
-    encoded["roll_detail"]["scale"] = 0.into();
+    encoded["input"]["noise_reduction"]["scale"] = 0.into();
     assert!(serde_json::from_value::<Project>(encoded).is_err());
-    project.roll_detail.chroma = 1.1;
+    let InputSettings::Negative {
+        noise_reduction, ..
+    } = &mut project.input
+    else {
+        unreachable!("negative fixture");
+    };
+    noise_reduction.chroma = 1.1;
     assert!(serde_json::to_value(&project).is_err());
 }
 

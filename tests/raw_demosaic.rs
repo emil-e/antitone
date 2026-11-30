@@ -267,6 +267,7 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
         },
         gamma: 1.,
         balance: Default::default(),
+        noise_reduction: Default::default(),
     };
     let composition = Composition::with_crop(
         scan.area(),

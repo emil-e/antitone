@@ -403,6 +403,7 @@ impl Editor {
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         };
         let mut document: document_scope::DocumentScope = document.into();
         document.project.input = input;
@@ -496,7 +497,9 @@ impl Editor {
         }
         if gamma_changed || self.gamma_input_pending(response) {
             self.clear_gamma_proposal();
-            if self.document.gamma_pivot.enabled() && proposed == starting_input {
+            if self.document.gamma_pivot.enabled()
+                && proposed.split_noise_reduction().0 == starting_input
+            {
                 edit.update(|project| project.roll.wb = starting_wb);
             }
         }
@@ -840,6 +843,7 @@ impl Editor {
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
                 balance: Balance::default(),
+                noise_reduction: Default::default(),
             };
         }
         &mut self.document.project.input
@@ -919,6 +923,7 @@ impl Editor {
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         }
     }
 
@@ -940,7 +945,7 @@ impl Editor {
             let response = self.dialogs.show(move |context, id, escape| {
                 ui::DecisionDialog::new(
                     "Switch input stage?",
-                    "Switching stages discards the current stage's settings: calibration, gamma, balance, response and flat-field correction. Your source files are not changed.",
+                    "Switching to Digital discards the Film negative settings, including calibration, flat-field correction, and noise reduction. Your source files are not changed.",
                     "Switch stage",
                 ).destructive().show(context, id, escape)
             });
@@ -1135,6 +1140,7 @@ impl Editor {
                                 mut balance,
                                 dmin,
                                 dmax,
+                                ..
                             } = requested_input.unwrap_or(grade.input)
                             {
                                 let calibrated = dmin.is_some() && dmax.is_some();
@@ -1318,7 +1324,9 @@ impl Editor {
                             }
                         }
 
-                        roll_ui::detail_controls(self, ui, grade.roll_detail, editable);
+                        if let Some(settings) = input.noise_reduction() {
+                            roll_ui::noise_reduction_controls(self, ui, settings, editable);
+                        }
 
                         ui.scope(|ui| {
                             let mut wb = grade.roll.wb;

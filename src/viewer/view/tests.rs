@@ -95,6 +95,7 @@ pub(super) fn negative(gamma: f64) -> InputSettings {
         response: crate::processing::Response::film(),
         gamma,
         balance: crate::color::Balance::default(),
+        noise_reduction: Default::default(),
     }
 }
 

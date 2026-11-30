@@ -18,6 +18,7 @@ fn project() -> Project {
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         },
         ..Project::default()
     }

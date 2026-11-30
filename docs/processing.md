@@ -9,7 +9,8 @@ developed camera RGB
   → Negative: optional scan-illumination correction and per-channel inversion
     Digital: scene-referred positive
   → camera-to-AP1 conversion, including fixed Digital brightness normalization
-  → normalized, ungraded working positive → optional dust repair → optional denoise
+  → normalized, ungraded working positive → optional dust repair
+  → Negative only: optional noise reduction
   → Roll exposure and photographic white balance
   → ordered adjustment layers: exposure, white balance, tone and saturation
   → optional emulation: image MTF → halation → grain
@@ -128,11 +129,11 @@ The provisional Dust tool heals here. RAW-development WB, gamma balance and fixe
 
 Healing and nonlinear grading do not commute, so pre-grade donor matching can differ from matching graded input. Full-resolution repair composition precedes view filtering; saved repairs identify this stage through an explicit [project repair contract](projects.md#source-owned-dust-repairs). Viewer and export consume those repairs; [navigation thumbnails](editor.md#positive-thumbnail-reuse) and measurement inputs omit them.
 
-### Original-grid denoise
+### Negative noise reduction
 
-**Roll → Detail** sets one denoise adjustment shared by all photos in either input mode. **Luminance** and **Chroma** control how much texture to remove; both start at zero. **Scale** shifts the emphasis toward larger texture, measured continuously in original-image pixels independent of crop, zoom or export size. It does not set a resampling grid.
+**Noise Reduction** in the Roll tab is a shared Film negative setting. It starts off, survives Analyze, and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). **Luminance** and **Chroma** control how much brightness and colour texture to remove; both at zero bypass filtering. Higher **Scale** targets larger texture, measured continuously in original-image pixels independently of crop, zoom or export size.
 
-[Denoise](../src/photographic/stages/denoise.rs) filters the repaired AP1 positive before grading or emulated grain. Both modes share the luminance and fine-chroma bands; Negative uses colour-guided smoothing for broader chroma while preserving AP1 luminance. The sharp view and export use the same original-grid filter. Temporary navigation underlays, camera proxies and measurement inputs omit it.
+[Denoise](../src/photographic/stages/denoise.rs) filters the repaired AP1 positive before grading or emulated grain. It uses colour-guided smoothing for broader chroma while preserving AP1 luminance. The sharp view and export use the same original-grid filter. Digital, temporary navigation underlays, camera proxies and measurement inputs omit it.
 
 The stage aligns its units to the source origin so overlapping views can reuse completed regions. Each unit declares a halo for its filter and materializes interpreted, repaired AP1 over that halo once in scratch. The evaluator can fuse upstream math into the write, but the filter taps and recombination read the stored samples. Scratch follows the unit's last use rather than entering image retention.
 

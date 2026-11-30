@@ -1,7 +1,7 @@
 use super::{Editor, Error, RollOrientation, UiContext, auto_crop, ui};
-use crate::photographic::stages::denoise::DenoiseSettings;
+use crate::{photographic::stages::denoise::DenoiseSettings, processing::InputSettings};
 
-pub(super) fn detail_controls(
+pub(super) fn noise_reduction_controls(
     editor: &mut Editor,
     ui: &mut egui::Ui,
     settings: DenoiseSettings,
@@ -13,10 +13,10 @@ pub(super) fn detail_controls(
     ui.add_enabled_ui(editable, |ui| {
         let (_, action) = ui::section(
             ui,
-            "roll-detail",
-            "Detail",
+            "roll-noise-reduction",
+            "Noise Reduction",
             ui::SectionHeader {
-                summary: if settings.enabled() { "Denoise" } else { "" },
+                summary: if settings.enabled() { "On" } else { "Off" },
                 changed,
                 reset: Some(changed && editable),
                 tool: None,
@@ -33,7 +33,7 @@ pub(super) fn detail_controls(
                 .logarithmic(true)
                 .step(0.05)
                 .unit("px")
-                .help("Target texture size in original-image pixels, independent of zoom.")
+                .help("Higher values target larger texture, measured in original-image pixels.")
                 .show(ui, &mut scale)
                 .edit;
                 detail_edit(editor, response, |settings| settings.scale = scale);
@@ -60,7 +60,7 @@ pub(super) fn detail_controls(
         if action.reset {
             detail_edit(
                 editor,
-                ui::ControlResponse::action(ui.make_persistent_id("reset-detail"), true),
+                ui::ControlResponse::action(ui.make_persistent_id("reset-noise-reduction"), true),
                 |settings| *settings = defaults,
             );
         }
@@ -95,11 +95,19 @@ fn detail_edit(
         return;
     };
     let result = edit.update(|project| {
-        write(&mut project.roll_detail);
-        project.roll_detail.validate()
+        let InputSettings::Negative {
+            noise_reduction, ..
+        } = &mut project.input
+        else {
+            return Err(Error::InvalidParameter(
+                "noise reduction requires Film negative",
+            ));
+        };
+        write(noise_reduction);
+        noise_reduction.validate()
     });
     if let Err(error) = result {
-        editor.status = format!("Detail edit rejected: {error}");
+        editor.status = format!("Noise reduction edit rejected: {error}");
         return;
     }
     editor.commit_control(edit, response);

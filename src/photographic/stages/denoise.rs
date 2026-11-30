@@ -1,4 +1,4 @@
-//! Shared roll controls for noise reduction on the repaired, ungraded positive.
+//! Noise reduction on the repaired, ungraded positive.
 
 use crate::Error;
 

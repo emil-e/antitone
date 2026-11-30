@@ -30,6 +30,7 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
             balance: Default::default(),
+            noise_reduction: Default::default(),
         },
         roll: RollSettings::default(),
         ..Default::default()

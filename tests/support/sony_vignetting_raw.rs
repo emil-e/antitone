@@ -203,6 +203,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Default::default(),
+            noise_reduction: Default::default(),
         },
         ..Default::default()
     };

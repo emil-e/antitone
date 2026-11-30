@@ -445,6 +445,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
             response: antitone::processing::Response::film(),
             gamma: antitone::processing::DEFAULT_GAMMA,
             balance: Default::default(),
+            noise_reduction: Default::default(),
         },
         ..Default::default()
     };

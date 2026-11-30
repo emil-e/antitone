@@ -1,11 +1,11 @@
 //! Bounded luminance and chroma denoising on an undecimated positive pyramid.
 
 use super::{BANDS, DenoiseSettings};
+use crate::Error;
 use crate::evaluation::{
     CellRegion, Domain, Operation, Read, RetainedKey, Tiling, Value, WorkUnits,
     value::{self, Access, Calculation},
 };
-use crate::{Error, processing::InputSettings};
 use std::sync::Arc;
 
 mod film;
@@ -13,61 +13,16 @@ use film::FilmChroma;
 
 const MAX_UNIT_SIDE: u32 = 256;
 
-// Relative-light references by source band, estimated from quiet scan patches.
-// The local median adjusts within a narrow range around this starting profile.
 const FINE_BANDS: usize = 2;
-const BROAD_REFERENCES: [[f32; 2]; BANDS - FINE_BANDS] = [
-    [0.023, 0.051],
-    [0.012, 0.035],
-    [0.008, 0.020],
-    [0.013, 0.013],
-];
 
 type Stride = [i32; 2];
 
-struct ChromaBand {
-    guide: ChromaGuide,
+struct FineChromaBand {
+    offset: Stride,
     strength: f32,
 }
 
-enum ChromaGuide {
-    Fine {
-        offset: Stride,
-    },
-    Adaptive {
-        estimate: Stride,
-        smooth: Stride,
-        reference: [f32; 2],
-    },
-}
-
-impl ChromaBand {
-    fn support(&self) -> Stride {
-        match self.guide {
-            ChromaGuide::Fine { offset } => offset,
-            ChromaGuide::Adaptive {
-                estimate, smooth, ..
-            } => std::array::from_fn(|axis| estimate[axis] + smooth[axis]),
-        }
-    }
-
-    fn operation(
-        label: &'static str,
-        shader: &'static str,
-        bounds: CellRegion,
-        step: Stride,
-        args: [f32; 2],
-    ) -> value::Operation {
-        let bounds = [bounds.x, bounds.y, bounds.right(), bounds.bottom()];
-        let uniform = [
-            bounds.map(|v| v as u32),
-            [step[0] as u32, step[1] as u32, 0, 0],
-            [args[0].to_bits(), args[1].to_bits(), 0, 0],
-        ];
-        value::Operation::new(label, uniform, shader, "pixel", Access::Neighborhood)
-            .with_uniform("Parameters", &uniform)
-    }
-
+impl FineChromaBand {
     fn apply(
         &self,
         domain: Domain,
@@ -76,88 +31,35 @@ impl ChromaBand {
         [hi, lo]: [Calculation; 2],
         base: Calculation,
     ) -> Result<Calculation, Error> {
-        match self.guide {
-            ChromaGuide::Fine { offset } => Calculation::new(
-                domain,
-                output,
-                vec![hi, lo, base],
-                Self::operation(
-                    "Denoise fine chroma v1",
-                    include_str!("operation/fine_chroma.wgsl"),
-                    bounds,
-                    offset,
-                    [self.strength, 0.],
-                )
-                .with_input_access(vec![
-                    Access::Pointwise,
-                    Access::Neighborhood,
-                    Access::Pointwise,
-                ])
-                .with_sampling_work(11),
-            ),
-            ChromaGuide::Adaptive {
-                estimate,
-                smooth,
-                reference,
-            } => {
-                let mask_region = output.expanded(smooth.map(|step| step as u32), Some(bounds))?;
-                let mask = Calculation::new(
-                    domain,
-                    mask_region,
-                    vec![hi.clone(), lo.clone()],
-                    Self::operation(
-                        "Denoise chroma mask v1",
-                        include_str!("operation/chroma_mask.wgsl"),
-                        bounds,
-                        estimate,
-                        reference,
-                    )
-                    .with_sampling_work(18),
-                )?;
-                Calculation::new(
-                    domain,
-                    output,
-                    vec![hi, lo, mask, base],
-                    Self::operation(
-                        "Denoise chroma band v1",
-                        include_str!("operation/chroma_band.wgsl"),
-                        bounds,
-                        smooth,
-                        [self.strength, 0.],
-                    )
-                    .with_input_access(vec![
-                        Access::Pointwise,
-                        Access::Pointwise,
-                        Access::Neighborhood,
-                        Access::Pointwise,
-                    ])
-                    .with_sampling_work(8),
-                )
-            }
-        }
+        let [x, y] = self.offset;
+        let uniform = [
+            [bounds.x, bounds.y, bounds.right(), bounds.bottom()].map(|v| v as u32),
+            [x as u32, y as u32, 0, 0],
+            [self.strength.to_bits(), 0, 0, 0],
+        ];
+        Calculation::new(
+            domain,
+            output,
+            vec![hi, lo, base],
+            value::Operation::new(
+                "Denoise fine chroma v1",
+                uniform,
+                include_str!("operation/fine_chroma.wgsl"),
+                "pixel",
+                Access::Neighborhood,
+            )
+            .with_uniform("Parameters", &uniform)
+            .with_input_access(vec![
+                Access::Pointwise,
+                Access::Neighborhood,
+                Access::Pointwise,
+            ])
+            .with_sampling_work(11),
+        )
     }
 }
 
-pub(crate) fn apply(
-    image: Value,
-    settings: DenoiseSettings,
-    input: InputSettings,
-) -> Result<Value, Error> {
-    let broad = if input.is_negative() {
-        BroadChroma::Film
-    } else {
-        BroadChroma::Adaptive
-    };
-    denoise(image, settings, broad)
-}
-
-#[derive(Clone, Copy)]
-enum BroadChroma {
-    Adaptive,
-    Film,
-}
-
-fn denoise(image: Value, settings: DenoiseSettings, broad: BroadChroma) -> Result<Value, Error> {
+pub(crate) fn apply(image: Value, settings: DenoiseSettings) -> Result<Value, Error> {
     settings.validate()?;
     if !settings.enabled() {
         return Ok(image);
@@ -169,17 +71,12 @@ fn denoise(image: Value, settings: DenoiseSettings, broad: BroadChroma) -> Resul
         let step = f64::from(1 << band);
         domain.grid.pitch.map(|pitch| (step / pitch).round() as i32)
     });
-    let adaptive = matches!(broad, BroadChroma::Adaptive) && settings.chroma > 0.;
-    let film = match broad {
-        BroadChroma::Film => FilmChroma::new(settings, strides, domain.grid.pitch),
-        BroadChroma::Adaptive => None,
-    };
-    // A coarse camera proxy cannot resolve the smallest source-scale bands.
+    let film = FilmChroma::new(settings, strides, domain.grid.pitch);
     let rgb_end = (0..BANDS)
         .rfind(|&band| {
             weights[band] > 0.
                 && strides[band] != [0; 2]
-                && (settings.luminance > 0. || adaptive || band < FINE_BANDS)
+                && (settings.luminance > 0. || band < FINE_BANDS)
         })
         .map_or(0, |band| band + 1);
     let end = film.as_ref().map_or(rgb_end, |f| rgb_end.max(f.end()));
@@ -199,7 +96,6 @@ fn denoise(image: Value, settings: DenoiseSettings, broad: BroadChroma) -> Resul
         },
         weights,
         amount: [settings.luminance as f32, settings.chroma as f32],
-        adaptive,
         film,
     };
     Ok(Value::from_operation(domain, [image], denoise))
@@ -211,40 +107,21 @@ struct Denoise {
     rgb_end: usize,
     weights: [f32; BANDS],
     amount: [f32; 2],
-    adaptive: bool,
     film: Option<FilmChroma>,
 }
 
 impl Denoise {
-    fn chroma_band(&self, band: usize) -> Option<ChromaBand> {
+    fn chroma_band(&self, band: usize) -> Option<FineChromaBand> {
         let stride = self.strides[band];
         let weight = self.weights[band];
-        if self.amount[1] == 0. || weight == 0. || stride == [0; 2] {
-            return None;
-        }
         let amount = self.amount[1];
-        if band < FINE_BANDS {
-            // Keep moderate settings gentle while letting maximum Chroma use
-            // the full scale weight, including for strong isolated residuals.
-            return Some(ChromaBand {
-                guide: ChromaGuide::Fine { offset: stride },
-                strength: weight * amount * (0.55 + 0.45 * amount),
-            });
-        }
-
-        if !self.adaptive {
+        if band >= FINE_BANDS || amount == 0. || weight == 0. || stride == [0; 2] {
             return None;
         }
-        let step = |stride: i32, spacing: i32| if stride == 0 { 0 } else { spacing };
-        // Compensate for the lower chroma thresholds at the broad end.
-        let emphasis = if band >= 4 { 1.15 } else { 1. };
-        Some(ChromaBand {
-            guide: ChromaGuide::Adaptive {
-                estimate: stride.map(|s| step(s, (s + 1).max(7))),
-                smooth: stride.map(|s| step(s, (s / 2).max(1))),
-                reference: BROAD_REFERENCES[band - FINE_BANDS],
-            },
-            strength: (weight * emphasis).min(1.) * amount,
+        // Intermediate strengths stay gentle while maximum Chroma uses the full scale weight.
+        Some(FineChromaBand {
+            offset: stride,
+            strength: weight * amount * (0.55 + 0.45 * amount),
         })
     }
 
@@ -279,7 +156,7 @@ impl Denoise {
         let mut halo = [0; 2];
         for (i, stride) in self.strides.iter().enumerate().rev() {
             if let Some(chroma) = self.chroma_band(i) {
-                for (radius, support) in halo.iter_mut().zip(chroma.support()) {
+                for (radius, support) in halo.iter_mut().zip(chroma.offset) {
                     *radius = (*radius).max(support as u32);
                 }
             }
@@ -335,7 +212,6 @@ impl Operation for Denoise {
             self.strides,
             self.weights.map(f32::to_bits),
             self.amount.map(f32::to_bits),
-            self.adaptive,
             self.film.as_ref().map(FilmChroma::key),
         )))
     }

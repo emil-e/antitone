@@ -90,6 +90,7 @@ impl Editor {
             .into_iter()
             .filter(|repair| repair.enabled)
             .collect();
+        let (input, denoise) = input.split_noise_reduction();
         Ok(crate::image_recipe::ImageRecipe {
             neutral: crate::image_recipe::SourceRecipe {
                 source: source.id,
@@ -100,7 +101,7 @@ impl Editor {
                     .active_flat_field()
                     .map(|correction| correction.map.clone()),
             },
-            denoise: project.roll_detail,
+            denoise,
             roll,
             grade,
             composition: Composition::with_crop(

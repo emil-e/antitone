@@ -532,6 +532,7 @@ mod tests {
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         }
         .capabilities();
         assert!(!negative.grain);

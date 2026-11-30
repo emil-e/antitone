@@ -4,10 +4,6 @@ use glam::Vec3;
 
 const Y: Vec3 = Vec3::new(0.27222872, 0.67408177, 0.05368951);
 
-fn apply(image: Value, settings: DenoiseSettings) -> Result<Value, Error> {
-    denoise(image, settings, BroadChroma::Adaptive)
-}
-
 struct Pixels {
     region: CellRegion,
     values: Vec<[f32; 4]>,
@@ -221,7 +217,6 @@ fn large_denoise_requests_use_bounded_units_with_one_input_halo_each() {
         chroma: 1.,
     };
     let denoised = apply(source.clone(), settings).unwrap();
-    let film = denoise(source.clone(), settings, BroadChroma::Film).unwrap();
     let luminance_only = apply(
         source,
         DenoiseSettings {
@@ -245,13 +240,8 @@ fn large_denoise_requests_use_bounded_units_with_one_input_halo_each() {
         let width = unit.right().min(view.right()) - unit.x.max(view.x);
         let height = unit.bottom().min(view.bottom()) - unit.y.max(view.y);
         assert!(width > 0 && height > 0);
-        let reads = denoised.operation().reads(unit).unwrap();
         assert_eq!(
-            reads,
-            [Read::new(0, unit.expanded([175; 2], Some(bounds)).unwrap())]
-        );
-        assert_eq!(
-            film.operation().reads(unit).unwrap(),
+            denoised.operation().reads(unit).unwrap(),
             [Read::new(0, unit.expanded([127; 2], Some(bounds)).unwrap())]
         );
         assert_eq!(
@@ -284,16 +274,15 @@ fn denoise_windows_crossing_both_unit_boundaries_match_a_single_window() {
     let shifted = image(CellRegion::new([64; 2], [448; 2]));
     let multi_unit = CellRegion::new([31, 39], [311, 307]);
     let crossing = CellRegion::new([246, 242], [23, 26]);
-    for (broad, scale) in [(BroadChroma::Adaptive, 32.), (BroadChroma::Film, 26.)] {
+    for scale in [26., 32.] {
         let denoised = |input: &Value| {
-            denoise(
+            apply(
                 input.clone(),
                 DenoiseSettings {
                     scale,
                     luminance: 0.3,
                     chroma: 1.,
                 },
-                broad,
             )
             .unwrap()
         };
@@ -327,14 +316,13 @@ fn film_colour_guide_removes_broad_mottle_but_keeps_a_colour_edge() {
     let source = evaluation::source(Arc::new(Pixels { region, values }));
     let inner = CellRegion::new([64, 5], [350, 12]);
     let result = |scale| {
-        let root = denoise(
+        let root = apply(
             source.clone(),
             DenoiseSettings {
                 scale,
                 luminance: 0.,
                 chroma: 0.65,
             },
-            BroadChroma::Film,
         )
         .unwrap();
         read(&renderer, &queue, root, [96, 12], inner)

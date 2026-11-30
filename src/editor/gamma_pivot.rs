@@ -66,7 +66,12 @@ pub(super) fn same_gamma(a: InputSettings, b: InputSettings) -> bool {
     a.gamma() == b.gamma() && a.balance() == b.balance()
 }
 
-fn basis_input(mut input: InputSettings) -> InputSettings {
+fn accepted_pair(project: &crate::project::Project) -> Pair {
+    (project.input.split_noise_reduction().0, project.roll.wb)
+}
+
+fn basis_input(input: InputSettings) -> InputSettings {
+    let (mut input, _) = input.split_noise_reduction();
     if let InputSettings::Negative { gamma, balance, .. } = &mut input {
         *gamma = crate::processing::DEFAULT_GAMMA;
         *balance = Balance::default();
@@ -142,7 +147,7 @@ impl Editor {
         let project = &self.document.state.project;
         let state = &mut self.document.gamma_pivot;
         if state.gesture(response).is_some_and(|gesture| {
-            gesture.accepted != (project.input, project.roll.wb)
+            gesture.accepted != accepted_pair(project)
                 || response.started
                 || response.cancelled
                 || (!response.active && !response.changed)
@@ -165,7 +170,7 @@ impl Editor {
             return gesture.initial;
         }
         let initial = self.control_initial(response, false);
-        (initial.input, initial.roll.wb)
+        accepted_pair(&initial)
     }
 
     pub(super) fn clear_gamma_proposal(&mut self) {
@@ -179,7 +184,7 @@ impl Editor {
         {
             if response.active {
                 let project = &self.document.state.project;
-                gesture.accepted = (project.input, project.roll.wb);
+                gesture.accepted = accepted_pair(project);
             } else {
                 state.gesture = None;
             }
@@ -193,6 +198,7 @@ impl Editor {
         response: ControlResponse,
         cx: &UiContext<'_, Self>,
     ) {
+        let (candidate, _) = candidate.split_noise_reduction();
         let state = &mut self.document.gamma_pivot;
         let continuing = state.gesture(response).is_some();
         if let Some(pending) = &mut state.pending
@@ -222,10 +228,7 @@ impl Editor {
             }
         };
         let (starting_input, starting_wb) = initial;
-        let expected = (
-            self.document.state.project.input,
-            self.document.state.project.roll.wb,
-        );
+        let expected = accepted_pair(&self.document.state.project);
         if response.active {
             self.document.gamma_pivot.gesture = Some(Gesture {
                 id: response.id,
@@ -279,7 +282,7 @@ impl Editor {
                 let state = &mut editor.document.gamma_pivot;
                 let pending = state.pending.take().expect("live gamma proposal");
                 let project = &editor.document.state.project;
-                if (project.input, project.roll.wb) != expected {
+                if accepted_pair(project) != expected {
                     state.gesture = None;
                     return;
                 }
@@ -288,7 +291,10 @@ impl Editor {
                         .edit_project("Gamma & balance")
                         .map_err(|error| error.to_string())?;
                     edit.update(|project| {
-                        project.input = candidate;
+                        if let InputSettings::Negative { gamma, balance, .. } = &mut project.input {
+                            *gamma = candidate.gamma();
+                            *balance = candidate.balance();
+                        }
                         project.roll.wb = wb;
                     });
                     Editor::validate_roll_values(&edit.preview().snapshot().unwrap())

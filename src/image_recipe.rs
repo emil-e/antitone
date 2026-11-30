@@ -26,7 +26,7 @@ pub struct SourceRecipe {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageRecipe {
     pub neutral: SourceRecipe,
-    pub denoise: crate::photographic::stages::denoise::DenoiseSettings,
+    pub denoise: Option<crate::photographic::stages::denoise::DenoiseSettings>,
     pub roll: RollSettings,
     pub grade: AdjustmentLayerSnapshot,
     pub composition: Composition,
@@ -135,15 +135,16 @@ impl Project {
         source
             .repairs
             .validate(source.development.active_area.into())?;
+        let (input, denoise) = self.input.split_noise_reduction();
         Ok(ImageRecipe {
             neutral: SourceRecipe {
                 source: source.id,
                 source_development: development,
-                input: self.input,
+                input,
                 reference,
                 correction: self.active_flat_field().map(|field| field.map.clone()),
             },
-            denoise: self.roll_detail,
+            denoise,
             roll: self.roll,
             grade: source.grade_snapshot()?,
             composition: Composition::with_crop(

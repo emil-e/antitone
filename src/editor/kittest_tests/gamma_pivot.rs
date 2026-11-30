@@ -99,6 +99,36 @@ fn gamma_calculation_preserves_independent_control_updates_with_an_unrenderable_
     });
 }
 
+#[test]
+fn gamma_calculation_preserves_a_newer_noise_reduction_edit() {
+    use egui::accesskit::Role;
+
+    tools::calibrated_harness(|mut h| {
+        stage(&mut h, "Roll");
+        let gate = crate::editor::measurement::testing::Gate::default();
+        h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+        enter_numeric(&mut h, "Gamma", "0.9");
+        let solve = gate.next(&mut h.application);
+
+        scroll_to_control(&mut h, Role::Button, "Noise Reduction");
+        h.get_by_role_and_label(Role::Button, "Noise Reduction")
+            .click();
+        h.step();
+        enter_numeric(&mut h, "Chroma", "55");
+        h.read(|editor| {
+            assert!(editor.document.gamma_pivot.calculating());
+            assert_eq!(editor.input().noise_reduction().unwrap().chroma, 0.55);
+        });
+        solve.run();
+        wait_gamma(&mut h);
+        h.read(|editor| {
+            let input = editor.document.state.project.input;
+            assert_eq!(input.gamma(), 0.9);
+            assert_eq!(input.noise_reduction().unwrap().chroma, 0.55);
+        });
+    });
+}
+
 fn click_pin(h: &mut Harness<'_, Editor>) {
     let role = egui::accesskit::Role::Button;
     scroll_to_control(h, role, "Hold midtone colour");

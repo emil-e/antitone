@@ -41,6 +41,7 @@ impl Hash for Interpretation {
                     response,
                     gamma,
                     balance,
+                    ..
                 } = program.input()
                 {
                     for anchor in [dmin, dmax] {

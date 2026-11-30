@@ -173,8 +173,19 @@ pub(crate) fn processed_originals(
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
     let repaired = original_neutral(codes, field, recipe)?;
-    let denoised = denoise::apply(repaired, recipe.denoise, recipe.neutral.input)?;
-    finish_on_input_grid(limits, denoised, recipe, Mapping::Originals)
+    let positive = denoise_positive(repaired, recipe)?;
+    finish_on_input_grid(limits, positive, recipe, Mapping::Originals)
+}
+
+#[cfg(feature = "project")]
+fn denoise_positive(repaired: Value, recipe: &ImageRecipe) -> Result<Value, Error> {
+    if recipe.neutral.input.is_negative()
+        && let Some(settings) = recipe.denoise
+    {
+        denoise::apply(repaired, settings)
+    } else {
+        Ok(repaired)
+    }
 }
 
 #[cfg(feature = "project")]
@@ -329,7 +340,7 @@ fn physical_view(
     let unrepaired = recipe_unrepaired(codes, field, recipe, matrix, Mapping::Originals, true)?;
     let repaired = healing::compose(unrepaired, &recipe.repairs)?;
     let positive = match quality {
-        PreviewQuality::Detail => denoise::apply(repaired, recipe.denoise, recipe.neutral.input)?,
+        PreviewQuality::Detail => denoise_positive(repaired, recipe)?,
         PreviewQuality::Navigation => repaired,
     };
     let neutral = reconstruct_neutral(positive, plan.output())?;

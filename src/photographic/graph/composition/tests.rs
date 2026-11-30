@@ -75,6 +75,7 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
         },
         gamma: 1.,
         balance: Default::default(),
+        noise_reduction: Default::default(),
     };
     let captured = Arc::new(project.image_recipe(id).unwrap());
     let mut question = (*captured).clone();

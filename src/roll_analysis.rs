@@ -310,6 +310,7 @@ pub(crate) fn estimate_with_model(
             response: negative.response,
             gamma: negative.gamma,
             balance: negative.balance,
+            noise_reduction: Default::default(),
         },
         roll,
         photos,

@@ -3311,6 +3311,7 @@ fn digital_can_be_selected_after_an_empty_negative_import_failure() {
         response: crate::processing::Response::film(),
         gamma: crate::processing::DEFAULT_GAMMA,
         balance: Balance::default(),
+        noise_reduction: Default::default(),
     };
     editor.document.state.project.input = negative;
     editor.load_input(negative);

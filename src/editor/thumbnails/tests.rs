@@ -2038,6 +2038,7 @@ fn disk_worker_reuses_camera_pixels_and_reopening_uses_a_new_identity() {
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
             balance: Default::default(),
+            noise_reduction: Default::default(),
         };
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));

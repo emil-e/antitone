@@ -353,6 +353,7 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
         response: Response::film(),
         gamma: DEFAULT_GAMMA,
         balance: Default::default(),
+        noise_reduction: Default::default(),
     };
     let roll = RollSettings::default();
     let global = Pipeline::new(input, roll, DMat3::IDENTITY).unwrap();

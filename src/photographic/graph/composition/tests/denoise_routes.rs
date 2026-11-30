@@ -40,7 +40,7 @@ impl evaluation::Source for Alternating {
 }
 
 #[test]
-fn original_and_sharp_view_denoise_the_repaired_positive_but_navigation_does_not() {
+fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let limits = device.limits();
     let (mut project, id) = project(InputSettings::Digital);
@@ -69,18 +69,38 @@ fn original_and_sharp_view_denoise_the_repaired_positive_but_navigation_does_not
         project.input = input;
         project.source_mut(id).unwrap().development_mode =
             crate::project::DevelopmentMode::for_input(input);
-        project.roll_detail = Default::default();
         let off = project.image_recipe(id).unwrap();
-        project.roll_detail = DenoiseSettings {
+        let settings = DenoiseSettings {
             scale: 1.,
             luminance: 1.,
             chroma: 0.,
         };
+        let frame = FrameRaster::full(off.composition).unwrap();
+        let view = |recipe, quality| {
+            physical_view(&limits, codes.clone(), None, recipe, (frame, quality))
+                .unwrap()
+                .0
+        };
+        let export = |recipe| processed_originals(&limits, codes.clone(), None, recipe).unwrap();
+        let InputSettings::Negative {
+            noise_reduction, ..
+        } = &mut project.input
+        else {
+            assert!(off.denoise.is_none());
+            let mut authored = off.clone();
+            authored.denoise = Some(settings);
+            assert!(export(&off).same_definition(&export(&authored)));
+            assert!(
+                view(&off, PreviewQuality::Detail)
+                    .same_definition(&view(&authored, PreviewQuality::Detail))
+            );
+            continue;
+        };
+        *noise_reduction = settings;
         let on = project.image_recipe(id).unwrap();
         let repaired = original_neutral(codes.clone(), None, &on).unwrap();
-        let denoised = denoise::apply(repaired.clone(), on.denoise, input).unwrap();
+        let denoised = denoise::apply(repaired.clone(), settings).unwrap();
         assert!(repaired.same_definition(&original_neutral(codes.clone(), None, &off).unwrap()));
-        let export = |recipe| processed_originals(&limits, codes.clone(), None, recipe).unwrap();
         let sharp_originals = export(&on);
         assert!(
             sharp_originals
@@ -93,12 +113,6 @@ fn original_and_sharp_view_denoise_the_repaired_positive_but_navigation_does_not
         assert!(contrast(&noisy) > 1e-4);
         assert!(contrast(&clean) < 0.5 * contrast(&noisy));
 
-        let frame = FrameRaster::full(on.composition).unwrap();
-        let view = |recipe, quality| {
-            physical_view(&limits, codes.clone(), None, recipe, (frame, quality))
-                .unwrap()
-                .0
-        };
         let sharp_view = view(&on, PreviewQuality::Detail);
         assert!(
             sharp_view

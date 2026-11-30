@@ -82,6 +82,7 @@ pub(crate) fn estimate_anchor_spans(
             response,
             gamma,
             balance: negative.balance,
+            noise_reduction: Default::default(),
         },
         roll: RollSettings { wb, exposure },
         photos: vec![AdjustmentLayerSettings::default(); frames.len()],

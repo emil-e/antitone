@@ -199,6 +199,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         response: crate::processing::Response::film(),
         gamma: crate::processing::DEFAULT_GAMMA,
         balance: Balance::default(),
+        noise_reduction: Default::default(),
     };
 
     for input in [InputSettings::Digital, negative] {

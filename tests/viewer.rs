@@ -93,6 +93,7 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
                 response,
                 gamma: DEFAULT_GAMMA,
                 balance: Balance::default(),
+                noise_reduction: Default::default(),
             };
             let roll = RollSettings {
                 exposure: -2.,
@@ -226,6 +227,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 warmth: 0.2,
                 tint: -0.1,
             },
+            noise_reduction: Default::default(),
         };
         let roll = RollSettings {
             exposure: -2.,
@@ -269,6 +271,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                     warmth: 0.2,
                     tint: -0.1,
                 },
+                noise_reduction: Default::default(),
             };
             let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),

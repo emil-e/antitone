@@ -40,6 +40,7 @@ fn input(negative: NegativeInput) -> InputSettings {
         response: negative.response,
         gamma: negative.gamma,
         balance: negative.balance,
+        noise_reduction: Default::default(),
     }
 }
 

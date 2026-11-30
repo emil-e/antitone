@@ -260,7 +260,6 @@ pub struct Project {
     pub order: Vec<SourceId>,
     pub roll: RollSettings,
     /// Shared post-repair noise reduction, independent of Analyze's starting grade.
-    pub roll_detail: crate::photographic::stages::denoise::DenoiseSettings,
     /// How source samples become a positive (per stage; owns the negative calibration).
     pub input: crate::processing::InputSettings,
     pub orientation: RollOrientation,
@@ -283,7 +282,6 @@ impl Default for Project {
             order: Vec::new(),
             input: crate::processing::InputSettings::default(),
             roll: RollSettings::default(),
-            roll_detail: Default::default(),
             orientation: RollOrientation::default(),
             output: Output::default(),
             flat_field: None,
@@ -360,6 +358,7 @@ impl Project {
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
             balance: crate::color::Balance::default(),
+            noise_reduction: Default::default(),
         };
         &mut self.input
     }

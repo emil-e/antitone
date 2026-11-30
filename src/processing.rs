@@ -222,21 +222,58 @@ pub enum InputSettings {
         response: Response,
         gamma: f64,
         balance: Balance,
+        #[cfg_attr(
+            feature = "project",
+            serde(
+                default,
+                skip_serializing_if = "crate::photographic::stages::denoise::DenoiseSettings::is_default"
+            )
+        )]
+        noise_reduction: crate::photographic::stages::denoise::DenoiseSettings,
     },
     /// An ordinary scene-referred photograph: already a scene-referred positive.
     Digital,
 }
 
 impl InputSettings {
-    /// Validate curve controls independently of measured anchors or execution resources.
+    pub fn noise_reduction(&self) -> Option<crate::photographic::stages::denoise::DenoiseSettings> {
+        match *self {
+            Self::Negative {
+                noise_reduction, ..
+            } => Some(noise_reduction),
+            Self::Digital => None,
+        }
+    }
+
+    #[cfg(feature = "project")]
+    pub(crate) fn split_noise_reduction(
+        mut self,
+    ) -> (
+        Self,
+        Option<crate::photographic::stages::denoise::DenoiseSettings>,
+    ) {
+        let settings = match &mut self {
+            Self::Negative {
+                noise_reduction, ..
+            } => Some(std::mem::take(noise_reduction)),
+            Self::Digital => None,
+        };
+        (self, settings)
+    }
+
+    /// Validate stage controls independently of measured anchors or execution resources.
     pub fn validate_controls(&self) -> Result<(), Error> {
         match *self {
             Self::Negative {
                 response,
                 gamma,
                 balance,
+                noise_reduction,
                 ..
-            } => negative_channel_gammas(response, gamma, balance).map(|_| ()),
+            } => {
+                noise_reduction.validate()?;
+                negative_channel_gammas(response, gamma, balance).map(|_| ())
+            }
             Self::Digital => Ok(()),
         }
     }
@@ -254,6 +291,7 @@ impl InputSettings {
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         }
     }
 
@@ -317,13 +355,14 @@ impl InputSettings {
                 response,
                 gamma,
                 balance,
-                ..
+                noise_reduction,
             } => {
                 dmin.is_some()
                     || dmax.is_some()
                     || response != crate::processing::Response::film()
                     || gamma != crate::processing::DEFAULT_GAMMA
                     || balance != Balance::default()
+                    || !noise_reduction.is_default()
             }
             InputSettings::Digital => false,
         }
@@ -384,21 +423,12 @@ impl InputSettings {
 
     /// The same input stage over a source-refined calibration (Digital ignores it).
     pub fn with_calibration(&self, calibration: Calibration) -> Self {
-        match self {
-            Self::Negative {
-                response,
-                gamma,
-                balance,
-                ..
-            } => Self::Negative {
-                dmin: Some(calibration.dmin),
-                dmax: Some(calibration.dmax),
-                response: *response,
-                gamma: *gamma,
-                balance: *balance,
-            },
-            Self::Digital => Self::Digital,
+        let mut input = *self;
+        if let Self::Negative { dmin, dmax, .. } = &mut input {
+            *dmin = Some(calibration.dmin);
+            *dmax = Some(calibration.dmax);
         }
+        input
     }
 }
 
@@ -417,6 +447,7 @@ impl From<NegativeInput> for InputSettings {
             response: negative.response,
             gamma: negative.gamma,
             balance: negative.balance,
+            noise_reduction: Default::default(),
         }
     }
 }
@@ -436,6 +467,7 @@ impl Default for InputSettings {
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         }
     }
 }

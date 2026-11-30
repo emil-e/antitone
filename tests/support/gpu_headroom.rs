@@ -78,6 +78,7 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
                     response,
                     gamma: DEFAULT_GAMMA,
                     balance: Default::default(),
+                    noise_reduction: Default::default(),
                 };
                 let roll = RollSettings::default();
                 let photo = AdjustmentLayerSettings::default();

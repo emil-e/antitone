@@ -24,6 +24,7 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         },
         ..Default::default()
     };
@@ -906,6 +907,7 @@ fn malformed_source_identity_order_and_rgb_references_are_rejected_before_serial
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         };
         assert!(serde_json::to_value(&partial).is_err());
     }

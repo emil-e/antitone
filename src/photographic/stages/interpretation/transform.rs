@@ -187,6 +187,7 @@ mod tests {
             response: crate::processing::Response::film(),
             gamma: 0.75,
             balance: Default::default(),
+            noise_reduction: Default::default(),
         };
         let a = InputTransform::new(input, DMat3::IDENTITY).unwrap();
         let mut changed = input;

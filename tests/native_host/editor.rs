@@ -15,6 +15,7 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
             response: antitone::processing::Response::film(),
             gamma: antitone::processing::DEFAULT_GAMMA,
             balance: Default::default(),
+            noise_reduction: Default::default(),
         },
         ..Default::default()
     };

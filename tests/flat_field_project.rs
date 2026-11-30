@@ -16,6 +16,7 @@ fn fixture() -> Project {
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Default::default(),
+            noise_reduction: Default::default(),
         },
         ..Project::default()
     };

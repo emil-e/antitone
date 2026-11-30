@@ -20,6 +20,7 @@ fn native_and_working_identity_use_captured_values_not_uniform_packing() {
         response: Response::film(),
         gamma: 0.75,
         balance: Default::default(),
+        noise_reduction: Default::default(),
     };
     let capture =
         |input| Interpretation::Program(InputTransform::new(input, DMat3::IDENTITY).unwrap());

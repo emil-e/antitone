@@ -30,6 +30,7 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
             warmth: 0.17,
             tint: -0.11,
         },
+        noise_reduction: Default::default(),
     };
     let photo = AdjustmentLayerSettings {
         exposure: 0.25,

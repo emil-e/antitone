@@ -13,7 +13,6 @@ mod auto_crop;
 mod correction;
 mod crop;
 mod departure;
-mod detail;
 mod dust;
 mod export;
 #[cfg(feature = "ocio-reference")]
@@ -31,6 +30,7 @@ mod lightroom;
 mod looks;
 mod masks;
 mod menus;
+mod noise_reduction;
 mod orientation;
 mod picking;
 mod preview_failure;

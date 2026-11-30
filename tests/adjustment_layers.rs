@@ -729,6 +729,7 @@ fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::In
         response: antitone::processing::Response::film(),
         gamma: antitone::processing::DEFAULT_GAMMA,
         balance: antitone::color::Balance::default(),
+        noise_reduction: Default::default(),
     }
 }
 

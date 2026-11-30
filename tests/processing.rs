@@ -36,6 +36,7 @@ fn inp(cal: Calibration, gamma: f64, balance: Balance) -> InputSettings {
         },
         gamma,
         balance,
+        noise_reduction: Default::default(),
     }
 }
 
@@ -51,6 +52,7 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             balance: Balance::default(),
+            noise_reduction: Default::default(),
         };
         input.validate_controls().unwrap();
         for (gamma, balance, response) in [
@@ -78,6 +80,7 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
                 response,
                 gamma,
                 balance,
+                noise_reduction: Default::default(),
             };
             assert!(invalid.validate_controls().is_err());
         }

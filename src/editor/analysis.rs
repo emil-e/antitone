@@ -154,7 +154,15 @@ fn proposed_document(
         return Err(Error::UnusableSample("analysis photo count changed"));
     }
     let mut candidate = document.clone();
-    candidate.project.input = proposal.input;
+    let mut input = proposal.input;
+    if let InputSettings::Negative {
+        noise_reduction, ..
+    } = &mut input
+        && let Some(accepted) = document.project.input.noise_reduction()
+    {
+        *noise_reduction = accepted;
+    }
+    candidate.project.input = input;
     candidate.project.roll = proposal.roll;
     for (id, photo) in document.project.order.iter().zip(proposal.photos) {
         let source = candidate.project.source_mut(*id)?;
