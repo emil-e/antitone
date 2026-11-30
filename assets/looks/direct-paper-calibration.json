@@ -1,5 +1,5 @@
 {
-  "revision": 3,
+  "revision": 4,
   "reference": {
     "ocio_version": "2.6.0",
     "display_parameters": [100, 0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329],
@@ -15,7 +15,7 @@
   "density_inset": 0.03,
   "reachable_delta_e76": 0.08,
   "lightness_residual_weight": 2,
-  "chroma_fraction_toward_reference": 0.5,
+  "fitting_max_chroma_per_lightness": 0.30,
   "colour_steps": 17,
   "exposure_steps": 17,
   "fitting_anchors": {

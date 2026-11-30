@@ -30,8 +30,8 @@ fn fitted_records_are_compressed_between_the_matrix_and_toe() {
     let driver = Driver::new(DVec3::ZERO);
     // Independent evaluations for signed, interior-colour and all-black inputs.
     let samples = [
-        ([-0.0026, 0.0418, 0.07097], [0.781118, 0.349615, 0.209108]),
-        ([0.256, 0.387, 0.8], [-0.069979, -0.190476, -0.411938]),
+        ([-0.0026, 0.0418, 0.07097], [0.775638, 0.340785, 0.199515]),
+        ([0.256, 0.387, 0.8], [-0.070026, -0.193766, -0.426534]),
         ([-0.04, -0.03, -0.03], [0.964394, 0.964394, 0.964394]),
     ];
     for (input, log_h) in samples {

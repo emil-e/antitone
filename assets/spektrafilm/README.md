@@ -30,13 +30,15 @@ For input AP1 colour `x`, let `n` be an equal-channel input with the same linear
 
 - **Lightness:** the reference's `ΔL*`.
 - **Hue:** the direction of the paper's `(Δa*, Δb*)`. Use the reference direction if the paper's chromatic difference vanishes.
-- **Chroma:** the length of the reference's `(Δa*, Δb*)`. If the paper's length is smaller, start at the paper's length and move the recorded fraction toward the reference. A fraction of 0.5 aims halfway.
+- **Chroma:** the full length of the reference's `(Δa*, Δb*)`.
 
 This preserves the neutral ramp and guides separation in ordinary colours, rather than prescribing an optical print. The fit and bake use the same compression parameters: an 18%-of-peak knee and an asymptotic 10% floor.
 
 For each anchor, scale its AP1 ratios to the recorded `Y`. The colour path interpolates linearly from equal-luminance grey to the anchor. The exposure path scales a fixed RGB ratio by powers of two over one stop either side of `center_ev` (default 0). First interpolate from grey to the anchor by `exposure_chroma_fraction` (default 1) to set that path's fixed ratio. Both paths include their endpoints. The fraction tempers the exposure path independently of the full colour path.
 
-Determine reachability for each path and paper before testing any candidate A. Vary the three modeled paper densities independently within their represented ranges, inset by the recorded fraction at each end, and test whether the resulting display Lab can come within the recorded ΔE76 tolerance of the target. Keep the contiguous reachable segment containing the grey end of the colour path or the centre of the exposure path. Exclude the colour path's grey sample from scoring; it is invariant. An unreachable point is outside the calibration score, not assigned a boundary colour to chase. Report retained counts and empty segments along with scores.
+To fit ordinary colours without asking the shared matrix to chase saturation, admit fitting samples only when their grey-relative target chroma is at most 30% of the target's absolute `L*`. This selects samples without changing their targets. Holdout scoring has no chroma cutoff so it can probe stronger colours.
+
+Determine reachability before fitting A. Vary the three modeled paper densities independently within their represented ranges, inset by the recorded fraction at each end, and test whether the resulting display Lab can come within the recorded ΔE76 tolerance of the target. Keep the contiguous segment that passes the applicable checks and contains the grey end of the colour path or the centre of the exposure path. Omit the colour path's invariant grey sample from scoring. Report retained counts and empty segments along with scores.
 
 ### Score and interpretation
 
