@@ -90,6 +90,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
         assert!(reopened.image_recipe(source).unwrap().denoise.is_none());
     }
     let mut digital = serde_json::to_value(&reopened).unwrap();
+    assert_eq!(digital["input"], serde_json::json!({ "kind": "digital" }));
     digital["input"]["noise_reduction"] = encoded["input"]["noise_reduction"].clone();
     assert!(serde_json::from_value::<Project>(digital).is_err());
 

@@ -232,7 +232,18 @@ pub enum InputSettings {
         noise_reduction: crate::photographic::stages::denoise::DenoiseSettings,
     },
     /// An ordinary scene-referred photograph: already a scene-referred positive.
+    #[cfg_attr(feature = "project", serde(deserialize_with = "deserialize_digital"))]
     Digital,
+}
+
+#[cfg(feature = "project")]
+fn deserialize_digital<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+    // Serde's internally tagged unit variant otherwise ignores fields after the tag.
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct DigitalRecord {}
+
+    <DigitalRecord as serde::Deserialize>::deserialize(deserializer).map(|_| ())
 }
 
 impl InputSettings {
