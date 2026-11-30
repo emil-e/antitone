@@ -44,7 +44,7 @@ Canvas and source-preview thumbnails use a common **+1 EV** ACES inspection base
 
 The canvas, filmstrip and scopes use the requested rendering target if the window's presentation path can carry its gamut and luminance. Otherwise they use the 100-nit Display P3 transform if the path can carry it, or sRGB. This changes the preview render, not the project or export. The OS handles conversion to the physical monitor.
 
-The canvas and filmstrip share an encoded extended-sRGB float attachment with the UI. The macOS layer can carry P3 without EDR and enables EDR for brighter targets when available. On Windows, the ordinary swapchain carries only sRGB. For wider targets, the Windows host monitors display settings and uses FP16 scRGB when Windows HDR is active and Vulkan offers it. The photo shader encodes relative to Windows' SDR white, then the swapchain pass decodes the composite to linear scRGB (80 nits per unit). Opaque photo pixels retain absolute luminance while UI white follows the system setting.
+The canvas and filmstrip share an encoded extended-sRGB float attachment with the UI. The macOS layer can carry P3 without EDR and enables EDR for brighter targets when available. On Windows, all rendering targets use the same presentation path: FP16 scRGB when Windows HDR is active and Vulkan offers it, otherwise the ordinary sRGB swapchain. The photo shader encodes relative to Windows' SDR white, then the swapchain pass decodes the composite to linear scRGB (80 nits per unit). Opaque photo pixels retain absolute luminance while UI white follows the system setting.
 
 ## Render and encode a file
 

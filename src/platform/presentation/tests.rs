@@ -19,7 +19,7 @@ fn sc_rgb_keeps_opaque_photo_absolute_while_ui_white_follows_the_display() {
             depth_or_array_layers: 1,
         };
         let input = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("500 nit neutral, BT.2020 red, absent photo"),
+            label: Some("neutral patch, target red, absent photo"),
             size,
             mip_level_count: 1,
             sample_count: 1,
@@ -28,13 +28,6 @@ fn sc_rgb_keeps_opaque_photo_absolute_while_ui_white_follows_the_display() {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let samples: [[f32; 4]; 3] = [[5., 5., 5., 1.], [1., 0., 0., 1.], [0.; 4]];
-        queue.write_texture(
-            input.as_image_copy(),
-            bytemuck::cast_slice(&samples),
-            wgpu::TexelCopyBufferLayout::default(),
-            size,
-        );
         let mut presentation = Presentation::new(&device).await.unwrap();
         let mut staged = Bridge::new(
             &device,
@@ -62,12 +55,37 @@ fn sc_rgb_keeps_opaque_photo_absolute_while_ui_white_follows_the_display() {
             mapped_at_creation: false,
         });
 
-        // The same photo texture is drawn into both destination transforms.
-        for (nits, ui) in [(80., 1.), (240., 3.)] {
+        // Target red converted through standard D65 primaries to scRGB, in 80-nit units.
+        let cases = [
+            (
+                OutputTarget::Rec2020_1000,
+                5.,
+                6.25,
+                [2.0756, -0.1557, -0.0227],
+            ),
+            (OutputTarget::Srgb, 1., 1.25, [1.25, 0., 0.]),
+            (
+                OutputTarget::DisplayP3,
+                1.,
+                1.25,
+                [1.5309, -0.0526, -0.0246],
+            ),
+        ];
+        for ((target, level, neutral, red), (nits, ui)) in cases
+            .into_iter()
+            .flat_map(|case| [(80., 1.), (240., 3.)].map(|white| (case, white)))
+        {
+            let samples: [[f32; 4]; 3] = [[level, level, level, 1.], [1., 0., 0., 1.], [0.; 4]];
+            queue.write_texture(
+                input.as_image_copy(),
+                bytemuck::cast_slice(&samples),
+                wgpu::TexelCopyBufferLayout::default(),
+                size,
+            );
             let mode = sc_rgb_output(nits);
             presentation.set_composite(mode.linear_srgb_to_composite);
             let photo = presentation
-                .bind(&input, OutputTarget::Rec2020_1000, TextureMapping::IDENTITY)
+                .bind(&input, target, TextureMapping::IDENTITY)
                 .unwrap();
             staged.set_scale(&queue, mode.conversion.unwrap().scale);
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -115,18 +133,15 @@ fn sc_rgb_keeps_opaque_photo_absolute_while_ui_white_follows_the_display() {
                 .chunks_exact(2)
                 .map(|b| half::f16::from_le_bytes([b[0], b[1]]).to_f32())
                 .collect();
-            // BT.2020 red has two negative components in linear sRGB. Expected scRGB
-            // uses the standard Rec.2020-to-sRGB red column, scaled by 100 nits / 80 nits.
-            let expected: [f32; 12] = [
-                6.25, 6.25, 6.25, 1., 2.0756, -0.1557, -0.0227, 1., ui, ui, ui, 1.,
-            ];
+            let [r, g, b] = red;
+            let expected: [f32; 12] = [neutral, neutral, neutral, 1., r, g, b, 1., ui, ui, ui, 1.];
             for (actual, expected) in values.into_iter().zip(expected) {
                 // Allow one FP16 step at each attachment without assuming round-to-nearest.
                 // The inverse transfer can amplify the first relative error by up to 2.4×.
                 let tolerance = 0.0035 * expected.abs() + 0.0001;
                 assert!(
                     (actual - expected).abs() <= tolerance,
-                    "{actual} vs {expected} at {nits} nits (tolerance {tolerance})"
+                    "{target:?}: {actual} vs {expected} at {nits} nits (tolerance {tolerance})"
                 );
             }
             drop(bytes);

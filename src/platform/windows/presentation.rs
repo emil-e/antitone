@@ -44,14 +44,10 @@ impl NativePresentation {
         window: &Arc<Window>,
         surface: &Rc<wgpu::Surface<'static>>,
         adapter: &wgpu::Adapter,
-        requested: OutputTarget,
+        _requested: OutputTarget,
         tasks: &UiContext<'_, A>,
     ) -> Output {
-        if requested == OutputTarget::Srgb {
-            self.watch = None;
-            return super::SRGB_PATH;
-        }
-
+        // Keep photo luminance independent of the render target on an HDR desktop.
         let surface_ref = Rc::downgrade(surface);
         if self
             .watch
