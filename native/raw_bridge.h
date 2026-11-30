@@ -2,22 +2,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct AntitoneRawSonyLens {
-    uint32_t present, invalid, distortion_length, ca_length, vignetting_length;
-    uint16_t distortion_setting, ca_setting;
-    int16_t distortion[17], ca[33], vignetting[17];
+struct AntitoneRawTag {
+    int32_t encoded_id, type, count;
+    uint32_t order;
+    int64_t base, position, file_size;
 };
 
-struct AntitoneRawPanasonicLens {
-    uint32_t status;                      // 0: absent, 1: captured, 2: malformed
-    uint16_t words[16], sensor_bounds[4]; // Bounds in top, left, bottom, right order.
-};
-
-struct AntitoneRawVendorMetadata {
-    uint32_t sony_file_type;
-    AntitoneRawSonyLens sony_lens;
-    AntitoneRawPanasonicLens panasonic_lens;
-};
+// The tag and stream are borrowed only for this synchronous callback.
+typedef void (*AntitoneRawTagVisitor)(void *context, const AntitoneRawTag *tag, void *stream);
 
 struct AntitoneRawMetadata {
     char make[64], model[64], decoder[128];
@@ -27,15 +19,9 @@ struct AntitoneRawMetadata {
     uint32_t colors, filters, raw_bps, black, maximum;
     uint32_t cblack[4], linear_max[4];
     double cam_mul[4], daylight_mul[4], rgb_cam[9];
-    AntitoneRawVendorMetadata vendor;
     uint32_t lens_disabled;
     uint32_t as_shot_wb_applied;
     char capture_time[20];
-};
-
-struct AntitoneRawNefInfo {
-    uint32_t size;
-    uint8_t bytes[4096];
 };
 
 struct AntitoneRawView {
@@ -63,8 +49,11 @@ struct AntitoneRawThumbnail {
 
 extern "C" {
 const char *antitone_raw_version();
-void *antitone_raw_open(const char *path, AntitoneRawMetadata *metadata, AntitoneRawNefInfo *nef,
-                        char *error, size_t error_size);
+void *antitone_raw_open(const char *path, AntitoneRawMetadata *metadata,
+                        AntitoneRawTagVisitor visitor, void *context, char *error,
+                        size_t error_size);
+int antitone_raw_read_tag(void *stream, uint8_t *bytes, size_t count);
+int64_t antitone_raw_data_offset(void *handle);
 int antitone_raw_thumbnail(void *handle, AntitoneRawThumbnail *thumbnail, char *error,
                            size_t error_size);
 int antitone_raw_is_dng(const void *handle);

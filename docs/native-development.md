@@ -15,6 +15,10 @@ Worker-local ownership is a deliberate conservative boundary, not a LibRaw manda
 
 The editor's direct-DNG route uses that same budget inside one SDK transaction, not a second source queue. SDK warp tiles can execute in parallel; workers join before cleanup/publication, and other SDK stages remain serial. The [bridge](../native/dng_bridge.cpp) serializes SDK transactions process-wide, so an SDK development step holds native execution exclusively instead of taking a split team: a second owner cannot overlap it, and a waiting SDK step cannot halve the team of the call that is actually running. Overlap therefore carries roll throughput through LibRaw decode, and SDK work keeps the throughput a single owner gives it. Header inspection during open is a serialized single-threaded transaction, so it has no team to divide.
 
+## Embedded optics capture
+
+During open, the [LibRaw bridge](../native/raw_bridge.cpp) forwards tag callbacks and supplies a bounded copy that restores the stream position. The [Rust optics adapter](../src/raw/optics.rs) collects candidate tags, then matches Sony and Nikon directories to the offset of the sensor image LibRaw selected. Tiled TIFF uses the offset table's location rather than its first tile's location; Panasonic RW2 uses LibRaw's separate Panasonic tag namespace. Source metadata retains one interpreted vendor variant, not the callback stream or the candidate buffers. Direct SDK DNG reads its own opcodes.
+
 ## RAW unpacking
 
 The [RawSpeed adapter](../native/rawspeed/adapter.cpp) supplies sensor samples through LibRaw's RawSpeed3 handoff; LibRaw retains metadata interpretation and development. Eligibility follows codec support, not camera make. LibRaw's enabled families and additional modern codecs in the [bridge](../native/raw_bridge.cpp) attempt RawSpeed under its format/camera support checks. Unsupported files, decoder errors and incompatible rasters retain LibRaw's original unpacker. Direct SDK DNG routing remains separate.

@@ -1,3 +1,4 @@
+use super::optics::Tag;
 use crate::{Error, lens::EmbeddedLensProfile};
 use glam::DVec2;
 
@@ -19,8 +20,7 @@ pub enum SonyLensDataStatus {
     Malformed,
 }
 
-/// Bounded metadata from the selected Sony RAW IFD; retained without applying corrections.
-#[repr(C)]
+/// Signed Sony tables and camera settings from the selected RAW directory.
 #[derive(Debug, Clone, Copy)]
 pub struct SonyLensData {
     present: u32,
@@ -35,7 +35,85 @@ pub struct SonyLensData {
     vignetting: [i16; 17],
 }
 
+impl Default for SonyLensData {
+    fn default() -> Self {
+        Self {
+            present: 0,
+            invalid: 0,
+            distortion_length: 0,
+            ca_length: 0,
+            vignetting_length: 0,
+            distortion_setting: 0,
+            ca_setting: 0,
+            distortion: [0; 17],
+            ca: [0; 33],
+            vignetting: [0; 17],
+        }
+    }
+}
+
 impl SonyLensData {
+    pub(super) fn ambiguous() -> Self {
+        Self {
+            invalid: DISTORTION | CA | DISTORTION_STATUS | CA_STATUS | VIGNETTING,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.present == 0 && self.invalid == 0
+    }
+
+    pub(super) fn visit(&mut self, id: u16, tag: &Tag<'_>) {
+        let bit = match id {
+            0x7032 => VIGNETTING,
+            0x7034 => CA_STATUS,
+            0x7035 => CA,
+            0x7036 => DISTORTION_STATUS,
+            0x7037 => DISTORTION,
+            _ => return,
+        };
+        if self.present & bit != 0 {
+            self.invalid |= bit;
+        }
+        self.present |= bit;
+
+        let valid = match bit {
+            DISTORTION_STATUS | CA_STATUS => {
+                let target = if bit == DISTORTION_STATUS {
+                    &mut self.distortion_setting
+                } else {
+                    &mut self.ca_setting
+                };
+                if tag.kind() == 3
+                    && tag.count() == 1
+                    && let Some(value) = tag.array().and_then(|bytes| tag.word(bytes))
+                {
+                    *target = value;
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => {
+                let (target, length): (&mut [i16], &mut u32) = match bit {
+                    DISTORTION => (&mut self.distortion, &mut self.distortion_length),
+                    CA => (&mut self.ca, &mut self.ca_length),
+                    _ => (&mut self.vignetting, &mut self.vignetting_length),
+                };
+                if let Some(count) = read_table(tag, target) {
+                    *length = count;
+                    true
+                } else {
+                    false
+                }
+            }
+        };
+        if !valid {
+            self.invalid |= bit;
+        }
+    }
+
     pub fn distortion_status(&self) -> SonyLensDataStatus {
         self.status(DISTORTION, DISTORTION_STATUS, self.distortion_setting)
     }
@@ -101,6 +179,22 @@ impl SonyLensData {
             camera_setting: (self.present & setting_bit != 0).then_some(setting),
         }
     }
+}
+
+fn read_table(tag: &Tag<'_>, target: &mut [i16]) -> Option<u32> {
+    let count = usize::try_from(tag.count()).ok()?;
+    if tag.kind() != 8 || count == 0 || count > target.len() {
+        return None;
+    }
+    let mut bytes = [0; 66];
+    let payload = bytes.get_mut(..count * 2)?;
+    if !tag.read(payload) {
+        return None;
+    }
+    for (out, pair) in target.iter_mut().zip(payload.as_chunks::<2>().0) {
+        *out = tag.word(*pair)? as i16;
+    }
+    Some(count as u32)
 }
 
 /// Decodes Sony's count-prefixed integer tables into normalized knots. Each argument carries

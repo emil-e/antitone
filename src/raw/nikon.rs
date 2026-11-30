@@ -1,15 +1,39 @@
 //! Nikon Z NEFInfo lens decoding, checked against camera JPEGs and NX Studio.
-use super::{Metadata, Rect};
+use super::{Metadata, Rect, optics::Tag};
 use crate::{
     Error,
     lens::{EmbeddedLensGeometry, EmbeddedLensProfile},
 };
 use glam::DVec2;
 
-#[repr(C)]
-pub(super) struct NefInfo {
-    pub(super) size: u32,
-    pub(super) bytes: [u8; 4096],
+#[derive(Default)]
+pub(super) struct NefInfoCapture {
+    seen: bool,
+    bytes: Option<Box<[u8]>>,
+}
+
+impl NefInfoCapture {
+    pub(super) fn visit(&mut self, id: u16, tag: &Tag<'_>) {
+        if id != 0xc7d5 {
+            return;
+        }
+        const MAX_BYTES: i32 = 4096;
+        self.bytes = if !self.seen
+            && tag.kind() == 7
+            && tag.base() == 0
+            && (5..=MAX_BYTES).contains(&tag.count())
+        {
+            let mut bytes = vec![0; tag.count() as usize].into_boxed_slice();
+            tag.read(&mut bytes).then_some(bytes)
+        } else {
+            None
+        };
+        self.seen = true;
+    }
+
+    pub(super) fn decode(&self) -> Option<Optics> {
+        Optics::read(self.bytes.as_deref()?)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -294,6 +318,28 @@ mod tests {
         nef
     }
 
+    #[cfg(feature = "project")]
+    #[test]
+    fn nikon_capture_resolves_only_the_selected_raw_directory() {
+        use crate::raw::{EmbeddedOptics, sony_fixture::nikon_tiff_with_ifd_tags};
+
+        let valid = (0xc7d5, 7, fixture(3, None));
+        let off = (0xc7d5, 7, fixture(0, None));
+        for (raw_tags, preview_tag, expected) in [
+            (vec![valid.clone()], off, true),
+            (vec![], valid.clone(), false),
+            (vec![valid.clone(), valid.clone()], valid, false),
+        ] {
+            let file = nikon_tiff_with_ifd_tags(raw_tags, &[preview_tag]);
+            let raw = RawFile::open(file.path()).unwrap();
+            assert_eq!(raw.metadata.make(), "Nikon");
+            assert_eq!(
+                matches!(raw.metadata.optics, Some(EmbeddedOptics::Nikon(_))),
+                expected,
+            );
+        }
+    }
+
     #[test]
     fn nikon_nef_info_honors_modes_and_refuses_truncation_and_invalid_offsets() {
         for mode in [1, 3] {
@@ -545,8 +591,11 @@ mod tests {
             let geometry = raw.metadata.lens_geometry().unwrap().unwrap();
             let area = geometry.original_area();
             let half = DVec2::new(area.width as f64, area.height as f64) / 2.;
+            let Some(super::super::EmbeddedOptics::Nikon(optics)) = raw.metadata.optics else {
+                panic!("expected Nikon optics for {name}");
+            };
             let center = DVec2::new(area.x as f64, area.y as f64) + half - DVec2::splat(0.5)
-                + raw.metadata.nikon_optics.unwrap().center_shift;
+                + optics.center_shift;
             let corrected = raw.develop_camera([1.; 4]).unwrap();
             let mut baseline = RawFile::open_uncorrected(&path).unwrap();
             let baseline = baseline.develop_camera([1.; 4]).unwrap();

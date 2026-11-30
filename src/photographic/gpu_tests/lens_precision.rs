@@ -600,7 +600,12 @@ fn supplied_raw_storage_precision_study() {
         .into_iter()
         .map(|name| {
             let raw = RawFile::open(&root.join("non-scans").join(name)).unwrap();
-            raw.metadata.vendor.sony_lens.profile().unwrap().unwrap()
+            raw.metadata
+                .sony_lens_data()
+                .unwrap()
+                .profile()
+                .unwrap()
+                .unwrap()
         })
         .collect();
     let (train, calibration) = crate::raw_test_support::train_raw::load();

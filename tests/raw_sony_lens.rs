@@ -34,7 +34,7 @@ fn selected_raw_ifd_not_rendered_ifd_supplies_signed_coefficients_in_either_byte
         let file = source(order, profile_tags(order), false, true);
         let bytes = std::fs::read(file.path()).unwrap();
         let raw = RawFile::open(file.path()).unwrap();
-        let metadata = raw.metadata.vendor.sony_lens;
+        let metadata = raw.metadata.sony_lens_data().unwrap();
         assert_eq!(
             metadata.distortion_status(),
             SonyLensDataStatus::Available {
@@ -68,8 +68,8 @@ fn tiled_raw_selection_uses_the_offset_table_not_its_first_image_offset() {
         let raw = RawFile::open(file.path()).unwrap();
         assert!(
             raw.metadata
-                .vendor
-                .sony_lens
+                .sony_lens_data()
+                .unwrap()
                 .profile()
                 .unwrap()
                 .unwrap()
@@ -87,8 +87,8 @@ fn lens_bypass_preserves_the_uncorrected_camera_pixels() {
     let mut plain = RawFile::open_uncorrected(plain_file.path()).unwrap();
     assert!(
         raw.metadata
-            .vendor
-            .sony_lens
+            .sony_lens_data()
+            .unwrap()
             .profile()
             .unwrap()
             .unwrap()
@@ -129,15 +129,10 @@ fn unavailable_flags_override_leftover_payloads_but_off_does_not() {
         .collect();
     let file = source(order, tags, false, false);
     let raw = RawFile::open(file.path()).unwrap();
-    assert_eq!(
-        raw.metadata.vendor.sony_lens.distortion_status(),
-        SonyLensDataStatus::Unavailable
-    );
-    assert_eq!(
-        raw.metadata.vendor.sony_lens.ca_status(),
-        SonyLensDataStatus::Unavailable
-    );
-    assert!(raw.metadata.vendor.sony_lens.profile().unwrap().is_none());
+    let lens = raw.metadata.sony_lens_data().unwrap();
+    assert_eq!(lens.distortion_status(), SonyLensDataStatus::Unavailable);
+    assert_eq!(lens.ca_status(), SonyLensDataStatus::Unavailable);
+    assert!(lens.profile().unwrap().is_none());
 }
 
 #[test]
@@ -150,7 +145,13 @@ fn an_unavailable_component_does_not_disable_the_other_and_zero_profiles_remain_
     ];
     let file = source(order, tags, false, false);
     let raw = RawFile::open(file.path()).unwrap();
-    let profile = raw.metadata.vendor.sony_lens.profile().unwrap().unwrap();
+    let profile = raw
+        .metadata
+        .sony_lens_data()
+        .unwrap()
+        .profile()
+        .unwrap()
+        .unwrap();
     assert!(!profile.has_distortion() && profile.has_ca());
 
     let file = source(
@@ -161,12 +162,18 @@ fn an_unavailable_component_does_not_disable_the_other_and_zero_profiles_remain_
     );
     let raw = RawFile::open(file.path()).unwrap();
     assert_eq!(
-        raw.metadata.vendor.sony_lens.distortion_status(),
+        raw.metadata.sony_lens_data().unwrap().distortion_status(),
         SonyLensDataStatus::Available {
             camera_setting: None
         }
     );
-    let profile = raw.metadata.vendor.sony_lens.profile().unwrap().unwrap();
+    let profile = raw
+        .metadata
+        .sony_lens_data()
+        .unwrap()
+        .profile()
+        .unwrap()
+        .unwrap();
     assert!(!profile.has_distortion() && !profile.has_ca());
 }
 
@@ -198,7 +205,7 @@ fn ambiguous_raw_ifds_with_the_same_storage_do_not_choose_arbitrary_coefficients
     std::fs::write(file.path(), bytes).unwrap();
     assert!(RawFile::open(file.path()).is_err());
     let raw = RawFile::open_uncorrected(file.path()).unwrap();
-    assert!(raw.metadata.vendor.sony_lens.profile().is_err());
+    assert!(raw.metadata.sony_lens_data().unwrap().profile().is_err());
 }
 
 #[test]
@@ -208,15 +215,7 @@ fn missing_data_and_converted_dng_do_not_inherit_rendered_or_sony_profiles() {
         let tags = if dng { profile_tags(order) } else { vec![] };
         let file = source(order, tags, dng, true);
         let raw = RawFile::open(file.path()).unwrap();
-        assert_eq!(
-            raw.metadata.vendor.sony_lens.distortion_status(),
-            SonyLensDataStatus::Absent
-        );
-        assert_eq!(
-            raw.metadata.vendor.sony_lens.ca_status(),
-            SonyLensDataStatus::Absent
-        );
-        assert!(raw.metadata.vendor.sony_lens.profile().unwrap().is_none());
+        assert!(raw.metadata.sony_lens_data().is_none());
     }
 }
 
@@ -236,7 +235,7 @@ fn malformed_available_profiles_fail_development_but_remain_diagnosable() {
         let file = source(order, tags, false, false);
         assert!(RawFile::open(file.path()).is_err());
         let raw = RawFile::open_uncorrected(file.path()).unwrap();
-        assert!(raw.metadata.vendor.sony_lens.profile().is_err());
+        assert!(raw.metadata.sony_lens_data().unwrap().profile().is_err());
     }
 }
 

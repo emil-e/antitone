@@ -328,17 +328,6 @@ Reported RMS/max errors are approximation diagnostics, not implementation tolera
 
 ## RAW and complete GPU chain
 
-For supplied-source metadata/development:
-
-```sh
-cargo run --locked --offline --release --features raw \
-  --bin antitone-raw-probe -- --metadata /absolute/photo.ARW
-cargo run --locked --offline --release --features raw \
-  --bin antitone-raw-probe -- /absolute/photo.ARW
-```
-
-Metadata mode reports Sony embedded shading/distortion/CA availability, validated radial scales and automatic output dimensions without unpacking or correcting pixels, and can inspect malformed data that normal development rejects. Off is distinct from unavailable coefficients; discovery reads the selected RAW IFD, not rendered previews. Full mode develops the automatically corrected camera raster, checks repeated development and reports reconstruction time/storage separately from LibRaw time. Optional PPMs are clipped unmanaged diagnostics (`ANTITONE_RAW_PPM_EV` selects their exposure); [Sony processing](processing.md#embedded-sony-lens-correction) owns coordinates and reconstruction.
-
 On macOS, the private X-Trans exercise checks import, unity/as-shot WB, Save/Open, both display targets and reopened 192×128 TIFF/EXR exports. Supply a colon-separated list of X-Trans RAFs; Negative uses synthetic anchors to exercise inversion, not assess film calibration:
 
 ```sh
@@ -358,9 +347,7 @@ cargo test --locked --offline --features gpu --lib photographic::gpu_tests::gpu_
 cargo test --locked --offline --features raw,gpu,export,project,ocio-reference --test raw_sony_lens
 ```
 
-For scale, bounded release-build runs on an Apple M5 Pro / 48 GiB with ILCE-1M2 / 24–70mm GM II photographs measured roughly 0.22–0.27 s per ~50-MP source for distortion/CA reconstruction (0.42–0.49 s with embedded shading), ~600 MB corrected RGB storage per source and ~1.2 GB peak footprint for the serial CLI probe, with exact sampled repeatability and passing matrix gates. These are spot-checks, not vendor calibration or editor-switching latency acceptance.
-
-Full mode reports zero and nonpositive sample counts and checks repeatability and eligible in-sRGB LibRaw matrix comparisons — inspect `compared_grid`; zero eligible comparisons cannot establish agreement. [Authored RAW checks](development.md#feature-specific-checks) check developed-pixel immutability, measured anchors (`2e-12`) and sampled LibRaw matrix agreement (`2/65535`).
+[Authored RAW checks](development.md#feature-specific-checks) check developed-pixel immutability, measured anchors (`2e-12`) and sampled LibRaw matrix agreement (`2/65535`).
 
 For independent upstream OCIO → Metal:
 
