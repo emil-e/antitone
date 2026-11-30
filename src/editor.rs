@@ -258,7 +258,7 @@ pub struct Editor {
     fullscreen: Option<Fullscreen>,
     canvas_frame: canvas::Frame,
     presentation: Result<Presentation, Error>,
-    hdr_preview: bool,
+    effective_preview_target: Option<OutputTarget>,
     look: look::Session,
     status: String,
     workspace_input: workspace_input::WorkspaceInput,
@@ -295,12 +295,8 @@ impl Editor {
     }
 
     fn preview_target(&self) -> OutputTarget {
-        let target = self.document.target();
-        if self.hdr_preview {
-            target
-        } else {
-            target.sdr_fallback()
-        }
+        self.effective_preview_target
+            .unwrap_or_else(|| self.document.target())
     }
 
     fn interaction_blocked(&self) -> bool {
@@ -420,7 +416,7 @@ impl Editor {
             fullscreen: None,
             canvas_frame: Default::default(),
             presentation: Err(Error::Gpu("viewer presentation not initialized".into())),
-            hdr_preview: false,
+            effective_preview_target: None,
             started: false,
             menus: menu::Menus::default(),
             look: Default::default(),
@@ -1578,12 +1574,15 @@ impl host::App for Editor {
         self.fullscreen_changed(active);
     }
 
-    fn hdr_preview_requested(&self) -> bool {
-        self.document.target().is_hdr()
+    fn requested_preview_target(&self) -> OutputTarget {
+        self.document.target()
     }
 
-    fn hdr_preview_changed(&mut self, active: bool) {
-        self.hdr_preview = active;
+    fn preview_changed(&mut self, target: OutputTarget, linear_srgb_to_composite: glam::DMat3) {
+        self.effective_preview_target = Some(target);
+        if let Ok(presentation) = &mut self.presentation {
+            presentation.set_composite(linear_srgb_to_composite);
+        }
     }
 
     fn processing_revision(&self) -> Option<(u64, u64)> {

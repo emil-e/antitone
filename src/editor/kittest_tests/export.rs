@@ -149,7 +149,14 @@ fn dialog_preserves_project_state_and_exports_all_with_its_own_target() {
 fn hdr_tiff_uses_the_project_peak_even_when_the_preview_is_sdr() {
     fixture_editor(|mut harness, directory| {
         let target = OutputTarget::Rec2020_2000;
-        harness.update(|editor| editor.document.set_target(target));
+        harness.update(|editor| {
+            editor.document.set_target(target);
+            crate::platform::host::App::preview_changed(
+                editor,
+                OutputTarget::DisplayP3,
+                glam::DMat3::IDENTITY,
+            );
+        });
         let accepted = harness.read(|editor| {
             assert_eq!(editor.preview_target(), OutputTarget::DisplayP3);
             editor.document.state.project.clone()

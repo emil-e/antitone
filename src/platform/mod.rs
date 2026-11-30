@@ -2,6 +2,7 @@ mod fullscreen;
 pub mod host;
 mod latency;
 pub mod menu;
+mod presentation;
 
 #[cfg(target_os = "macos")]
 mod termination;
@@ -23,21 +24,13 @@ pub use native::configure_window;
 #[cfg(feature = "editor")]
 pub use native::install_icon;
 pub(crate) use native::{
-    FullscreenPresentation, MENU_STRIP_IS_LIGHT, QuitGuard, WindowPlacement,
-    configure_presentation, hdr_available, presentation, quit_cancel_on_unwind,
+    FullscreenPresentation, MENU_STRIP_IS_LIGHT, QuitGuard, WindowPlacement, quit_cancel_on_unwind,
 };
 
 /// Prepare the editor process before argument parsing, which can itself write output.
 #[cfg(feature = "editor")]
 pub fn prepare_process() {
     native::prepare_process();
-}
-
-/// The surface formats a platform can present the shared sRGB-encoded output in, best first,
-/// and the colour space those values are interpreted in.
-pub(crate) struct Presentation {
-    pub(crate) color_space: wgpu::SurfaceColorSpace,
-    pub(crate) formats: &'static [wgpu::TextureFormat],
 }
 
 pub fn device_limits(supported: wgpu::Limits) -> wgpu::Limits {
@@ -54,6 +47,42 @@ pub fn device_limits(supported: wgpu::Limits) -> wgpu::Limits {
 
 #[cfg(test)]
 mod tests {
+    use super::presentation::Output;
+    use crate::color::OutputTarget;
+
+    #[test]
+    fn preview_fallback_depends_on_the_paths_gamut_and_luminance() {
+        let requested = [
+            OutputTarget::Srgb,
+            OutputTarget::DisplayP3,
+            OutputTarget::Rec2020_2000,
+        ];
+        for (additional_targets, expected) in [
+            (&[][..], [OutputTarget::Srgb; 3]),
+            (
+                &[OutputTarget::DisplayP3][..],
+                [
+                    OutputTarget::Srgb,
+                    OutputTarget::DisplayP3,
+                    OutputTarget::DisplayP3,
+                ],
+            ),
+            (&OutputTarget::ALL[..], requested),
+        ] {
+            let path = Output {
+                additional_targets,
+                formats: &[],
+                color_space: wgpu::SurfaceColorSpace::Auto,
+                linear_srgb_to_composite: glam::DMat3::IDENTITY,
+                conversion: None,
+            };
+            assert_eq!(
+                requested.map(|target| path.select_target(target)),
+                expected,
+                "{path:?}"
+            );
+        }
+    }
 
     #[test]
     fn bayer_binding_capacity_never_exceeds_supported_limits() {

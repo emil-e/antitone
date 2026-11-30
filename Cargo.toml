@@ -58,6 +58,7 @@ objc2-core-graphics = { version = "=0.3.2", optional = true, default-features = 
 objc2-quartz-core = { version = "=0.3.2", optional = true, default-features = false, features = ["std", "CAMetalLayer", "objc2-core-graphics"] }
 
 [target.'cfg(windows)'.dependencies]
+async-io = { version = "=2.6.0", optional = true }
 # Windows diagnostics read the Vulkan HAL's live buffer/texture allocation counters.
 wgpu = { version = "=30.0.1", optional = true, default-features = false, features = ["counters"] }
 ash = { version = "=0.38.0", optional = true, default-features = false }
@@ -69,7 +70,7 @@ ui-tests = ["editor", "ocio-reference", "dep:egui_kittest", "image/png"]
 logging = ["dep:serde_json", "dep:tempfile"]
 editor = ["dep:ort", "dep:clap", "logging", "ui", "raw", "dng-sdk", "export", "project", "dep:rfd", "dep:blake3", "dep:image", "dep:event-listener", "dep:futures-lite", "dep:blocking"]
 project = ["dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:half", "dep:rayon", "glam/serde"]
-ui = ["gpu", "dep:egui", "dep:egui-winit", "dep:egui-wgpu", "dep:winit", "dep:half", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-core-foundation", "dep:objc2-core-graphics", "dep:objc2-quartz-core", "dep:objc2-foundation", "dep:muda", "dep:async-executor", "dep:futures-channel", "dep:serde", "dep:serde_json", "dep:tempfile"]
+ui = ["gpu", "dep:egui", "dep:egui-winit", "dep:egui-wgpu", "dep:winit", "dep:half", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-core-foundation", "dep:objc2-core-graphics", "dep:objc2-quartz-core", "dep:objc2-foundation", "dep:muda", "dep:async-executor", "dep:async-io", "dep:futures-channel", "dep:serde", "dep:serde_json", "dep:tempfile"]
 raw = ["dep:cc", "dep:dunce", "dep:libc", "dep:blake3", "dep:image", "dep:lcms2"]
 # Direct SDK remains separately usable without LibRaw or the desktop stack.
 dng-sdk = ["dep:cc", "dep:blake3", "dep:tempfile"]

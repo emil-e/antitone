@@ -319,13 +319,8 @@ impl ImagePaint {
         queue: crate::gpu::submission::Queue,
         context: egui::Context,
     ) -> Result<Self, Error> {
-        let previous = view.image.bindings.lock().unwrap().retained();
-        let draw = match previous {
-            Some(draw) => draw,
-            None => view
-                .image
-                .presentation_draw(presentation, TextureMapping::IDENTITY)?,
-        };
+        let mapping = view.image.bindings.lock().unwrap().retained_mapping();
+        let draw = view.image.presentation_draw(presentation, mapping)?;
         Ok(Self::from_rendered(view, draw, queue, context))
     }
 
