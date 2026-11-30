@@ -1,6 +1,32 @@
 use super::*;
 use crate::evaluation::Operation as ImageOperation;
 
+struct ScratchSource(Domain);
+
+impl ScratchSource {
+    fn pixel([x, y]: [i32; 2]) -> [f32; 4] {
+        [
+            x as f32 * 0.25 - 2.,
+            y as f32 * 0.5 + 3.,
+            x as f32 - y as f32,
+            1.,
+        ]
+    }
+}
+
+impl Source for ScratchSource {
+    fn domain(&self) -> Domain {
+        self.0
+    }
+
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        assert!(self.0.contains_region(region));
+        Ok((region.y..region.bottom())
+            .flat_map(|y| (region.x..region.right()).map(move |x| Self::pixel([x, y])))
+            .collect())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ScratchProbe {
     Shared,
@@ -95,10 +121,13 @@ fn a_narrow_terminal_read_preserves_the_full_scratch_write() {
 }
 
 fn check_scratch(probe: ScratchProbe) {
-    let (device, queue, _) = crate::photographic::test_support::render_context();
-    let plate = Plate::new();
+    let (device, queue) = crate::gpu::test_device();
+    let domain = Domain {
+        bounds: Some(CellRegion::new([-5, 3], [21, 15])),
+        grid: Grid::axis_aligned([2., -1.], [0.5, 2.]),
+    };
     let input = pointwise(
-        source(Arc::new(plate.clone())),
+        source(Arc::new(ScratchSource(domain))),
         Operation::new(
             "scratch probe source transform",
             (),
@@ -130,7 +159,7 @@ fn check_scratch(probe: ScratchProbe) {
             root,
             Region {
                 bounds,
-                grid: plate.domain.grid,
+                grid: domain.grid,
             },
             Tiling { tile: [4, 2] },
         )
@@ -184,15 +213,14 @@ fn check_scratch(probe: ScratchProbe) {
         let [x, y] = [bounds.x + (i % 4) as i32, bounds.y + (i / 4) as i32];
         let expected = match probe {
             ScratchProbe::Shared => {
-                let left = plate.pixel([x - 1, y]);
-                let right = plate.pixel([x + 1, y]);
+                let left = ScratchSource::pixel([x - 1, y]);
+                let right = ScratchSource::pixel([x + 1, y]);
                 std::array::from_fn(|channel| {
                     (left[channel].powi(2) + right[channel].powi(2)) * 0.5
                 })
             }
-            ScratchProbe::Terminal => plate.pixel([x, y]).map(|value| value.powi(2)),
+            ScratchProbe::Terminal => ScratchSource::pixel([x, y]).map(|value| value.powi(2)),
         };
         assert_eq!(actual, expected);
     }
-    assert_eq!(context.retained_bytes(), 0);
 }

@@ -526,12 +526,14 @@ mod tests {
         let digital = InputSettings::Digital.capabilities();
         assert!(digital.grain);
 
-        let negative = InputSettings::Negative {
-            dmin: None,
-            dmax: None,
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+        let negative = InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative {
+                dmin: None,
+                dmax: None,
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Balance::default(),
+            },
             noise_reduction: Default::default(),
         }
         .capabilities();

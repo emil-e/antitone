@@ -411,7 +411,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
     std::fs::write(&paths[2], b"not a RAW file").unwrap();
     let loader = source_loading::SourceLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
-        app.enter(|editor, cx| editor.request_input(editor.negative_input(), cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         app.read(|editor| {
             assert!(editor.document.project.input.is_negative());
             assert_eq!(editor.document.project.sources, accepted_sources);

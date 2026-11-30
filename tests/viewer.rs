@@ -87,12 +87,14 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
                 shoulder: 0.01,
             },
         ] {
-            let input = InputSettings::Negative {
-                dmin: Some(calibration.dmin),
-                dmax: Some(calibration.dmax),
-                response,
-                gamma: DEFAULT_GAMMA,
-                balance: Balance::default(),
+            let input = InputSettings::Film {
+                interpretation: antitone::processing::FilmInterpretation::Negative {
+                    dmin: Some(calibration.dmin),
+                    dmax: Some(calibration.dmax),
+                    response,
+                    gamma: DEFAULT_GAMMA,
+                    balance: Balance::default(),
+                },
                 noise_reduction: Default::default(),
             };
             let roll = RollSettings {
@@ -218,14 +220,16 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             dmin: DVec3::new(0.2, 0.15, 0.1),
             dmax: DVec3::new(0.008, 0.005, 0.002),
         };
-        let input = InputSettings::Negative {
-            dmin: Some(calibration.dmin),
-            dmax: Some(calibration.dmax),
-            response: Response::film(),
-            gamma: 0.65,
-            balance: Balance {
-                warmth: 0.2,
-                tint: -0.1,
+        let input = InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(calibration.dmin),
+                dmax: Some(calibration.dmax),
+                response: Response::film(),
+                gamma: 0.65,
+                balance: Balance {
+                    warmth: 0.2,
+                    tint: -0.1,
+                },
             },
             noise_reduction: Default::default(),
         };
@@ -262,14 +266,16 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             },
         ]
         .map(|response| {
-            let settings = InputSettings::Negative {
-                dmin: Some(calibration.dmin),
-                dmax: Some(calibration.dmax),
-                response,
-                gamma: 0.65,
-                balance: Balance {
-                    warmth: 0.2,
-                    tint: -0.1,
+            let settings = InputSettings::Film {
+                interpretation: antitone::processing::FilmInterpretation::Negative {
+                    dmin: Some(calibration.dmin),
+                    dmax: Some(calibration.dmax),
+                    response,
+                    gamma: 0.65,
+                    balance: Balance {
+                        warmth: 0.2,
+                        tint: -0.1,
+                    },
                 },
                 noise_reduction: Default::default(),
             };

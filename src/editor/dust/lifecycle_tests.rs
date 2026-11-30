@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    geometry::QuarterTurns,
-    processing::{InputPipeline, InputSettings},
-};
+use crate::{geometry::QuarterTurns, processing::InputPipeline};
 
 mod persistence;
 
@@ -754,7 +751,10 @@ fn corrected_repair_evaluation_uses_only_the_ungraded_positive_and_retains_signe
         render_testing::pixels(&scan, &graded, &repair, services)
     );
     let mut interpreted = recipe.clone();
-    if let InputSettings::Negative { gamma, .. } = &mut interpreted.neutral.input {
+    if let crate::processing::InputInterpretation::Film(
+        crate::processing::FilmInterpretation::Negative { gamma, .. },
+    ) = &mut interpreted.neutral.input
+    {
         *gamma = 1.2;
     }
     let changed = render_testing::pixels(&scan, &interpreted, &repair, services);

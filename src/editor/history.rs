@@ -265,8 +265,7 @@ impl Editor {
             }
         }
         if stage_changed {
-            self.document.hosted_tool = Default::default();
-            self.cancel_spatial();
+            self.retire_input_mode();
         }
         self.document
             .roll_selection

@@ -185,7 +185,7 @@ impl SourceRequest {
     #[cfg(test)]
     pub fn new(
         frame: FrameRaster,
-        input: impl Into<crate::processing::InputSettings>,
+        input: impl Into<crate::processing::InputInterpretation>,
         matrix: DMat3,
         field: Option<Arc<crate::flat_field::FlatField>>,
     ) -> Result<Self, Error> {

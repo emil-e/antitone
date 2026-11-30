@@ -79,11 +79,10 @@ fn authored_directions(directions: &[DVec3]) -> AuthoredRoll {
 
 fn seed(negative: NegativeInput, count: usize) -> Proposal {
     Proposal {
-        input: NegativeInput {
+        negative: NegativeInput {
             balance: Balance::default(),
             ..negative
-        }
-        .into(),
+        },
         roll: RollSettings {
             exposure: 0.,
             wb: Balance {
@@ -244,7 +243,7 @@ fn gamma_selection_uses_defined_colour_evidence_without_dropping_a_coloured_phot
         .collect();
     let refs: Vec<_> = images.iter().collect();
     let mut proposal = seed(truth, images.len());
-    proposal.input = truth.into();
+    proposal.negative = truth;
     let mut model = Captured {
         raster_samples: images[0].camera.len(),
         gamma: Vec::new(),
@@ -303,7 +302,7 @@ fn one_pass_recovers_authored_shared_curves_and_refreshes_only_shared_wb_and_exp
     let result = refine(&frames, &refs, seed(truth, 3), &mut model, &mut || false)
         .unwrap()
         .unwrap();
-    let balance = result.input.negative_input().unwrap().balance;
+    let balance = result.negative.balance;
     assert_eq!(
         model.raster_reads.len(),
         6,
@@ -501,7 +500,7 @@ fn spatial_estimation_keeps_valid_low_light_without_changing_calibration() {
     assert!(guard.calls > 0 && guard.spatial_reads > 0 && guard.observed);
     let statistics: Vec<_> = frames.iter().map(|f| f.statistics).collect();
     let seed = estimate(&statistics, truth, || false).unwrap().unwrap();
-    assert_eq!(proposal.input.calibration(), seed.input.calibration());
+    assert_eq!(proposal.negative.calibration, seed.negative.calibration);
 }
 
 struct Observed {

@@ -7,26 +7,30 @@ use crate::photographic::graph::authoring::{Assembly, SourceImages};
 use crate::photographic::stages::grading::Grading;
 use crate::photographic::stages::interpretation::InputTransform;
 use crate::processing::Calibration;
-use crate::processing::InputSettings;
+use crate::processing::InputInterpretation;
 use crate::processing::NegativeInput;
 use crate::processing::{Response, RollSettings};
 use glam::{DMat3, DVec3};
 
 #[test]
 fn native_and_working_identity_use_captured_values_not_uniform_packing() {
-    let input = InputSettings::Negative {
-        dmin: Some(DVec3::splat(0.8)),
-        dmax: Some(DVec3::splat(0.02)),
-        response: Response::film(),
-        gamma: 0.75,
-        balance: Default::default(),
-        noise_reduction: Default::default(),
-    };
+    let input = crate::processing::InputInterpretation::Film(
+        crate::processing::FilmInterpretation::Negative {
+            dmin: Some(DVec3::splat(0.8)),
+            dmax: Some(DVec3::splat(0.02)),
+            response: Response::film(),
+            gamma: 0.75,
+            balance: Default::default(),
+        },
+    );
     let capture =
         |input| Interpretation::Program(InputTransform::new(input, DMat3::IDENTITY).unwrap());
     let original = capture(input);
     let mut changed = input;
-    if let InputSettings::Negative { gamma, .. } = &mut changed {
+    if let crate::processing::InputInterpretation::Film(
+        crate::processing::FilmInterpretation::Negative { gamma, .. },
+    ) = &mut changed
+    {
         *gamma = gamma.next_up();
     }
     let a = Native::new(original).unwrap();
@@ -68,7 +72,7 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
         }
     }
     let source = e::source(Arc::new(Unread));
-    let program = InputTransform::new(InputSettings::Digital, DMat3::IDENTITY).unwrap();
+    let program = InputTransform::new(InputInterpretation::Digital, DMat3::IDENTITY).unwrap();
     let neutral = |program: InputTransform| {
         let camera = camera_image(source.clone(), None, Mapping::Originals);
         interpret_camera(camera, Interpretation::Program(program), program.matrix()).unwrap()
@@ -93,7 +97,7 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
     );
     assert_eq!(input_transform(&repaired).unwrap(), Some(program));
     assert!(authoring::has_correction(&repaired, None));
-    let changed = InputTransform::new(InputSettings::Digital, DMat3::IDENTITY * 2.).unwrap();
+    let changed = InputTransform::new(InputInterpretation::Digital, DMat3::IDENTITY * 2.).unwrap();
     let foreign_heal = definition::healing_image(
         &neutral(changed),
         &Repair {

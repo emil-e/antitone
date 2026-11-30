@@ -247,7 +247,11 @@ mod input {
 
     fn check(input: &InputSettings) -> Result<()> {
         input.validate_controls()?;
-        if let InputSettings::Negative { dmin, dmax, .. } = input {
+        if let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+            ..
+        } = input
+        {
             for reference in [*dmin, *dmax].into_iter().flatten() {
                 require(
                     reference

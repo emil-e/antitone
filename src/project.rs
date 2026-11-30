@@ -24,7 +24,7 @@ mod stored;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 25;
+pub const SCHEMA_VERSION: u32 = 26;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 pub const OUTPUT_CONTRACT: &str = "ocio-2.6.0-aces2-100nit-antitone-srgb-displayp3-v2";
@@ -64,8 +64,8 @@ pub enum DevelopmentMode {
 }
 
 impl DevelopmentMode {
-    pub fn for_input(input: crate::processing::InputSettings) -> Self {
-        if input.is_negative() {
+    pub fn for_input(input: impl Into<crate::processing::InputInterpretation>) -> Self {
+        if input.into().is_negative() {
             Self::Unity
         } else {
             Self::AsShot
@@ -259,8 +259,7 @@ pub struct Project {
     // Custom filmstrip order, containing every registered photo exactly once.
     pub order: Vec<SourceId>,
     pub roll: RollSettings,
-    /// Shared post-repair noise reduction, independent of Analyze's starting grade.
-    /// How source samples become a positive (per stage; owns the negative calibration).
+    /// Input mode and its accepted interpretation and scan settings.
     pub input: crate::processing::InputSettings,
     pub orientation: RollOrientation,
     pub output: Output,
@@ -306,44 +305,70 @@ impl Project {
 
     pub fn dmin(&self) -> Option<[f64; 3]> {
         match self.input {
-            crate::processing::InputSettings::Negative { dmin, .. } => dmin.map(|v| v.to_array()),
+            crate::processing::InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
+                ..
+            } => dmin.map(|v| v.to_array()),
             crate::processing::InputSettings::Digital => None,
         }
     }
 
     pub fn set_dmin(&mut self, value: Option<[f64; 3]>) {
-        if let crate::processing::InputSettings::Negative { dmin, .. } = self.negative_mut() {
+        if let crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
+            ..
+        } = self.negative_mut()
+        {
             *dmin = value.map(DVec3::from_array);
         }
     }
 
     pub fn dmax(&self) -> Option<[f64; 3]> {
         match self.input {
-            crate::processing::InputSettings::Negative { dmax, .. } => dmax.map(|v| v.to_array()),
+            crate::processing::InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
+                ..
+            } => dmax.map(|v| v.to_array()),
             crate::processing::InputSettings::Digital => None,
         }
     }
 
     pub fn set_dmax(&mut self, value: Option<[f64; 3]>) {
-        if let crate::processing::InputSettings::Negative { dmax, .. } = self.negative_mut() {
+        if let crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
+            ..
+        } = self.negative_mut()
+        {
             *dmax = value.map(DVec3::from_array);
         }
     }
 
     pub fn set_balance(&mut self, value: Balance) {
-        if let crate::processing::InputSettings::Negative { balance, .. } = self.negative_mut() {
+        if let crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+            ..
+        } = self.negative_mut()
+        {
             *balance = value;
         }
     }
 
     pub fn set_gamma(&mut self, value: f64) {
-        if let crate::processing::InputSettings::Negative { gamma, .. } = self.negative_mut() {
+        if let crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+            ..
+        } = self.negative_mut()
+        {
             *gamma = value;
         }
     }
 
     pub fn set_response(&mut self, value: crate::processing::Response) {
-        if let crate::processing::InputSettings::Negative { response, .. } = self.negative_mut() {
+        if let crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
+            ..
+        } = self.negative_mut()
+        {
             *response = value;
         }
     }
@@ -352,12 +377,14 @@ impl Project {
         if self.input.is_negative() {
             return &mut self.input;
         }
-        self.input = crate::processing::InputSettings::Negative {
-            dmin: None,
-            dmax: None,
-            response: crate::processing::Response::film(),
-            gamma: crate::processing::DEFAULT_GAMMA,
-            balance: crate::color::Balance::default(),
+        self.input = crate::processing::InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative {
+                dmin: None,
+                dmax: None,
+                response: crate::processing::Response::film(),
+                gamma: crate::processing::DEFAULT_GAMMA,
+                balance: crate::color::Balance::default(),
+            },
             noise_reduction: Default::default(),
         };
         &mut self.input

@@ -29,12 +29,14 @@ fn source(model: &str, matrix: DMat3) -> Source {
 
 fn project() -> Project {
     let mut project = Project {
-        input: InputSettings::Negative {
-            dmin: Some(DVec3::splat(0.2)),
-            dmax: Some(DVec3::splat(0.01)),
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Default::default(),
+        input: InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(DVec3::splat(0.2)),
+                dmax: Some(DVec3::splat(0.01)),
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Default::default(),
+            },
             noise_reduction: Default::default(),
         },
         ..Default::default()
@@ -49,7 +51,10 @@ fn project() -> Project {
 fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default() {
     assert_eq!(
         match Project::default().input {
-            InputSettings::Negative { gamma, .. } => gamma,
+            InputSettings::Film {
+                interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+                ..
+            } => gamma,
             InputSettings::Digital => DEFAULT_GAMMA,
         },
         DEFAULT_GAMMA
@@ -64,9 +69,13 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
         },
     ] {
         let mut p = project();
-        if let InputSettings::Negative {
-            gamma,
-            response: selected,
+        if let InputSettings::Film {
+            interpretation:
+                antitone::processing::FilmInterpretation::Negative {
+                    gamma,
+                    response: selected,
+                    ..
+                },
             ..
         } = &mut p.input
         {
@@ -101,7 +110,10 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
         assert_eq!(restored, p);
         assert_eq!(positive(&restored), before);
         let mut missing = serde_json::to_value(&p).unwrap();
-        missing["input"].as_object_mut().unwrap().remove("gamma");
+        missing["input"]["interpretation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("gamma");
         assert!(serde_json::from_value::<Project>(missing).is_err());
     }
 }
@@ -150,7 +162,8 @@ fn roll_wb_roundtrips_defaults_missing_optional_values_to_zero_and_rejects_inval
     let path = directory.path().join("roll.antitone.json");
     p.save(&path, Save::New).unwrap();
     assert_eq!(Project::load(&path).unwrap(), p);
-    for value in [f64::NAN, f64::INFINITY, 1.01, -1.01] {
+    let outside = antitone::color::ROLL_WB_LIMIT.next_up();
+    for value in [f64::NAN, f64::INFINITY, outside, -outside] {
         for tint in [false, true] {
             let mut invalid = p.clone();
             if tint {

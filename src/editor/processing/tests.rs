@@ -428,10 +428,14 @@ fn offscreen_unrenderable_layer_does_not_veto_calibration_picks() {
         };
         let dmin = editor.dmin().unwrap() * 1.1;
         let dmax = editor.dmax().unwrap() * 0.9;
-        if let InputSettings::Negative {
-            dmin: reference_min,
-            dmax: reference_max,
-            balance: gamma_balance,
+        if let InputSettings::Film {
+            interpretation:
+                crate::processing::FilmInterpretation::Negative {
+                    dmin: reference_min,
+                    dmax: reference_max,
+                    balance: gamma_balance,
+                    ..
+                },
             ..
         } = &mut expected.input
         {

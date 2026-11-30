@@ -72,10 +72,7 @@ pub(crate) fn semantic_refit(
         &mut dyn FnMut() -> bool,
     ) -> Result<Option<Vec<bool>>, Error>,
 ) -> Result<bool, Error> {
-    let negative = proposal
-        .input
-        .negative_input()
-        .expect("anchor proposal contains calibration");
+    let negative = proposal.negative;
     let picture = SampleBatch::new(frames.iter().map(|frame| frame.picture));
     let matrices: Vec<_> = frames.iter().map(|f| f.camera_to_ap1).collect();
     let ap1_to_cones = ap1_to_cones();

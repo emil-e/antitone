@@ -8,7 +8,7 @@ use crate::{
     Error,
     adjustment_layers::AdjustmentLayerSnapshot,
     geometry::SourceRegion,
-    processing::{InputSettings, RollSettings},
+    processing::{InputInterpretation, RollSettings},
 };
 use glam::{DMat3, DVec3};
 use std::sync::Arc;
@@ -88,7 +88,7 @@ impl AuthoredPhotograph {
 
     pub fn new(
         limits: &wgpu::Limits,
-        input: impl Into<InputSettings>,
+        input: impl Into<InputInterpretation>,
         roll: RollSettings,
         layers: AdjustmentLayerSnapshot,
         matrix: DMat3,
@@ -126,21 +126,14 @@ impl AuthoredPhotograph {
 
     pub fn validate_limits(
         limits: &wgpu::Limits,
-        input: impl Into<InputSettings>,
+        input: impl Into<InputInterpretation>,
         roll: RollSettings,
         layers: &AdjustmentLayerSnapshot,
         matrix: DMat3,
         area: SourceRegion,
     ) -> Result<(), Error> {
-        crate::photographic::graph::admission::prepare(
-            limits,
-            input.into(),
-            roll,
-            layers,
-            matrix,
-            area,
-        )
-        .map(|_| ())
+        crate::photographic::graph::admission::prepare(limits, input, roll, layers, matrix, area)
+            .map(|_| ())
     }
 
     pub(crate) fn validate_controls(&self, limits: &wgpu::Limits) -> Result<(), Error> {
@@ -512,7 +505,7 @@ mod tests {
     fn positive_fixture() -> AuthoredPhotograph {
         AuthoredPhotograph::from(
             ProcessingParameters::interpret(
-                crate::processing::InputSettings::Digital,
+                crate::processing::InputInterpretation::Digital,
                 Default::default(),
                 glam::DMat3::IDENTITY,
             )

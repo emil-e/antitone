@@ -112,7 +112,11 @@ fn malformed_in_memory_records_cannot_be_serialized_or_replace_a_saved_project()
         },
         {
             let mut p = project.clone();
-            if let InputSettings::Negative { gamma, .. } = &mut p.input {
+            if let InputSettings::Film {
+                interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+                ..
+            } = &mut p.input
+            {
                 *gamma = 0.;
             }
             p

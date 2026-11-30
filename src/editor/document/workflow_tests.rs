@@ -514,7 +514,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 e.status
             );
             assert!(e.correction().prepared().is_none());
-            e.request_input(e.negative_input(), cx);
+            e.request_input(InputSettings::default(), cx);
         });
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked()

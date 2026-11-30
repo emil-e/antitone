@@ -83,7 +83,7 @@ fn removed_reference_preview_does_not_reuse_a_deleted_record() {
     let request = editor.reference_preview_input("light.ARW".into());
     assert_eq!(
         request.source.input(),
-        crate::processing::InputSettings::Digital
+        crate::processing::InputInterpretation::Digital
     );
     assert!(request.source.development().is_none());
 

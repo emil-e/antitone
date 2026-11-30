@@ -886,12 +886,16 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
     for split in [false, true] {
         for case in 0..6 {
             let mut document = Document::default();
-            let crate::processing::InputSettings::Negative {
-                dmin,
-                dmax,
-                gamma,
-                balance,
-                response,
+            let crate::processing::InputSettings::Film {
+                interpretation:
+                    crate::processing::FilmInterpretation::Negative {
+                        dmin,
+                        dmax,
+                        gamma,
+                        balance,
+                        response,
+                        ..
+                    },
                 ..
             } = &mut document.project.input
             else {

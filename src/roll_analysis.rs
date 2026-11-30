@@ -5,8 +5,8 @@ use crate::{
     Error,
     color::{AP1_TO_XYZ, Balance, neutral_wb, wb_matrix},
     processing::{
-        Calibration, InputSettings, Inversion, NegativeInput, RollSettings, exposure_multiplier,
-        validate_camera_matrix,
+        Calibration, FilmInterpretation, InputInterpretation, Inversion, NegativeInput,
+        RollSettings, exposure_multiplier, validate_camera_matrix,
     },
     sampling,
 };
@@ -78,7 +78,7 @@ pub struct GraynessStatistics {
 /// A transient proposal, not an installed grade.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Proposal {
-    pub input: InputSettings,
+    pub negative: NegativeInput,
     pub roll: RollSettings,
     pub photos: Vec<AdjustmentLayerSettings>,
     pub frames: Vec<FrameStatistics>,
@@ -118,7 +118,7 @@ fn centre_sample<T: Copy>(pixels: &[T], count: usize, i: usize) -> T {
 /// Cancellation returns no proposal; every frame must supply picture statistics.
 pub fn estimate(
     frames: &[FrameSamples<'_>],
-    current: impl Into<InputSettings>,
+    current: impl Into<InputInterpretation>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<Option<Proposal>, Error> {
     estimate_with_model(frames, current, &mut model::ScalarReference, &mut cancelled)
@@ -166,7 +166,7 @@ fn calibrate(
 
 pub(crate) fn estimate_with_model(
     frames: &[FrameSamples<'_>],
-    current: impl Into<InputSettings>,
+    current: impl Into<InputInterpretation>,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Option<Proposal>, Error> {
@@ -177,12 +177,12 @@ pub(crate) fn estimate_with_model(
     for &matrix in &matrices {
         validate_camera_matrix(matrix)?;
     }
-    let InputSettings::Negative {
+    let InputInterpretation::Film(FilmInterpretation::Negative {
         response,
         gamma,
         balance,
         ..
-    } = current.into()
+    }) = current.into()
     else {
         return Err(Error::InvalidParameter(
             "roll analysis requires a negative input",
@@ -304,14 +304,7 @@ pub(crate) fn estimate_with_model(
         return Ok(None);
     }
     Ok(Some(Proposal {
-        input: InputSettings::Negative {
-            dmin: Some(negative.calibration.dmin),
-            dmax: Some(negative.calibration.dmax),
-            response: negative.response,
-            gamma: negative.gamma,
-            balance: negative.balance,
-            noise_reduction: Default::default(),
-        },
+        negative,
         roll,
         photos,
         frames: statistics,

@@ -5,7 +5,7 @@ use crate::{
     dust_repair::Repair,
     flat_field::FlatField,
     geometry::Composition,
-    processing::{InputSettings, RollSettings},
+    processing::{InputInterpretation, RollSettings},
     project::{Project, Source, SourceId},
 };
 use std::sync::Arc;
@@ -16,7 +16,7 @@ pub(crate) mod quality;
 pub struct SourceRecipe {
     pub source: SourceId,
     pub source_development: crate::development_metadata::Development,
-    pub input: InputSettings,
+    pub input: InputInterpretation,
     pub reference: Option<crate::exposure_reference::ReferenceExposure>,
     pub correction: Option<Arc<FlatField>>,
 }
@@ -26,7 +26,7 @@ pub struct SourceRecipe {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageRecipe {
     pub neutral: SourceRecipe,
-    pub denoise: Option<crate::photographic::stages::denoise::DenoiseSettings>,
+    pub(crate) denoise: Option<crate::photographic::stages::denoise::DenoiseSettings>,
     pub roll: RollSettings,
     pub grade: AdjustmentLayerSnapshot,
     pub composition: Composition,
@@ -63,7 +63,7 @@ impl SourceRecipe {
         Ok(())
     }
 
-    pub fn processing_transform(&self) -> Result<(InputSettings, glam::DMat3), Error> {
+    pub fn processing_transform(&self) -> Result<(InputInterpretation, glam::DMat3), Error> {
         let matrix = self.input.positive_matrix(
             glam::DMat3::from_cols_array_2d(&self.source_development.resolved()?.camera_to_ap1),
             self.reference.as_ref().map(|reference| reference.ev()),
@@ -73,6 +73,10 @@ impl SourceRecipe {
 }
 
 impl ImageRecipe {
+    pub fn noise_reduction(&self) -> Option<crate::photographic::stages::denoise::DenoiseSettings> {
+        self.denoise
+    }
+
     /// Conservative cache charge including referenced correction payload, without deduplicating Arcs.
     pub fn retained_bytes(&self) -> usize {
         let registered = self.neutral.source_development.registered();
@@ -118,7 +122,7 @@ impl Project {
         let development = crate::development_metadata::Development::captured(
             source,
             &source.path,
-            self.input,
+            crate::project::DevelopmentMode::for_input(self.input),
             self.development_metadata
                 .as_ref()
                 .unwrap_or(&Default::default()),
@@ -135,16 +139,15 @@ impl Project {
         source
             .repairs
             .validate(source.development.active_area.into())?;
-        let (input, denoise) = self.input.split_noise_reduction();
         Ok(ImageRecipe {
             neutral: SourceRecipe {
                 source: source.id,
                 source_development: development,
-                input,
+                input: self.input.interpretation(),
                 reference,
                 correction: self.active_flat_field().map(|field| field.map.clone()),
             },
-            denoise,
+            denoise: self.input.noise_reduction(),
             roll: self.roll,
             grade: source.grade_snapshot()?,
             composition: Composition::with_crop(

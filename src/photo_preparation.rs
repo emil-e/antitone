@@ -6,7 +6,7 @@ use crate::{
     Error,
     embedded_preview::{self, Preview},
     exposure_reference::{self, ReferenceExposure, UnavailableReference as Unavailable},
-    processing::{InputSettings, exposure_multiplier},
+    processing::{InputInterpretation, exposure_multiplier},
     project::SourceDevelopment,
     scan::{CameraPixels, CameraProxy, DevelopedSource},
     source::PreviewResult,
@@ -25,7 +25,7 @@ pub(crate) async fn acquire(
     provider: &dyn crate::source::SourceProvider,
     key: crate::source::SourceKey,
     priority: crate::source::Priority,
-    input: InputSettings,
+    input: InputInterpretation,
     reference: Arc<OnceLock<ReferenceExposure>>,
 ) -> Result<PreparedSource, Error> {
     let source = provider.load_source(key.clone(), priority).await?;
@@ -58,7 +58,7 @@ pub(crate) async fn acquire(
 pub(crate) fn native(
     store: Option<&Arc<CameraPixels>>,
     reference: &OnceLock<ReferenceExposure>,
-    input: InputSettings,
+    input: impl Into<InputInterpretation>,
     source: &Arc<DevelopedSource>,
 ) -> Result<PreparedSource, Error> {
     native_with_preview(store, reference, input, source, None)
@@ -67,10 +67,11 @@ pub(crate) fn native(
 pub(crate) fn native_with_preview(
     store: Option<&Arc<CameraPixels>>,
     reference: &OnceLock<ReferenceExposure>,
-    input: InputSettings,
+    input: impl Into<InputInterpretation>,
     source: &Arc<DevelopedSource>,
     preview: Option<PreviewResult>,
 ) -> Result<PreparedSource, Error> {
+    let input = input.into();
     source.require_input(&input)?;
     if input.is_negative() {
         return Ok(PreparedSource {
@@ -102,11 +103,11 @@ pub(crate) fn native_with_preview(
 
 pub(crate) fn proxy(
     reference: &OnceLock<ReferenceExposure>,
-    input: InputSettings,
+    input: impl Into<InputInterpretation>,
     proxy: &Arc<CameraPixels>,
     preview: PreviewResult,
 ) -> CameraProxy {
-    let value = (!input.is_negative()).then(|| {
+    let value = (!input.into().is_negative()).then(|| {
         reference
             .get_or_init(|| resolve(preview, || Ok(proxy.clone())))
             .clone()

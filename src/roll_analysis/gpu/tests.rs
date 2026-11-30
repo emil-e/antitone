@@ -168,10 +168,10 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
         let actual = estimate_with_model(&frames, current, &mut model, &mut || false)
             .unwrap()
             .unwrap();
-        assert_eq!(actual.input.calibration(), reference.input.calibration());
+        assert_eq!(actual.negative.calibration, reference.negative.calibration);
         assert_eq!(actual.frames, reference.frames);
-        let actual_balance = actual.input.negative_input().unwrap().balance;
-        let reference_balance = reference.input.negative_input().unwrap().balance;
+        let actual_balance = actual.negative.balance;
+        let reference_balance = reference.negative.balance;
 
         assert!(
             reference_balance.warmth.abs() + reference_balance.tint.abs() > 0.01,
@@ -199,7 +199,7 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
             assert!(
                 model
                     .read(
-                        actual.input.negative_input().unwrap(),
+                        actual.negative,
                         picture,
                         &mut || false,
                         &mut |_, positive| {

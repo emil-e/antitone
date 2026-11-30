@@ -1102,7 +1102,10 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 .unwrap();
             let request = editor.source_input(source_path.clone());
             editor.load(source_path, cx);
-            assert_eq!(request.source.input(), editor.document.project.input);
+            assert_eq!(
+                request.source.input(),
+                editor.document.project.input.interpretation()
+            );
             assert!(request.source.development().is_some());
             assert_eq!(editor.document.state.project, before);
             assert!(!editor.document.dirty());

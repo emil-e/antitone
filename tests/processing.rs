@@ -27,15 +27,17 @@ fn neg(cal: Calibration, gamma: f64, balance: Balance) -> NegativeInput {
 
 /// The same interpretation as a source input stage (owns the anchors).
 fn inp(cal: Calibration, gamma: f64, balance: Balance) -> InputSettings {
-    InputSettings::Negative {
-        dmin: Some(cal.dmin),
-        dmax: Some(cal.dmax),
-        response: Response {
-            toe: 1.,
-            shoulder: 0.,
+    InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative {
+            dmin: Some(cal.dmin),
+            dmax: Some(cal.dmax),
+            response: Response {
+                toe: 1.,
+                shoulder: 0.,
+            },
+            gamma,
+            balance,
         },
-        gamma,
-        balance,
         noise_reduction: Default::default(),
     }
 }
@@ -46,12 +48,14 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
         (None, None),
         (Some(DVec3::splat(0.1)), Some(DVec3::splat(0.2))),
     ] {
-        let input = InputSettings::Negative {
-            dmin: anchors.0,
-            dmax: anchors.1,
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+        let input = InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: anchors.0,
+                dmax: anchors.1,
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Balance::default(),
+            },
             noise_reduction: Default::default(),
         };
         input.validate_controls().unwrap();
@@ -74,12 +78,14 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
                 },
             ),
         ] {
-            let invalid = InputSettings::Negative {
-                dmin: anchors.0,
-                dmax: anchors.1,
-                response,
-                gamma,
-                balance,
+            let invalid = InputSettings::Film {
+                interpretation: antitone::processing::FilmInterpretation::Negative {
+                    dmin: anchors.0,
+                    dmax: anchors.1,
+                    response,
+                    gamma,
+                    balance,
+                },
                 noise_reduction: Default::default(),
             };
             assert!(invalid.validate_controls().is_err());

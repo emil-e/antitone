@@ -30,7 +30,8 @@ impl Source for Pixels {
 
 #[test]
 fn denoise_preserves_orthogonal_detail_and_tiles() {
-    let (_, queue, renderer) = crate::photographic::test_support::render_context();
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
     let chroma = Vec3::new(Y.y, -Y.x, 0.);
     let datum = |x: usize, y: usize| {
         let base = if x < 35 { 0.18 } else { 0.09 };
@@ -52,7 +53,7 @@ fn denoise_preserves_orthogonal_detail_and_tiles() {
         values: data.clone(),
     }));
     assert!(input.same_capture(&apply(input.clone(), Default::default()).unwrap()));
-    let read = |root, tile| read(&renderer, &queue, root, tile, region);
+    let read = |root, tile| read(&context, &queue, root, tile, region);
     let with = |luminance, chroma| {
         apply(
             input.clone(),
@@ -120,7 +121,8 @@ fn denoise_preserves_orthogonal_detail_and_tiles() {
 
 #[test]
 fn fine_chroma_does_not_exempt_stronger_isolated_specks() {
-    let (_, queue, renderer) = crate::photographic::test_support::render_context();
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
     let region = CellRegion::new([0; 2], [64, 32]);
     let color = Vec3::new(Y.y, -Y.x, 0.).normalize();
     let weak = [16, 16];
@@ -148,7 +150,7 @@ fn fine_chroma_does_not_exempt_stronger_isolated_specks() {
             },
         )
         .unwrap();
-        let pixels = read(&renderer, &queue, denoised, [23, 19], region);
+        let pixels = read(&context, &queue, denoised, [23, 19], region);
         let response = |at, input| {
             let p = Vec3::from_array(pixels[region.index(at)][..3].try_into().unwrap());
             color.dot(p - Vec3::splat(0.2)) / input
@@ -164,7 +166,7 @@ fn fine_chroma_does_not_exempt_stronger_isolated_specks() {
 }
 
 fn read(
-    renderer: &crate::render_fixture::RenderFixture,
+    context: &evaluation::Context,
     queue: &crate::gpu::submission::Queue,
     root: Value,
     tile: [u32; 2],
@@ -172,8 +174,7 @@ fn read(
 ) -> Vec<[f32; 4]> {
     let region_of_interest = region;
     let domain = root.domain();
-    let request = renderer
-        .evaluation()
+    let request = context
         .request(
             root,
             Region {
@@ -184,8 +185,7 @@ fn read(
         )
         .unwrap();
     let mut pixels = vec![[f32::NAN; 4]; (region.width * region.height) as usize];
-    renderer
-        .evaluation()
+    context
         .read(
             queue,
             &request,
@@ -255,7 +255,8 @@ fn large_denoise_requests_use_bounded_units_with_one_input_halo_each() {
 
 #[test]
 fn denoise_windows_crossing_both_unit_boundaries_match_a_single_window() {
-    let (_, queue, renderer) = crate::photographic::test_support::render_context();
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
     let image = |region: CellRegion| {
         let values = (region.y..region.bottom())
             .flat_map(|y| {
@@ -286,8 +287,8 @@ fn denoise_windows_crossing_both_unit_boundaries_match_a_single_window() {
             )
             .unwrap()
         };
-        let full = read(&renderer, &queue, denoised(&input), [512; 2], multi_unit);
-        let local = read(&renderer, &queue, denoised(&shifted), [512; 2], crossing);
+        let full = read(&context, &queue, denoised(&input), [512; 2], multi_unit);
+        let local = read(&context, &queue, denoised(&shifted), [512; 2], crossing);
         for (i, local) in local.into_iter().enumerate() {
             let x = crossing.x + (i as i32 % crossing.width as i32);
             let y = crossing.y + (i as i32 / crossing.width as i32);
@@ -299,7 +300,8 @@ fn denoise_windows_crossing_both_unit_boundaries_match_a_single_window() {
 
 #[test]
 fn film_colour_guide_removes_broad_mottle_but_keeps_a_colour_edge() {
-    let (_, queue, renderer) = crate::photographic::test_support::render_context();
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
     let region = CellRegion::new([0; 2], [512, 24]);
     let color = Vec3::new(Y.y, -Y.x, 0.).normalize();
     let wave = |x: i32| (std::f32::consts::TAU * x as f32 / 100.).cos();
@@ -325,7 +327,7 @@ fn film_colour_guide_removes_broad_mottle_but_keeps_a_colour_edge() {
             },
         )
         .unwrap();
-        read(&renderer, &queue, root, [96, 12], inner)
+        read(&context, &queue, root, [96, 12], inner)
     };
     let rgb = |p: [f32; 4]| Vec3::new(p[0], p[1], p[2]);
     let film = result(32.);
@@ -353,7 +355,8 @@ fn film_colour_guide_removes_broad_mottle_but_keeps_a_colour_edge() {
 
 #[test]
 fn denoise_coarse_scale_reduces_broad_mottling_and_fine_speckle() {
-    let (_, queue, renderer) = crate::photographic::test_support::render_context();
+    let (device, queue) = crate::gpu::test_device();
+    let context = evaluation::Context::new(&device, Default::default());
     let region = CellRegion::new([0, 0], [384, 32]);
     let color = Vec3::new(Y.y, -Y.x, 0.);
     let softness = |x: i32| (std::f32::consts::TAU * x as f32 / 128.).cos();
@@ -380,9 +383,9 @@ fn denoise_coarse_scale_reduces_broad_mottling_and_fine_speckle() {
             },
         )
         .unwrap();
-        read(&renderer, &queue, root, tile, inner)
+        read(&context, &queue, root, tile, inner)
     };
-    let original = read(&renderer, &queue, source.clone(), [128, 16], inner);
+    let original = read(&context, &queue, source.clone(), [128, 16], inner);
     let old_max = output(8., [128, 16]);
     let coarse = output(32., [128, 16]);
     let tiled = output(32., [23, 9]);

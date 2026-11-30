@@ -179,9 +179,7 @@ pub(crate) fn processed_originals(
 
 #[cfg(feature = "project")]
 fn denoise_positive(repaired: Value, recipe: &ImageRecipe) -> Result<Value, Error> {
-    if recipe.neutral.input.is_negative()
-        && let Some(settings) = recipe.denoise
-    {
+    if let Some(settings) = recipe.denoise {
         denoise::apply(repaired, settings)
     } else {
         Ok(repaired)

@@ -28,7 +28,7 @@ fn sampled() -> (Fit, tempfile::TempDir, source_loading::SourceLoader) {
 // Declared estimator output isolates proposal admission from the estimator's search.
 fn proposal(fit: &Fit) -> roll_analysis::Proposal {
     roll_analysis::Proposal {
-        input: fit.request.document.project.input,
+        negative: fit.request.document.project.input.negative_input().unwrap(),
         roll: Default::default(),
         photos: vec![Default::default(); fit.cameras.len()],
         frames: fit
@@ -83,19 +83,11 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
     let (fit, _directory, loader) = sampled();
     let before = fit.request.document.project.clone();
     assert!(fit.propose(proposal(&fit), || false).unwrap().is_some());
-    for case in 0..7 {
+    for case in 0..6 {
         let mut proposal = proposal(&fit);
         match case {
-            0 => {
-                if let InputSettings::Negative { gamma, .. } = &mut proposal.input {
-                    *gamma = f64::NAN;
-                }
-            }
-            1 => {
-                if let InputSettings::Negative { dmin, dmax, .. } = &mut proposal.input {
-                    *dmax = *dmin;
-                }
-            }
+            0 => proposal.negative.balance.warmth = f64::NAN,
+            1 => proposal.negative.calibration.dmax = proposal.negative.calibration.dmin,
             2 => {
                 proposal.photos.pop();
             }
@@ -105,14 +97,7 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
             4 => {
                 proposal.photos.last_mut().unwrap().contrast = f64::NAN;
             }
-            5 | 6 => {
-                if let InputSettings::Negative { dmax, gamma, .. } = &mut proposal.input {
-                    *dmax = None;
-                    if case == 5 {
-                        *gamma = f64::NAN;
-                    }
-                }
-            }
+            5 => proposal.negative.calibration.dmax = DVec3::splat(f64::NAN),
             _ => unreachable!(),
         }
         assert!(

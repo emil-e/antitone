@@ -17,6 +17,8 @@ pub(crate) mod testing;
 
 pub use nodes::{pointwise, source};
 
+#[cfg(test)]
+mod scratch_tests;
 #[cfg(all(test, feature = "editor"))]
 mod tests;
 

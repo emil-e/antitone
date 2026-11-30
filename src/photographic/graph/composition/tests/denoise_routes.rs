@@ -82,18 +82,20 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
                 .0
         };
         let export = |recipe| processed_originals(&limits, codes.clone(), None, recipe).unwrap();
-        let InputSettings::Negative {
+        let InputSettings::Film {
             noise_reduction, ..
         } = &mut project.input
         else {
             assert!(off.denoise.is_none());
-            let mut authored = off.clone();
-            authored.denoise = Some(settings);
-            assert!(export(&off).same_definition(&export(&authored)));
-            assert!(
-                view(&off, PreviewQuality::Detail)
-                    .same_definition(&view(&authored, PreviewQuality::Detail))
-            );
+            let repaired = original_neutral(codes.clone(), None, &off).unwrap();
+            let denoised = denoise::apply(repaired, settings).unwrap();
+            for result in [export(&off), view(&off, PreviewQuality::Detail)] {
+                assert!(
+                    result
+                        .ancestors()
+                        .all(|node| !node.same_definition(&denoised))
+                );
+            }
             continue;
         };
         *noise_reduction = settings;

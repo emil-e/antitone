@@ -212,7 +212,7 @@ impl DocumentScope {
         self.initialization.developments.request(
             source,
             &origin,
-            input,
+            crate::project::DevelopmentMode::for_input(input),
             &self.state.development_metadata,
         )
     }

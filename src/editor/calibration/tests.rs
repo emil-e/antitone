@@ -217,7 +217,11 @@ fn roll_balance_picker_uses_one_patch_and_commits_both_balances_together() {
                     < 1e-12
             );
             let mut expected = before.as_ref().clone();
-            let InputSettings::Negative { balance, .. } = &mut expected.input else {
+            let InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+                ..
+            } = &mut expected.input
+            else {
                 unreachable!();
             };
             *balance = negative.balance;

@@ -347,12 +347,14 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
         dmin: DVec3::splat(0.2),
         dmax: DVec3::splat(0.02),
     };
-    let input = InputSettings::Negative {
-        dmin: Some(calibration.dmin),
-        dmax: Some(calibration.dmax),
-        response: Response::film(),
-        gamma: DEFAULT_GAMMA,
-        balance: Default::default(),
+    let input = InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative {
+            dmin: Some(calibration.dmin),
+            dmax: Some(calibration.dmax),
+            response: Response::film(),
+            gamma: DEFAULT_GAMMA,
+            balance: Default::default(),
+        },
         noise_reduction: Default::default(),
     };
     let roll = RollSettings::default();

@@ -396,7 +396,7 @@ pub struct AdjustmentLayerPipeline {
 
 impl AdjustmentLayerPipeline {
     pub fn new(
-        input: impl Into<crate::processing::InputSettings>,
+        input: impl Into<crate::processing::InputInterpretation>,
         roll: RollSettings,
         grade: AdjustmentLayerSnapshot,
         camera_to_ap1: DMat3,

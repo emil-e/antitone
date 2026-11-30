@@ -34,8 +34,11 @@ fn gradient_refinement_does_not_require_an_executable_image() {
             let (mut editor, _, _) = processing::tests::fixture().await;
             let source = editor.document.visit.current_source.unwrap();
             if bad_calibration {
-                if let InputSettings::Negative { dmin, dmax, .. } =
-                    &mut editor.document.project.input
+                if let InputSettings::Film {
+                    interpretation:
+                        crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+                    ..
+                } = &mut editor.document.project.input
                 {
                     *dmax = *dmin;
                 }

@@ -13,7 +13,11 @@ fn capture(pixels: &source::Context, base: &SourceRequest, offset: f64, wb: f64)
     .validate()
     .unwrap();
     let mut settings = crate::processing::InputSettings::from(calibration);
-    let crate::processing::InputSettings::Negative { gamma, .. } = &mut settings else {
+    let crate::processing::InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut settings
+    else {
         panic!("negative fixture");
     };
     *gamma = 0.6 + offset;

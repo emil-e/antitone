@@ -154,15 +154,23 @@ fn proposed_document(
         return Err(Error::UnusableSample("analysis photo count changed"));
     }
     let mut candidate = document.clone();
-    let mut input = proposal.input;
-    if let InputSettings::Negative {
-        noise_reduction, ..
-    } = &mut input
-        && let Some(accepted) = document.project.input.noise_reduction()
-    {
-        *noise_reduction = accepted;
-    }
-    candidate.project.input = input;
+    let interpretation =
+        candidate
+            .project
+            .input
+            .film_interpretation_mut()
+            .ok_or(Error::InvalidParameter(
+                "roll analysis requires a film input",
+            ))?;
+    let crate::processing::FilmInterpretation::Negative {
+        dmin,
+        dmax,
+        balance,
+        ..
+    } = interpretation;
+    *dmin = Some(proposal.negative.calibration.dmin);
+    *dmax = Some(proposal.negative.calibration.dmax);
+    *balance = proposal.negative.balance;
     candidate.project.roll = proposal.roll;
     for (id, photo) in document.project.order.iter().zip(proposal.photos) {
         let source = candidate.project.source_mut(*id)?;

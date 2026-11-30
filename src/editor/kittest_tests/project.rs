@@ -220,8 +220,10 @@ fn individual_roll_white_balance_resets_work_in_both_input_stages() {
 fn interpretation_numeric_edits_accept_extreme_valid_processing_and_reject_invalid_controls() {
     tools::calibrated_harness(|mut harness| {
         harness.update(|editor| {
-            let crate::processing::InputSettings::Negative { response, .. } =
-                &mut editor.document.project.input
+            let crate::processing::InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
+                ..
+            } = &mut editor.document.project.input
             else {
                 panic!("calibrated negative fixture");
             };

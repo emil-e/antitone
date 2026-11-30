@@ -9,12 +9,14 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
     let (_, development) = SourceDevelopment::read_header(&path, Some([1.; 4]))?;
     let mut project = Project {
-        input: antitone::processing::InputSettings::Negative {
-            dmin: Some(glam::DVec3::splat(3000. / 4031.)),
-            dmax: Some(glam::DVec3::splat(128. / 4031.)),
-            response: antitone::processing::Response::film(),
-            gamma: antitone::processing::DEFAULT_GAMMA,
-            balance: Default::default(),
+        input: antitone::processing::InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(glam::DVec3::splat(3000. / 4031.)),
+                dmax: Some(glam::DVec3::splat(128. / 4031.)),
+                response: antitone::processing::Response::film(),
+                gamma: antitone::processing::DEFAULT_GAMMA,
+                balance: Default::default(),
+            },
             noise_reduction: Default::default(),
         },
         ..Default::default()

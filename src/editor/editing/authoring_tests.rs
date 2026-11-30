@@ -18,8 +18,12 @@ fn author_supported_controls(editor: &mut Editor) {
         editor.status
     );
     change(editor, |project| {
-        if let InputSettings::Negative {
-            gamma, response, ..
+        if let InputSettings::Film {
+            interpretation:
+                crate::processing::FilmInterpretation::Negative {
+                    gamma, response, ..
+                },
+            ..
         } = &mut project.input
         {
             *gamma = 0.9;
@@ -59,7 +63,11 @@ fn author_supported_controls(editor: &mut Editor) {
     change(editor, |project| project.roll.exposure = f64::INFINITY);
     assert_eq!(editor.document.state.project, accepted);
     change(editor, |project| {
-        if let InputSettings::Negative { gamma, .. } = &mut project.input {
+        if let InputSettings::Film {
+            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+            ..
+        } = &mut project.input
+        {
             *gamma = 0.;
         }
     });
@@ -76,7 +84,11 @@ fn authoring_supported_controls_does_not_require_complete_or_compatible_calibrat
     pollster::block_on(async {
         for missing in [true, false] {
             let (mut editor, _, _) = processing::tests::fixture().await;
-            if let InputSettings::Negative { dmin, dmax, .. } = &mut editor.document.project.input {
+            if let InputSettings::Film {
+                interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+                ..
+            } = &mut editor.document.project.input
+            {
                 *dmax = if missing { None } else { *dmin };
             }
             author_supported_controls(&mut editor);

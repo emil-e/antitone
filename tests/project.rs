@@ -10,20 +10,22 @@ use glam::DVec3;
 fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
     let decode = Development::new([1.; 4]);
     let mut project = Project {
-        input: InputSettings::Negative {
-            dmin: Some(DVec3::new(
-                0.16512039312008006,
-                0.13295850981449217,
-                0.11888115148085542,
-            )),
-            dmax: Some(DVec3::new(
-                0.008358001578451848,
-                0.003545242472549229,
-                0.001551173905987176,
-            )),
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+        input: InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(DVec3::new(
+                    0.16512039312008006,
+                    0.13295850981449217,
+                    0.11888115148085542,
+                )),
+                dmax: Some(DVec3::new(
+                    0.008358001578451848,
+                    0.003545242472549229,
+                    0.001551173905987176,
+                )),
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Balance::default(),
+            },
             noise_reduction: Default::default(),
         },
         ..Default::default()
@@ -56,7 +58,11 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
     };
     let dmin_source_id = project.add_source(source("dmin.ARW")).unwrap();
     let dmax_source_id = project.add_source(source("dmax.ARW")).unwrap();
-    if let InputSettings::Negative { balance, .. } = &mut project.input {
+    if let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { balance, .. },
+        ..
+    } = &mut project.input
+    {
         *balance = Balance {
             warmth: 0.12345678901234567,
             tint: -0.23456789012345678,
@@ -86,8 +92,12 @@ fn incomplete_calibration_still_validates_its_curve_controls() {
     let directory = tempfile::tempdir().unwrap();
     let (mut project, _, _) = fixture(directory.path());
     for (gamma, supported) in [(DEFAULT_GAMMA, true), (0., false)] {
-        if let InputSettings::Negative {
-            dmax, gamma: value, ..
+        if let InputSettings::Film {
+            interpretation:
+                antitone::processing::FilmInterpretation::Negative {
+                    dmax, gamma: value, ..
+                },
+            ..
         } = &mut project.input
         {
             *dmax = None;
@@ -660,16 +670,28 @@ fn references_are_rgb_only_and_survive_removal_of_all_source_records() {
     );
     assert!(value["sources"][0].get("fingerprint").is_none());
     assert_eq!(
-        value["input"]["dmin"],
+        value["input"]["interpretation"]["dmin"],
         serde_json::json!(project.calibration().unwrap().unwrap().dmin.to_array())
     );
     assert_eq!(
-        value["input"]["dmax"],
+        value["input"]["interpretation"]["dmax"],
         serde_json::json!(project.calibration().unwrap().unwrap().dmax.to_array())
     );
-    assert_eq!(value["input"]["dmin"].as_array().unwrap().len(), 3);
-    assert_eq!(value["input"]["dmax"].as_array().unwrap().len(), 3);
-    value["input"]["dmin"] = serde_json::json!({"value": project.calibration().unwrap().unwrap().dmin.to_array(), "source": 1, "region": [0, 0, 32, 32]});
+    assert_eq!(
+        value["input"]["interpretation"]["dmin"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        value["input"]["interpretation"]["dmax"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    value["input"]["interpretation"]["dmin"] = serde_json::json!({"value": project.calibration().unwrap().unwrap().dmin.to_array(), "source": 1, "region": [0, 0, 32, 32]});
     assert!(serde_json::from_value::<Project>(value).is_err());
     project.sources.clear();
     project.order.clear();
@@ -805,12 +827,20 @@ fn failed_save_and_unknown_schema_never_damage_the_previous_document() {
     project.roll.exposure = 1.;
     assert!(project.save(&path, Save::New).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original);
-    if let InputSettings::Negative { gamma, .. } = &mut project.input {
+    if let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut project.input
+    {
         *gamma = f64::NAN;
     }
     assert!(project.save(&path, Save::Replace).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original);
-    if let InputSettings::Negative { gamma, .. } = &mut project.input {
+    if let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut project.input
+    {
         *gamma = 0.75;
     }
     project.save(&path, Save::Replace).unwrap();
@@ -861,7 +891,11 @@ fn extended_white_balance_roundtrips_only_at_roll_scope() {
         .adjustment
         .photo
         .wb = Balance::default();
-    let InputSettings::Negative { balance, .. } = &mut project.input else {
+    let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { balance, .. },
+        ..
+    } = &mut project.input
+    else {
         panic!("negative fixture")
     };
     *balance = extended;
@@ -901,18 +935,24 @@ fn malformed_source_identity_order_and_rgb_references_are_rejected_before_serial
     assert!(serde_json::to_value(&dimensions).is_err());
     for rgb in [[f64::NAN, 0.1, 0.1], [0., 0.1, 0.1], [-1e-8, 0.1, 0.1]] {
         let mut partial = project.clone();
-        partial.input = InputSettings::Negative {
-            dmin: Some(DVec3::from_array(rgb)),
-            dmax: None,
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+        partial.input = InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(DVec3::from_array(rgb)),
+                dmax: None,
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Balance::default(),
+            },
             noise_reduction: Default::default(),
         };
         assert!(serde_json::to_value(&partial).is_err());
     }
     let mut uncalibrated = project.clone();
-    if let InputSettings::Negative { dmax, .. } = &mut uncalibrated.input {
+    if let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { dmax, .. },
+        ..
+    } = &mut uncalibrated.input
+    {
         *dmax = None;
     }
     serde_json::to_value(&uncalibrated).unwrap();
@@ -1015,7 +1055,10 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
         recipe.neutral.source_development.resolved().unwrap(),
         &project.source(second).unwrap().development
     );
-    assert_eq!(recipe.neutral.input, InputSettings::Digital);
+    assert_eq!(
+        recipe.neutral.input,
+        InputSettings::Digital.interpretation()
+    );
     assert_eq!(
         project
             .image_recipe(first)
@@ -1066,7 +1109,7 @@ fn camera_descriptor_depends_on_coordinates_not_development_wb() {
 fn default_negative_preserves_each_mixed_camera_development() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project::default();
-    assert!(matches!(project.input, InputSettings::Negative { .. }));
+    assert!(matches!(project.input, InputSettings::Film { .. }));
     assert!(project.flat_field.is_none());
 
     let first = project

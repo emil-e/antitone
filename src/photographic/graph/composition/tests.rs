@@ -66,20 +66,25 @@ fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
 fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(Default::default());
-    project.input = crate::processing::InputSettings::Negative {
-        dmin: Some(DVec3::ONE),
-        dmax: Some(DVec3::splat(0.125)),
-        response: crate::processing::Response {
-            toe: 1.,
-            shoulder: 0.,
+    project.input = crate::processing::InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative {
+            dmin: Some(DVec3::ONE),
+            dmax: Some(DVec3::splat(0.125)),
+            response: crate::processing::Response {
+                toe: 1.,
+                shoulder: 0.,
+            },
+            gamma: 1.,
+            balance: Default::default(),
         },
-        gamma: 1.,
-        balance: Default::default(),
         noise_reduction: Default::default(),
     };
     let captured = Arc::new(project.image_recipe(id).unwrap());
     let mut question = (*captured).clone();
-    if let crate::processing::InputSettings::Negative { gamma, .. } = &mut question.neutral.input {
+    if let crate::processing::InputInterpretation::Film(
+        crate::processing::FilmInterpretation::Negative { gamma, .. },
+    ) = &mut question.neutral.input
+    {
         *gamma = 2.;
     }
     assert_eq!(captured.neutral.input.gamma(), 1.);

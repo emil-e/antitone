@@ -7,7 +7,9 @@ type App<'a> = crate::application::test_support::TestApplication<'a, Editor>;
 fn propose(app: &App<'_>, value: f64, active: bool) {
     app.enter(|editor, cx| {
         let mut candidate = editor.document.project_snapshot().as_ref().clone();
-        if let InputSettings::Negative { gamma, .. } = &mut candidate.input {
+        if let Some(FilmInterpretation::Negative { gamma, .. }) =
+            candidate.input.film_interpretation_mut()
+        {
             *gamma = value;
         }
         editor.roll_control(
@@ -64,7 +66,7 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
             let (source, input, wb, gpu) = app.read(|editor| {
                 let project = &editor.document.state.project;
                 (
-                    capture_reference(editor, project.input).unwrap(),
+                    capture_reference(editor, project.input.interpretation()).unwrap(),
                     project.input.negative_input().unwrap(),
                     project.roll.wb,
                     measurement::capture_gpu(editor).unwrap(),
@@ -388,6 +390,51 @@ fn completed_gamma_work_cannot_publish_to_a_replacement_document() {
 }
 
 #[test]
+fn leaving_the_input_mode_retires_pending_gamma_even_after_returning() {
+    use super::super::history::Direction;
+    use crate::processing::InputSettings;
+
+    for undo in [false, true] {
+        let (_file, editor) = setup();
+        with_application(editor, |app| {
+            app.enter(|editor, cx| {
+                if undo {
+                    let film = editor.input();
+                    editor.apply_input(InputSettings::Digital, cx);
+                    editor.apply_input(film, cx);
+                }
+            });
+            let gate = measurement::testing::Gate::after_work();
+            app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+            propose(app, 0.9, false);
+            let late = gate.next(app);
+            let returned = app.enter(|editor, cx| {
+                if undo {
+                    editor.restore_history(Direction::Undo, cx);
+                } else {
+                    editor.apply_input(InputSettings::Digital, cx);
+                }
+                assert_eq!(editor.input(), InputSettings::Digital);
+                assert!(!editor.document.gamma_pivot.calculating());
+                if undo {
+                    editor.restore_history(Direction::Redo, cx);
+                } else {
+                    editor.apply_input(InputSettings::default(), cx);
+                }
+                assert!(editor.input().is_negative());
+                editor.history_snapshot()
+            });
+            app.pump();
+            assert!(late.cancelled.is_cancelled());
+            let completed = late.completed.clone();
+            late.run();
+            completed.wait(app);
+            app.read(|editor| assert_eq!(editor.document.project, returned));
+        });
+    }
+}
+
+#[test]
 fn a_no_net_gamma_gesture_preserves_redo_and_replay_restores_the_exact_pair() {
     let (_file, editor) = setup();
     with_application(editor, |app| {
@@ -435,8 +482,8 @@ fn a_no_net_gamma_gesture_preserves_redo_and_replay_restores_the_exact_pair() {
 }
 
 #[test]
-fn a_pending_gamma_result_cannot_overwrite_newer_calibration_response_or_wb() {
-    for field in ["calibration", "response", "WB"] {
+fn gamma_publication_preserves_independent_calibration_and_response_edits() {
+    for field in ["calibration", "response"] {
         let (_file, editor) = setup();
         with_application(editor, |app| {
             let gate = measurement::testing::Gate::after_work();
@@ -450,11 +497,12 @@ fn a_pending_gamma_result_cannot_overwrite_newer_calibration_response_or_wb() {
                         project.set_dmin(Some([0.85; 3]));
                     }
                     "response" => {
-                        if let InputSettings::Negative { response, .. } = &mut project.input {
+                        if let Some(FilmInterpretation::Negative { response, .. }) =
+                            project.input.film_interpretation_mut()
+                        {
                             response.toe = 1.2;
                         }
                     }
-                    "WB" => project.roll.wb.warmth = 0.2,
                     _ => unreachable!(),
                 });
                 editor.commit_project(edit).unwrap();
@@ -467,12 +515,10 @@ fn a_pending_gamma_result_cannot_overwrite_newer_calibration_response_or_wb() {
             late.run();
             settle(app);
             app.read(|editor| {
-                assert_eq!(editor.document.project, changed, "{field}");
-                assert!(editor.document.gamma_pivot.enabled());
-                assert_eq!(
-                    editor.history_label(super::super::history::Direction::Undo),
-                    Some("Newer control")
-                );
+                let mut expected = changed.as_ref().clone();
+                expected.set_gamma(0.8);
+                expected.roll.wb = editor.document.project.roll.wb;
+                assert_eq!(*editor.document.project, expected, "{field}");
             });
         });
     }

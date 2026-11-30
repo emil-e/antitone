@@ -270,7 +270,11 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     assert_eq!(original.roll.identity(), changed.roll.identity());
     assert_ne!(original.graded.identity(), changed.graded.identity());
     let mut gamma = settings;
-    if let InputSettings::Negative { gamma, .. } = &mut gamma {
+    if let InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut gamma
+    {
         *gamma = 0.8;
     }
     let interpreted = make(gamma, RollSettings::default(), layers);

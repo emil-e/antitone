@@ -5,7 +5,7 @@ use antitone::{
     },
     color::AP1_TO_XYZ,
     flat_field::FlatField,
-    processing::{Calibration, DEFAULT_GAMMA, InputSettings, NegativeInput, Response},
+    processing::{Calibration, DEFAULT_GAMMA, NegativeInput, Response},
     raw::Rect,
     roll_analysis::{self, FrameSamples, MAX_SAMPLES_PER_FRAME, scalar::samples},
     scan::DevelopedSource,
@@ -115,7 +115,7 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
     let proposal = roll_analysis::estimate(&frames, negative, || false)
         .unwrap()
         .unwrap();
-    let calibration = proposal.input.calibration().unwrap();
+    let calibration = proposal.negative.calibration;
     assert!(
         (calibration.dmin - DVec3::splat(3000. / 4031.))
             .abs()
@@ -124,12 +124,9 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
     );
     assert!(calibration.dmax.min_element() > 192. / 4031.);
     assert!(calibration.dmax.max_element() < 300. / 4031.);
-    let InputSettings::Negative {
+    let NegativeInput {
         gamma, response, ..
-    } = proposal.input
-    else {
-        panic!("roll analysis proposes a negative input");
-    };
+    } = proposal.negative;
     assert_eq!(gamma, DEFAULT_GAMMA);
     assert_eq!(response, Response::film());
     assert_eq!(proposal.photos.len(), 2);
@@ -145,7 +142,7 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
             let layers =
                 AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(*photo)]).unwrap();
             let pipeline = AdjustmentLayerPipeline::new(
-                proposal.input,
+                proposal.negative,
                 proposal.roll,
                 layers,
                 matrix.unwrap(),

@@ -101,8 +101,8 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
     let as_shot = estimate(&as_shot_frames, current, || false)
         .unwrap()
         .unwrap();
-    let un = unity.input.negative_input().unwrap();
-    let an = as_shot.input.negative_input().unwrap();
+    let un = unity.negative;
+    let an = as_shot.negative;
     println!(
         "unity: dmin={:?} dmax={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         un.calibration.dmin,
@@ -144,10 +144,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         ])
         .and_then(|layers| {
             antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-                unity.input,
-                unity.roll,
-                layers,
-                matrix,
+                un, unity.roll, layers, matrix,
             )
         })
         .unwrap();
@@ -156,7 +153,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         ])
         .and_then(|layers| {
             antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-                as_shot.input,
+                an,
                 as_shot.roll,
                 layers,
                 matrix,

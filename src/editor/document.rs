@@ -151,7 +151,7 @@ impl Document {
         recipe.neutral.source_development = crate::development_metadata::Development::captured(
             source,
             &origin,
-            self.project.input,
+            crate::project::DevelopmentMode::for_input(self.project.input),
             &self.development_metadata,
         );
         Ok(recipe)

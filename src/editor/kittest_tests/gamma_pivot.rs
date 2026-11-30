@@ -483,7 +483,7 @@ fn a_gamma_balance_wheel_can_continue_its_own_drag_while_compensation_is_pending
             assert_eq!(editor.document.project, before);
             assert_eq!(editor.document.project_snapshot().input, before.input);
             assert_eq!(editor.document.project_snapshot().roll, before.roll);
-            editor.document.gamma_pivot.requested_input().unwrap()
+            editor.document.gamma_pivot.requested_gamma().unwrap()
         });
         assert!(
             !h.get_by_label("Gamma balance wheel")
@@ -497,7 +497,7 @@ fn a_gamma_balance_wheel_can_continue_its_own_drag_while_compensation_is_pending
         let second = gate.next(&mut h.application);
         h.read(|editor| {
             assert_ne!(
-                editor.document.gamma_pivot.requested_input().unwrap(),
+                editor.document.gamma_pivot.requested_gamma().unwrap(),
                 first_request
             );
             assert_eq!(editor.document.project, before);
@@ -742,8 +742,8 @@ fn hiding_gamma_controls_preserves_their_independent_calculation() {
             );
             assert!(editor.document.gamma_pivot.calculating());
             assert_ne!(
-                editor.document.gamma_pivot.requested_input().unwrap(),
-                before.input
+                editor.document.gamma_pivot.requested_gamma().unwrap(),
+                (before.input.gamma(), before.input.balance())
             );
             assert_eq!(editor.document.project_snapshot().input, before.input);
             assert_eq!(editor.document.project_snapshot().roll, before.roll);

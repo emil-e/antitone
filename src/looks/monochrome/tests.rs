@@ -127,5 +127,5 @@ mod catalogue;
 mod gpu;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 mod photo;
-#[cfg(feature = "gpu")]
+#[cfg(all(feature = "gpu", feature = "render"))]
 mod ramps;

@@ -374,10 +374,12 @@ impl Fit {
             })
             .collect();
         let mut model = ResponseModel::new(&self.evaluation, &self.queue);
-        let Some(mut proposal) =
-            roll_analysis::estimate_anchor_spans(&frames, project.input, &mut model, &mut || {
-                cancelled()
-            })?
+        let Some(mut proposal) = roll_analysis::estimate_anchor_spans(
+            &frames,
+            project.input.interpretation(),
+            &mut model,
+            &mut || cancelled(),
+        )?
         else {
             return Ok(None);
         };
@@ -393,7 +395,7 @@ impl Fit {
         let mut classifier = semantic::Classifier::load()?;
         let load_seconds = load_started.elapsed().as_secs_f64();
         let initial = proposal.roll;
-        let negative = proposal.input.negative_input().expect("anchor proposal");
+        let negative = proposal.negative;
         let posts: Vec<_> = self
             .cameras
             .iter()

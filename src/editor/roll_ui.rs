@@ -95,7 +95,7 @@ fn detail_edit(
         return;
     };
     let result = edit.update(|project| {
-        let InputSettings::Negative {
+        let InputSettings::Film {
             noise_reduction, ..
         } = &mut project.input
         else {

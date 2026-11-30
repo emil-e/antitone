@@ -10,7 +10,7 @@ use antitone::{
     geometry::{SourceRegion, TextureMapping},
     gpu_scopes::{GpuScopes, ScopePaint},
     photographic::parameters::ProcessingParameters,
-    processing::{InputSettings, RollSettings},
+    processing::{InputInterpretation, RollSettings},
     scopes::Settings,
     viewer::{GpuImage, ImagePaint, Presentation},
 };
@@ -21,7 +21,7 @@ pub type Calculation = Arc<dyn Fn(&GpuImage) -> Result<Value, Error> + Send + Sy
 
 pub fn photograph(
     limits: &wgpu::Limits,
-    input: impl Into<InputSettings>,
+    input: impl Into<InputInterpretation>,
     roll: RollSettings,
     layers: AdjustmentLayerSnapshot,
     matrix: DMat3,
@@ -32,7 +32,7 @@ pub fn photograph(
 
 pub fn photograph_with_field(
     limits: &wgpu::Limits,
-    input: impl Into<InputSettings>,
+    input: impl Into<InputInterpretation>,
     roll: RollSettings,
     layers: AdjustmentLayerSnapshot,
     matrix: DMat3,

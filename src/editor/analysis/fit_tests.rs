@@ -185,8 +185,10 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
 fn fresh_negative_analysis_measures_both_anchors_and_undo_restores_the_uncalibrated_roll() {
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
-    let crate::processing::InputSettings::Negative { dmin, dmax, .. } =
-        &mut editor.document.project.input
+    let crate::processing::InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+        ..
+    } = &mut editor.document.project.input
     else {
         panic!("authored scan roll must use Negative");
     };

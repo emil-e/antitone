@@ -208,12 +208,14 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         assert_eq!(development.dimensions, [384, 320]);
         assert_eq!(development.active_area, [8, 8, 368, 304]);
         let mut project = Project {
-            input: InputSettings::Negative {
-                dmin: Some(anchors.dmin),
-                dmax: Some(anchors.dmax),
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                balance: Default::default(),
+            input: InputSettings::Film {
+                interpretation: antitone::processing::FilmInterpretation::Negative {
+                    dmin: Some(anchors.dmin),
+                    dmax: Some(anchors.dmax),
+                    response: Response::film(),
+                    gamma: DEFAULT_GAMMA,
+                    balance: Default::default(),
+                },
                 noise_reduction: Default::default(),
             },
             ..Project::default()

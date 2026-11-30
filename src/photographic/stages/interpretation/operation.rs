@@ -5,7 +5,7 @@ use crate::{
     Error,
     evaluation::*,
     photographic::parameters::ProcessingParameters,
-    processing::{InputSettings, RollSettings},
+    processing::{InputInterpretation, RollSettings},
 };
 use std::hash::{Hash, Hasher};
 
@@ -35,14 +35,16 @@ impl Hash for Interpretation {
         match self {
             Self::Program(program) => {
                 std::mem::discriminant(&program.input()).hash(state);
-                if let InputSettings::Negative {
-                    dmin,
-                    dmax,
-                    response,
-                    gamma,
-                    balance,
-                    ..
-                } = program.input()
+                if let InputInterpretation::Film(
+                    crate::processing::FilmInterpretation::Negative {
+                        dmin,
+                        dmax,
+                        response,
+                        gamma,
+                        balance,
+                        ..
+                    },
+                ) = program.input()
                 {
                     for anchor in [dmin, dmax] {
                         anchor.is_some().hash(state);

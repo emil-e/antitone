@@ -10,7 +10,7 @@ developed camera RGB
     Digital: scene-referred positive
   → camera-to-AP1 conversion, including fixed Digital brightness normalization
   → normalized, ungraded working positive → optional dust repair
-  → Negative only: optional noise reduction
+  → Film scan: optional noise reduction
   → Roll exposure and photographic white balance
   → ordered adjustment layers: exposure, white balance, tone and saturation
   → optional emulation: image MTF → halation → grain

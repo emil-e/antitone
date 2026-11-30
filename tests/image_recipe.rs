@@ -10,12 +10,14 @@ use std::sync::Arc;
 
 fn project() -> (Project, SourceId) {
     let mut project = Project {
-        input: InputSettings::Negative {
-            dmin: Some(glam::DVec3::splat(0.8)),
-            dmax: Some(glam::DVec3::splat(0.02)),
-            response: Response::film(),
-            gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+        input: InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(glam::DVec3::splat(0.8)),
+                dmax: Some(glam::DVec3::splat(0.02)),
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                balance: Balance::default(),
+            },
             noise_reduction: Default::default(),
         },
         ..Default::default()
@@ -49,10 +51,13 @@ fn project() -> (Project, SourceId) {
 fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unchanged() {
     let (mut project, first) = project();
     let off = serde_json::to_value(&project).unwrap();
-    assert!(off["input"].get("noise_reduction").is_none());
-    let old_format: Project = serde_json::from_value(off).unwrap();
+    let saved_input = &off["input"];
+    assert_eq!(saved_input["kind"], "film");
+    assert_eq!(saved_input["interpretation"]["kind"], "negative");
+    assert!(saved_input.get("noise_reduction").is_none());
+    let reopened_off: Project = serde_json::from_value(off).unwrap();
     assert_eq!(
-        old_format.image_recipe(first).unwrap().denoise,
+        reopened_off.image_recipe(first).unwrap().noise_reduction(),
         Some(Default::default())
     );
 
@@ -65,19 +70,19 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
         luminance: 0.15,
         chroma: 0.65,
     };
-    let InputSettings::Negative {
+    let InputSettings::Film {
         noise_reduction, ..
     } = &mut project.input
     else {
         unreachable!("negative fixture");
     };
     *noise_reduction = settings;
-    assert_eq!(unfiltered.denoise, Some(Default::default()));
+    assert_eq!(unfiltered.noise_reduction(), Some(Default::default()));
     let mut encoded = serde_json::to_value(&project).unwrap();
     let mut reopened: Project = serde_json::from_value(encoded.clone()).unwrap();
     for source in [first, second] {
         assert_eq!(
-            reopened.image_recipe(source).unwrap().denoise,
+            reopened.image_recipe(source).unwrap().noise_reduction(),
             Some(settings)
         );
     }
@@ -87,14 +92,20 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     );
     reopened.input = InputSettings::Digital;
     for source in [first, second] {
-        assert!(reopened.image_recipe(source).unwrap().denoise.is_none());
+        assert!(
+            reopened
+                .image_recipe(source)
+                .unwrap()
+                .noise_reduction()
+                .is_none()
+        );
     }
     let digital = serde_json::to_value(&reopened).unwrap();
     assert_eq!(digital["input"], serde_json::json!({ "kind": "digital" }));
 
     encoded["input"]["noise_reduction"]["scale"] = 0.into();
     assert!(serde_json::from_value::<Project>(encoded).is_err());
-    let InputSettings::Negative {
+    let InputSettings::Film {
         noise_reduction, ..
     } = &mut project.input
     else {
@@ -110,7 +121,7 @@ fn uncalibrated_intent_can_be_captured_without_claiming_a_positive_is_ready() {
     project.input = InputSettings::default();
     assert!(!project.input.ready());
     let recipe = project.image_recipe(id).unwrap();
-    assert_eq!(recipe.neutral.input, project.input);
+    assert_eq!(recipe.neutral.input, project.input.interpretation());
     assert!(recipe.neutral.input.calibration().is_none());
 
     let captured = recipe.neutral.clone();
@@ -161,7 +172,11 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
         "captured recipe is immutable"
     );
     let original_gamma = project.input;
-    if let InputSettings::Negative { gamma, .. } = &mut project.input {
+    if let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut project.input
+    {
         *gamma = 0.7;
     }
     assert_ne!(graded.neutral, project.image_recipe(id).unwrap().neutral);

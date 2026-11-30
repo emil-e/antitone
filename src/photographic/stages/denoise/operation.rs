@@ -274,5 +274,5 @@ impl Operation for Denoise {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(test)]
 mod tests;

@@ -10,7 +10,6 @@ mod functions;
 mod graph;
 mod refinement;
 mod reuse;
-mod scratch;
 mod tables;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
