@@ -77,6 +77,8 @@ jobs:
             cargo-${{ runner.os }}-${{ runner.arch }}-
       - name: Prepare pinned native dependencies
         run: cargo xtask setup-native
+      - name: Enable compiler cache
+        uses: ./.github/actions/compiler-cache
       - name: Direct-SDK adapter tests
         run: cargo test --locked --package antitone-dng-sdk
       - name: Lightroom protocol and CLI tests (no GPU)
@@ -120,6 +122,8 @@ jobs:
             cargo-${{ runner.os }}-${{ runner.arch }}-
       - name: Prepare pinned native dependencies
         run: cargo xtask setup-native
+      - name: Enable compiler cache
+        uses: ./.github/actions/compiler-cache
       - name: Package the relocatable app
         run: cargo xtask package
       - name: Verify the relocated package

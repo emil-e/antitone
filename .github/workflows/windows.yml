@@ -55,6 +55,9 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File scripts/test-windows-runtime.ps1
       - name: Formatting
         run: cargo fmt --all -- --check
+      - name: Enable compiler cache
+        if: github.ref_type != 'tag'
+        uses: ./.github/actions/compiler-cache
       - name: Production editor and DNG SDK clippy
         # Behaviour on Windows is platform-conditional, so a few items that macOS uses are dead
         # here; warnings are reported rather than gating the job.
@@ -103,6 +106,9 @@ jobs:
             cargo-${{ runner.os }}-
       - name: Prepare the toolchain and native dependencies
         run: powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1
+      - name: Enable compiler cache
+        if: github.ref_type != 'tag'
+        uses: ./.github/actions/compiler-cache
       - name: Build the editor
         run: cargo build --locked --release --features editor --bin antitone
       - name: Package the portable ZIP
