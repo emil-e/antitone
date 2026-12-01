@@ -12,10 +12,12 @@ use glam::DVec3;
 use std::{path::Path, sync::Arc};
 
 #[path = "support/dng_fixture.rs"]
-mod fixture;
+mod dng_fixture;
+#[path = "support/dng_opcodes.rs"]
+mod dng_opcodes;
 #[path = "support/fixture_path.rs"]
 mod fixture_path;
-use fixture::{Fixture, Opcode};
+use dng_fixture::{Fixture, Opcode};
 #[cfg(all(feature = "gpu", feature = "export"))]
 #[path = "support/output.rs"]
 mod authored_export;

@@ -108,14 +108,21 @@ fn check() -> Result {
     )?;
     cargo(&["test", "--locked", "--package", "xtask"])?;
     cargo(&["test", "--locked", "--no-default-features"])?;
+    cargo(&["test", "--locked", "--package", "antitone-dng-sdk"])?;
     // Separate production from reference-feature unification: OCIO must not
     // accidentally become a production link/runtime prerequisite.
     cargo(&["test", "--locked", "--features", "editor"])?;
     cargo(&[
         "clippy",
         "--locked",
+        "--package",
+        "antitone",
+        "--package",
+        "antitone-dng-sdk",
+        "--package",
+        "antitone-native-logging",
         "--features",
-        "editor",
+        "antitone/editor",
         "--all-targets",
         "--",
         "-D",
