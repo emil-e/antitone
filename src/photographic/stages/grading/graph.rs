@@ -118,7 +118,7 @@ impl Operation for Grade {
 }
 
 impl Grading {
-    #[cfg(feature = "editor")]
+    #[cfg(feature = "render")]
     pub(crate) fn warmup_values(
         device: &wgpu::Device,
         domain: Domain,

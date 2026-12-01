@@ -53,9 +53,19 @@ async fn context_with_cache_policy(
     Arc<crate::render_fixture::RenderFixture>,
     Arc<ViewKernels>,
 ) {
+    let (device, queue) = test_device().await;
+    let renderer =
+        crate::render_fixture::RenderFixture::new_with_cache_policy(&device, &queue, policy)
+            .await
+            .unwrap();
+    let kernels = ViewKernels::new(&device).await.unwrap();
+    (device, queue, renderer, kernels)
+}
+
+async fn test_device() -> (wgpu::Device, crate::gpu::submission::Queue) {
     let instance = crate::gpu::instance();
     let adapter = instance.request_adapter(&Default::default()).await.unwrap();
-    let (device, queue) = crate::gpu::submission::request_device(
+    crate::gpu::submission::request_device(
         &adapter,
         &wgpu::DeviceDescriptor {
             required_limits: crate::platform::device_limits(adapter.limits()),
@@ -63,13 +73,7 @@ async fn context_with_cache_policy(
         },
     )
     .await
-    .unwrap();
-    let renderer =
-        crate::render_fixture::RenderFixture::new_with_cache_policy(&device, &queue, policy)
-            .await
-            .unwrap();
-    let kernels = ViewKernels::new(&device).await.unwrap();
-    (device, queue, renderer, kernels)
+    .unwrap()
 }
 
 fn scan() -> Arc<DevelopedSource> {

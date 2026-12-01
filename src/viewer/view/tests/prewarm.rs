@@ -61,10 +61,9 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
             .unwrap();
         let evaluation = crate::evaluation::Context::new(&device, Default::default());
         let looks = Arc::new(crate::photographic::stages::look::Looks::new(&device));
-        let targets = crate::photographic::stages::display_rendering::Targets::new(&device, &queue)
-            .await
+        let targets = crate::editor::display::Warmup::new(evaluation.clone(), queue.clone())
+            .ready()
             .unwrap();
-        crate::photographic::graph::prewarm_viewer(&evaluation, &targets).unwrap();
         let image = GpuImage::new_shared(
             evaluation.clone(),
             looks,
@@ -115,7 +114,11 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
 fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_layer_without_compiling()
  {
     pollster::block_on(async {
-        let (device, queue, renderer, kernels) = context().await;
+        let (device, queue) = test_device().await;
+        let renderer = crate::editor::display::DisplayFixture::for_device(&device)
+            .get(&device, &queue)
+            .unwrap();
+        let kernels = ViewKernels::new(&device).await.unwrap();
         let scan = scan();
         let frame = frame(&scan);
         let source = ViewImage::prefix(

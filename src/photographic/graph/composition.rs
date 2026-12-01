@@ -693,24 +693,3 @@ pub fn display_output(
 ) -> Result<Value, Error> {
     drt.apply(looks.apply(image, luts)?)
 }
-
-#[cfg(feature = "render")]
-pub(crate) fn prewarm_output(
-    context: &Context,
-    drt: &crate::photographic::stages::display_rendering::Targets,
-) -> Result<(), Error> {
-    use crate::rendering::OutputTarget;
-
-    let input = borrowed_input(Domain {
-        bounds: Some(CellRegion::new([0, 0], [1, 1])),
-        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
-    });
-    let looked = crate::photographic::stages::look::prewarm_value(input.clone())?;
-    context.prewarm_image(looked.clone())?;
-    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-        let display = drt.get(target);
-        context.prewarm_texture(display.apply(input.clone())?)?;
-        context.prewarm_texture(display.apply(looked.clone())?)?;
-    }
-    Ok(())
-}

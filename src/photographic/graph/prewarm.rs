@@ -1,86 +1,40 @@
-use super::*;
-#[cfg(feature = "ui")]
+//! Compile selected photographic GPU paths before recording foreground work.
+
+use super::resident;
 use crate::acquisition::camera::ProcessingSource;
-use crate::evaluation;
-#[cfg(feature = "editor")]
+use crate::adjustment_layers::AdjustmentLayerSnapshot;
+use crate::evaluation::{CellRegion, Context, Domain, Grid, Value, borrowed_input};
 use crate::photographic::parameters::ProcessingParameters;
-#[cfg(any(feature = "ui", feature = "editor"))]
-use crate::photographic::stages::grading::Grading;
-#[cfg(feature = "ui")]
-use crate::photographic::stages::interpretation::{InputTransform, InspectionView};
+use crate::photographic::stages::{
+    display_rendering::Target,
+    grading::Grading,
+    interpretation::{InputTransform, InspectionView, inspect_filtered},
+    look,
+};
+use crate::{Error, processing::InputSettings};
+use glam::DMat3;
 
-/// Compile the common viewer paths before foreground command recording.
-pub fn prewarm_viewer(
-    context: &evaluation::Context,
-    drt: &crate::photographic::stages::display_rendering::Targets,
-) -> Result<(), Error> {
-    context.prewarm_texture(borrowed_input(Domain {
-        bounds: Some([0, 0, 1, 1].into()),
+/// Warm direct and LUT-treated display output and copying to a texture.
+pub fn output(context: &Context, targets: &[&Target]) -> Result<(), Error> {
+    let input = borrowed_input(Domain {
+        bounds: Some(CellRegion::new([0, 0], [1, 1])),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
-    }))?;
-    super::composition::prewarm_output(context, drt)?;
-    #[cfg(feature = "editor")]
-    prewarm_filtered(context, drt)?;
-    #[cfg(feature = "ui")]
-    prewarm_resident(context, drt)?;
-    Ok(())
-}
+    });
+    context.prewarm_texture(input.clone())?;
 
-#[cfg(feature = "ui")]
-pub(crate) fn prewarm_resident(
-    context: &evaluation::Context,
-    drt: &crate::photographic::stages::display_rendering::Targets,
-) -> Result<(), Error> {
-    let device = context.device();
-    let source = ProcessingSource::new(device, &[[0u16; 4]], glam::DMat3::IDENTITY, None)?;
-    let camera = resident::codes(
-        &source,
-        crate::acquisition::raster::Raster::native([0, 0, 1, 1].into()),
-    )?;
-    let inspection = resident::inspection(
-        camera.clone(),
-        &source,
-        None,
-        InspectionView::new(glam::DMat3::IDENTITY, 0.)?,
-    )?;
-    let positive = resident::photograph(
-        &device.limits(),
-        camera,
-        &source,
-        None,
-        InputTransform::new(
-            crate::processing::InputSettings::Digital,
-            glam::DMat3::IDENTITY,
-        )?,
-        Grading::new(
-            &device.limits(),
-            Default::default(),
-            crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![])?,
-            [0, 0, 1, 1].into(),
-        )?,
-        &[],
-    )?;
-    for image in [inspection, positive] {
-        context.prewarm_image(image.clone())?;
-        for target in [
-            crate::rendering::OutputTarget::Srgb,
-            crate::rendering::OutputTarget::DisplayP3,
-        ] {
-            context.prewarm_image(drt.get(target).apply(image.clone())?)?;
-        }
+    let looked = look::prewarm_value(input.clone())?;
+    context.prewarm_image(looked.clone())?;
+    for target in targets {
+        context.prewarm_texture(target.apply(input.clone())?)?;
+        context.prewarm_texture(target.apply(looked.clone())?)?;
     }
     Ok(())
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn prewarm_filtered(
-    context: &evaluation::Context,
-    drt: &crate::photographic::stages::display_rendering::Targets,
-) -> Result<(), Error> {
-    use crate::photographic::stages::interpretation::inspect_filtered;
-
+/// Warm grading and source inspection over a filtered working view.
+pub fn filtered_view(context: &Context, targets: &[&Target]) -> Result<(), Error> {
     let domain = Domain {
-        bounds: Some([0, 0, 1, 1].into()),
+        bounds: Some(CellRegion::new([0, 0], [1, 1])),
         grid: Grid {
             coverage: 1,
             ..Grid::axis_aligned([0.; 2], [1.; 2])
@@ -91,14 +45,86 @@ pub(crate) fn prewarm_filtered(
         borrowed_input(domain),
         ProcessingParameters::source(),
     )?);
+
+    images_and_output(context, targets, images)
+}
+
+/// Warm inspection and positive rendering over an uploaded camera image.
+pub fn resident_camera(context: &Context, targets: &[&Target]) -> Result<(), Error> {
+    let device = context.device();
+    let source = ProcessingSource::new(device, &[[0u16; 4]], DMat3::IDENTITY, None)?;
+    let camera = resident::codes(&source, resident::raster(&source, [1, 1])?)?;
+    let inspection = resident::inspection(
+        camera.clone(),
+        &source,
+        None,
+        InspectionView::new(DMat3::IDENTITY, 0.)?,
+    )?;
+    let positive = resident::photograph(
+        &device.limits(),
+        camera,
+        &source,
+        None,
+        InputTransform::new(InputSettings::Digital, DMat3::IDENTITY)?,
+        Grading::new(
+            &device.limits(),
+            Default::default(),
+            AdjustmentLayerSnapshot::new(vec![])?,
+            [0, 0, 1, 1].into(),
+        )?,
+        &[],
+    )?;
+
+    images_and_output(context, targets, [inspection, positive])
+}
+
+fn images_and_output(
+    context: &Context,
+    targets: &[&Target],
+    images: impl IntoIterator<Item = Value>,
+) -> Result<(), Error> {
     for image in images {
         context.prewarm_image(image.clone())?;
-        for target in [
-            crate::rendering::OutputTarget::Srgb,
-            crate::rendering::OutputTarget::DisplayP3,
-        ] {
-            context.prewarm_image(drt.get(target).apply(image.clone())?)?;
+        for target in targets {
+            context.prewarm_image(target.apply(image.clone())?)?;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{color::OutputTarget, photographic::stages::display_rendering::Targets};
+
+    #[test]
+    fn each_path_can_warm_and_reuse_programs_independently() {
+        pollster::block_on(async {
+            let adapter = crate::gpu::instance()
+                .request_adapter(&Default::default())
+                .await
+                .unwrap();
+            let (device, queue) =
+                crate::gpu::submission::request_device(&adapter, &Default::default())
+                    .await
+                    .unwrap();
+            let targets = Targets::new(&device, &queue).await.unwrap();
+            let chosen = [targets.get(OutputTarget::Rec2020_1000)];
+
+            let check = |name, warm: fn(&Context, &[&Target]) -> Result<(), Error>| {
+                let context = Context::new(&device, Default::default());
+                assert_eq!(context.programs.len(), 0);
+
+                warm(&context, &chosen).unwrap();
+                let warmed = context.programs.len();
+                assert!(warmed > 0, "{name} did not prepare any programs");
+
+                warm(&context, &chosen).unwrap();
+                assert_eq!(context.programs.len(), warmed, "{name} recompiled programs");
+            };
+            check("output", output);
+            check("filtered view", filtered_view);
+            check("resident camera", resident_camera);
+        });
+    }
 }
