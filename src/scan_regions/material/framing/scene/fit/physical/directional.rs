@@ -2,8 +2,6 @@
 use super::*;
 
 #[cfg(test)]
-pub(super) mod inspection;
-#[cfg(test)]
 mod tests;
 
 #[derive(Clone, Copy, Serialize)]

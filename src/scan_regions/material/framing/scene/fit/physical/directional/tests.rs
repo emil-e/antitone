@@ -1,4 +1,38 @@
+use super::super::super::tests::fixture;
+use super::super::tests::{geometry, template};
 use super::*;
+
+#[test]
+fn directional_contrast_measures_the_picture_to_base_step_only_with_visible_exterior() {
+    // The fixture supplies 6000 inside the picture and 20000 on clear film.
+    let expected = (20000_f64 / 6000.).log2();
+    for left in [8., 0.] {
+        let bounds = [left, 56., 6., 42.];
+        let (capture, _, scene) = fixture([64, 48], bounds, None, true);
+        let frame = geometry(capture.size, bounds);
+        let roles = scene.roles(&capture);
+        for (side, exterior) in template(capture.size, bounds)
+            .exterior
+            .into_iter()
+            .enumerate()
+        {
+            let evidence = measure(&capture, &roles, &frame, side, exterior);
+            let stations = &evidence.directional.as_ref().unwrap().stations;
+            if side == 0 && left == 0. {
+                assert!(!evidence.measured());
+                assert!(stations.is_empty());
+            } else {
+                assert!(evidence.measured());
+                assert!(!stations.is_empty());
+                assert!(
+                    stations
+                        .iter()
+                        .all(|s| (s.contrast - expected).abs() < 1e-12)
+                );
+            }
+        }
+    }
+}
 
 #[test]
 fn log_resolution_bounds_the_float_rounding_interval_including_subnormal_and_hdr_light() {

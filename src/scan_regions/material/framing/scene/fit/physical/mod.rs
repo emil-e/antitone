@@ -10,13 +10,7 @@ mod anchor_tests;
 #[cfg(test)]
 mod color_tests;
 #[cfg(test)]
-pub(super) mod comparison;
-#[cfg(test)]
-mod comparison_tests;
-#[cfg(test)]
 mod coverage_tests;
-#[cfg(test)]
-pub(super) mod diagnostics;
 mod directional;
 #[cfg(test)]
 mod directional_controls;
