@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use antitone::dng::{Cancellation, INTERPRETATION, Options, Source};
+use antitone_dng_sdk::{Cancellation, INTERPRETATION, Options, Source};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1).peekable();

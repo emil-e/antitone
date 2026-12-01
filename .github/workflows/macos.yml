@@ -78,13 +78,15 @@ jobs:
       - name: Prepare pinned native dependencies
         run: cargo xtask setup-native
       - name: Direct-SDK adapter tests
-        run: "cargo test --locked --features dng-sdk --lib dng::"
+        run: cargo test --locked --package antitone-dng-sdk
       - name: Lightroom protocol and CLI tests (no GPU)
         run: |
           cargo test --locked --features editor --lib editor::integrations::lightroom::tests
           cargo test --locked --features editor --bin antitone
-      - name: Production editor clippy
-        run: cargo clippy --locked --features editor --all-targets -- -D warnings
+      - name: Production editor and DNG SDK clippy
+        run: >-
+          cargo clippy --locked --package antitone --package antitone-dng-sdk
+          --package antitone-native-logging --features antitone/editor --all-targets -- -D warnings
       - name: All-features clippy
         run: cargo clippy --locked --all-features --all-targets -- -D warnings
 

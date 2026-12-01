@@ -1,0 +1,19 @@
+[package]
+name = "antitone-dng-sdk"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+links = "antitone_dng_sdk"
+
+[dependencies]
+antitone-native-logging.workspace = true
+blake3.workspace = true
+glam.workspace = true
+
+[build-dependencies]
+cc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

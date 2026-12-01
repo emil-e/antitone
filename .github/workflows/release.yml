@@ -55,7 +55,7 @@ jobs:
       - name: Prepare pinned native dependencies
         run: cargo xtask setup-native
       - name: Direct-SDK adapter tests
-        run: "cargo test --locked --features dng-sdk --lib dng::"
+        run: cargo test --locked --package antitone-dng-sdk
       - name: Package the relocatable app
         run: cargo xtask package
       - name: Verify the relocated package

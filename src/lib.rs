@@ -1,6 +1,11 @@
 // Debug test codegen can exhaust the default budget tracing wgpu's recursive resource types.
 #![cfg_attr(test, recursion_limit = "256")]
 
+#[cfg(feature = "dng-sdk")]
+pub use antitone_dng_sdk as dng;
+#[cfg(any(feature = "raw", feature = "ocio-reference"))]
+use antitone_native_logging as _;
+
 #[cfg(test)]
 extern crate self as antitone;
 
@@ -19,9 +24,7 @@ pub mod coverage;
 pub mod crop;
 #[cfg(feature = "project")]
 pub mod development_metadata;
-#[cfg(feature = "dng-sdk")]
-pub mod dng;
-#[cfg(all(test, feature = "dng-sdk"))]
+#[cfg(all(test, feature = "dng-sdk", feature = "raw"))]
 #[path = "../tests/support/dng_fixture.rs"]
 mod dng_fixture;
 pub mod dust_repair;
@@ -54,8 +57,6 @@ pub mod lens;
 pub mod logging;
 #[cfg(any(feature = "project", feature = "gpu"))]
 pub mod looks;
-#[cfg(any(feature = "raw", feature = "dng-sdk", feature = "ocio-reference"))]
-mod native_logging;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub(crate) mod photo_preparation;
 pub mod photographic;
@@ -132,7 +133,7 @@ pub(crate) mod cache_observation;
 ))]
 #[path = "../tests/support/exposure_fixture.rs"]
 mod exposure_fixture;
-#[cfg(all(test, any(feature = "dng-sdk", feature = "raw")))]
+#[cfg(all(test, feature = "raw"))]
 #[path = "../tests/support/fixture_path.rs"]
 mod fixture_path;
 #[cfg(all(test, feature = "raw", feature = "project"))]

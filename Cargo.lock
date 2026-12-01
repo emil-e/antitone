@@ -133,6 +133,8 @@ dependencies = [
 name = "antitone"
 version = "0.2.0"
 dependencies = [
+ "antitone-dng-sdk",
+ "antitone-native-logging",
  "ash",
  "async-executor",
  "async-io",
@@ -180,6 +182,24 @@ dependencies = [
  "wgpu",
  "windows-sys 0.59.0",
  "winit",
+]
+
+[[package]]
+name = "antitone-dng-sdk"
+version = "0.2.0"
+dependencies = [
+ "antitone-native-logging",
+ "blake3",
+ "cc",
+ "glam",
+ "tempfile",
+]
+
+[[package]]
+name = "antitone-native-logging"
+version = "0.2.0"
+dependencies = [
+ "log",
 ]
 
 [[package]]

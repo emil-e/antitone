@@ -277,10 +277,11 @@ def write_notices(resources):
             continue
         selected.add(package_id)
         pending.extend(d["pkg"] for d in nodes[package_id]["deps"])
+    selected.difference_update(data["workspace_members"])
     inventory = []
     supplements = json.loads((ROOT / "licenses/rust-notices.json").read_text())
     for package in sorted(data["packages"], key=lambda p: (p["name"], p["version"])):
-        if package["id"] not in selected or package["name"] == "antitone":
+        if package["id"] not in selected:
             continue
         target = notices / "Rust" / f"{package['name']}-{package['version']}"
         files = collect_rust_notices(package, target, supplements)

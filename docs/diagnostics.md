@@ -384,13 +384,13 @@ Within its representable range, RGB16 adds at most half a native code. The dense
 
 ### Direct DNG SDK probe
 
-The `dng-sdk` feature exposes a read-only probe of the vendored SDK backend without the editor or LibRaw. The native library keeps its validation instrumentation; the Adobe validator executable is not built.
+The `antitone-dng-sdk` package provides a read-only probe of the vendored SDK backend without the editor or LibRaw. The native library keeps its validation instrumentation; the Adobe validator executable is not built.
 
 ```sh
 # Explicit main-sensor pixel bound; inputs remain read-only.
-cargo run --locked --features dng-sdk --bin antitone-dng-probe -- 1000000 /path/to/authored.dng
+cargo run --locked -p antitone-dng-sdk --bin antitone-dng-probe -- 1000000 /path/to/authored.dng
 # Compare bounded execution budgets; reports split timings and a camera-pixel digest.
-cargo run --locked --release --features dng-sdk --bin antitone-dng-probe -- \
+cargo run --locked --release -p antitone-dng-sdk --bin antitone-dng-probe -- \
   --threads 8 60000000 /path/to/photo.dng
 ```
 

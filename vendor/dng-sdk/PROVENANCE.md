@@ -9,7 +9,7 @@ This directory contains unmodified source selected from Adobe DNG SDK **1.7.1 bu
 
 The archive's main SDK `source/`, JPEG source and JPEG XL source/build descriptions are retained, together with the XMP core/files/common sources, public headers and supporting third-party sources. Source headers under XMP's `build/` directory contain upstream version metadata, not compiled products. Samples, compiled libraries, executable project files and standalone PDF documentation are excluded. This is a source-build baseline rather than a claim that every retained header or helper is used by Antitone.
 
-Build integration and source membership live outside this directory in `native/dng/`. The SDK/JPEG/XMP source lists follow Adobe's validator and XMP projects, excluding validator `main`; JPEG XL uses its included CMake build. The SDK and bridge share `native/dng/defines.txt`. The SDK's validation instrumentation is retained to avoid mixing a native build change with a processing-basis change. This does not build or repackage the validator executable.
+Build integration and source membership live in `crates/dng-sdk/native/`. The SDK/JPEG/XMP source lists follow Adobe's validator and XMP projects, excluding validator `main`; JPEG XL uses its included CMake build. The SDK and bridge share the crate's `native/defines.txt`. The SDK's validation instrumentation is retained to avoid mixing a native build change with a processing-basis change. This does not build or repackage the validator executable.
 
 ## Licenses and distribution
 

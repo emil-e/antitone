@@ -7,7 +7,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 endif()
-set(SDK "${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/dng-sdk")
+set(SDK "${CMAKE_CURRENT_SOURCE_DIR}/../../../vendor/dng-sdk")
 include(sources.cmake)
 
 # Keep codec dependencies within the reviewed SDK archive, not system packages.

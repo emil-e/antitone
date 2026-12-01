@@ -55,10 +55,12 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File scripts/test-windows-runtime.ps1
       - name: Formatting
         run: cargo fmt --all -- --check
-      - name: Production editor clippy
+      - name: Production editor and DNG SDK clippy
         # Behaviour on Windows is platform-conditional, so a few items that macOS uses are dead
         # here; warnings are reported rather than gating the job.
-        run: cargo clippy --locked --features editor --all-targets
+        run: >-
+          cargo clippy --locked --package antitone --package antitone-dng-sdk
+          --package antitone-native-logging --features antitone/editor --all-targets
       - name: Numerical core tests
         run: cargo test --locked --no-default-features
       - name: Authored RAW bridge tests
@@ -69,7 +71,7 @@ jobs:
           if (@($tests | Where-Object { $_ -match ': test$' }).Count -eq 0) { throw 'No authored RAW tests discovered' }
           cargo test --locked --features raw --test raw_dng
       - name: Direct-SDK adapter tests
-        run: "cargo test --locked --features dng-sdk --lib dng::"
+        run: cargo test --locked --package antitone-dng-sdk
 
   package:
     name: build and package

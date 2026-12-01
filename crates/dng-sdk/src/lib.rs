@@ -6,6 +6,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use antitone_native_logging as _;
 use glam::DMat3;
 
 /// SDK build and stage/WB/precision interpretation, not a source-file revision.
@@ -387,5 +388,14 @@ fn hash_interpretation(v: &NativeView) -> [u8; 32] {
     *hash.finalize().as_bytes()
 }
 
+#[cfg(test)]
+#[path = "../../../tests/support/dng_fixture.rs"]
+mod dng_fixture;
+#[cfg(test)]
+#[path = "../../../tests/support/dng_opcodes.rs"]
+mod dng_opcodes;
+#[cfg(test)]
+#[path = "../../../tests/support/fixture_path.rs"]
+mod fixture_path;
 #[cfg(test)]
 mod tests;

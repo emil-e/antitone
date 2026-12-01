@@ -1,3 +1,5 @@
+//! Link this crate wherever a bridge uses `native/logging.h` to share one C ABI log sink.
+
 use std::ffi::{CStr, c_char};
 
 // Called only with bridge-owned, NUL-terminated literals. No panic may cross C ABI.
