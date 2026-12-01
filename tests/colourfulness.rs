@@ -4,7 +4,7 @@ use antitone::{
     photographic::Grade,
 };
 use glam::DVec3;
-#[path = "support/photographic_reference.rs"]
+#[path = "support/photographic_reference/oklab.rs"]
 mod reference;
 
 fn apply(rgb: DVec3, saturation: f64, vibrance: f64) -> DVec3 {

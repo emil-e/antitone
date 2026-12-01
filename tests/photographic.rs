@@ -6,6 +6,8 @@ use antitone::{
 use glam::{DMat3, DVec3};
 #[path = "support/photographic_reference.rs"]
 mod reference;
+#[path = "photographic/reference_checks.rs"]
+mod reference_checks;
 
 fn near(actual: DVec3, expected: DVec3) {
     for c in 0..3 {
@@ -49,9 +51,7 @@ fn defaults_select_rgb_contrast_and_uniform_oklab_chroma() {
     ] {
         let grade = Grade::new(photo).unwrap();
         for rgb in inputs() {
-            let contrasted =
-                reference::contrast(rgb, photo.contrast, photo.pivot, reference::Contrast::Rgb)
-                    .unwrap();
+            let contrasted = reference::contrast_mix(rgb, photo.contrast, photo.pivot, 0.).unwrap();
             near(
                 grade.apply(rgb).unwrap(),
                 reference::saturation(contrasted, photo.saturation, 0.).unwrap(),

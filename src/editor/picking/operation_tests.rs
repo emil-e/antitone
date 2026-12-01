@@ -453,43 +453,59 @@ fn photo_retirement_cancels_the_picker_but_not_an_independently_owned_caller() {
 }
 
 #[test]
-fn a_callers_continuation_outlives_the_picker_and_can_install_its_own_successor() {
-    let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let received = Rc::new(Cell::new(false));
-    let applied = Rc::new(Cell::new(false));
-    with_application(editor, |app| {
-        let (release, wait) = oneshot::channel::<()>();
-        let got = received.clone();
-        let done = applied.clone();
-        let worker_cx = app.access();
-        app.enter(|editor, cx| {
-            editor
-                .start_interaction(cx, move |cx| async move {
-                    let Some(region) = pick(&cx, Display::sample("Caller reading")).await else {
-                        return;
-                    };
-                    let value = measurement::run(&cx, "Caller reading", async move {
-                        measurement::query(&worker_cx, move |_| Ok(region.corners().len())).await
+fn only_the_current_caller_can_act_on_a_completed_measurement() {
+    for supersede in [false, true] {
+        let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+        let received = Rc::new(Cell::new(false));
+        let applied = Rc::new(Cell::new(false));
+        with_application(editor, |app| {
+            let (release, wait) = oneshot::channel::<()>();
+            let got = received.clone();
+            let done = applied.clone();
+            let worker_cx = app.access();
+            app.enter(|editor, cx| {
+                editor
+                    .start_interaction(cx, move |cx| async move {
+                        let Some(region) = pick(&cx, Display::sample("Caller reading")).await
+                        else {
+                            return;
+                        };
+                        let value = measurement::run(&cx, "Caller reading", async move {
+                            measurement::query(&worker_cx, move |_| Ok(region.corners().len()))
+                                .await
+                        })
+                        .await;
+                        assert_eq!(value, Some(4));
+                        got.set(true);
+                        if wait.await.is_err() {
+                            return;
+                        }
+                        cx.update(|editor| {
+                            editor.begin_crop();
+                            done.set(true);
+                        });
                     })
-                    .await;
-                    assert_eq!(value, Some(4));
-                    got.set(true);
-                    if wait.await.is_err() {
-                        return;
-                    }
-                    cx.update(|editor| {
-                        editor.begin_crop();
-                        done.set(true);
-                    });
-                })
-                .unwrap();
+                    .unwrap();
+            });
+            app.pump();
+            submit(app);
+            app.run_until(LIMIT, |editor| received.get() && !editor.picking());
+            assert!(!applied.get());
+            if supersede {
+                app.enter(|editor, cx| {
+                    editor.begin_test_picker(crate::editor::PickerCase::Dmin, cx)
+                });
+                let _ = release.send(());
+                app.pump();
+                assert!(!applied.get());
+                app.read(|editor| {
+                    assert_eq!(editor.test_pick(), Some(crate::editor::calibration::DMIN))
+                });
+            } else {
+                release.send(()).unwrap();
+                app.run_until(LIMIT, |_| applied.get());
+                app.read(|editor| assert!(editor.cropping()));
+            }
         });
-        app.pump();
-        submit(app);
-        app.run_until(LIMIT, |editor| received.get() && !editor.picking());
-        assert!(!applied.get());
-        release.send(()).unwrap();
-        app.run_until(LIMIT, |_| applied.get());
-        app.read(|editor| assert!(editor.cropping()));
-    });
+    }
 }
