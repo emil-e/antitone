@@ -1,96 +1,100 @@
-# Grading a photograph
+# Photo controls
 
-The **Photo** tab holds everything that is about one photograph: composition, cleanup and
-your photographic grade. Nothing here affects other photos — the shared roll setup lives
-on [the Roll panel](roll.md).
+**Photo** controls the active photograph. Use the tool shelf's **Turn left / right**
+and **Flip horizontal / vertical** for individual orientation. For a shared change,
+use [Roll](roll.md).
 
-The controls are deliberately ordinary photographic ones, applied to the developed
-positive in Antitone's colour-managed working space;
-[why the grading feels familiar](README.md#why-the-grading-feels-familiar) explains the
-model behind that promise.
+## Grading controls
 
-## The photographic grade
+The controls below edit the selected adjustment layer. The **Layers** header shows
+which one is selected even when collapsed. New photos start with one **Global** layer.
 
-These controls edit the selected adjustment layer. The **Layers** header names the
-target even when collapsed; every new photo starts with an ordinary **Global** layer.
+Hold **Shift** for finer adjustments. Double-click a control's name to reset it, or
+use the section reset to restore that group of controls.
 
-- **Exposure** — in EV. The slider covers ±3 EV; type a value for up to ±16 EV. (After
-  Analyze this is the photo's residual exposure on top of the shared Roll EV.)
-- **White balance** — **Warmth** and **Tint**, the **White balance wheel** beside them, or
-  the eyedropper in the section header on a grey/neutral area. This is per-photo balance
-  on top of the roll's shared balance.
-- **Contrast** — with **Pivot** (where contrast is centred) and **Preserve** (how much
-  colour is protected from contrast-driven shifts).
-- **Saturation** — changes overall colour strength while retaining OKLab lightness and
-  hue; zero makes the image grey, one leaves colour strength unchanged.
-- **Vibrance** — boosts or mutes weaker colours more than already-strong colours;
-  zero leaves them unchanged. Use it alongside Saturation to balance muted and vivid areas.
+### Exposure
 
-Hold **Shift** while dragging a slider, its value or the balance wheel for finer motion, and
-with the arrow keys for finer steps; a track's precision drag starts only when Shift is held
-as you press. Double-click or Option-click a control's name to reset it; the section reset
-clears the whole group. Everything on this tab is undoable (⌘Z).
+**Exposure** scales scene light in stops. +1 EV doubles it before display rendering.
+The slider covers ±3 EV; you can type values up to ±16 EV. Photo exposure adds to the
+shared exposure set in Roll.
 
-## Crop & straighten
+### White balance
 
-Activate **Crop & straighten** from the tool shelf:
+**Warmth** shifts between cool and warm; **Tint** shifts between green and magenta.
+The **White balance wheel** lets you adjust both at once. Use the section's
+**eyedropper** on a neutral grey area to set white balance from the photograph.
+This is a per-layer correction on top of Roll white balance.
 
-- **Auto-crop** proposes a crop straight to the film frame. It measures the frame
-  itself, so it works without Analyze; accepted Analyze areas are reused when they exist.
-- **Aspect** — Free, Current, Original, or fixed ratios (1:1, 3:2, 4:3, 5:4, 16:9);
-  **Swap portrait / landscape** flips the ratio.
-- **Angle** / **Reset straighten** — straighten by eye; Thirds guides help composition.
+### Tone
 
-Drag a crop edge or corner to resize; hold **Option** (Alt on Windows) to resize from
-the center, **Shift** to keep the aspect ratio from the start of the drag, or both.
-The frame continuously centers as you resize without changing zoom; the grabbed handle
-follows the cursor within the aspect and image bounds. **Fit crop** explicitly refits the view.
-Drag inside to move the image beneath the frame, or outside to straighten.
-**Apply** accepts the draft; **Cancel** discards it.
+- **Shadows / Highlights** change exposure chiefly below or above middle grey,
+  respectively.
+- **Contrast** scales tones around the **Pivot** in log space. Raise it to separate
+  tones on either side of the pivot; lower it to bring them closer.
+- **Preserve** restores hue and colour strength affected by the tone adjustments
+  while keeping the adjusted lightness.
 
-Rotation and crop are per-photo; scan orientation (for the whole roll) is on the Roll
-tool shelf.
+### Saturation
+
+- **Saturation** scales colour strength in OKLab without changing lightness or hue.
+  Zero makes the image grey; one leaves colour strength unchanged.
+- **Vibrance** boosts or reduces weaker colours more than strong ones. Zero leaves
+  them unchanged.
 
 ## Adjustment layers
 
-Use **Add global**, **Add linear** or **Add radial** in the **Layers** section. Every
-layer has the same exposure, white balance, contrast, saturation and Vibrance controls; only its
-coverage differs.
+Use **Add global** for the whole image, **Add linear** for a straight fade, or
+**Add radial** for an elliptical fade. Draw the gradient on the image and use its
+handles to shape it. For a radial gradient, start at the centre and draw outwards.
+Use the layer's **pencil** to return to its handles. All layers have the same grading
+controls; the mask sets where and how strongly they apply.
 
-- Layers process **bottom to top**. Drag rows to reorder; new layers appear above the
-  selection. Put a global contrast layer above a sky gradient to soften the balanced
-  photograph, rather than changing what the gradient receives.
-- Draw gradients on the canvas; release creates the layer and keeps its editing tool open.
-  Use the **pencil** on a linear or radial row to return to its handles. **Strength** attenuates the
-  adjustment, **Invert mask** swaps coverage, and radial **Feather** changes the fade.
-  Half coverage of +1 EV means +0.5 EV, not half a rendered-pixel blend.
-- Select a row to target the shared controls, double-click to rename, or press
-  Delete/Backspace to remove it with confirmation. The initial global layer can also be
-  moved, disabled or deleted. The **power** icon enables or bypasses a layer;
-  bypassed names and icons are muted.
+- Select a row to edit it, double-click to rename, and use **Delete / Backspace**
+  to remove it. The **power** button bypasses the layer without removing it.
+- Layers apply **bottom to top**. Drag rows to reorder them; for example, put a
+  global contrast layer above a sky gradient to adjust contrast after the gradient.
+- **Strength** reduces the effect without changing the grade. **Invert mask**
+  switches the covered and uncovered areas. **Feather** sets the width of the radial
+  fade. **Mask overlay** shows coverage while editing.
+- **Done** or the active pencil exits mask editing. **Escape** cancels an unfinished
+  refinement, or exits the tool if there is no draft.
 
-Grade while editing the shape; collapsing **Layers** keeps active handles visible.
-**Done**, or clicking the active pencil again, ends mask editing for a clean view without undoing accepted changes. **Escape**
-cancels an unfinished refinement first, or exits the tool while idle.
+## Crop and straighten
+
+Open **Crop & straighten** from the Photo tool shelf. Drag an edge or corner to
+resize, inside to reframe, or outside to straighten. Hold **Shift** to keep the
+current aspect ratio and **Option / Alt** to resize from the centre.
+
+- **Aspect** can be **Free**, **Current**, **Original** or a fixed ratio.
+  **Swap portrait / landscape** inverts the ratio.
+- **Angle** sets the straightening angle. **Reset straighten** clears just the
+  angle; the crop section reset clears the crop and angle.
+- **Thirds guides** show a composition grid. **Fit crop** fits the current crop
+  in the viewer.
+- **Apply** accepts the crop; **Cancel** discards the draft.
+
+### Auto-crop
+
+Use **Auto-crop** in **Crop & straighten** to propose a crop and angle for one film
+frame. Check the draft, adjust if needed, then click **Apply**. It works without
+Analyze and can reuse the areas reviewed there.
+
+For multiple photos, use **Auto-crop roll** on the Roll tool shelf. In the review,
+change **Margin** or drag the outline inwards to trim the same margin from the
+proposed crops. Use **Show crop outline** to toggle the preview outline, or hold
+**H** to hide it temporarily. **Apply** accepts the proposals; **Cancel** leaves
+the existing crops.
 
 ## Dust repair
 
-**Dust repair** (Photo tool shelf) is a manual healing brush for dust and small defects —
-there is no automatic dust detection. It is provisional, but reliable in what it does:
-repairs are saved in the project and applied consistently to the developed view,
-thumbnails and exports.
+**Dust repair** is a manual healing brush. Paint over a speck, then check the
+result. Repairs are saved in the project and rendered before the grade.
 
-- **Brush size** is in source pixels — zooming in does not change the area you repair.
-- Paint over the defect. **Show repair outlines** keeps marks visible; hold **H** for a
-  momentary unobstructed preview.
-- **Reset dust repairs** removes this photo's repairs and starts over.
-
-Repairs heal the developed image before grading, so your grade applies to the cleaned
-photograph.
-
-## View source while grading
-
-The viewer's **View source** toggle flips between your graded positive and the developed
-source — useful to check what the scan actually recorded while you grade. (Measuring
-Dmin/Dmax first is required before the positive can be shown.) See
-[The viewer](viewer.md).
+- **Brush size** is measured in source pixels. Use the wheel while the tool is
+  active to change it.
+- Click a repair to select it. Hold **Shift** to add to its area or **Option / Alt**
+  to subtract. Drag the donor to sample from a different area. **Delete / Backspace**
+  removes the selected repair.
+- **Show repair outlines** shows the marks; hold **H** to hide them temporarily.
+  **Reset dust repairs** removes all repairs on the current photo. **Done** exits
+  the tool.

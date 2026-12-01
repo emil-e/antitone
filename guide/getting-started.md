@@ -1,67 +1,48 @@
-# Getting started
+# Convert a roll of film negatives
 
-This walkthrough takes a card of camera scans to exported photographs. It assumes Antitone
-is installed and launched (see the README's download section). The individual steps link
-to the pages that explain each panel in depth.
+This walkthrough takes one roll of camera RAW scans from import to a JPEG.
+[Install Antitone](../README.md#download) before starting.
 
 ## 1. Add your scans
 
-Choose **File → Add Scans…** (⇧⌘I) and select the RAW files of one roll. Antitone adds
-them to the project in the filmstrip along the bottom.
+Use the exposed frames from one roll, photographed with the same camera, lens, light
+and exposure settings. When scanning, leave some clear film around the picture for
+measuring the film base. Leave out the leader and blank frames.
 
-Your original files are referenced in place and never modified;
-[projects and saving](projects.md) explains what a project stores and why the scans must
-stay available.
+Choose **File → Add Scans…** and select the RAW files. They appear in the filmstrip.
+Choose **File → Save** to create an Antitone project alongside your scans. The project
+stores your edits; the RAW files stay separate and unchanged.
 
-## 2. Check the scan setup (Roll panel)
+## 2. Check the scan setup
 
-Open the **Roll** tab and look through the shared setup in order:
+In **Roll**, select **Film negative**. Use the turn and flip buttons to orient the scans.
+If you photographed a bare-light reference to correct uneven lighting, set up
+[Flat-field correction](roll.md#flat-field-correction) before calibrating.
 
-1. **Orientation** — use the turn and flip buttons on the Roll tool shelf until the
-   photographs are upright.
-2. **Flat-field correction** *(optional)* — corrects uneven scan illumination;
-   [the Roll panel](roll.md) explains when you need it and how to set it up.
-3. **Calibration** — Analyze measures this in the next step; manual picks are here
-   ([the Roll panel](roll.md)).
+![An upright source negative and the filmstrip before calibration](../assets/docs/getting-started-filmstrip.png)
 
-See [The Roll panel](roll.md) for what each control does. Before calibration, the viewer
-shows the oriented source negative.
+## 3. Analyze the roll
 
-![An upright source negative and the imported roll before Analyze](../assets/docs/getting-started-filmstrip.png)
+Click **Analyze** on the Roll tool shelf. Browse the filmstrip in the review and check
+that the outlined areas follow the film opening and the picture. Adjust any that are off,
+then click **Analyze roll** to develop the positives.
 
-## 3. Let Analyze find a starting grade
+**Run Analyze before grading by hand.** Confirming it replaces any existing
+calibration and Photo adjustment layers. See [Analyze](analyze.md) for review and manual
+corrections.
 
-Click **Analyze** on the Roll tool shelf. Antitone prepares sampling areas and opens a
-**review**: the viewer shows each photograph with two outlined areas to check. Adjust any
-area that is wrong, then confirm the complete set with **Analyze roll** (or press Enter).
+## 4. Adjust a photograph
 
-> **Before you confirm:** Analyze replaces the roll calibration and all Photo grading,
-> and **replaces each photo's adjustment layers with one global layer** from analyzed photographs. The
-> [Analyze](analyze.md) page explains the review and what exactly gets replaced.
+Select a frame in the filmstrip and open **Photo**. Try **Exposure** on that frame,
+or use [Crop & straighten](grading.md#crop-and-straighten) if you want to trim the border.
+If the whole roll needs the same exposure or white balance correction, make it in **Roll**
+instead. Save the project when you're happy with the grade.
 
-Afterwards: "Adjust normally" — refine any photograph by hand.
+![The Photo panel with a cropped and graded valley frame](../assets/docs/grading-photo.png)
 
-![Analyze's sampling-area review: Opening and Picture areas on the canvas](../assets/docs/analyze-review.png)
+## 5. Export a JPEG
 
-## 4. Grade a photograph
+With that frame selected, choose **File → Export…**. Choose **Selected photos**, a folder,
+**JPEG** and **sRGB**. Click **Export** and open the JPEG from that folder.
 
-Select a photo in the filmstrip and open the **Photo** tab. Exposure, white balance,
-contrast and saturation work the way you expect; the tool shelf adds **Crop &
-straighten** and **Dust repair**. The **Layers** section manages ordered whole-image and
-gradient adjustments. Everything on this tab is
-per-photograph — see [Grading a photograph](grading.md).
-
-![The Photo panel showing a cropped valley frame with its exposure adjusted after Analyze](../assets/docs/grading-photo.png)
-
-## 5. Choose the look and export
-
-Open **Rendering** to choose **Negative** and **Paper**, optionally apply a **LUT** before
-them, and set the **Target** output colour space. For an already inverted scan, Negative None
-keeps paper-only processing available. Then **File → Export…** writes JPEG, TIFF or EXR;
-[Rendering and export](rendering-and-export.md) explains which format to choose and walks
-through the export dialog.
-
-## 6. Save as you go
-
-**File → Save** (⌘S) writes an `.antitone` project as you work. See
-[Projects and saving](projects.md).
+For more options, see [Rendering and export](rendering-and-export.md).

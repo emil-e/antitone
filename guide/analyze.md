@@ -1,68 +1,40 @@
 # Analyze
 
-**Analyze** finds a starting grade for the whole roll from the scans themselves: shared
-calibration, colour and exposure for the roll. It aims to give you a useful place to
-start — not to finish every image.
+**Analyze** on the Roll tool shelf estimates a starting grade for one roll. It measures
+[Dmin and Dmax](roll.md#calibration-dmin-and-dmax) and sets shared channel balance,
+white balance and exposure. Analyze currently uses a common exposure and white balance
+rather than correcting each photograph separately, so differences between frames remain.
 
-It is on the **Roll** tool shelf.
+## Review the sampling areas
 
-## What it does
+The review shows the uncropped scan with two outlines:
 
-Working from the camera's raw measurements (never the preview you see), Analyze:
+- **Opening** marks the film inside the holder. Keep the holder out and include clear
+  film around the picture where available; this helps measure the film base.
+- **Picture** marks the image on the film. Keep the clear border and gaps outside this
+  area; it supplies the samples used for dense tones, white balance and exposure.
 
-1. Measures **Dmin** (film base) and **Dmax** from clear and dense areas.
-2. Sets the roll's **channel balance** from the density range between Dmin and Dmax
-   in each channel.
-3. Sets the roll's shared **white balance**.
-4. Meters one shared **Roll EV**, leaving Photo EV at zero.
+Check the filmstrip for warnings, and browse the frames to check the outlines. Drag
+edges or corners to resize an area, or drag inside to move it. If the outlines overlap,
+click the label of the area you want to edit. Click **Analyze roll** to confirm the
+whole set; **Cancel** leaves the grade unchanged.
 
-That is why your photographs line up with each other immediately afterwards — and why the
-remaining work is refinement, not rescue.
+> **Confirming replaces the calibration and Photo grading.** Analyze replaces the
+> adjustment layers on analyzed photographs with one global layer each. Orientation,
+> crop and noise reduction are kept. **Undo** restores the previous grade and masks.
 
-## The sampling-area review
+![Analyze review showing the Opening and Picture outlines on a source negative](../assets/docs/analyze-review.png)
 
-After preparing, Analyze opens a review before changing anything. The viewer shows each
-photograph's uncropped source with two outlined areas:
+## Refine the result
 
-- **Opening** — the clear film opening around the frame. Supplies the film-base evidence.
-- **Picture** — the image itself. Supplies the dense tones, colour and exposure evidence.
+- **The roll is too bright or dark:** adjust **Exposure** in Roll for a shared correction,
+  or in Photo if only one frame needs it.
+- **The whole roll has a colour cast:** check whether a holder, blank frame or exposed
+  leader is influencing the measurements. If the film base is dirty or the border too
+  narrow, [pick Dmin manually](roll.md#calibration-dmin-and-dmax) from a clean part of
+  the film base. Use Roll white balance for a shared correction.
+- **One frame has a cast:** use Photo white balance. If the colour belongs to the scene
+  (stage lighting, for example), you don't need to neutralize it.
 
-Adjust any area that is wrong: drag its corners to resize, its interior to move; click a
-label when the two outlines coincide. Missing-area warnings identify photographs that
-need attention. Browse the roll normally — there is no mandatory per-photo approval.
-Press **Analyze roll** (Enter) to confirm the complete set, or **Cancel** (Escape), which
-restores everything as it was.
-
-> **What confirming replaces.** Analyze installs a fresh baseline: it replaces the roll
-> calibration and Photo grading, and **replaces adjustment layers with one global layer** on
-> analyzed photographs (a warning in the review counts the affected photos). Orientation
-> and crop are preserved. Confirming is one step in the project's history, so **Undo**
-> returns the previous calibration and grading, masks included — but treat Analyze as the
-> start of grading rather than a step to revisit often.
-
-When it finishes: "Analyzed N frames. Adjust normally; re-pick Dmin if needed."
-
-## After Analyze
-
-- Refine each photograph on the **Photo** tab: exposure, white balance, contrast,
-  saturation. Everything per-photo starts from here.
-- **Auto-crop** (Photo tab) straightens and crops to the film frame it measures itself,
-  reusing areas Analyze accepted where they exist.
-- Re-pick Dmin on the Roll panel if the film base was dirty or unusual.
-
-## When Analyze can mislead
-
-Knowing the failure modes helps more than any setting:
-
-- The suggestions assume **one roll, one stock, one scanning setup**. Mixed setups confuse
-  the evidence.
-- The evidence is the whole set you loaded. A **partial roll**, or the exposed leader and
-  blank frames at the start of a strip, biases Dmin and the shared white balance, and every
-  photograph comes out cast. Analyze the roll's exposed frames together.
-- Areas are statistical suggestions, not physical measurements of your holder. Holder
-  fuzz, narrow rebates or a damaged frame can bias them — that is what the review is for.
-- A scene dominated by one colour (a red stage, blue shade) can look like a colour cast
-  to the shared fit. Analyze cannot know what was in front of the camera. Correct
-  individually on Photo if the result hurt the mood.
-- Exposure uses the median brightness of each photo to find a shared starting point. A
-  sky-heavy frame can still need manual exposure.
+Analyze works best with exposed frames from one stock and a consistent scanning setup.
+See [how Analyze estimates a grade](../docs/roll-analysis.md) for the calculation.

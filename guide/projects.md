@@ -1,44 +1,37 @@
 # Projects and saving
 
-Antitone saves what you *decided*, not what you photographed. An `.antitone` project file
-is a small JSON document holding your settings — calibration, grades, crops, dust
-repairs, look — and **references to your RAW scans**. The scans themselves stay where they
-are and are never modified.
+An `.antitone` project stores your edits and references the original RAW files.
+Antitone does not copy or modify the RAWs. Keep the originals with your project
+when backing it up.
 
-## Saving and opening
+## File commands
 
-- **File → Save** (⌘S) / **Save As…** (⇧⌘S) writes the project. Until then the title bar
-  shows "Untitled • Modified".
-- **File → Open…** reopens a project; **File → New** starts an empty one.
-- Closing with unsaved changes asks first — and notes that "your RAW files are not
-  changed" whatever you choose.
-- Saving over an existing project asks **Replace project** before overwriting.
-
-**Keep your scans.** Because a project references the original RAWs, moving or deleting
-them breaks the project's ability to render and export. Keep them where they are, or
-move them together with the project.
-
-## What is stored where
-
-| Thing | Where it lives |
+| Command | What it does |
 | --- | --- |
-| Your RAW scans | Their original location, untouched |
-| Calibration, grades, crops, dust repairs | The `.antitone` project |
-| The creative look | Embedded in the project (saved appearance doesn't depend on the LUT file's path) |
-| Exported photographs | The folders you exported to |
+| **New** | Start a new project. |
+| **Open…** | Open a saved project. |
+| **Add Scans…** | Add RAW originals by reference. |
+| **Save** | Save the current edits to the project. |
+| **Save As…** | Save a separate project with the current edits. |
+| **Export…** | Write photographs to disk. Export does not save edits to the project. |
 
-Dust repairs are part of the project and apply consistently to views, thumbnails and
-exports.
+Antitone asks what to do when you close a project with unsaved edits or choose an
+existing file as a new save destination. Apply any tool draft you want to keep
+before saving. See [Shortcuts](shortcuts.md) for keys.
 
-## Managing the photos in a project
+## What the project keeps
 
-- **File → Add Scans…** adds more RAW files (references only).
-- Select photos in the filmstrip and use the filmstrip's remove action to remove them
-  **from the project** ("Remove N photos from project?") — this deletes their project
-  settings and dust repairs but never deletes RAW files from disk. An accepted flat-field
-  reference stays as a reference-only record until correction is cleared. **Auto-crop
-  selected photos** applies auto-crop to a selection.
+The project records accepted calibration, corrections, grades, crops, repairs, and
+rendering choices. It embeds the accepted LUT and film and paper treatments, so
+reopening the project does not need the original LUT file. Viewer zoom, selection
+and source-inspection settings are for the current session.
 
-One project is one roll: scans that share a camera, lens and light. A project keeps its
-calibration basis, so scans made under a fundamentally different setup belong in a
-separate project.
+Exported files are separate from the project. If you change a grade after exporting,
+export again to write the revised image.
+
+## Remove photographs from the project
+
+Select the photographs in the filmstrip, then right-click a thumbnail and choose
+**Remove selected photos…**. This removes their project edits as well as their
+entries in the filmstrip. It does not delete the original files. Use **Undo** to
+restore the entries and edits.

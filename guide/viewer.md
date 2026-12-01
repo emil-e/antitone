@@ -1,61 +1,61 @@
-# The viewer
+# Viewer and filmstrip
 
-The viewer controls sit below the image. Hover over an icon for its name and any
-shortcut. **Viewer help** lists navigation and the active tool's gestures.
+Use **Single Photo** to inspect and edit one image, and **Lightbox** to browse the
+project as a grid. The view switch is below the image; both modes are also in the
+**View** menu. Double-click a Lightbox thumbnail to open it in Single Photo.
 
 ## Navigation
 
-- **Scroll pans; Cmd-scroll or pinch zooms.** When zoomed in, dragging with the mouse
-  also pans; **Space-drag** or **middle-drag** always pans.
-- **Z** returns the image to **Fit**, or switches to **100%** if it’s already fitted.
-  **100%** shows one image pixel per display pixel. Click the image outside canvas
-  tools to toggle the same views. **Fit** (⌘0) always fits the image. If the zoom
-  readout is hidden, use **Zoom to 100%** in **Viewer help**.
-- **Actual Size** (⌘1) and **Zoom In / Zoom Out** are in the **View** menu.
+- **Fit** fits the image to the viewer. Click the zoom percentage or use
+  **View → Actual Size** for one image pixel per display pixel. **Z** or a click
+  on the image switches between Fit and 100% when no canvas tool claims the gesture.
+- Use the **+ / −** zoom buttons, pinch, or **Command-scroll / Ctrl-scroll**. Scroll
+  to pan, or drag when zoomed in. **Space-drag** and **middle-drag** also pan.
+- Hover over a viewer button for its name. **Viewer help** lists navigation and
+  gestures for the active tool. It also offers **Zoom to 100%** when the viewer bar
+  is too narrow for the percentage button.
 
 ## Fullscreen
 
-Press **F** — or use the viewer's fullscreen button, or **View → Photo Inspection** — to
-enlarge the current viewer. Your active tool stays usable, including Crop handles and
-area selection. The same viewer bar floats over the image with **Apply**, **Cancel** or
-**Done**; move near the bottom or press **Tab** to reveal it after it fades.
+Press **F**, use the fullscreen button, or choose **View → Photo Inspection**.
+The active tool stays usable. Move the pointer near the bottom or press **Tab** to
+reveal the floating viewer bar when it fades. Press **F** or **Escape** to exit
+fullscreen without applying or cancelling an active draft.
 
-**F or Escape returns** without applying or cancelling your draft. Navigation and viewing
-changes carry back to the workspace. Fullscreen covers the current display without opening
-a macOS fullscreen Space.
+## Source inspection
 
-## Inspecting the source
+**View source** switches between the graded photograph and its developed RAW source.
+For a film negative, the positive is available once
+[Dmin and Dmax are measured](roll.md#calibration-dmin-and-dmax).
 
-- **View source** flips between your graded positive and the developed source, including
-  while using a measurement picker. Pickers keep your current view and navigation.
-  Negative's positive view requires Dmin/Dmax calibration.
-- **Source inspection** adjusts viewing brightness and, for negatives, **Viewing WB**:
-  Daylight by default, or As shot. Canvas and source-preview thumbnails share these
-  settings; graded thumbnails stay positive. Inspection settings are not saved and do
-  not affect calibration, grades or export.
+**Source inspection → Exposure** changes the source preview's brightness. For
+negatives, **Viewing WB** lets you choose **Daylight** or **As shot**. These settings
+also affect source-preview thumbnails; they do not affect calibration, grading or
+export.
 
-## Sorting and selecting photos (filmstrip)
+## Selection and sorting
 
-- **Cmd-click** toggles a photo in the selection; **Shift-click** selects a range.
-- **Shift–Cmd–A** selects only the active photo.
-- Selection drives export scope ("Selected photos") and bulk actions like auto-crop.
-
-Use **Sort photos** at the left of the filmstrip to browse by **File name**, **Capture time**
-or **Custom**. Capture time is the camera's recorded time (for scans, when they were
-photographed); photos without a date appear last in either direction. Export follows the
-order you see.
-
-Drag a thumbnail to a new slot to save the resulting sequence as **Custom**, even when
-browsing by file name or capture time. Dragging a selected thumbnail moves the selection
-together. Undo restores the previous Custom order; Escape cancels a drag.
+- Click a thumbnail to make it active. **Command-click / Ctrl-click** toggles its
+  membership in the selection; **Shift-click** selects a range. Use
+  **Shift+Command+A / Ctrl+Shift+A** to select only the active photo.
+- Selection determines the scope of **Selected photos** in Export and
+  other commands for selected photos.
+- **Sort photos** offers **File name**, **Capture time** and **Custom**. Capture time
+  for a film scan is when it was scanned, not when the film was exposed. Export follows
+  the displayed order.
+- Drag one or more selected thumbnails to save the resulting sequence as **Custom**.
+  **Undo** restores the prior custom order; **Escape** cancels a drag.
 
 ## Scopes
 
-Open the **Scopes** disclosure above the stage tabs or choose **View → Show Scopes**.
-Use the header icons to switch between **Vectorscope** and **Waveform**. Waveform settings
-switch between **RGB** and **Luma**. On the vectorscope, use **+ / −** or scroll over the
-plot to zoom from 1× to 8×.
+Open **Scopes** above the stage tabs or choose **View → Show Scopes**. The scopes
+measure the visible portion of the image as rendered for the preview.
 
-The scopes measure the visible part of the image in the current output Target.
+- **Waveform** plots levels across the image. In **Waveform settings**, choose
+  **RGB** for channel levels or **Luma** for brightness.
+- **Vectorscope** plots hue and colour strength. Use **+ / −** or scroll over it
+  to zoom into the plot.
 
-![The viewer help popover listing navigation and shortcuts](../assets/docs/viewer-bar.png)
+![Viewer help with the current navigation and tool gestures](../assets/docs/viewer-bar.png)
+
+See [Shortcuts](shortcuts.md) for platform-specific keys.
