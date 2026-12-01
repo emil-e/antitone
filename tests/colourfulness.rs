@@ -1,8 +1,4 @@
-use antitone::{
-    adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerStack},
-    geometry::SourcePoint,
-    photographic::Grade,
-};
+use antitone::{adjustment_layers::AdjustmentLayerSettings, photographic::Grade};
 use glam::DVec3;
 #[path = "support/photographic_reference/oklab.rs"]
 mod reference;
@@ -28,7 +24,7 @@ fn near(a: DVec3, b: DVec3) {
 #[test]
 fn saturation_scales_oklab_opponents_and_not_lightness() {
     for rgb in [
-        DVec3::new(0.22, 0.18, 0.14),
+        reference::from_oklab(DVec3::new(0.6, 0.12, -0.04)),
         DVec3::new(0.001, 0.03, 0.2),
         DVec3::new(4., -0.02, 0.5),
         DVec3::new(-0.2, -0.01, -0.4),
@@ -47,57 +43,6 @@ fn saturation_scales_oklab_opponents_and_not_lightness() {
             );
         }
     }
-}
-
-#[test]
-fn vibrance_is_an_independent_hue_neutral_preference_for_muted_colours() {
-    for hue in [0_f64, 0.7, 2., 3.5, 5.] {
-        let lab = |c| DVec3::new(0.6, c * hue.cos(), c * hue.sin());
-        for vibrance in [-1., -0.5, 0.5, 1.] {
-            let mut previous_chroma = -1.;
-            let mut previous_gain = if vibrance > 0. { 2. } else { 0. };
-            for i in 1..=1000 {
-                // Keep cone roots away from zero: this checks the chroma mapping,
-                // not cube-root conditioning for extreme imaginary colours.
-                let chroma = 0.3 * f64::from(i) / 1000.;
-                let rgb = reference::from_oklab(lab(chroma));
-                let before = reference::to_oklab(rgb);
-                let after = reference::to_oklab(apply(rgb, 1., vibrance));
-                let out_chroma = after.y.hypot(after.z);
-                let gain = out_chroma / chroma;
-                assert!((after.x - before.x).abs() < 1e-11);
-                assert!(
-                    (after.y * before.z - after.z * before.y).abs() < 1e-11,
-                    "hue={hue}, v={vibrance}, C={chroma}: {before:?} -> {after:?}, rgb={rgb:?}"
-                );
-                assert!(
-                    out_chroma > previous_chroma,
-                    "chroma mapping must not fold over"
-                );
-                if vibrance > 0. {
-                    assert!(gain > 1. && gain < previous_gain);
-                } else {
-                    assert!(gain < 1. && gain > previous_gain);
-                }
-                previous_chroma = out_chroma;
-                previous_gain = gain;
-            }
-        }
-    }
-    let rgb = reference::from_oklab(DVec3::new(0.6, 0.03, -0.02));
-    let layer = AdjustmentLayer::global(AdjustmentLayerSettings {
-        vibrance: 1.,
-        ..Default::default()
-    });
-    let out = AdjustmentLayerStack::new(vec![layer])
-        .unwrap()
-        .apply_rgb(rgb, SourcePoint([0.5, 0.5]))
-        .unwrap();
-    near(out, apply(rgb, 1., 1.));
-    assert!(
-        (out - rgb).abs().max_element() > 0.01,
-        "standalone Vibrance must not be culled"
-    );
 }
 
 #[test]

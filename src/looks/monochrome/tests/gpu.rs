@@ -1,9 +1,5 @@
 use super::*;
 use crate::photographic::stages::look;
-use crate::photographic::stages::look::{Kernel, Lut};
-use std::{sync::mpsc, time::Duration};
-use wgpu::util::DeviceExt;
-
 #[test]
 fn all_material_bakes_execute_the_same_tetrahedra_on_gpu_and_cpu() {
     pollster::block_on(async {
@@ -18,7 +14,7 @@ fn all_material_bakes_execute_the_same_tetrahedra_on_gpu_and_cpu() {
             .await
             .unwrap();
         let f = catalogue::fixtures();
-        let kernel = Kernel::new(&device).await.unwrap();
+        let context = crate::evaluation::Context::new(&device, Default::default());
         for case in &f.cases {
             let selection = case.selection();
             let model = Model::new(selection);
@@ -29,7 +25,6 @@ fn all_material_bakes_execute_the_same_tetrahedra_on_gpu_and_cpu() {
                 )
                 .unwrap();
             crate::looks::sampling::assert_material_vertices(asset.lut(), |rgb| model.encoded(rgb));
-            let gpu = Lut::new(&device, asset.lut()).unwrap();
             let min = look::decode(crate::looks::authoring::DOMAIN_MIN);
             let max = look::decode(crate::looks::authoring::domain_max());
             // Out-of-window clipping has a different contract from native material
@@ -47,51 +42,7 @@ fn all_material_bakes_execute_the_same_tetrahedra_on_gpu_and_cpu() {
                 .iter()
                 .map(|(rgb, _)| [rgb.x as f32, rgb.y as f32, rgb.z as f32, 1.])
                 .collect::<Vec<_>>();
-            let source = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("paper source probes"),
-                contents: bytemuck::cast_slice(&input),
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-            let output = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: source.size(),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            });
-            let readback = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: source.size(),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let dispatch = kernel
-                .bind(&device, &source, &output, gpu, input.len() as u32, false)
-                .unwrap();
-            let mut encoder = device.create_command_encoder(&Default::default());
-            kernel.encode(&mut encoder, &dispatch);
-            encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, output.size());
-            let submission = queue.submit([encoder.finish()]);
-
-            let (send, receive) = mpsc::channel();
-            readback.map_async(wgpu::MapMode::Read, .., move |result| {
-                send.send(result).unwrap()
-            });
-            device
-                .poll(wgpu::PollType::Wait {
-                    submission_index: Some(submission),
-                    timeout: Some(Duration::from_secs(30)),
-                })
-                .unwrap();
-            receive
-                .recv_timeout(Duration::from_secs(30))
-                .unwrap()
-                .unwrap();
-
-            let scene = {
-                let mapped = readback.get_mapped_range(..).unwrap();
-                bytemuck::cast_slice::<u8, [f32; 4]>(&mapped).to_vec()
-            };
-            readback.unmap();
+            let scene = look::sample_lut(&context, &queue, asset.lut(), &input);
             for (input, actual) in input.iter().zip(&scene) {
                 let input = DVec3::new(input[0] as f64, input[1] as f64, input[2] as f64);
                 let expected = asset.lut().apply(input).unwrap();

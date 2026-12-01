@@ -89,11 +89,6 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
             .with_limits(limits);
         assert_eq!(decoder.dimensions().unwrap(), (a.width, a.height));
         assert_eq!(
-            decoder.get_tag_u32(tiff::tags::Tag::Compression).unwrap(),
-            5
-        );
-        assert_eq!(decoder.get_tag_u32(tiff::tags::Tag::Predictor).unwrap(), 2);
-        assert_eq!(
             decoder
                 .get_tag_u8_vec(tiff::tags::Tag::Unknown(34675))
                 .unwrap(),

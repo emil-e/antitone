@@ -56,7 +56,7 @@ mod unit_runtime_tests;
 
 mod execute;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(test)]
 pub(crate) use execute::read as read_buffer;
 
 #[cfg(all(test, feature = "editor"))]

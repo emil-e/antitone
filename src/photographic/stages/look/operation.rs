@@ -6,7 +6,7 @@ use crate::{
 use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
 
-#[cfg(feature = "render")]
+#[cfg(any(feature = "render", test))]
 use crate::evaluation::{CellRegion, Domain, Operation, Read, RetainedKey, Tiling, Value, value};
 
 #[cfg(feature = "render")]
@@ -80,12 +80,12 @@ pub(crate) fn applied_luts(image: &Value) -> Vec<Arc<Lut>> {
     luts
 }
 
-#[cfg(feature = "render")]
+#[cfg(any(feature = "render", test))]
 struct LookOperation {
     look: Arc<Lut>,
 }
 
-#[cfg(feature = "render")]
+#[cfg(any(feature = "render", test))]
 impl Operation for LookOperation {
     fn key(&self) -> Option<RetainedKey> {
         {
@@ -118,9 +118,9 @@ impl Operation for LookOperation {
 }
 
 #[cfg(test)]
-mod test_dispatch;
+mod sampling_fixture;
 #[cfg(test)]
-pub(crate) use test_dispatch::Kernel;
+pub(crate) use sampling_fixture::sample_lut;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 
@@ -169,16 +169,6 @@ pub(crate) fn prewarm_value(input: Value) -> Result<Value, Error> {
     value::pointwise(input, prewarm_calculation(domain.grid.coverage != 0))
 }
 
-#[cfg(test)]
-pub(crate) fn shader() -> String {
-    [
-        include_str!("arguments.wgsl"),
-        include_str!("value.wgsl"),
-        include_str!("dispatch.wgsl"),
-    ]
-    .join("\n")
-}
-
 pub struct Lut {
     buffer: wgpu::Buffer,
     minimum: [f32; 3],
@@ -224,14 +214,14 @@ impl Lut {
     pub(crate) fn calculation(&self, coverage: bool) -> crate::evaluation::value::Operation {
         calculation(
             self.id,
-            self.parameters(0, 0, coverage),
+            self.parameters(coverage),
             crate::evaluation::FunctionBinding::Shared(crate::evaluation::Shared::Buffer(
                 self.buffer.clone(),
             )),
         )
     }
 
-    fn parameters(&self, count: u32, stride: u32, coverage: bool) -> Parameters {
+    fn parameters(&self, coverage: bool) -> Parameters {
         Parameters {
             minimum: [self.minimum[0], self.minimum[1], self.minimum[2], 0.],
             maximum: [self.maximum[0], self.maximum[1], self.maximum[2], 0.],
@@ -242,7 +232,7 @@ impl Lut {
                     0.
                 }
             }),
-            dimensions: [count, self.size, stride, u32::from(coverage)],
+            dimensions: [0, self.size, 0, u32::from(coverage)],
         }
     }
     pub fn id(&self) -> LookId {
