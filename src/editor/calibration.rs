@@ -289,25 +289,6 @@ pub(super) fn set_dmax(editor: &mut Editor, value: DVec3) -> Result<(), String> 
     Ok(())
 }
 
-#[cfg(test)]
-pub(super) fn set_gamma_balance(editor: &mut Editor, value: Balance) -> Result<(), String> {
-    value.validate().map_err(|error| error.to_string())?;
-    change_input(editor, |candidate| {
-        let InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
-            ..
-        } = candidate
-        else {
-            return Err("Gamma balance requires a scan input".into());
-        };
-        *balance = value;
-        Ok(())
-    })
-    .map_err(|error| format!("Pick rejected: {error}"))?;
-    editor.status = "Gamma span set from patch".into();
-    Ok(())
-}
-
 fn change_input(
     editor: &mut Editor,
     change: impl FnOnce(&mut InputSettings) -> Result<(), String>,

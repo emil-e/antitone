@@ -115,12 +115,17 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
 
 #[test]
 fn each_reference_feature_awaits_the_same_camera_measurement_and_changes_only_its_endpoint() {
-    let file = crate::raw::fixture::bayer_dng_with_rgb([350, 600, 450]);
+    let file =
+        crate::raw::fixture::bayer_dng_with_as_shot_samples([2, 1, 1], |_, _| [350, 600, 450]);
     for kind in [PickerCase::Dmin, PickerCase::Dmax] {
-        let editor = setup(file.path().to_str().unwrap());
+        let mut editor = setup(file.path().to_str().unwrap());
         let region = patch(&editor);
         let expected = measured_reference(&editor, region);
         assert!(expected.min_element() > 0.005 && expected.max_element() < 0.2);
+        let source_view = kind == PickerCase::Dmin;
+        editor.document.source = source_view;
+        editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
+        editor.source_exposure = 2.;
         let before = editor.document.state.project.clone();
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.begin_test_picker(kind, cx));
@@ -159,7 +164,12 @@ fn each_reference_feature_awaits_the_same_camera_measurement_and_changes_only_it
                     Some("Calibration pick")
                 );
                 assert!(editor.test_pick().is_none());
-                assert!(!editor.document.source);
+                assert_eq!(editor.document.source, source_view);
+                assert_eq!(
+                    editor.source_white_balance,
+                    crate::raw::SourceWhiteBalance::AsShot
+                );
+                assert_eq!(editor.source_exposure, 2.);
             });
         });
     }
@@ -358,6 +368,7 @@ fn incompatible_measured_reference_is_retained_and_undoable_until_its_companion_
         }
         .into(),
     );
+    editor.document.source = true;
     let region = patch(&editor);
     let expected = measured_reference(&editor, region);
     assert!(expected.min_element() > 0.005 && expected.max_element() < 1.);
@@ -391,7 +402,18 @@ fn incompatible_measured_reference_is_retained_and_undoable_until_its_companion_
                     .is_err()
             );
         });
+        let accepted = app.read(|editor| editor.document.state.project.clone());
+        app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Dmax, cx));
+        app.pump();
         app.enter(|editor, cx| {
+            assert_eq!(editor.test_pick(), Some(DMAX));
+            editor.set_test_pick_region(Some(region));
+            editor.finish_pick(cx);
+        });
+        app.pump();
+        app.enter(|editor, cx| {
+            assert!(editor.document.source && editor.test_pick().is_none());
+            assert_eq!(editor.document.state.project, accepted);
             editor.restore_history(Direction::Undo, cx);
             assert_eq!(editor.document.state.project, before);
             assert_eq!(editor.history_label(Direction::Undo), undo.as_deref());

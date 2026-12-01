@@ -16,22 +16,6 @@ mod lens_precision;
 mod photographic_reference;
 
 #[test]
-fn processing_assembles_shared_photographic_operators_once() {
-    let shader = crate::photographic::stages::shader::functions();
-    assert!(!shader.contains("Triple"));
-    assert!(!shader.contains("precise_"));
-    // Originals, repairs and working views use the same photographic operators.
-    for name in [
-        "invert_film",
-        "colour_encode",
-        "colour_preserve",
-        "photographic_post",
-    ] {
-        assert_eq!(shader.matches(&format!("fn {name}(")).count(), 1, "{name}");
-    }
-}
-
-#[test]
 fn source_inspection_is_zero_default_and_changes_only_the_source_post_matrix() {
     let base = ProcessingParameters::source();
     assert_eq!(

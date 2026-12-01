@@ -29,7 +29,7 @@ use antitone::{
 use exr::prelude::*;
 use glam::{DMat3, DVec3};
 use tiff::decoder::{Decoder, DecodingResult};
-#[path = "support/photographic_reference.rs"]
+#[path = "support/photographic_reference/colour.rs"]
 mod reference;
 
 #[test]

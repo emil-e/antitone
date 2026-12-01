@@ -378,7 +378,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
 }
 
 #[test]
-fn offscreen_unrenderable_layer_does_not_veto_calibration_picks() {
+fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
     pollster::block_on(async {
         let (mut editor, device, _) = fixture().await;
         let id = editor.document.visit.current_source.unwrap();
@@ -422,10 +422,6 @@ fn offscreen_unrenderable_layer_does_not_veto_calibration_picks() {
         editor.document.state.project.order.push(other.id);
         editor.document.state.project.next_source_id += 1;
         let mut expected = editor.document.state.project.clone();
-        let balance = Balance {
-            warmth: 0.1,
-            tint: -0.1,
-        };
         let dmin = editor.dmin().unwrap() * 1.1;
         let dmax = editor.dmax().unwrap() * 0.9;
         if let InputSettings::Film {
@@ -433,7 +429,6 @@ fn offscreen_unrenderable_layer_does_not_veto_calibration_picks() {
                 crate::processing::FilmInterpretation::Negative {
                     dmin: reference_min,
                     dmax: reference_max,
-                    balance: gamma_balance,
                     ..
                 },
             ..
@@ -441,11 +436,9 @@ fn offscreen_unrenderable_layer_does_not_veto_calibration_picks() {
         {
             *reference_min = Some(dmin);
             *reference_max = Some(dmax);
-            *gamma_balance = balance;
         }
         calibration::set_dmin(&mut editor, dmin).unwrap();
         calibration::set_dmax(&mut editor, dmax).unwrap();
-        calibration::set_gamma_balance(&mut editor, balance).unwrap();
         assert_eq!(editor.document.state.project, expected);
         assert!(
             validate_source(

@@ -444,14 +444,8 @@ fn exposure_and_contrast_stages_obey_list_order() {
     let point = SourcePoint([18., 20.]);
     let a = before.apply(pixel(rgb), point).unwrap().rgb;
     let b = after.apply(pixel(rgb), point).unwrap().rgb;
-    near_rgb(
-        a,
-        reference::contrast(rgb * 2., 1.4, 0.18, reference::Contrast::Rgb).unwrap(),
-    );
-    near_rgb(
-        b,
-        reference::contrast(rgb, 1.4, 0.18, reference::Contrast::Rgb).unwrap() * 2.,
-    );
+    near_rgb(a, reference::contrast_mix(rgb * 2., 1.4, 0.18, 0.).unwrap());
+    near_rgb(b, reference::contrast_mix(rgb, 1.4, 0.18, 0.).unwrap() * 2.);
     assert!((a - b).abs().max_element() > 1e-3);
 }
 
