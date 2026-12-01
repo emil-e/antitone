@@ -491,7 +491,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             path: path.clone(),
             area,
             analysis_support: None,
-            proxy: crate::viewer::GpuProxy::new(
+            proxy: crate::rendering::preview::GpuProxy::new(
                 shared_renderer.evaluation().clone(),
                 shared_renderer.looks().clone(),
                 shared_renderer.drt.clone(),

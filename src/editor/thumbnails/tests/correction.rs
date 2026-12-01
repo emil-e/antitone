@@ -163,7 +163,7 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
             .unwrap()
             .as_ref()
             .unwrap()
-            .positive
+            .positive()
             .is_none()
     );
     assert!(!started.load(Ordering::Acquire));
@@ -277,7 +277,7 @@ fn positive_thumbnail_waits_for_the_captured_map_and_cancellation_keeps_another_
             let outcome = results.pop().unwrap().unwrap();
             assert_eq!(outcome.key.field.as_ref().map(|field| &field.0), Some(&map));
             let product = outcome.image.unwrap().unwrap();
-            let positive = product.positive.as_ref().expect("actual positive product");
+            let positive = product.positive().expect("actual positive product");
             assert!(positive.has_correction(Some(&prepared.gpu)));
             assert!(!positive.has_correction(None));
         });

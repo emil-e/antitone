@@ -5,9 +5,9 @@ use crate::photographic::stages::flat_field::GpuFlatField;
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::rendering::OutputTarget;
+use crate::rendering::preview::DisplayTexture;
 #[cfg(test)]
 use crate::scan::DevelopedSource;
-use crate::viewer::GpuImage;
 pub use regional::Demand as ViewRequest;
 use std::sync::Arc;
 #[cfg(test)]
@@ -28,7 +28,7 @@ pub fn refine(
     target: OutputTarget,
     (generation, expected): (&AtomicU64, u64),
     view: ViewRequest,
-) -> Result<Option<Arc<GpuImage>>, Error> {
+) -> Result<Option<Arc<DisplayTexture>>, Error> {
     refine_cancellable(
         renderer,
         device,
@@ -53,7 +53,7 @@ pub(crate) fn refine_cancellable(
     parameters: impl Into<AuthoredPhotograph>,
     (target, view): (OutputTarget, ViewRequest),
     cancelled: impl Fn() -> bool,
-) -> Result<Option<Arc<GpuImage>>, Error> {
+) -> Result<Option<Arc<DisplayTexture>>, Error> {
     let input = parameters.into();
     if cancelled() {
         return Ok(None);
@@ -85,12 +85,12 @@ pub(crate) fn refine_definition(
     original: crate::evaluation::Value,
     (target, view): (OutputTarget, ViewRequest),
     cancelled: impl Fn() -> bool,
-) -> Result<Option<Arc<GpuImage>>, Error> {
+) -> Result<Option<Arc<DisplayTexture>>, Error> {
     if cancelled() {
         return Ok(None);
     }
     let root = regional::definition(original, view)?;
-    let output = pollster::block_on(GpuImage::new_rendered(
+    let output = pollster::block_on(DisplayTexture::new(
         device,
         view.output[0],
         view.output[1],

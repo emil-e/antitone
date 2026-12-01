@@ -94,7 +94,7 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
         editor.set_cache_limits(limits);
         let renderer = renderers.get(&device, &queue).unwrap();
         let image = Arc::new(
-            GpuImage::new_shared(
+            CameraCalculation::new_shared(
                 renderer.evaluation().clone(),
                 renderer.looks().clone(),
                 renderer.drt(OutputTarget::DisplayP3),
@@ -183,7 +183,7 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
             limits.gpu_bytes
         );
         assert_eq!(
-            image.linear.width(),
+            image.texture().linear.width(),
             256,
             "released optional ownership does not revoke the card consumer"
         );
@@ -473,7 +473,6 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
                 )
                 .unwrap()
                 .unwrap();
-                assert_eq!(image.processing_byte_len(), (0, 0));
                 let bytes = pixels(&device, &queue, &image);
                 let actual: &[[f32; 4]] = bytemuck::cast_slice(&bytes);
                 let scalar = CpuRenderer::new(target).unwrap().render(&working).unwrap();
@@ -608,7 +607,10 @@ fn authored_prewarm_reuses_selected_processing_scopes_and_disk_thumbnail() {
             composition,
             crate::geometry::FramePoint([0., 0.]),
             crate::geometry::FramePoint(composition.size().map(f64::from)),
-            [image.linear.width(), image.linear.height()],
+            [
+                image.texture().linear.width(),
+                image.texture().linear.height(),
+            ],
         )
         .unwrap();
         let settings = crate::scopes::Settings {
@@ -650,7 +652,10 @@ fn authored_prewarm_reuses_selected_processing_scopes_and_disk_thumbnail() {
         );
         let sample_count =
             crate::gpu_scopes::testing::sample_count(&device, &queue, &gpu, settings.plot);
-        assert_eq!(sample_count, image.linear.width() * image.linear.height());
+        assert_eq!(
+            sample_count,
+            image.texture().linear.width() * image.texture().linear.height()
+        );
         assert_eq!(gpu.reduction_count(), 1);
         let mut restarted = Thumbnails::with_disk(
             device.clone(),
@@ -747,10 +752,9 @@ fn wait(device: &wgpu::Device, queue: &crate::gpu::submission::Queue) {
 fn pixels(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    image: &GpuImage,
+    image: &DisplayTexture,
 ) -> Vec<u8> {
-    let width = image.linear.width();
-    let height = image.linear.height();
+    let [width, height] = image.size();
     let row = (width * 16).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("performance comparison"),

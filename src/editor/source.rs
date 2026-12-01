@@ -348,7 +348,7 @@ impl Developed {
         let renderer_seconds = tick.elapsed().as_secs_f64();
         let tick = std::time::Instant::now();
         let area = source.area();
-        let proxy = crate::viewer::GpuProxy::new_continuous(
+        let proxy = crate::rendering::preview::GpuProxy::new_continuous(
             evaluation,
             looks,
             targets,

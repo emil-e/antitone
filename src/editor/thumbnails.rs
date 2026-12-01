@@ -1,18 +1,19 @@
 use super::*;
-use crate::photographic::stages::look::Looks;
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
+use crate::photographic::{graph::request::PhotographRequest, stages::look::Looks};
 #[cfg(test)]
 use crate::project::SourceDevelopment;
+use crate::rendering::preview::{CameraCalculation, DisplayTexture};
 pub(super) use crate::source::FileKey;
 use crate::source::SourceKey as NativeKey;
 use crate::thumbnails::{
-    FieldKey, ImageKey, Outcome, Processed, Services, SourceKey, ThumbnailGpu, Worker, disk,
+    FieldKey, ImageKey, Outcome, Processed, Product, Services, SourceKey, ThumbnailGpu, Worker,
+    disk,
 };
 #[cfg(test)]
 use crate::thumbnails::{
-    Job, Product, REFRESH_QUIET_PERIOD, Stopped, Submission, ThumbnailMetrics, lru::Cache,
-    shared_look_bytes,
+    Job, REFRESH_QUIET_PERIOD, Stopped, Submission, ThumbnailMetrics, lru::Cache, shared_look_bytes,
 };
 use crate::{evaluation, gpu::submission::Queue, photographic::parameters::ProcessingParameters};
 mod embedded;
@@ -50,7 +51,7 @@ impl ImageKey {
 
 pub(super) struct SelectedPreview {
     key: SourceKey,
-    pub(super) proxy: crate::viewer::GpuProxy,
+    pub(super) proxy: crate::rendering::preview::GpuProxy,
 }
 
 impl SelectedPreview {
@@ -185,7 +186,7 @@ impl Thumbnails {
         // Selected and filmstrip outputs have independent mutable processing state.
         let preview = SelectedPreview {
             key: key.clone(),
-            proxy: crate::viewer::GpuProxy::new_continuous(
+            proxy: crate::rendering::preview::GpuProxy::new_continuous(
                 gpu.evaluation.clone(),
                 gpu.looks.clone(),
                 targets,
@@ -676,11 +677,18 @@ impl CameraPreviewDraw {
 }
 
 pub(super) struct ThumbnailDraw<'a> {
-    image: Arc<GpuImage>,
-    parameters: Option<crate::photographic::graph::request::PhotographRequest>,
+    pixels: ThumbnailPixels,
     composition: Composition,
-    correction: correction::Resources,
     presentation: &'a Result<Presentation, Error>,
+}
+
+enum ThumbnailPixels {
+    Finished(Arc<DisplayTexture>),
+    Camera {
+        image: Arc<CameraCalculation>,
+        request: PhotographRequest,
+        correction: correction::Resources,
+    },
 }
 
 impl ThumbnailDraw<'_> {
@@ -710,21 +718,38 @@ impl ThumbnailDraw<'_> {
     }
 
     fn paint(self, mapping: crate::geometry::TextureMapping) -> Result<Option<ImagePaint>, String> {
-        if self.parameters.is_some() && self.correction.pending() {
-            return Ok(None);
-        }
-        let field = match self.parameters.as_ref() {
-            Some(request) if request.is_inspection() && self.correction.error().is_some() => {
-                Ok(None)
+        let paint = match self.pixels {
+            ThumbnailPixels::Finished(texture) => {
+                let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
+                ImagePaint::finished_texture(presentation, &texture, mapping)
             }
-            Some(_) => self.correction.gpu(),
-            None => Ok(None),
-        }
-        .map_err(|error| error.to_string())?;
-        let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
-        processing::image_paint(presentation, self.image, self.parameters, field, mapping)
-            .map(Some)
-            .map_err(|error| error.to_string())
+            ThumbnailPixels::Camera {
+                image,
+                request,
+                correction,
+            } => {
+                if correction.pending() {
+                    return Ok(None);
+                }
+                let field = if request.is_inspection() && correction.error().is_some() {
+                    None
+                } else {
+                    correction.gpu().map_err(|error| error.to_string())?
+                };
+                let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
+                let luts = request.luts().clone();
+                let root = match request {
+                    #[cfg(test)]
+                    PhotographRequest::Fixture(input) => {
+                        image.legacy_calculation(&input.with_flat_field(field))
+                    }
+                    _ => image.capture_calculation(&request, field),
+                }
+                .map_err(|error| error.to_string())?;
+                ImagePaint::camera_calculation(presentation, image, root, luts, mapping)
+            }
+        };
+        paint.map(Some).map_err(|error| error.to_string())
     }
 }
 
@@ -803,19 +828,22 @@ impl ThumbnailProvider {
 
         let thumbnail = processed.map(|result| {
             let thumbnail = result?;
-            let correction = editor.correction();
-            let parameters = if thumbnail.graded {
-                None
-            } else {
-                let request = editor.thumbnail_request(source)?;
-                self.awaiting_correction |= correction.pending();
-                Some(request)
+            let pixels = match &*thumbnail.product {
+                Product::Graded(frame) => ThumbnailPixels::Finished(frame.image.clone()),
+                Product::Camera(image) => {
+                    let correction = editor.correction();
+                    let request = editor.thumbnail_request(source)?;
+                    self.awaiting_correction |= correction.pending();
+                    ThumbnailPixels::Camera {
+                        image: image.clone(),
+                        request,
+                        correction,
+                    }
+                }
             };
             Ok(ThumbnailDraw {
-                image: thumbnail.image,
-                parameters,
+                pixels,
                 composition,
-                correction,
                 presentation: &editor.presentation,
             })
         });

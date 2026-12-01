@@ -719,7 +719,7 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
             .unwrap()
     });
     let developed = Arc::new(
-        pollster::block_on(GpuImage::new(
+        pollster::block_on(CameraCalculation::new(
             &device,
             &queue,
             [256, 171],
@@ -980,7 +980,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
-        GpuImage::new(
+        CameraCalculation::new(
             &device,
             &queue,
             [8, 4],

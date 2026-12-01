@@ -37,7 +37,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
                     image.linear.width() as usize,
                     image.linear.height() as usize,
                 ],
-                crate::viewer::readback::image_pixels(&device, &queue, image),
+                crate::rendering::preview::readback::image_pixels(&device, &queue, image),
             )
         };
         let (mut size, mut pixels) = h.read(read_preview);

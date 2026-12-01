@@ -176,7 +176,7 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
             })
             .collect::<Vec<[u16; 4]>>();
         let image = Arc::new(
-            GpuImage::new_shared(
+            CameraCalculation::new_shared(
                 shared.evaluation().clone(),
                 shared.looks().clone(),
                 shared.drt(OutputTarget::DisplayP3),

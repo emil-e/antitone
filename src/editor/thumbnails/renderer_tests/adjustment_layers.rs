@@ -27,7 +27,7 @@ use api::processing::RollSettings;
 use api::refinement::ViewRequest;
 use api::refinement::refine;
 use api::rendering::OutputTarget;
-use api::viewer::GpuImage;
+use api::rendering::preview::{CameraCalculation, DisplayTexture};
 use glam::{DVec3, Vec4};
 use std::{
     sync::{Arc, atomic::AtomicU64},
@@ -130,7 +130,7 @@ fn read_buffer(
 fn read_image(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    image: &GpuImage,
+    image: &DisplayTexture,
 ) -> Vec<Vec4> {
     let texture = &image.linear;
     let row = (texture.width() * 16).div_ceil(256) * 256;
@@ -375,7 +375,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
                     grade.byte_len()
                 );
                 for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-                    let image = GpuImage::new_continuous_shared(
+                    let image = CameraCalculation::new_continuous_shared(
                         renderer.evaluation().clone(),
                         renderer.looks().clone(),
                         renderer.drt(target),
@@ -406,7 +406,7 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
                             })
                             .collect(),
                     );
-                    let rendered = read_image(&device, &queue, &image);
+                    let rendered = read_image(&device, &queue, image.texture());
                     let expected = CpuRenderer::new(target).unwrap().render(&working).unwrap();
                     assert_eq!(rendered.len(), expected.len());
                     let mut worst = 0_f32;
@@ -491,7 +491,6 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
             .unwrap();
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             let refinement_ms = tick.elapsed().as_secs_f64() * 1000.;
-            assert_eq!(image.processing_byte_len(), (0, 0));
             let actual = read_image(&device, &queue, &image);
             assert_eq!(actual.len(), (frame.output[0] * frame.output[1]) as usize);
             let rendered = CpuRenderer::new(target).unwrap().render(&working).unwrap();

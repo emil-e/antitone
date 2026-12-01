@@ -410,7 +410,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
         capture: &RefCell<FloatCapture>,
         healed: bool,
     ) -> f64 {
-        // Rendering updates capture after the callback has submitted the selected RenderedView.
+        // Rendering updates capture after the callback has submitted the selected DisplayFrame.
         h.render().unwrap();
         let (position, pipeline, target) = h.read(|e| {
             let layout = e

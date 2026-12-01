@@ -11,9 +11,9 @@ use crate::gpu_export::authored::Request;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::viewer::view::RenderedView;
-use crate::viewer::view::ViewImage;
-use crate::viewer::view::ViewKernels;
+use crate::rendering::preview::view::DisplayFrame;
+use crate::rendering::preview::view::PreparedRaster;
+use crate::rendering::preview::view::ViewKernels;
 use std::time::{Duration, Instant};
 
 #[test]
@@ -188,7 +188,7 @@ fn exercise(
             .phase(
                 &format!("acquire-detail-underlay-corrected-{corrected}"),
                 || {
-                    ViewImage::prefixes(
+                    PreparedRaster::prefixes(
                         device,
                         queue,
                         renderer.clone(),
@@ -203,7 +203,7 @@ fn exercise(
             .ok_or("source acquisition stopped")?;
         let mut rendered = Vec::new();
         for source in &sources {
-            let view = RenderedView::new(device, source.clone(), &input, OutputTarget::Srgb, None)
+            let view = DisplayFrame::new(device, source.clone(), &input, OutputTarget::Srgb, None)
                 .map_err(|e| e.to_string())?;
             view.ensure_submitted(device, queue, &|| {});
             rendered.push(view);
@@ -398,7 +398,7 @@ fn exercise(
                             area,
                         )?)
                         .into();
-                        let updated = RenderedView::new(
+                        let updated = DisplayFrame::new(
                             device,
                             sources[0].clone(),
                             &edited_input,

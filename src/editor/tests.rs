@@ -405,12 +405,11 @@ fn refinement_worker_submits_through_the_editor_queue() {
             ));
             worker
         });
-        let image = result
+        result
             .recv_timeout(Duration::from_secs(15))
             .unwrap()
             .unwrap()
             .expect("completed reconstruction");
-        assert_eq!(image.processing_byte_len(), (0, 0));
         worker.join().unwrap();
     });
 }
@@ -426,7 +425,7 @@ fn fit_reference_and_picker_actions_stay_inside_the_visible_viewer() {
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        let proxy = crate::viewer::GpuProxy::new(
+        let proxy = crate::rendering::preview::GpuProxy::new(
             renderer.evaluation().clone(),
             renderer.looks().clone(),
             renderer.drt.clone(),
@@ -848,7 +847,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     }
     let renderer =
         pollster::block_on(crate::render_fixture::RenderFixture::new(&device, &queue)).unwrap();
-    let proxy = crate::viewer::GpuProxy::new(
+    let proxy = crate::rendering::preview::GpuProxy::new(
         renderer.evaluation().clone(),
         renderer.looks().clone(),
         renderer.drt.clone(),

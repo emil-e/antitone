@@ -73,7 +73,7 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             )
             .unwrap()
             .unwrap();
-        let view = product.positive.as_ref().unwrap();
+        let view = product.positive().unwrap();
         let native = view.product().unwrap();
         let crate::photographic::graph::request::PhotographRequest::Recipe(captured) =
             &view.capture

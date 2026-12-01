@@ -71,6 +71,9 @@ pub mod photographic;
 pub use photographic::stages::{grain, halation, image_mtf};
 #[cfg(feature = "ui")]
 pub mod platform;
+#[cfg(all(feature = "ui", feature = "render"))]
+#[path = "editor/presentation/mod.rs"]
+pub mod presentation;
 pub mod processing;
 pub mod processing_support;
 #[cfg(feature = "render")]
@@ -122,8 +125,6 @@ mod reconstruction;
 mod render_fixture;
 #[cfg(feature = "render")]
 pub mod scopes;
-#[cfg(all(feature = "ui", feature = "render"))]
-pub mod viewer;
 
 #[cfg(all(test, feature = "editor", target_os = "macos"))]
 #[path = "../native/cache_observation.rs"]

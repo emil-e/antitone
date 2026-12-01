@@ -48,7 +48,7 @@ fn regional_delivery_uses_the_authored_signed_grid_and_places_it_at_texture_orig
             bindings: vec![],
         },
     );
-    let output = pollster::block_on(crate::viewer::GpuImage::new_rendered(
+    let output = pollster::block_on(crate::rendering::preview::DisplayTexture::new(
         &device,
         2,
         2,
@@ -68,7 +68,7 @@ fn regional_delivery_uses_the_authored_signed_grid_and_places_it_at_texture_orig
         .is_some()
     );
     assert_eq!(
-        crate::viewer::readback::image_pixels(&device, &queue, &output),
+        crate::rendering::preview::readback::image_pixels(&device, &queue, &output),
         vec![
             [-1.5, 3.5, 0.5, 1.],
             [-0.5, 3.5, 0.5, 1.],
@@ -199,7 +199,7 @@ fn reference_output_larger_than_a_storage_binding_keeps_its_full_grid_and_places
         .unwrap()
     };
     let image = run(full);
-    let pixels = crate::viewer::readback::image_pixels(&device, &queue, &image);
+    let pixels = crate::rendering::preview::readback::image_pixels(&device, &queue, &image);
     assert_eq!(pixels.len(), output[0] as usize * output[1] as usize);
     let mut samples = Vec::new();
     for point in [[0, 0], [511, 127], [512, 128], [514, 258]] {
@@ -214,7 +214,8 @@ fn reference_output_larger_than_a_storage_binding_keeps_its_full_grid_and_places
             [1, 1],
         )
         .unwrap();
-        let expected = crate::viewer::readback::image_pixels(&device, &queue, &run(frame));
+        let expected =
+            crate::rendering::preview::readback::image_pixels(&device, &queue, &run(frame));
         let actual = pixels[(point[1] * output[0] + point[0]) as usize];
         for channel in 0..3 {
             assert!(
@@ -403,7 +404,8 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
             )
             .unwrap()
             .unwrap();
-            let pixels = crate::viewer::readback::image_pixels(&device, &queue, &actual);
+            let pixels =
+                crate::rendering::preview::readback::image_pixels(&device, &queue, &actual);
             for y in 0..frame.output[1] {
                 for x in 0..frame.output[0] {
                     let cells: Vec<_> = frame

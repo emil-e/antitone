@@ -1,0 +1,403 @@
+//! Render an explicitly requested calculation over resident camera samples into reusable target storage.
+
+use super::DisplayTexture;
+use crate::Error;
+use crate::acquisition::camera::{ProcessingSource, SourceGeometry};
+use crate::evaluation::{self, Value};
+use crate::gpu::allocation::DeviceAllocationExt;
+use crate::looks::LutChain;
+use crate::photographic::graph::{prewarm, resident};
+use crate::photographic::parameters::ProcessingParameters;
+use crate::photographic::stages::{
+    display_rendering as drt,
+    grading::Grading,
+    interpretation::{InputTransform, InspectionView},
+    look::Looks,
+};
+#[cfg(test)]
+use crate::photographic::test_inputs::AuthoredPhotograph;
+use crate::{acquisition::raster::Raster, rendering::OutputTarget};
+use glam::DMat3;
+use std::sync::Arc;
+
+pub struct CameraCalculation {
+    texture: Arc<DisplayTexture>,
+    evaluation: evaluation::Context,
+    looks: Arc<Looks>,
+    transform: drt::Target,
+    source: Arc<ProcessingSource>,
+    working: wgpu::Buffer,
+    recording: std::sync::Mutex<Option<crate::evaluation::recorded_image::Texture>>,
+    camera: std::sync::Mutex<Option<crate::evaluation::Value>>,
+    last_calculation: std::sync::Mutex<Option<crate::evaluation::Value>>,
+}
+
+impl CameraCalculation {
+    pub fn texture(&self) -> &Arc<DisplayTexture> {
+        &self.texture
+    }
+
+    pub async fn new(
+        device: &wgpu::Device,
+        queue: &crate::gpu::submission::Queue,
+        size: [u32; 2],
+        pixels: &[[u16; 4]],
+        camera_to_ap1: DMat3,
+        geometry: Option<SourceGeometry>,
+        target: OutputTarget,
+    ) -> Result<Self, Error> {
+        let evaluation = evaluation::Context::new(device, Default::default());
+        let looks = Arc::new(Looks::new(device));
+        let targets = drt::Targets::new(device, queue).await?;
+        let previews = [OutputTarget::Srgb, OutputTarget::DisplayP3].map(|t| targets.get(t));
+        prewarm::output(&evaluation, &previews)?;
+        prewarm::resident_camera(&evaluation, &previews)?;
+        Self::new_shared(
+            evaluation,
+            looks,
+            targets.get(target),
+            size,
+            pixels,
+            camera_to_ap1,
+            geometry,
+        )
+        .await
+    }
+    /// Create a resident camera image using shared resources from the same GPU device.
+    pub async fn new_shared(
+        evaluation: evaluation::Context,
+        looks: Arc<Looks>,
+        transform: &drt::Target,
+        size: [u32; 2],
+        pixels: &[[u16; 4]],
+        camera_to_ap1: DMat3,
+        geometry: Option<SourceGeometry>,
+    ) -> Result<Self, Error> {
+        if size[0].checked_mul(size[1]).map(u64::from) != Some(pixels.len() as u64) {
+            return Err(Error::Gpu(
+                "source dimensions do not match the GPU image".into(),
+            ));
+        }
+        let source = ProcessingSource::new(evaluation.device(), pixels, camera_to_ap1, geometry)?;
+        Self::from_camera(evaluation, looks, transform, Arc::new(source), size).await
+    }
+
+    /// Continuous-camera counterpart to [`Self::new_shared`].
+    pub async fn new_continuous_shared(
+        evaluation: evaluation::Context,
+        looks: Arc<Looks>,
+        transform: &drt::Target,
+        size: [u32; 2],
+        pixels: &[[f32; 4]],
+        camera_to_ap1: DMat3,
+        geometry: Option<SourceGeometry>,
+    ) -> Result<Self, Error> {
+        if size[0].checked_mul(size[1]).map(u64::from) != Some(pixels.len() as u64) {
+            return Err(Error::Gpu(
+                "source dimensions do not match the GPU image".into(),
+            ));
+        }
+        let source =
+            ProcessingSource::new_continuous(evaluation.device(), pixels, camera_to_ap1, geometry)?;
+        Self::from_camera(evaluation, looks, transform, Arc::new(source), size).await
+    }
+
+    pub(super) async fn from_camera(
+        evaluation: evaluation::Context,
+        looks: Arc<Looks>,
+        transform: &drt::Target,
+        source: Arc<ProcessingSource>,
+        size: [u32; 2],
+    ) -> Result<Self, Error> {
+        let device = evaluation.device();
+        let [width, height] = size;
+        let texture =
+            Arc::new(DisplayTexture::new(device, width, height, transform.output_target()).await?);
+        let working = device.try_create_buffer(&wgpu::BufferDescriptor {
+            label: Some("processed AP1 preview"),
+            size: u64::from(width) * u64::from(height) * 16,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })?;
+        Ok(Self {
+            texture,
+            evaluation,
+            looks,
+            transform: transform.clone(),
+            source,
+            working,
+            recording: std::sync::Mutex::new(None),
+            camera: std::sync::Mutex::new(None),
+            last_calculation: std::sync::Mutex::new(None),
+        })
+    }
+
+    pub fn processing_byte_len(&self) -> (u64, u64) {
+        (
+            self.source.byte_len(),
+            self.working.size()
+                + self
+                    .recording
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map_or(0, |binding| {
+                        binding.byte_len()
+                            + crate::photographic::stages::look::applied_luts(binding.endpoint())
+                                .iter()
+                                .map(|lut| lut.byte_len())
+                                .sum::<u64>()
+                    }),
+        )
+    }
+
+    #[cfg(feature = "editor")]
+    pub(crate) fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
+        self.recording
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_or_else(Vec::new, |binding| {
+                crate::photographic::stages::look::applied_luts(binding.endpoint())
+            })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn require_processing(&self, input: &AuthoredPhotograph) -> Result<(), Error> {
+        for asset in input.luts().assets() {
+            crate::photographic::stages::look::Lut::require_limits(
+                &self.texture.device_limits,
+                asset.lut(),
+            )?;
+        }
+        crate::rendering::execution::raster::resident_plan(&self.source, input)?;
+        Ok(())
+    }
+
+    /// Prepare an immutable adjustment-layer input; invalid inputs leave the prior preparation intact.
+    #[cfg(test)]
+    pub(crate) fn prepare_processing(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &AuthoredPhotograph,
+    ) -> Result<bool, Error> {
+        let root = self.legacy_calculation(input)?;
+        self.prepare_calculation(device, encoder, &root, input.luts())
+    }
+
+    pub fn encode(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        parameters: ProcessingParameters,
+    ) {
+        let root = self
+            .inspection(parameters, None)
+            .and_then(|prefix| self.output(prefix, &Default::default()))
+            .expect("processable source inspection");
+        self.encode_calculation(device, encoder, &root, &Default::default())
+            .expect("processable image");
+    }
+
+    #[cfg(test)]
+    pub(crate) fn encode_processing(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &AuthoredPhotograph,
+    ) -> Result<(), Error> {
+        let root = self.legacy_calculation(input)?;
+        self.encode_calculation(device, encoder, &root, input.luts())
+    }
+
+    fn camera(&self, raster: Raster) -> Result<Value, Error> {
+        let mut camera = self.camera.lock().unwrap();
+        let domain = crate::evaluation::Domain {
+            bounds: Some(crate::evaluation::CellRegion::new([0, 0], raster.size())),
+            grid: crate::evaluation::Grid::from_raster(raster),
+        };
+        if let Some(camera) = camera.as_ref().filter(|camera| camera.domain() == domain) {
+            return Ok(camera.clone());
+        }
+        let captured = resident::codes(&self.source, raster)?;
+        *camera = Some(captured.clone());
+        Ok(captured)
+    }
+    /// Select target-linear output for an explicitly requested photographic prefix.
+    pub fn output(&self, prefix: Value, luts: &LutChain) -> Result<Value, Error> {
+        crate::photographic::graph::display_output(prefix, luts, &self.looks, &self.transform)
+    }
+
+    /// Author a calculation over this image's declared camera cells.
+    pub fn photograph(
+        &self,
+        program: InputTransform,
+        grading: Grading,
+        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
+    ) -> Result<Value, Error> {
+        let raster = resident::raster(&self.source, self.texture.size())?;
+        resident::photograph(
+            &self.texture.device_limits,
+            self.camera(raster)?,
+            &self.source,
+            field,
+            program,
+            grading,
+            &[],
+        )
+    }
+
+    pub fn inspection(
+        &self,
+        parameters: ProcessingParameters,
+        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
+    ) -> Result<Value, Error> {
+        let view = InspectionView::from_parameters(parameters)?;
+        let raster = resident::raster(&self.source, self.texture.size())?;
+        resident::inspection(self.camera(raster)?, &self.source, field, view)
+    }
+
+    #[cfg(feature = "editor")]
+    pub(crate) fn capture_calculation(
+        &self,
+        capture: &crate::photographic::graph::request::PhotographRequest,
+        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
+    ) -> Result<Value, Error> {
+        capture.resident_output(
+            &self.texture.device_limits,
+            &self.source,
+            self.texture.size(),
+            field,
+            &self.looks,
+            &self.transform,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn processed_prefix(
+        &self,
+        recipe: &crate::image_recipe::ImageRecipe,
+        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
+    ) -> Result<Value, Error> {
+        crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(recipe.clone()))
+            .resident_processed(
+                &self.texture.device_limits,
+                &self.source,
+                self.texture.size(),
+                field,
+            )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn legacy_calculation(&self, input: &AuthoredPhotograph) -> Result<Value, Error> {
+        self.require_processing(input)?;
+        let image = if let Some(program) = input.source_transform() {
+            let stages = input.definition();
+            let raster = resident::raster(&self.source, self.texture.size())?;
+            stages.compose(resident::photograph(
+                &self.texture.device_limits,
+                self.camera(raster)?,
+                &self.source,
+                input.field.clone(),
+                *program,
+                input.grade().expect("admitted photograph").clone(),
+                &input.repairs,
+            )?)?
+        } else {
+            self.inspection(input.parameters(), input.field.clone())?
+        };
+        crate::photographic::graph::display_output(
+            image,
+            input.luts(),
+            &self.looks,
+            &self.transform,
+        )
+    }
+
+    pub(crate) fn prepared_definition(&self) -> Option<Value> {
+        self.last_calculation.lock().unwrap().clone()
+    }
+
+    pub fn require_calculation(&self, root: &Value, luts: &LutChain) -> Result<(), Error> {
+        if root.domain().finite()?
+            != crate::evaluation::CellRegion::new([0, 0], self.texture.size())
+        {
+            return Err(Error::InvalidParameter(
+                "calculation differs from working image storage",
+            ));
+        }
+        for asset in luts.assets() {
+            crate::photographic::stages::look::Lut::require_limits(
+                &self.texture.device_limits,
+                asset.lut(),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Record the calculation only if it differs from the last prepared definition.
+    pub fn prepare_calculation(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        root: &Value,
+        luts: &LutChain,
+    ) -> Result<bool, Error> {
+        self.require_calculation(root, luts)?;
+        let mut previous = self.last_calculation.lock().unwrap();
+        let same_pixels = previous
+            .as_ref()
+            .is_some_and(|old| old.same_definition(root));
+        if same_pixels {
+            return Ok(false);
+        }
+        self.record_calculation(device, encoder, root.clone())?;
+        *previous = Some(root.clone());
+        Ok(true)
+    }
+
+    pub fn encode_calculation(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        root: &Value,
+        luts: &LutChain,
+    ) -> Result<(), Error> {
+        self.require_calculation(root, luts)?;
+        let mut previous = self.last_calculation.lock().unwrap();
+        self.record_calculation(device, encoder, root.clone())?;
+        *previous = None;
+        Ok(())
+    }
+
+    fn record_calculation(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        root: Value,
+    ) -> Result<(), Error> {
+        let raster = root.domain().grid.raster(root.domain().finite()?);
+        let prepared = crate::evaluation::recorded_image::Prepared::from_composition(
+            device,
+            raster,
+            root.clone(),
+            self.evaluation.clone(),
+        )?;
+        prepared.encode_result(device, encoder, &self.working)?;
+        let prepared_binding = crate::evaluation::recorded_image::Texture::new(
+            &self.evaluation,
+            device,
+            crate::evaluation::SuppliedImage::from_buffer(
+                root.clone(),
+                root.domain().finite()?,
+                self.working.clone().into(),
+            )?,
+            root,
+            &self.texture.linear,
+        )?;
+        prepared_binding.encode(device, encoder)?;
+        *self.recording.lock().unwrap() = Some(prepared_binding);
+        Ok(())
+    }
+}

@@ -747,7 +747,6 @@ fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switch
                 .clone()
                 .expect("working view")
         });
-        assert_eq!(first.image.processing_byte_len(), (0, 0));
         harness.read(|editor| {
             assert!(
                 editor.document.visit.canvas.preview.demand().is_none(),

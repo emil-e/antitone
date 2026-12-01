@@ -310,7 +310,7 @@ impl Scopes {
 }
 
 pub(super) struct ScopeInput {
-    pub view: Arc<crate::viewer::view::RenderedView>,
+    pub view: Arc<crate::rendering::preview::view::DisplayFrame>,
     pub frame: FrameRaster,
     pub mapping: crate::geometry::TextureMapping,
 }
@@ -384,7 +384,14 @@ impl Editor {
     #[cfg(test)]
     pub(super) fn scope_input(
         &self,
-    ) -> Result<(Arc<GpuImage>, AuthoredPhotograph, FrameRaster), &'static str> {
+    ) -> Result<
+        (
+            Arc<crate::rendering::preview::DisplayTexture>,
+            AuthoredPhotograph,
+            FrameRaster,
+        ),
+        &'static str,
+    > {
         let ScopeInput { view, frame, .. } = self.scope_request().ok_or("No displayed image")?;
         let device = self
             .document

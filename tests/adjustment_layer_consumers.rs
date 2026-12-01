@@ -26,10 +26,10 @@ use antitone::processing::Calibration;
 use antitone::processing::Pipeline;
 use antitone::processing::RollSettings;
 use antitone::rendering::OutputTarget;
+use antitone::rendering::preview::CameraCalculation;
 use antitone::scopes;
 use antitone::scopes::Plot;
 use antitone::scopes::Settings;
-use antitone::viewer::GpuImage;
 use calculation::{Calculation, ImageCalculations, ScopeCalculations};
 use glam::{DMat3, DVec3};
 use std::sync::Arc;
@@ -165,11 +165,11 @@ async fn image(
     geometry: SourceGeometry,
     size: [u32; 2],
     target: OutputTarget,
-) -> GpuImage {
+) -> CameraCalculation {
     let pixels: Vec<_> = (0..size[0] * size[1])
         .map(|i| codes(geometry.pixel(i).unwrap()))
         .collect();
-    GpuImage::new_shared(
+    CameraCalculation::new_shared(
         renderer.evaluation().clone(),
         renderer.looks().clone(),
         renderer.drt(target),
@@ -185,9 +185,9 @@ async fn image(
 async fn read_image(
     device: &wgpu::Device,
     queue: &antitone::gpu::submission::Queue,
-    image: &GpuImage,
+    image: &CameraCalculation,
 ) -> Vec<[f32; 4]> {
-    let texture = &image.linear;
+    let texture = &image.texture().linear;
     let row = (texture.width() * 16).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -387,7 +387,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
                 .unwrap(),
             "images share resources, not preparation state"
         );
-        let unlocated = GpuImage::new_shared(
+        let unlocated = CameraCalculation::new_shared(
             renderer.evaluation().clone(),
             renderer.looks().clone(),
             renderer.drt(OutputTarget::Srgb),
@@ -481,7 +481,9 @@ fn viewer_callbacks_apply_locals_at_proxy_source_centres_with_and_without_correc
             .unwrap(),
         );
         let gpu_field = Arc::new(GpuFlatField::new(&device, field.clone()).unwrap());
-        let presentation = antitone::viewer::Presentation::new(&device).await.unwrap();
+        let presentation = antitone::rendering::preview::Presentation::new(&device)
+            .await
+            .unwrap();
         let geometry =
             SourceGeometry::new([AREA.x, AREA.y, AREA.width, AREA.height], [7, 5]).unwrap();
         for corrected in [false, true] {
@@ -517,7 +519,7 @@ fn viewer_callbacks_apply_locals_at_proxy_source_centres_with_and_without_correc
                 let paint = calculation::image_paint(
                     &presentation,
                     image.clone(),
-                    Some(processing.clone()),
+                    processing.clone(),
                     antitone::geometry::TextureMapping::IDENTITY,
                 )
                 .unwrap();

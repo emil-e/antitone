@@ -79,11 +79,11 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
         started.elapsed().as_secs_f64()
     );
     assert!(
-        plain.positive.is_some(),
+        plain.positive().is_some(),
         "the cached camera proxy must become a graded positive without original reconstruction"
     );
     assert!(plain_key.current_recipe(&document));
-    let neutral = plain.positive.as_ref().unwrap().product().unwrap().clone();
+    let neutral = plain.positive().unwrap().product().unwrap().clone();
     thumbnails.processed.protect_images(vec![plain_key.clone()]);
     thumbnails.set_limits(cache_limits::CacheLimits {
         cpu_bytes: 0,
@@ -126,17 +126,11 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     assert!(
         crate::photographic::graph::authoring::shares_resident_camera(
             &neutral.definition,
-            &graded
-                .positive
-                .as_ref()
-                .unwrap()
-                .product()
-                .unwrap()
-                .definition
+            &graded.positive().unwrap().product().unwrap().definition
         ),
         "grade/target changes must reuse the physical camera proxy"
     );
-    assert!(!Arc::ptr_eq(&plain.image, &graded.image));
+    assert!(!Arc::ptr_eq(plain.texture(), graded.texture()));
     assert!(
         graded_key.estimated_product_bytes().unwrap()
             >= graded.byte_len() + graded_key.retained_bytes()
@@ -187,13 +181,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     assert!(
         crate::photographic::graph::authoring::shares_resident_camera(
             &neutral.definition,
-            &readmitted
-                .positive
-                .as_ref()
-                .unwrap()
-                .product()
-                .unwrap()
-                .definition
+            &readmitted.positive().unwrap().product().unwrap().definition
         )
     );
 
@@ -231,7 +219,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
         }),
     );
     let plain = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
-    assert!(plain.positive.is_some());
+    assert!(plain.positive().is_some());
     document
         .project
         .source_mut(id)
@@ -246,20 +234,8 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     let graded = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert!(
         crate::photographic::graph::authoring::shares_resident_camera(
-            &plain
-                .positive
-                .as_ref()
-                .unwrap()
-                .product()
-                .unwrap()
-                .definition,
-            &graded
-                .positive
-                .as_ref()
-                .unwrap()
-                .product()
-                .unwrap()
-                .definition
+            &plain.positive().unwrap().product().unwrap().definition,
+            &graded.positive().unwrap().product().unwrap().definition
         ),
         "grading must reuse the small camera buffer, not request originals"
     );
@@ -277,7 +253,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     thumbnails.processed.cache.retain(|_, _| false);
     let card = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert!(
-        card.positive.is_some(),
+        card.positive().is_some(),
         "accepted repairs must not prevent cached navigation feedback"
     );
 }
@@ -306,7 +282,7 @@ fn thumbnail_looks_reuse_proxy_support_even_when_the_document_has_dust() {
         )
         .unwrap();
     let plain = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
-    let neutral = plain.positive.as_ref().unwrap().product().unwrap().clone();
+    let neutral = plain.positive().unwrap().product().unwrap().clone();
     thumbnails.set_limits(cache_limits::CacheLimits {
         cpu_bytes: 0,
         gpu_bytes: 0,
@@ -317,22 +293,16 @@ fn thumbnail_looks_reuse_proxy_support_even_when_the_document_has_dust() {
     ));
     let key = tests::key(&document, id);
     let looked = complete(&mut thumbnails, &document, key.clone()).unwrap();
-    let view = &looked.positive.as_ref().unwrap();
+    let view = &looked.positive().unwrap();
     assert_eq!(view.processing().look_id(), Some(lut.id()));
     assert!(
         crate::photographic::graph::authoring::shares_resident_camera(
             &neutral.definition,
-            &looked
-                .positive
-                .as_ref()
-                .unwrap()
-                .product()
-                .unwrap()
-                .definition
+            &looked.positive().unwrap().product().unwrap().definition
         )
     );
     #[cfg(feature = "ui-tests")]
-    assert!(view.same_source_as(plain.positive.as_ref().unwrap()));
+    assert!(view.same_source_as(plain.positive().unwrap()));
     assert!(looked.byte_len() > plain.byte_len());
     assert!(key.estimated_product_bytes().unwrap() >= key.retained_bytes() + looked.byte_len());
     document.project.output.lut = None;
@@ -341,19 +311,10 @@ fn thumbnail_looks_reuse_proxy_support_even_when_the_document_has_dust() {
     assert!(
         crate::photographic::graph::authoring::shares_resident_camera(
             &neutral.definition,
-            &restored
-                .positive
-                .as_ref()
-                .unwrap()
-                .product()
-                .unwrap()
-                .definition
+            &restored.positive().unwrap().product().unwrap().definition
         )
     );
-    assert_eq!(
-        restored.positive.as_ref().unwrap().processing().look_id(),
-        None
-    );
+    assert_eq!(restored.positive().unwrap().processing().look_id(), None);
 }
 
 #[test]
@@ -362,7 +323,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     let presentation = pollster::block_on(Presentation::new(&device)).unwrap();
     let mut thumbnails = Thumbnails::with_disk(
         device.clone(),
-        queue,
+        queue.clone(),
         Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
         None,
     );
@@ -436,6 +397,42 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                     .any(|shape| matches!(shape.shape, egui::Shape::Callback(_))),
                 "grading must not replace the existing image with a blank/JPEG"
             );
+            if index == 0 {
+                let rect = output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Callback(callback) => Some(callback.rect),
+                        _ => None,
+                    })
+                    .unwrap();
+                let mut renderer = egui_wgpu::Renderer::new(
+                    &device,
+                    wgpu::TextureFormat::Rgba16Float,
+                    Default::default(),
+                );
+                let size = [1120, 800];
+                let pixels = super::clipping_tests::paint(
+                    &device,
+                    &queue,
+                    &context,
+                    &mut renderer,
+                    egui::FullOutput {
+                        shapes: output.shapes.clone(),
+                        pixels_per_point: output.pixels_per_point,
+                        ..Default::default()
+                    },
+                    false,
+                    size,
+                );
+                let center = rect.center() * output.pixels_per_point;
+                assert!(
+                    pixels[center.y as usize * size[0] as usize + center.x as usize][..3]
+                        .iter()
+                        .any(|&value| value & 0x7fff != 0),
+                    "the finished graded thumbnail must paint pixels while its replacement is pending"
+                );
+            }
             assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Text(text) if text.galley.job.text=="…")));
             assert!(
@@ -807,7 +804,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     thumbnails = thumbnails.with_sources(document.cache.clone());
     for &id in &document.project.order {
         let product = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
-        assert!(product.positive.is_some());
+        assert!(product.positive().is_some());
     }
     println!(
         "positive_roll ready={} entries={} charged_bytes={}",
@@ -893,7 +890,7 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
     assert_ne!(key, clean_key, "a different intent requests a fresh card");
     assert!(!clean_key.current_recipe(&document));
     let card = complete(&mut thumbnails, &document, key.clone()).unwrap();
-    assert!(card.positive.is_some());
+    assert!(card.positive().is_some());
     assert!(key.current_recipe(&document));
     assert_eq!(
         document.project.image_recipe(id).unwrap().repairs.len(),

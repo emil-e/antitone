@@ -6,12 +6,12 @@ use crate::looks::{LookId, LutChain};
 use crate::photographic::parameters::ProcessingParameters;
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
+use crate::rendering::preview::{CameraCalculation, DisplayTexture};
 use crate::scopes::BINS;
 use crate::scopes::Basis;
 use crate::scopes::PLANE_LEN;
 use crate::scopes::Plot;
 use crate::scopes::Settings;
-use crate::viewer::GpuImage;
 use std::sync::{Arc, Mutex, Weak};
 use wgpu::util::DeviceExt;
 
@@ -29,7 +29,7 @@ struct Parameters {
 struct Key {
     #[cfg(feature = "editor")]
     rendered_source: Option<(crate::photographic::graph::view_source::SourceRequest, bool)>,
-    image: Weak<GpuImage>,
+    image: Weak<DisplayTexture>,
     calculation: Option<crate::evaluation::value::WeakValue>,
     look: Option<LookId>,
     settings: Settings,
@@ -46,7 +46,7 @@ fn accumulation_settings(mut settings: Settings) -> Settings {
 
 impl Key {
     fn new(
-        image: &Arc<GpuImage>,
+        image: &Arc<CameraCalculation>,
         (root, luts): (&Value, &LutChain),
         frame: FrameRaster,
         settings: Settings,
@@ -58,7 +58,7 @@ impl Key {
         Self {
             #[cfg(feature = "editor")]
             rendered_source: None,
-            image: Arc::downgrade(image),
+            image: Arc::downgrade(image.texture()),
             calculation: Some(canonical.downgrade()),
             look: luts.id(),
             settings: accumulation_settings(settings),
@@ -73,7 +73,7 @@ impl Key {
 
     #[cfg(feature = "editor")]
     fn rendered(
-        view: &crate::viewer::view::RenderedView,
+        view: &crate::rendering::preview::view::DisplayFrame,
         frame: FrameRaster,
         mapping: TextureMapping,
         settings: Settings,
@@ -460,7 +460,7 @@ impl GpuScopes {
 
     pub fn status(
         &self,
-        image: &Arc<GpuImage>,
+        image: &Arc<CameraCalculation>,
         parameters: ProcessingParameters,
         frame: FrameRaster,
         settings: Settings,
@@ -475,7 +475,7 @@ impl GpuScopes {
     #[cfg(test)]
     pub(crate) fn status_processing(
         &self,
-        image: &Arc<GpuImage>,
+        image: &Arc<CameraCalculation>,
         input: &AuthoredPhotograph,
         frame: FrameRaster,
         settings: Settings,
@@ -486,7 +486,7 @@ impl GpuScopes {
 
     pub fn status_calculation(
         &self,
-        image: &Arc<GpuImage>,
+        image: &Arc<CameraCalculation>,
         calculation: (&Value, &LutChain),
         frame: FrameRaster,
         settings: Settings,
@@ -497,7 +497,7 @@ impl GpuScopes {
     #[cfg(all(test, feature = "editor"))]
     pub(crate) fn status_rendered(
         &self,
-        view: &crate::viewer::view::RenderedView,
+        view: &crate::rendering::preview::view::DisplayFrame,
         frame: FrameRaster,
         settings: Settings,
     ) -> Option<Result<(), String>> {
@@ -507,7 +507,7 @@ impl GpuScopes {
     #[cfg(feature = "editor")]
     pub(crate) fn status_mapped_rendered(
         &self,
-        view: &crate::viewer::view::RenderedView,
+        view: &crate::rendering::preview::view::DisplayFrame,
         frame: FrameRaster,
         mapping: TextureMapping,
         settings: Settings,
@@ -540,16 +540,22 @@ impl GpuScopes {
 #[cfg(all(test, feature = "editor"))]
 pub(crate) mod testing;
 
+enum ScopeSource {
+    Camera {
+        image: Arc<CameraCalculation>,
+        root: Value,
+        luts: LutChain,
+    },
+    #[cfg(feature = "editor")]
+    Frame {
+        view: Arc<crate::rendering::preview::view::DisplayFrame>,
+        queue: crate::gpu::submission::Queue,
+    },
+}
+
 pub struct ScopePaint {
     pub gpu: Arc<GpuScopes>,
-    image: Arc<GpuImage>,
-    calculation: Option<Value>,
-    luts: LutChain,
-    #[cfg(feature = "editor")]
-    rendered: Option<(
-        Arc<crate::viewer::view::RenderedView>,
-        crate::gpu::submission::Queue,
-    )>,
+    source: ScopeSource,
     pub frame: FrameRaster,
     mapping: TextureMapping,
     pub settings: Settings,
@@ -561,7 +567,7 @@ impl ScopePaint {
     #[cfg(feature = "editor")]
     pub(crate) fn rendered(
         gpu: Arc<GpuScopes>,
-        view: Arc<crate::viewer::view::RenderedView>,
+        view: Arc<crate::rendering::preview::view::DisplayFrame>,
         frame: FrameRaster,
         settings: Settings,
         queue: crate::gpu::submission::Queue,
@@ -569,10 +575,7 @@ impl ScopePaint {
     ) -> Self {
         Self {
             gpu,
-            image: view.image.clone(),
-            calculation: None,
-            luts: Default::default(),
-            rendered: Some((view, queue)),
+            source: ScopeSource::Frame { view, queue },
             frame,
             mapping: TextureMapping::IDENTITY,
             settings,
@@ -584,7 +587,7 @@ impl ScopePaint {
     #[cfg(feature = "editor")]
     pub(crate) fn mapped_rendered(
         gpu: Arc<GpuScopes>,
-        view: Arc<crate::viewer::view::RenderedView>,
+        view: Arc<crate::rendering::preview::view::DisplayFrame>,
         frame: FrameRaster,
         mapping: TextureMapping,
         settings: Settings,
@@ -598,7 +601,7 @@ impl ScopePaint {
 
     pub fn new(
         gpu: Arc<GpuScopes>,
-        image: Arc<GpuImage>,
+        image: Arc<CameraCalculation>,
         parameters: ProcessingParameters,
         frame: FrameRaster,
         settings: Settings,
@@ -621,7 +624,7 @@ impl ScopePaint {
 
     pub fn with_calculation(
         gpu: Arc<GpuScopes>,
-        image: Arc<GpuImage>,
+        image: Arc<CameraCalculation>,
         (calculation, luts): (Value, LutChain),
         frame: FrameRaster,
         settings: Settings,
@@ -630,11 +633,11 @@ impl ScopePaint {
         image.require_calculation(&calculation, &luts)?;
         Ok(Self {
             gpu,
-            image,
-            calculation: Some(calculation),
-            luts,
-            #[cfg(feature = "editor")]
-            rendered: None,
+            source: ScopeSource::Camera {
+                image,
+                root: calculation,
+                luts,
+            },
             frame,
             mapping: TextureMapping::IDENTITY,
             settings,
@@ -646,7 +649,7 @@ impl ScopePaint {
     #[cfg(test)]
     pub(crate) fn with_processing(
         gpu: Arc<GpuScopes>,
-        image: Arc<GpuImage>,
+        image: Arc<CameraCalculation>,
         processing: AuthoredPhotograph,
         frame: FrameRaster,
         settings: Settings,
@@ -667,37 +670,28 @@ impl ScopePaint {
 impl ScopePaint {
     #[doc(hidden)]
     pub fn prepare_frame(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
-        let key;
-        #[cfg(feature = "editor")]
-        let rendered = self.rendered.as_ref();
-        #[cfg(not(feature = "editor"))]
-        let rendered: Option<()> = None;
-        #[cfg(feature = "editor")]
-        if let Some((view, queue)) = rendered {
-            let context = self.context.clone();
-            view.ensure_submitted(device, queue, &move || context.request_repaint());
-            key = Key::rendered(view, self.frame, self.mapping, self.settings);
-        } else {
-            let root = self
-                .calculation
-                .as_ref()
-                .expect("source-backed scope calculation");
-            self.image
-                .prepare_calculation(device, encoder, root, &self.luts)
-                .expect("validated rendering resources");
-            key = Key::new(&self.image, (root, &self.luts), self.frame, self.settings);
-        }
-        #[cfg(not(feature = "editor"))]
-        {
-            let root = self
-                .calculation
-                .as_ref()
-                .expect("source-backed scope calculation");
-            self.image
-                .prepare_calculation(device, encoder, root, &self.luts)
-                .expect("validated rendering resources");
-            key = Key::new(&self.image, (root, &self.luts), self.frame, self.settings);
-        }
+        let (key, texture, mapped) = match &self.source {
+            ScopeSource::Camera { image, root, luts } => {
+                image
+                    .prepare_calculation(device, encoder, root, luts)
+                    .expect("validated rendering resources");
+                (
+                    Key::new(image, (root, luts), self.frame, self.settings),
+                    image.texture(),
+                    false,
+                )
+            }
+            #[cfg(feature = "editor")]
+            ScopeSource::Frame { view, queue } => {
+                let context = self.context.clone();
+                view.ensure_submitted(device, queue, &move || context.request_repaint());
+                (
+                    Key::rendered(view, self.frame, self.mapping, self.settings),
+                    &view.image,
+                    true,
+                )
+            }
+        };
         let mut state = self.gpu.state.lock().unwrap();
         let pending = state.pending.upgrade().is_some();
         if !pending && state.prepared.as_ref().is_some_and(|p| p.result.is_none()) {
@@ -710,23 +704,18 @@ impl ScopePaint {
             .is_some_and(|prepared| prepared.key.matches(&key));
         // Completion requests the latest UI demand without queueing intermediate reductions.
         if !matches && !pending {
-            let encoded = if rendered.is_some() {
+            let encoded = if mapped {
                 self.gpu.encode_mapped(
                     device,
                     encoder,
-                    &self.image.linear,
+                    &texture.linear,
                     self.frame.output,
                     self.mapping,
                     self.settings,
                 )
             } else {
-                self.gpu.encode_frame(
-                    device,
-                    encoder,
-                    &self.image.linear,
-                    self.frame,
-                    self.settings,
-                )
+                self.gpu
+                    .encode_frame(device, encoder, &texture.linear, self.frame, self.settings)
             };
             let (group, result) = match encoded {
                 Ok(group) => {

@@ -1824,7 +1824,7 @@ fn camera_product_forecast_bounds_a_square_continuous_source() {
         let development = &mut document.project.source_mut(id).unwrap().development;
         development.dimensions = [256, 256];
         development.active_area = [0, 0, 256, 256];
-        let image = GpuImage::new_continuous_shared(
+        let image = CameraCalculation::new_continuous_shared(
             renderer.evaluation().clone(),
             renderer.looks().clone(),
             renderer.drt(OutputTarget::DisplayP3),
@@ -1866,7 +1866,7 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
         });
         for id in editor.document.state.project.order.clone() {
             let image = Arc::new(
-                GpuImage::new_shared(
+                CameraCalculation::new_shared(
                     renderer.evaluation().clone(),
                     renderer.looks().clone(),
                     renderer.drt(OutputTarget::DisplayP3),
@@ -2098,7 +2098,7 @@ fn disk_worker_reuses_camera_pixels_and_reopening_uses_a_new_identity() {
                 .unwrap()
                 .as_ref()
                 .unwrap()
-                .positive
+                .positive()
                 .is_some(),
             "a fresh session must grade its disk camera proxy without reopening the RAW"
         );

@@ -30,7 +30,7 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
                     .unwrap();
                 result = Some((
                     paint.texture_mapping(),
-                    paint.view_frame().expect("canvas presents a RenderedView"),
+                    paint.view_frame().expect("canvas presents a DisplayFrame"),
                     editor.document.visit.working_view.displayed.is_some(),
                 ));
             });

@@ -10,8 +10,8 @@ use antitone::{
     gpu_scopes::{GpuScopes, ScopePaint},
     photographic::parameters::ProcessingParameters,
     rendering::OutputTarget,
+    rendering::preview::CameraCalculation,
     scopes::{self, PLANE_LEN, Plot, Settings},
-    viewer::GpuImage,
 };
 use calculation::{ImageCalculations, ScopeCalculations};
 use egui_wgpu::CallbackTrait;
@@ -215,7 +215,7 @@ fn grading_and_viewport_edits_keep_a_trace_but_other_sources_and_graticules_do_n
         ] {
             let gpu = Arc::new(GpuScopes::new(&device).await.unwrap());
             let image = Arc::new(
-                GpuImage::new(
+                CameraCalculation::new(
                     &device,
                     &queue,
                     [7, 3],
@@ -262,7 +262,7 @@ fn grading_and_viewport_edits_keep_a_trace_but_other_sources_and_graticules_do_n
                 Change::Amplification => requested_settings.amplification = 8,
                 Change::Source => {
                     requested_image = Arc::new(
-                        GpuImage::new(
+                        CameraCalculation::new(
                             &device,
                             &queue,
                             [7, 3],
@@ -558,7 +558,7 @@ fn shared_preparation_and_scope_cache_reuse_rendering_without_reviving_retired_r
             .unwrap();
         let gpu = Arc::new(GpuScopes::new(&device).await.unwrap());
         let image = Arc::new(
-            GpuImage::new_shared(
+            CameraCalculation::new_shared(
                 renderer.evaluation().clone(),
                 renderer.looks().clone(),
                 renderer.drt(OutputTarget::DisplayP3),
@@ -629,7 +629,7 @@ fn shared_preparation_and_scope_cache_reuse_rendering_without_reviving_retired_r
         );
         let previous_image = image.clone();
         let image = Arc::new(
-            GpuImage::new_shared(
+            CameraCalculation::new_shared(
                 renderer.evaluation().clone(),
                 renderer.looks().clone(),
                 renderer.drt(OutputTarget::DisplayP3),
@@ -667,7 +667,7 @@ fn shared_preparation_and_scope_cache_reuse_rendering_without_reviving_retired_r
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert_eq!(gpu.reduction_count(), 3);
         let other = Arc::new(
-            GpuImage::new_shared(
+            CameraCalculation::new_shared(
                 renderer.evaluation().clone(),
                 renderer.looks().clone(),
                 renderer.drt(OutputTarget::DisplayP3),
@@ -853,7 +853,7 @@ fn rapid_requests_and_hide_show_coalesce_until_completion_and_luma_reuses_bins()
         let (device, queue) = device().await;
         let gpu = Arc::new(GpuScopes::new(&device).await.unwrap());
         let image = Arc::new(
-            GpuImage::new(
+            CameraCalculation::new(
                 &device,
                 &queue,
                 [7, 3],

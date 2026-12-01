@@ -10,14 +10,15 @@ use antitone::{
     geometry::{SourceRegion, TextureMapping},
     gpu_scopes::{GpuScopes, ScopePaint},
     photographic::parameters::ProcessingParameters,
+    presentation::ImagePaint,
     processing::{InputInterpretation, RollSettings},
+    rendering::preview::{CameraCalculation, Presentation},
     scopes::Settings,
-    viewer::{GpuImage, ImagePaint, Presentation},
 };
 use glam::DMat3;
 use std::sync::Arc;
 
-pub type Calculation = Arc<dyn Fn(&GpuImage) -> Result<Value, Error> + Send + Sync>;
+pub type Calculation = Arc<dyn Fn(&CameraCalculation) -> Result<Value, Error> + Send + Sync>;
 
 pub fn photograph(
     limits: &wgpu::Limits,
@@ -76,7 +77,7 @@ pub trait ImageCalculations {
     ) -> Result<(), Error>;
 }
 
-impl ImageCalculations for GpuImage {
+impl ImageCalculations for CameraCalculation {
     fn prepare_authored(
         &self,
         device: &wgpu::Device,
@@ -97,19 +98,17 @@ impl ImageCalculations for GpuImage {
 
 pub fn image_paint(
     presentation: &Presentation,
-    image: Arc<GpuImage>,
-    calculation: Option<Calculation>,
+    image: Arc<CameraCalculation>,
+    calculation: Calculation,
     uv: impl Into<TextureMapping>,
 ) -> Result<ImagePaint, Error> {
-    let root = calculation
-        .map(|calculation| calculation(&image))
-        .transpose()?;
-    ImagePaint::with_calculation(presentation, image, root, Default::default(), uv)
+    let root = calculation(&image)?;
+    ImagePaint::camera_calculation(presentation, image, root, Default::default(), uv)
 }
 
 pub fn scope_paint(
     gpu: Arc<GpuScopes>,
-    image: Arc<GpuImage>,
+    image: Arc<CameraCalculation>,
     calculation: Calculation,
     frame: FrameRaster,
     settings: Settings,
@@ -129,7 +128,7 @@ pub fn scope_paint(
 pub trait ScopeCalculations {
     fn status_authored(
         &self,
-        image: &Arc<GpuImage>,
+        image: &Arc<CameraCalculation>,
         calculation: &Calculation,
         frame: FrameRaster,
         settings: Settings,
@@ -139,7 +138,7 @@ pub trait ScopeCalculations {
 impl ScopeCalculations for GpuScopes {
     fn status_authored(
         &self,
-        image: &Arc<GpuImage>,
+        image: &Arc<CameraCalculation>,
         calculation: &Calculation,
         frame: FrameRaster,
         settings: Settings,
