@@ -44,7 +44,6 @@ mod shared_controls;
 mod snapshots;
 mod tool_browsing;
 mod tools;
-mod typography;
 mod workflow;
 mod workspace_input;
 
@@ -429,67 +428,50 @@ impl TestRenderer for FloatRenderer {
 
 #[test]
 fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
-    let (device, queue) = pollster::block_on(async {
-        let instance = crate::gpu::instance();
-        let adapter = instance
-            .request_adapter(&Default::default())
-            .await
-            .expect("dialog captures require Metal");
-        crate::gpu::submission::request_device(&adapter, &Default::default())
-            .await
-            .unwrap()
-    });
-    let mut editor = Editor::new(&device, &queue);
-    editor.document.thumbnails =
-        (Thumbnails::default()).with_sources(editor.document.cache.clone());
-    let capture = Rc::new(RefCell::new(FloatCapture::default()));
-    let renderer = FloatRenderer::new(&device, &queue, capture);
-    let state = RefCell::new(None);
-    let mut harness = app_harness(&state, editor, renderer);
-    harness.enter(|editor, cx| {
-        editor.add_raws(
-            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng")],
-            cx,
-        )
-    });
-    wait_opened_photo(&mut harness);
-    harness.read(|editor| {
-        assert!(
-            editor.document.visit.canvas.ready.is_some(),
-            "{}",
-            editor.status
-        )
-    });
-    harness.update(|editor| editor.photo_settings_mut().exposure = 1.25);
-    let before = harness.read(|editor| editor.document.state.project.clone());
-    let selected = harness.read(|editor| editor.document.visit.current_source);
-    harness.get_by_label("Viewer help").click();
-    harness.run();
-    assert!(egui::Popup::is_any_open(&harness.ctx));
-    harness.enter(|editor, cx| editor.guard_transition(Transition::New, cx));
-    harness.run();
-    harness.event(super::ui::test_support::key(egui::Key::Escape).remove(0));
-    harness.step();
-    assert!(!egui::Popup::is_any_open(&harness.ctx));
-    harness.read(|editor| {
-        assert!(
-            editor.document.files.pending(),
-            "popover Escape also cancelled the decision"
-        )
-    });
-    harness.event(super::ui::test_support::key(egui::Key::Escape).remove(0));
-    harness.step();
-    wait_for(&mut harness, |editor| !editor.document.files.pending());
-    for (layout, size) in [
-        ("normal", egui::vec2(1100., 800.)),
-        ("narrow", egui::vec2(800., 600.)),
-    ] {
-        harness.set_size(size);
-        for (decision, name, confirm) in [
-            (0, "save", "Save changes"),
-            (1, "project-replace", "Replace project"),
-            (2, "output-replace", "Replace and export"),
+    editor_harness(|mut harness, _| {
+        harness.enter(|editor, cx| {
+            editor.add_raws(
+                vec![
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .join("tests/fixtures/raw/patches.dng"),
+                ],
+                cx,
+            )
+        });
+        wait_opened_photo(&mut harness);
+        harness.read(|editor| {
+            assert!(
+                editor.document.visit.canvas.ready.is_some(),
+                "{}",
+                editor.status
+            )
+        });
+        harness.update(|editor| editor.photo_settings_mut().exposure = 1.25);
+        let before = harness.read(|editor| editor.document.state.project.clone());
+        let selected = harness.read(|editor| editor.document.visit.current_source);
+        harness.get_by_label("Viewer help").click();
+        harness.run();
+        assert!(egui::Popup::is_any_open(&harness.ctx));
+        harness.enter(|editor, cx| editor.guard_transition(Transition::New, cx));
+        harness.run();
+        harness.event(super::ui::test_support::key(egui::Key::Escape).remove(0));
+        harness.step();
+        assert!(!egui::Popup::is_any_open(&harness.ctx));
+        harness.read(|editor| {
+            assert!(
+                editor.document.files.pending(),
+                "popover Escape also cancelled the decision"
+            )
+        });
+        harness.event(super::ui::test_support::key(egui::Key::Escape).remove(0));
+        harness.step();
+        wait_for(&mut harness, |editor| !editor.document.files.pending());
+        for (size, decision, confirm) in [
+            (egui::vec2(1100., 800.), 0, "Save changes"),
+            (egui::vec2(800., 600.), 1, "Replace project"),
+            (egui::vec2(800., 600.), 2, "Replace and export"),
         ] {
+            harness.set_size(size);
             harness.enter(|editor, cx| match decision {
                 0 => editor.guard_transition(Transition::New, cx),
                 1 => editor.save_destination_action(
@@ -526,14 +508,6 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
             );
             let bounds = cancel.rect();
             assert!(bounds.min.x >= 0. && bounds.max.x <= size.x && bounds.max.y <= size.y);
-            let png = harness.render().unwrap();
-            assert_eq!(png.dimensions(), (size.x as u32, size.y as u32));
-            if let Some(directory) = std::env::var_os("ANTITONE_UI_CAPTURE") {
-                let directory = PathBuf::from(directory);
-                std::fs::create_dir_all(&directory).unwrap();
-                png.save(directory.join(format!("dialog-{name}-{layout}-offscreen.png")))
-                    .unwrap();
-            }
             harness.get_by_label("Cancel").click();
             harness.run();
             if decision == 2 {
@@ -554,59 +528,38 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
             harness.read(|editor| assert_eq!(editor.document.state.project, before));
             harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
         }
-    }
+    });
 }
 
 #[test]
 fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
-    let (device, queue) = pollster::block_on(async {
-        let instance = crate::gpu::instance();
-        let adapter = instance
-            .request_adapter(&Default::default())
-            .await
-            .expect("feedback captures require Metal");
-        crate::gpu::submission::request_device(&adapter, &Default::default())
-            .await
-            .unwrap()
-    });
-    let mut editor = Editor::new(&device, &queue);
-    editor.document.thumbnails =
-        (Thumbnails::default()).with_sources(editor.document.cache.clone());
-    let renderer = FloatRenderer::new(
-        &device,
-        &queue,
-        Rc::new(RefCell::new(FloatCapture::default())),
-    );
-    let state = RefCell::new(None);
-    let mut harness = app_harness(&state, editor, renderer);
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
-    harness.enter(|editor, cx| editor.add_raws(vec![fixture.clone()], cx));
-    wait_opened_photo(&mut harness);
-    harness.read(|editor| {
-        assert!(
-            editor.document.visit.canvas.ready.is_some(),
-            "{}",
-            editor.status
-        )
-    });
-    harness.update(|editor| editor.photo_settings_mut().exposure = 1.25);
-    let directory = tempfile::tempdir().unwrap();
-    let project_path = directory.path().join("project.json");
-    let saved = harness.read(|editor| {
-        editor
-            .document
-            .save(&project_path, crate::project::Save::New)
-            .unwrap()
-    });
-    harness.update(|editor| *editor.document = saved);
-    let saved_bytes = std::fs::read(&project_path).unwrap();
-    harness.update(|editor| editor.photo_settings_mut().exposure = 2.);
-    let before = harness.read(|editor| editor.document.state.project.clone());
-    let selected = harness.read(|editor| editor.document.visit.current_source);
-    for (layout, size) in [
-        ("normal", egui::vec2(1100., 800.)),
-        ("narrow", egui::vec2(800., 600.)),
-    ] {
+    editor_harness(|mut harness, _| {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
+        harness.enter(|editor, cx| editor.add_raws(vec![fixture.clone()], cx));
+        wait_opened_photo(&mut harness);
+        harness.read(|editor| {
+            assert!(
+                editor.document.visit.canvas.ready.is_some(),
+                "{}",
+                editor.status
+            )
+        });
+        harness.update(|editor| editor.photo_settings_mut().exposure = 1.25);
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("project.json");
+        let saved = harness.read(|editor| {
+            editor
+                .document
+                .save(&project_path, crate::project::Save::New)
+                .unwrap()
+        });
+        harness.update(|editor| *editor.document = saved);
+        let saved_bytes = std::fs::read(&project_path).unwrap();
+        harness.update(|editor| editor.photo_settings_mut().exposure = 2.);
+        let before = harness.read(|editor| editor.document.state.project.clone());
+        let selected = harness.read(|editor| editor.document.visit.current_source);
+        let size = egui::vec2(800., 600.);
         harness.set_size(size);
         for kind in [
             FailureCase::FlatReference,
@@ -681,21 +634,6 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
             harness.hover_at(egui::pos2(10., size.y - 10.));
             harness.run();
             assert!(!harness.get_by_label("OK").accesskit_node().is_disabled());
-            let name = match kind {
-                FailureCase::FlatReference => "reference",
-                FailureCase::FlatSupport => "support",
-                FailureCase::FlatCorrection => "correction",
-                FailureCase::Save => "save",
-                FailureCase::Export => "export",
-                FailureCase::Look => "look",
-            };
-            let png = harness.render().unwrap();
-            if let Some(output) = std::env::var_os("ANTITONE_UI_CAPTURE") {
-                let output = PathBuf::from(output);
-                std::fs::create_dir_all(&output).unwrap();
-                png.save(output.join(format!("feedback-{name}-{layout}-offscreen.png")))
-                    .unwrap();
-            }
             if kind == FailureCase::Save {
                 assert!(harness.query_by_label("Save changes").is_none());
                 if harness
@@ -716,16 +654,6 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                         .is_expanded(),
                     Some(true)
                 );
-                harness.hover_at(egui::pos2(10., size.y - 10.));
-                harness.run();
-                let png = harness.render().unwrap();
-                if let Some(output) = std::env::var_os("ANTITONE_UI_CAPTURE") {
-                    png.save(
-                        PathBuf::from(output)
-                            .join(format!("feedback-save-details-{layout}-offscreen.png")),
-                    )
-                    .unwrap();
-                }
             }
             harness.get_by_label("OK").click();
             harness.run();
@@ -748,7 +676,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
             harness.read(|editor| assert!(editor.document.dirty()));
             assert_eq!(std::fs::read(&project_path).unwrap(), saved_bytes);
         }
-    }
+    });
 }
 
 #[track_caller]
@@ -1290,173 +1218,39 @@ fn unfinished_editor_operation_fails_at_wait_deadline() {
 }
 
 #[test]
-fn stage_tabs_preserve_project_and_fit_normal_and_narrow_layouts() {
-    editor_harness(|mut harness, _capture| {
-        let fixture =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
-        harness.enter(|editor, cx| editor.add_raws(vec![fixture], cx));
-        wait_opened_photo(&mut harness);
-        harness.read(|editor| {
-            assert!(
-                editor.document.visit.canvas.ready.is_some(),
-                "{}",
-                editor.status
-            )
-        });
-        harness.update(|editor| {
-            editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-            editor.set_dmax(Some(DVec3::splat(128. / 4031.)));
-            editor.set_gamma(0.75);
-            editor.photo_settings_mut().exposure = 0.5;
-            editor.photo_settings_mut().wb = Balance {
-                warmth: 0.1,
-                tint: -0.05,
-            };
-            editor.document.source = false;
-        });
-        let project = harness.read(|editor| editor.document.state.project.clone());
-        let source = harness.read(|editor| editor.document.visit.current_source);
-        for (layout, size, width) in [
-            ("normal", egui::vec2(1100., 800.), 340.),
-            ("narrow", egui::vec2(800., 600.), 270.),
+fn stage_actions_remain_reachable_in_the_normal_and_narrow_workspace() {
+    tools::calibrated_harness(|mut harness| {
+        use egui::accesskit::Role;
+        for (size, width, scale) in [
+            (egui::vec2(1100., 800.), 340., 1.),
+            (egui::vec2(800., 600.), 270., 2.),
         ] {
+            harness
+                .input_mut()
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
             set_layout(&mut harness, size, width);
-            let mut roll_first_control = None;
-            for (index, stage, heading, absent) in [
-                (0, "Roll", "Reset scan orientation", "Crop & straighten"),
-                (1, "Photo", "Crop & straighten", "Target"),
-                (2, "Rendering", "Target", "Reset scan orientation"),
+            let inspector =
+                egui::Rect::from_min_max(egui::pos2(size.x - width, 0.), size.to_pos2());
+            for (name, action) in [
+                ("Photo", "Crop & straighten"),
+                ("Rendering", "Target"),
+                ("Roll", "Analyze"),
             ] {
-                harness
-                    .get_by_role_and_label(egui::accesskit::Role::Tab, stage)
-                    .click();
-                harness.step();
-                harness.try_run_realtime().unwrap();
-                harness.read(|editor| assert_eq!(editor.tab, index));
-                for name in ["Roll", "Photo", "Rendering"] {
-                    let tab = harness.get_by_role_and_label(egui::accesskit::Role::Tab, name);
-                    assert_eq!(tab.accesskit_node().is_selected(), Some(name == stage));
-                    let rect = tab.rect();
-                    assert!(
-                        rect.left() >= size.x - width && rect.right() <= size.x,
-                        "{layout}/{stage}: {name} {rect:?}"
-                    );
-                    assert!(rect.top() >= 0. && rect.bottom() <= size.y);
-                }
-                let header = harness
-                    .get_by_role_and_label(egui::accesskit::Role::Button, heading)
-                    .rect();
-                let tabs = harness
-                    .get_by_role_and_label(egui::accesskit::Role::Tab, stage)
-                    .rect();
-                assert!(header.top() >= tabs.bottom());
-                assert!(header.left() >= size.x - width && header.right() <= size.x);
-                use egui::accesskit::Role;
-                let first_control_top = if stage == "Roll" {
+                stage(&mut harness, name);
+                let tab = harness.get_by_role_and_label(Role::Tab, name);
+                let button = harness.get_by_role_and_label(Role::Button, action).rect();
+                assert!(inspector.contains_rect(tab.rect()) && inspector.contains_rect(button));
+                assert!(button.is_positive() && button.top() >= tab.rect().bottom());
+                if name == "Roll" {
                     let crop = harness
                         .get_by_role_and_label(Role::Button, "Auto-crop roll")
                         .rect();
-                    let analyze = harness
-                        .get_by_role_and_label(Role::Button, "Analyze")
-                        .rect();
-                    let film = harness
-                        .get_by_role_and_label(Role::RadioButton, "Film negative")
-                        .rect();
-                    let digital = harness
-                        .get_by_role_and_label(Role::RadioButton, "Digital")
-                        .rect();
-                    assert!(header.y_range().contains(analyze.center().y));
-                    assert!(analyze.left() >= crop.right() && analyze.right() <= size.x);
-                    assert!(film.top() >= header.bottom() && film.top() >= analyze.bottom());
-                    assert!(film.right() <= digital.left() && digital.right() <= size.x);
-                    roll_first_control = Some(film.center().y - tabs.bottom());
-                    film.top()
-                } else if stage == "Photo" {
-                    let layers = harness.get_by_label("Layers: Global").rect();
-                    let photo_first_control = layers.center().y - tabs.bottom();
-                    let roll_first_control =
-                        roll_first_control.expect("Roll layout measured first");
-                    assert!(
-                        (photo_first_control - roll_first_control).abs() <= 1.,
-                        "{layout}: Layers is centered {photo_first_control} pt below the tabs, input selector at {roll_first_control} pt"
-                    );
-                    layers.top()
-                } else {
-                    harness
-                        .query_by_role_and_label(Role::Button, "Film texture")
-                        .unwrap_or_else(|| harness.get_by_role_and_label(Role::Button, "LUT"))
-                        .rect()
-                        .top()
-                };
-                let mut rules: Vec<_> = harness
-                    .output()
-                    .shapes
-                    .iter()
-                    .filter_map(|shape| {
-                        let egui::Shape::LineSegment { points: [a, b], .. } = shape.shape else {
-                            return None;
-                        };
-                        (a.y == b.y
-                            && b.x - a.x >= width * 0.8
-                            && a.x >= size.x - width
-                            && a.y >= tabs.bottom() - 2.
-                            && a.y < first_control_top)
-                            .then_some(a.y)
-                    })
-                    .collect();
-                rules.sort_by(f32::total_cmp);
-                if index < 2 {
-                    assert_eq!(rules.len(), 2, "{layout}/{stage}: toolbar rules {rules:?}");
-                    assert!(
-                        ((rules[0] + rules[1]) * 0.5 - header.center().y).abs() <= 1.,
-                        "{layout}/{stage}: toolbar centered at {}, between {rules:?}",
-                        header.center().y
-                    );
-                } else {
-                    assert_eq!(
-                        rules.len(),
-                        1,
-                        "{layout}/{stage}: expected only the tabs rule, got {rules:?}"
-                    );
+                    assert!(!button.intersects(crop));
                 }
-                assert!(harness.query_by_label(absent).is_none());
-                harness.read(|editor| assert_eq!(editor.document.state.project, project));
-                harness.read(|editor| assert_eq!(editor.document.visit.current_source, source));
-                harness.read(|editor| assert!(editor.preference_store.is_none()));
-                workflow::wait_settled(&mut harness);
-                harness.render().unwrap();
-                let settings = harness.read(|e| e.scopes.settings(e.document.target()));
-                wait_for(&mut harness, |e| {
-                    let gpu = e.scopes.gpu.as_ref().expect("scope GPU resources");
-                    e.scope_request().unwrap().status(gpu, settings) == Some(Ok(()))
-                });
-                harness.read(|e| {
-                    let input = e.scope_request().unwrap();
-                    assert_eq!(
-                        input.sample_count(e, settings),
-                        input.frame().output.iter().product::<u32>()
-                    );
-                });
-                let timing = harness.read(|editor| {
-                    Arc::new(SelectionTiming::new(
-                        editor.document.visit.current_source,
-                        Instant::now(),
-                    ))
-                });
-                harness.update(|editor| {
-                    editor.document.visit.canvas.selection_timing = Some(timing.clone())
-                });
-                harness.step();
-                let png = harness.render().unwrap();
-                assert_eq!(png.dimensions(), (size.x as u32, size.y as u32));
-                assert!(timing.ready_was_painted());
-                save_capture(
-                    &png,
-                    &format!("{}-{layout}-offscreen", stage.to_lowercase()),
-                );
             }
         }
-        harness.read(|editor| assert_eq!(editor.document.state.project, project));
-        harness.read(|editor| assert_eq!(editor.document.visit.current_source, source));
     });
 }

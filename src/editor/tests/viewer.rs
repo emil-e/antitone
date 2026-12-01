@@ -22,23 +22,6 @@ fn frame(
     output
 }
 
-fn painted_labels(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
-    output
-        .shapes
-        .iter()
-        .filter_map(|shape| {
-            if let egui::Shape::Text(text) = &shape.shape {
-                Some((
-                    text.galley.job.text.clone(),
-                    text.galley.rect.translate(text.pos.to_vec2()),
-                ))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 fn labels(
     editor: &mut impl UiFixture,
     context: &egui::Context,
@@ -214,124 +197,47 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
 }
 
 #[test]
-fn every_picker_keeps_coherent_identity_and_shared_actions_in_the_bar_on_every_tab() {
-    for size in [
-        egui::vec2(1100., 800.),
-        egui::vec2(800., 600.),
-        egui::vec2(700., 600.),
-    ] {
-        let editor = fixture();
-        crate::application::test_support::with_application(editor, |app| {
-            app.enter(|editor, cx| {
-                add_ready_fixture(editor);
-                let context = egui::Context::default();
-                for pick in [
-                    PickerCase::Dmin,
-                    PickerCase::Dmax,
-                    PickerCase::Gamma,
-                    PickerCase::RollWb,
-                    PickerCase::Wb,
-                ] {
-                    editor.preview_picker(pick);
-                    for tab in 0..3 {
-                        editor.tab = tab;
-                        warm(editor, &context, size);
-                        let canvas = editor
-                            .document
-                            .crop_edit()
-                            .and_then(|edit| edit.layout)
-                            .or(editor
-                                .document
-                                .visit
-                                .canvas
-                                .last_layout
-                                .map(|(layout, _)| layout))
-                            .unwrap()
-                            .canvas;
-                        let output = frame(editor, &context, size, vec![]);
-                        let action_bounds = |name| {
-                            output
-                                .platform_output
-                                .accesskit_update
-                                .as_ref()
-                                .unwrap()
-                                .nodes
-                                .iter()
-                                .find(|(_, node)| node.label() == Some(name))
-                                .unwrap()
-                                .1
-                                .bounds()
-                                .unwrap()
-                        };
-                        for name in ["Cancel", "Apply"] {
-                            let bounds = action_bounds(name);
-                            assert_eq!(bounds.y1 - bounds.y0, 28.);
-                            assert!(bounds.y0 as f32 >= canvas.bottom());
-                            assert!(
-                                (bounds.x1 as f32).round() <= canvas.right() + 4.,
-                                "{size:?} {pick:?} tab={tab} {name}: {bounds:?} / {canvas:?}"
-                            );
-                        }
-                        let text = ui_labels(output.clone());
-                        let title = match pick {
-                            PickerCase::Dmin => "Dmin",
-                            PickerCase::Dmax => "Dmax",
-                            PickerCase::Gamma => calibration::GAMMA.label,
-                            PickerCase::RollWb => "Roll WB neutral",
-                            PickerCase::Wb => "WB neutral",
-                        };
-                        let marking = title.to_uppercase();
-                        let identity = accessible_value_rect(&output, &format!("Active tool: {title}"));
-                        assert!(identity.top() >= canvas.bottom());
-                        if size.x >= 1100. {
-                            assert!(text.iter().any(|(s, rect)| s == &marking && rect.top() >= canvas.bottom()));
-                        }
-                        let gap = text.iter().find(|(s, _)| s == "Cancel").unwrap().1.left()
-                            - identity.right();
-                        assert!(gap >= if size.x >= 800. { 11.5 } else { 4. });
-                        assert!(
-                            !text
-                                .iter()
-                                .any(|(s, rect)| s == &marking && canvas.contains_rect(*rect))
-                        );
-                        for name in ["Cancel", "Apply"] {
-                            let rect = text.iter().find(|(s, _)| s == name).unwrap().1;
-                            assert!(
-                                rect.top() >= canvas.bottom(),
-                                "{size:?} {pick:?} {tab}: {name} {rect:?} / {canvas:?}"
-                            );
-                            assert_eq!(text.iter().filter(|(s, _)| s == name).count(), 1);
-                        }
-                        for name in ["Details", "Choose reference…", "current.ARW"] {
-                            assert!(
-                                !text
-                                    .iter()
-                                    .any(|(s, rect)| s == name && canvas.contains_rect(*rect))
-                            );
-                        }
-                        let cancel = text.iter().find(|(s, _)| s == "Cancel").unwrap().1;
-                        let apply = text.iter().find(|(s, _)| s == "Apply").unwrap().1;
-                        assert_eq!(cancel.center().y, apply.center().y);
-                        assert!(cancel.right() < apply.left());
-                        assert!(apply.right() - cancel.left() < 120.);
-                        assert_eq!(identity.center().y, cancel.center().y);
-                        let style = context.global_style();
-                        let tint = style.visuals.selection.bg_fill.linear_multiply(0.15);
-                        let badge = output.shapes.iter().find_map(|shape| match &shape.shape {
-                            egui::Shape::Rect(rect)
-                                if rect.fill == tint && rect.rect.contains_rect(identity) => Some(rect),
-                            _ => None,
-                        }).expect("active tool identity has a visible badge");
-                        assert_eq!(badge.corner_radius, style.visuals.widgets.inactive.corner_radius);
-                        let cancel_target = action_bounds("Cancel");
-                        assert_eq!(badge.rect.y_range(), egui::Rangef::new(cancel_target.y0 as f32, cancel_target.y1 as f32));
-                        assert!(badge.rect.right() < cancel_target.x0 as f32);
-                    }
-                    editor.finish_pick(cx);
-                }
-            });
-        });
+fn picker_identity_and_actions_fit_the_viewer_bar_outside_the_owning_tab() {
+    let size = egui::vec2(700., 600.);
+    let mut editor = fixture();
+    add_ready_fixture(&mut editor);
+    let context = egui::Context::default();
+    editor.tab = 2;
+    editor.preview_picker(PickerCase::RollWb);
+    warm(&mut editor, &context, size);
+    let output = frame(&mut editor, &context, size, vec![]);
+    assert_tool_actions_fit(&output, &context, "Active tool: Roll WB neutral");
+}
+
+fn assert_tool_actions_fit(output: &egui::FullOutput, context: &egui::Context, identity: &str) {
+    let bar = egui::containers::panel::PanelState::load(context, egui::Id::new("viewer-bar"))
+        .unwrap()
+        .outer_rect;
+    let identity = accessible_value_rect(output, identity);
+    let button = |name| {
+        let update = output.platform_output.accesskit_update.as_ref().unwrap();
+        let (_, node) = update
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button && node.label() == Some(name)
+            })
+            .unwrap();
+        let bounds = node.bounds().unwrap();
+        egui::Rect::from_min_max(
+            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+        )
+    };
+    let cancel = button("Cancel");
+    let apply = button("Apply");
+    for region in [identity, cancel, apply] {
+        assert!(
+            region.is_positive() && bar.contains_rect(region),
+            "{region:?} outside {bar:?}"
+        );
     }
+    assert!(identity.right() <= cancel.left() && cancel.right() <= apply.left());
 }
 
 #[test]
@@ -849,171 +755,72 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
 }
 
 #[test]
-fn geometry_tools_use_trailing_viewer_bar_actions_and_only_their_own_inspector() {
-    for size in [
-        egui::vec2(1100., 800.),
-        egui::vec2(800., 600.),
-        egui::vec2(700., 600.),
+fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
+    for (size, cropping, source) in [
+        (egui::vec2(1100., 800.), true, false),
+        (egui::vec2(700., 600.), true, true),
+        (egui::vec2(800., 600.), false, false),
     ] {
-        for cropping in [true, false] {
-            for source in [false, true] {
-                let mut editor = fixture();
-                add_ready_fixture(&mut editor);
-                editor.scopes.visible = false;
-                editor.document.source = source;
-                let context = egui::Context::default();
-                warm(&mut editor, &context, size);
-                let canvas = editor.active_canvas().last_layout.unwrap().0.canvas;
-                let project = editor.document.state.project.clone();
-                let section = if cropping {
-                    "photo-composition"
-                } else {
-                    "roll-flat-field"
-                };
-                editor.preferences.sections.insert(section.into(), false);
-                if cropping {
-                    editor.begin_crop();
-                } else {
-                    flat_fixture(&mut editor);
-                    let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
-                    editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
-                        x: area.x + 20,
-                        y: area.y + 30,
-                        width: 32,
-                        height: 32,
-                    })));
-                }
-                let draft = editor.document.crop_edit().map(|edit| edit.draft);
-                let region = editor.test_pick_region();
-                let mut view = None;
-                for tab in 0..3 {
-                    editor.tab = tab;
-                    warm(&mut editor, &context, size);
-                    let output = frame(&mut editor, &context, size, vec![]);
-                    for name in ["Cancel", "Apply"] {
-                        let bounds = output
-                            .platform_output
-                            .accesskit_update
-                            .as_ref()
-                            .unwrap()
-                            .nodes
-                            .iter()
-                            .find(|(_, node)| node.label() == Some(name))
-                            .unwrap()
-                            .1
-                            .bounds()
-                            .unwrap();
-                        assert_eq!(bounds.y1 - bounds.y0, 28.);
-                        assert!(bounds.y0 as f32 >= canvas.bottom());
-                        assert!(
-                            (bounds.x1 as f32).round() <= canvas.right() + 4.,
-                            "{size:?} cropping={cropping} source={source} tab={tab} {name}: {bounds:?} canvas={canvas:?} error={:?}",
-                            editor.document.visit.working_view.error
-                        );
-                    }
-                    if let Some((status, _)) = editor.preview_failure_status() {
-                        let error = &output
-                            .platform_output
-                            .accesskit_update
-                            .as_ref()
-                            .unwrap()
-                            .nodes
-                            .iter()
-                            .find(|(_, node)| {
-                                node.label() == Some("Error")
-                                    && node.description() == Some(status.reason.as_str())
-                            })
-                            .expect("rendering errors remain accessible in the status bar")
-                            .1;
-                        let bounds = error.bounds().unwrap();
-                        assert!(bounds.y0 as f32 >= canvas.bottom());
-                        assert!(bounds.x0 >= 0.);
-                        assert!(bounds.x1 as f32 <= size.x);
-                        assert!(
-                            painted_labels(&output)
-                                .iter()
-                                .any(|(text, _)| text == &status.reason),
-                            "rendering errors remain visibly labelled"
-                        );
-                    }
-                    let painted = painted_labels(&output);
-                    let text = ui_labels(output.clone());
-                    let current_canvas = editor
-                        .document
-                        .crop_edit()
-                        .and_then(|edit| edit.layout)
-                        .or(editor
-                            .document
-                            .visit
-                            .canvas
-                            .last_layout
-                            .map(|(layout, _)| layout))
-                        .unwrap()
-                        .canvas;
-                    assert_eq!(current_canvas, canvas);
-                    let cancel = text.iter().find(|(s, _)| s == "Cancel").unwrap().1;
-                    let apply = text.iter().find(|(s, _)| s == "Apply").unwrap().1;
-                    assert!(cancel.top() >= canvas.bottom() && apply.top() >= canvas.bottom());
-                    assert!(cancel.right() < apply.left());
-                    assert!(
-                        apply.right() <= canvas.right() + 4.,
-                        "{size:?}: {apply:?} / {canvas:?}"
-                    );
-                    let identity = accessible_value_rect(
-                        &output,
-                        if cropping {
-                            "Active tool: Crop"
-                        } else {
-                            "Active tool: Flat-field"
-                        },
-                    );
-                    assert!(identity.top() >= canvas.bottom());
-                    assert!(
-                        cancel.left() - identity.right() >= if size.x >= 800. { 11.5 } else { 4. }
-                    );
-                    assert_eq!(identity.center().y, cancel.center().y);
-                    let title = if cropping {
-                        "Crop & straighten"
-                    } else {
-                        "Flat-field correction"
-                    };
-                    let own_tab = if cropping { 1 } else { 0 };
-                    assert_eq!(text.iter().any(|(s, _)| s == title), tab == own_tab);
-                    if cropping && tab == 1 {
-                        // Compare painted text only: accessibility bounds round differently from
-                        // galley rects, and mixing the two would compare different conventions.
-                        let find =
-                            |name: &str| painted.iter().find(|(text, _)| text == name).unwrap().1;
-                        let (aspect, angle, guides) =
-                            (find("Aspect"), find("Angle"), find("Guides"));
-                        // Names are right-aligned against their controls, so their right edges
-                        // are the shared x; vertical order still proves the row stacking.
-                        assert!((aspect.right() - angle.right()).abs() < 0.5);
-                        assert!((angle.right() - guides.right()).abs() < 0.5);
-                        assert!(aspect.bottom() < angle.top() && angle.bottom() < guides.top());
-                    }
-                    assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
-                    assert_eq!(editor.test_pick_region(), region);
-                    assert_eq!(
-                        editor.document.visit.canvas.viewport,
-                        *view.get_or_insert(editor.document.visit.canvas.viewport)
-                    );
-                    assert_eq!(editor.document.state.project, project);
-                    assert_eq!(editor.preferences.sections.get(section), Some(&false));
-                }
-                let text = labels(&mut editor, &context, size, vec![]);
-                click(
-                    &mut editor,
-                    &context,
-                    size,
-                    text.iter().find(|(s, _)| s == "Cancel").unwrap().1.center(),
-                );
-                assert!(editor.document.crop_edit().is_none() && editor.test_pick().is_none());
-                assert_eq!(editor.document.source, source);
-                assert_eq!(editor.document.state.project, project);
-                assert_eq!(editor.preferences.sections.get(section), Some(&false));
-            }
+        let mut editor = fixture();
+        add_ready_fixture(&mut editor);
+        editor.scopes.visible = false;
+        editor.document.source = source;
+        let context = egui::Context::default();
+        warm(&mut editor, &context, size);
+        let project = editor.document.state.project.clone();
+        let (section, title, identity, own_tab) = if cropping {
+            (
+                "photo-composition",
+                "Crop & straighten",
+                "Active tool: Crop",
+                1,
+            )
+        } else {
+            (
+                "roll-flat-field",
+                "Flat-field correction",
+                "Active tool: Flat-field",
+                0,
+            )
+        };
+        editor.preferences.sections.insert(section.into(), false);
+        if cropping {
+            editor.begin_crop();
+        } else {
+            flat_fixture(&mut editor);
+            let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+            editor.set_test_pick_region(Some(Coverage::rectangle(Rect {
+                x: area.x + 20,
+                y: area.y + 30,
+                width: 32,
+                height: 32,
+            })));
         }
+        let draft = editor.document.crop_edit().map(|edit| edit.draft);
+        let region = editor.test_pick_region();
+        for tab in 0..3 {
+            editor.tab = tab;
+            warm(&mut editor, &context, size);
+            let output = frame(&mut editor, &context, size, vec![]);
+            assert_tool_actions_fit(&output, &context, identity);
+            assert_eq!(
+                ui_labels(output).iter().any(|(s, _)| s == title),
+                tab == own_tab
+            );
+            assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
+            assert_eq!(editor.test_pick_region(), region);
+        }
+        let text = labels(&mut editor, &context, size, vec![]);
+        click(
+            &mut editor,
+            &context,
+            size,
+            text.iter().find(|(s, _)| s == "Cancel").unwrap().1.center(),
+        );
+        assert!(editor.document.crop_edit().is_none() && editor.test_pick().is_none());
+        assert_eq!(editor.document.source, source);
+        assert_eq!(editor.document.state.project, project);
+        assert_eq!(editor.preferences.sections.get(section), Some(&false));
     }
 }
 

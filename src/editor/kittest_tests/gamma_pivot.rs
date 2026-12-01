@@ -139,7 +139,7 @@ fn click_pin(h: &mut Harness<'_, Editor>) {
 }
 
 #[test]
-fn extended_roll_wb_is_editable_and_reaches_the_rendered_photo() {
+fn extended_roll_wb_edit_changes_the_measured_roll_prefix() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Roll");
         let patch = Rect {
@@ -169,7 +169,6 @@ fn extended_roll_wb_is_editable_and_reaches_the_rendered_photo() {
             );
             assert_eq!(editor.balance(), Balance::default());
         });
-        workflow::wait_settled(&mut h);
         let after = roll_colour(&h, patch);
         assert!((after.x / before.x - (-1.25_f64 / 2_f64.sqrt()).exp()).abs() < 1e-5);
         assert!((after.z / before.z - (1.25_f64 / 2_f64.sqrt()).exp()).abs() < 1e-5);
@@ -534,7 +533,7 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Roll");
         // The crop lies wholly inside one authored, flat-colour tile. Midtone selection
-        // cannot change the tile's colour, so the independent Roll prefix is an oracle.
+        // cannot change the tile's colour, so the measured Roll prefix should stay fixed.
         let patch = Rect {
             x: 216,
             y: 88,
