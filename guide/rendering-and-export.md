@@ -1,70 +1,94 @@
 # Rendering and export
 
-**Rendering** decides what the finished photograph looks like; **File → Export…** writes
-it to disk. A display-rendered export uses the same look as the preview. Match the
-preview's target to preserve its display colour.
+## Rendering
 
-## The Rendering panel
+The **Rendering** panel sets a project-wide look and display target.
 
-The sections follow processing order:
+### Film texture
 
-- **Film texture** — coupled image softness and grain, with separate halation. Presets
-  populate starting values; edits retain those actual settings rather than a preset identity.
-- **LUT** — **Load LUT…** imports a creative ACEScct/AP1 3D `.cube`, applied before
-  Film & paper. Display and camera-conversion LUTs are not supported.
-- **Film & paper** — **Negative** selects an optional simulated camera-negative stock;
-  None skips selected-stock simulation, not the Roll panel's inversion of an actual negative.
-  **Paper** selects the print medium independently. Paper None is available only without
-  a selected negative. From bypass, a colour negative also selects Portra Endura; a B&W
-  negative selects Ilford Multigrade RC Deluxe · filter 2. Choose Negative None to use
-  paper alone on an already inverted scan or a Digital photograph. **Frontier A/B** are
-  reproduction alternatives under Paper, compatible with colour negatives or None.
-- **Target** — **sRGB** or **Display P3**, both 100-nit. This is the output colour space,
-  not the monitor profile; choosing P3 changes the actual rendering and gamut limitation.
+The Film texture controls are available in **Digital** mode. **Preset** sets starting
+values for **35mm** or **Medium format** without turning Grain or Halation on or off.
 
-LUT and Film & paper are independent: use either, both or neither. A LUT can alter the
-working positive before the film/paper response. Switching between colour and B&W asks
-before clearing the negative or choosing a matching default paper. Changing a stock
-prepares a new treatment in the background; Cancel keeps the accepted choices.
+- **Grain → Enable** switches grain and its associated softness on together.
+  **Amount** changes grain contrast (zero leaves just the softness). **Size** scales
+  grain and softness together relative to the cropped frame. **Colour** ranges from
+  monochrome to stronger colour grain.
+- **Halation → Enable halation** adds a warm halo independently of Grain. **Strength**
+  controls its intensity; **Core size** controls its width relative to the cropped
+  frame's shorter side.
 
-![The Rendering panel with Supra Endura paper applied and Negative set to None](../assets/docs/rendering-paper.png)
+### LUT
 
-## Display-rendered or scene-linear?
+**Load LUT…** imports a creative 3D `.cube` with ACEScct / AP1 input and output.
+Choose a loaded LUT in the menu, or **None** to bypass it. It runs before **Film &
+paper**; you can use either independently. Don't use a display or camera-conversion
+LUT in this slot.
 
-- **Display-rendered** output is the finished photograph, with LUT and Film & paper
-  applied. JPEG is useful for sharing; TIFF keeps 16-bit samples with lossless compression.
-  Both offer sRGB or Display P3 with an embedded ICC profile.
-- **Scene-linear** output is for continuing a grade or compositing in a scene-referred
-  tool. It keeps source inversion, grading and Film texture, and skips LUT, Film & paper
-  and display rendering. The EXR preset writes linear AP0 and declares that colour space
-  in the file. It preserves values below black and above white within the selected
-  float precision's range.
+### Film & paper
 
-## Exporting
+- **Negative** simulates a camera film stock. **None** skips that simulation; it
+  does not turn off film-scan inversion.
+- **Paper** selects a print or reproduction treatment. Choose **Negative: None**
+  to use Paper alone, or **None** in both menus to bypass film and paper entirely.
+  The **Frontier A / B** options are under Paper and work with colour negatives or
+  no simulated negative.
+- A simulated negative needs a compatible paper. If you switch between colour and
+  black-and-white treatments, the app asks before replacing an incompatible choice.
 
-**File → Export…** opens the export dialog:
+**Where the looks come from**
 
-1. **Photos** — **Selected photos** (use the filmstrip selection) or **All photos**.
-2. **Destination** — **Choose…** a folder.
-3. **Output** — choose **JPEG**, **TIFF** or **EXR**. For JPEG and TIFF, **Target** starts
-   from Rendering and can be overridden for this export. JPEG adds a **Quality** control
-   (1–100, default 95). EXR offers half or full float **Precision**.
-4. **Files** — filename is the **Original filename**, with an optional **Suffix**; the
-   dialog shows an example. For existing files choose **Keep both**, **Skip** or
-   **Replace…** (replacement asks for confirmation once).
+- **Colour film and paper** use stock and paper data from Andrea Volpato's
+  [spektrafilm](../assets/spektrafilm/README.md). With **Negative: None**, the
+  same paper data are used with a reference response instead of a named film stock.
+- **Black-and-white film and paper** come from [manufacturer publications](../assets/papers/README.md).
+  Antitone reconstructs the film and paper response curves from those sources. The
+  film names include the developer and time because the published curves are specific
+  to those development conditions.
+- **Frontier A / B** are [minilab-inspired renderings](../assets/frontier/README.md)
+  derived from Fujifilm Frontier 350/370 software parameters, rather than measured
+  profiles of a particular scanner or print.
 
-Click **Export N photo(s)**. Each photograph is rendered and written before the next
-begins; a photo that fails does not stop the batch. The summary shows exported, skipped,
-failed and remaining counts. On macOS, use **Show in Finder** to inspect the results.
+![Rendering with Supra Endura paper and the simulated Negative set to None](../assets/docs/rendering-paper.png)
 
-![The export dialog: photos, destination, format and file options](../assets/docs/export-dialog.png)
+### Target
 
-Finish any active tool draft (crop, dust, an unapplied adjustment) before exporting —
-exports use your applied settings.
+**Target** sets the colour space and tone scale for the preview and the starting
+choice for display-rendered export. It is not your monitor profile.
 
-## Good to know
+- **sRGB** and **Display P3** are standard-dynamic-range targets. P3 can represent a
+  wider range of colours; use sRGB for broad compatibility.
+- **Rec.2020 HDR** adds **Target peak** to select the peak brightness of the render.
+  Previewing the full range requires an HDR-capable display and system setup. If the
+  selected target can't be shown, Antitone uses a supported preview target without
+  changing your project's target.
 
-- Exports read your **original scans** at full resolution — never the preview — so keep
-  the RAW files available.
-- Changing the export target does not change the preview or scopes, which continue to
-  use the project's Rendering target.
+## Export
+
+**File → Export…** writes photographs to disk. For a display-rendered export
+to match the preview, use the same target and a display that supports it.
+
+### Choose a format
+
+| Format | Use it for | What it includes |
+| --- | --- | --- |
+| **JPEG** | Sharing a finished photograph | LUT, film and paper, and display rendering in sRGB or Display P3, with an embedded colour profile |
+| **TIFF** | A finished image in lossless 16-bit RGB | Same display rendering, with Rec.2020 PQ HDR also available |
+| **EXR** | Continuing the grade or compositing in a scene-linear workflow | Inversion, grading and film texture in scene-linear AP0; skips LUT, film and paper, and display rendering |
+
+### Export dialog
+
+Finish or cancel any active edit before opening **File → Export…**.
+
+1. **Photos:** choose **Selected photos** from the filmstrip selection or **All photos**.
+2. **Destination:** click **Choose…** to select the output folder.
+3. **Output:** set **Format** and, for JPEG or TIFF, **Target**. An export target
+   override doesn't change the preview or the project's target. JPEG has **Quality**;
+   EXR has **Precision** (half or full float).
+4. **Files:** the original filename supplies the base name; add an optional **Suffix**.
+   For an existing filename, choose **Keep both**, **Skip** or **Replace…**.
+   Replacement asks for confirmation.
+
+Click **Export**. Check the summary for exported, skipped and failed files; a failed
+photo doesn't stop the batch. On macOS use **Show in Finder** to open the destination.
+
+![The export dialog showing scope, destination, output format and filename options](../assets/docs/export-dialog.png)

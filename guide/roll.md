@@ -1,108 +1,87 @@
-# The Roll panel
+# Roll controls
 
-Everything on the **Roll** tab is shared by the whole roll. Changes here affect every
-photograph in the project — which is what makes a roll's photographs match each other.
+**Roll** holds the settings shared by every photograph in the project.
 
-The panel is best worked through top to bottom.
+## Tool shelf and input mode
 
-## Scan orientation
+- **Turn left / right** and **Flip horizontal / vertical** orient all scans together.
+  **Reset scan orientation** returns to the files' orientation. Use the Photo tool
+  shelf to turn or flip just one photograph.
+- **Auto-crop roll** proposes crop and straightening for the whole roll. See
+  [Auto-crop](grading.md#auto-crop) for the review controls.
+- **Analyze** opens the [sampling review](analyze.md) and estimates a starting grade.
 
-The tool shelf's turn and flip buttons rotate and mirror every scan — use them until
-photographs are upright. **Reset scan orientation** returns to the file's own orientation.
-
-Orientation is part of the scan setup, so it lives here rather than on Photo. (Each photo
-can additionally be rotated for composition; see [Grading a photograph](grading.md).)
+Choose **Film negative** for camera scans that need inversion and **Digital** for
+digital camera photographs. Analyze, flat-field correction, calibration, negative
+response and noise reduction are Film negative controls. Switching to Digital discards
+the film-specific settings after confirmation if any were set; the shared grade and
+Photo edits remain. Use **Undo** to restore the prior mode and settings.
 
 ## Flat-field correction
 
-Camera scanning rarely gives perfectly even illumination: the light source or lens may
-darken the corners. **Flat-field correction** divides out that unevenness before anything
-else happens.
+Use this to correct uneven light across the scan, such as darker corners. Photograph
+the light source **without film**, using the same camera, lens, focus, aperture and
+light as for the scans. Choose **Choose reference…**, select that RAW, then draw an
+area inside the illuminated part of the frame that includes the centre and excludes
+the holder. Click **Apply**.
 
-To set it up, you need one extra frame from the same scanning setup: photograph the light
-source itself — same lens, focus and aperture, **without film** in the holder. Choose
-**Choose reference…** and select that "bare light" RAW. Adjust the area to exclude the holder
-and include the image centre.
-
-If your setup is even enough without it, leave this disabled. Sony scans may already carry
-embedded lens correction (vignetting and distortion), which can make a flat field
-unnecessary.
+Set up correction before calibration. Changing it leaves the existing Dmin and Dmax
+values in place; run Analyze or measure both again for the new setup. **Enabled**
+toggles the saved correction; the section reset removes it so you can choose a
+different reference. The project saves the correction itself.
 
 ## Calibration: Dmin and Dmax
 
-Calibration tells Antitone what "clear film" and "dense film" look like in *your* scans.
-The names come from film density, but what you pick are measurements in the image:
+Calibration supplies two density references for inversion:
 
-- **Dmin (film base)** — a low-density part of the negative, usually the clear film base
-  between or around frames. It anchors black in the positive.
-- **Dmax** — a genuinely dense part of the negative. It anchors white in the positive.
+- **Dmin (film base)** measures a low-density area, usually clear film between or
+  around frames. It anchors black in the positive.
+- **Dmax** measures a dense area of the negative. It anchors white in the positive.
 
-Choose **Pick Dmin (film base)** or **Pick Dmax**, then click the patch to measure.
-To choose a specific area, drag a rectangle and click **Apply**.
-The viewer switches to the positive when the two picks give you a usable calibration.
-Use **View source** to inspect the negative again.
-The RGB readouts give the measurements from the original samples. The swatches show
-an approximate colour preview on the same brightness scale, so the denser patch looks
-darker. The two picks need not be the same kind of material.
-
-If you used Analyze, these are measured for you; the status line shows "Dmin + Dmax
-measured". Re-pick Dmin by hand if the film base is dirty or unusual — Analyze's status
-message says as much.
+**Analyze** measures both, or set them with **Pick Dmin (film base)** and **Pick Dmax**.
+Click a patch to measure it, or drag a rectangle and click **Apply**. The swatches and
+RGB readouts show the two measurements. When both picks give a usable calibration,
+the viewer switches from the source negative to the positive. **View source** lets
+you inspect the negative again.
 
 ## Gamma & balance
 
-**Gamma** sets the overall contrast of the negative-to-positive development. New grades
-start at 0.60, a sensible prior for most stocks; adjust to taste.
-
-**Balance** (the gamma balance wheel) is *not* white balance. It changes the relative
-response of the three colour channels across tones, so it can fix a colour cast that
-differs between shadows and highlights — a negative that goes warm in the highlights and
-cool in the shadows, for example. With Dmin and Dmax measured, use the eyedropper in
-this section, then click a patch that should be neutral or drag a rectangle and click
-**Apply**. This sets both Gamma Balance and Roll white balance in one undoable edit,
-or changes neither if the fit fails. Check other tones across the roll: one patch cannot
-tell whether they are balanced.
-
-With **Hold midtone colour** on, editing Gamma or Balance also adjusts Roll white
-balance to hold the current photo's midtone colour. This is on by default. Browsing
-doesn't change the grade; your next adjustment uses the new photo. Brightness, other
-tones and other photos can still shift.
-
-Click the pin beside the eyedropper to turn compensation off for future edits. This
-leaves the white balance you've already set in place.
+- **Gamma** changes the overall contrast of the conversion from negative to positive.
+- **Balance** (the gamma balance wheel) changes the contrast of the colour channels
+  relative to one another. Use it when the cast varies with tone, for example cool
+  shadows and warm highlights.
+- **Eyedropper:** after calibration, pick a patch that should be neutral to set
+  Gamma Balance and Roll white balance together. Check other tones afterward; a
+  single patch only tells you about its own tone.
+- **Hold midtone colour** (pin, on by default) adjusts Roll white balance as you edit
+  Gamma or Balance, to hold the current photo's midtone colour. Other tones or frames
+  may still shift. Unpin to stop compensation without clearing the white balance
+  already set.
 
 ## Toe & shoulder
 
-**Toe** and **Shoulder** shape the ends of the response: how quickly the deepest shadows
-and brightest highlights roll off; 0 turns the shoulder off. New rolls start at toe 2.5
-with the shoulder off; a toe of 1 with no shoulder removes that shaping, and gamma still
-sets the contrast between the anchors.
+**Toe** and **Shoulder** describe where the negative's response compresses tones.
+Inversion uses them to compensate for that compression when estimating scene light,
+rather than adding a film curve to the positive. **Toe** compensates at low exposures
+(shadows in the positive); **Shoulder** compensates at high exposures (highlights).
+Set Toe to 1 and Shoulder to 0 for no toe or shoulder compensation; Gamma still
+sets contrast between the anchors.
 
 ## Noise Reduction
 
-For **Film negative** scans, use **Chroma** to reduce colour mottling and **Luminance** to
-reduce brightness texture. Both start at 0%, which leaves the scan unchanged. Try Chroma
-first if you want to keep the grain but see uneven colour in an otherwise smooth area.
+- **Scale** selects the size of the texture to reduce, in original-image pixels.
+  Increase it for broader mottling.
+- **Luminance** reduces brightness texture, including visible grain.
+- **Chroma** reduces colour mottling without smoothing luminance grain. Try it first
+  if you want to keep the grain.
 
-**Scale** sets the texture size in original-image pixels. Increase it for broader mottling;
-zooming or cropping doesn’t change the setting. Check the sharp preview as well as the
-whole photo: the temporary navigation preview doesn’t show noise reduction.
+Check the settled preview: noise reduction may not be visible during navigation.
+It applies across the roll and in export; Analyze leaves it alone.
 
-The settings apply across the roll and are used in export. Analyze leaves them alone.
-Switching to Digital discards them along with the other Film negative settings; Undo restores
-the previous settings.
+## White balance and exposure
 
-## White balance
-
-This is ordinary photographic white balance, applied to the developed positive and shared
-by the roll: **Warmth** and **Tint**, the **White balance wheel** beside them, or the
-eyedropper in the section header on a grey/neutral area of the scene.
-
-Roll Warmth and Tint range from −1.5 to +1.5, leaving room for gamma compensation.
-Photo white balance and Gamma Balance still range from −1 to +1.
-
-## Exposure
-
-Roll **Exposure**, in EV, shifts the whole roll. Analyze splits each photograph's
-estimated exposure into a shared Roll part and a per-photo residual on the Photo tab, so
-this is usually where you set the roll's overall brightness after analysis.
+The Roll **Warmth**, **Tint**, **White balance wheel** and neutral-patch **eyedropper**
+work like their [Photo counterparts](grading.md#white-balance), but apply to every
+photograph. Use Roll **Exposure** when the whole roll needs the same shift in stops.
+The slider covers ±3 EV; you can type values up to ±16 EV. Use **Photo** exposure
+for individual exceptions.
