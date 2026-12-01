@@ -1,7 +1,5 @@
 //! TIFF block encoding and its direct-call adapters.
 use super::{sample_mismatch, workspace};
-#[cfg(feature = "ocio-reference")]
-use crate::rendering::CpuRenderer;
 use crate::{
     Error,
     export::{
@@ -12,8 +10,6 @@ use crate::{
     profiles,
     rendering::OutputTarget,
 };
-#[cfg(feature = "ocio-reference")]
-use glam::DVec3;
 use std::{
     fs,
     io::{BufWriter, Write},
@@ -256,73 +252,4 @@ pub(crate) fn tiff_encoded_checked(
         |origin, extent| block(origin, extent).map(Samples::Rgb16),
         before_publish,
     )
-}
-
-/// Scalar/OCIO reference adapter, not a production rendering path.
-#[cfg(feature = "ocio-reference")]
-pub fn tiff(
-    path: &Path,
-    size: ImageSize,
-    target: OutputTarget,
-    overwrite: Overwrite,
-    mut pixel: impl FnMut(u32, u32) -> Result<DVec3>,
-) -> Result<()> {
-    let renderer = CpuRenderer::new(target)?;
-    tiff_encoded(path, size, target, overwrite, |origin, extent| {
-        let mut working = Vec::with_capacity((extent[0] * extent[1]) as usize);
-        for row in origin[1]..origin[1] + extent[1] {
-            for x in origin[0]..origin[0] + extent[0] {
-                working.push(pixel(x, row)?);
-            }
-        }
-        target.encode_u16(&renderer.render(&working)?)
-    })
-}
-
-/// Scalar/OCIO original-sample reconstruction oracle.
-#[cfg(feature = "ocio-reference")]
-pub fn tiff_composed(
-    path: &Path,
-    composition: crate::geometry::Composition,
-    target: OutputTarget,
-    overwrite: Overwrite,
-    mut pixel: impl FnMut(u32, u32) -> Result<DVec3>,
-) -> Result<()> {
-    let [width, height] = composition.size();
-    let size = ImageSize { width, height };
-    if composition.is_exact() {
-        return tiff(path, size, target, overwrite, |x, y| {
-            let [sx, sy] = composition.source_pixel([x, y])?;
-            pixel(sx, sy)
-        });
-    }
-    let raster = crate::frame_raster::FrameRaster::full(composition)?;
-    let renderer = CpuRenderer::new(target)?;
-    tiff_encoded(path, size, target, overwrite, |origin, extent| {
-        let mut working = Vec::new();
-        let mut weights = Vec::new();
-        let mut groups = Vec::new();
-        for row in origin[1]..origin[1] + extent[1] {
-            for x in origin[0]..origin[0] + extent[0] {
-                let start = working.len();
-                for ([sx, sy], weight) in raster.footprint([x, row])?.pixels(composition.area())? {
-                    working.push(pixel(sx, sy)?);
-                    weights.push(weight);
-                }
-                groups.push(start..working.len());
-            }
-        }
-        // ACES is per original processed pixel; reconstruction is in linear target RGB.
-        let rendered = renderer.render(&working)?;
-        let linear = groups
-            .into_iter()
-            .map(|range| {
-                crate::sampling::weighted_mean_iter(
-                    range.map(|i| Ok((rendered[i].as_dvec3(), weights[i]))),
-                )
-                .map(|p| p.as_vec3())
-            })
-            .collect::<Result<Vec<_>>>()?;
-        target.encode_u16(&linear)
-    })
 }

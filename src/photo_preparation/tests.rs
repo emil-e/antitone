@@ -149,7 +149,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
 
 #[cfg(feature = "ocio-reference")]
 fn control(desired: f64, adobe: bool) -> (CameraPixels, Preview) {
-    use crate::rendering::{CpuRenderer, OutputTarget};
+    use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     let mut proxy = flat(96, 64);
     for y in 0..64 {
         for x in 0..96 {

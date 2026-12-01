@@ -1,11 +1,34 @@
-//! Independent OCIO transforms for testing and authoring; the GPU owns rendered output.
+//! Independent OCIO transforms for tests and authoring tools.
+#![cfg(feature = "native")]
 
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::NonNull;
 
-use super::validate_channel;
-use crate::{Error, color::OutputTarget};
+use antitone_native_logging as _;
 use glam::{DVec3, Vec3};
+
+#[derive(Debug)]
+pub enum Error {
+    UnknownTarget(u32),
+    NonFinitePixel { channel: usize },
+    NumericalOverflow,
+    OutputRange,
+    Rendering(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownTarget(target) => write!(f, "unknown OCIO target {target}"),
+            Self::NonFinitePixel { channel } => write!(f, "non-finite pixel in channel {channel}"),
+            Self::NumericalOverflow => f.write_str("pixel exceeds the OCIO input range"),
+            Self::OutputRange => f.write_str("OCIO output is outside the target range"),
+            Self::Rendering(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 unsafe extern "C" {
     fn antitone_ocio_version() -> *const c_char;
@@ -27,14 +50,15 @@ unsafe extern "C" {
     fn antitone_ocio_destroy(handle: *mut c_void);
 }
 
-pub fn reference_parameters(target: OutputTarget) -> [f64; 9] {
+/// Parameters declared by the native reference's indexed display targets.
+pub fn reference_parameters(target: u32) -> Result<[f64; 9], Error> {
     let mut parameters = [0.; 9];
-    // The native reference writes exactly nine doubles for each target.
-    assert_eq!(
-        unsafe { antitone_output_parameters(target as u32, parameters.as_mut_ptr()) },
-        0
-    );
-    parameters
+    // The native reference writes exactly nine doubles for each valid target.
+    let status = unsafe { antitone_output_parameters(target, parameters.as_mut_ptr()) };
+    if status != 0 {
+        return Err(Error::UnknownTarget(target));
+    }
+    Ok(parameters)
 }
 
 pub fn ocio_version() -> String {
@@ -61,13 +85,13 @@ pub struct CpuRenderer {
 }
 
 impl CpuRenderer {
-    pub fn new(target: OutputTarget) -> Result<Self, Error> {
+    pub fn new(target: u32) -> Result<Self, Error> {
+        let peak = reference_parameters(target)?[0] / 100.;
         let mut error = [0; 512];
-        let handle =
-            unsafe { antitone_ocio_create(target as u32, error.as_mut_ptr(), error.len()) };
+        let handle = unsafe { antitone_ocio_create(target, error.as_mut_ptr(), error.len()) };
         Ok(Self {
             handle: NonNull::new(handle).ok_or_else(|| diagnostic(&error))?,
-            peak: target.linear_peak(),
+            peak,
         })
     }
 
@@ -101,10 +125,12 @@ impl CpuRenderer {
 
     pub fn render(&self, working_ap1: &[DVec3]) -> Result<Vec<Vec3>, Error> {
         let values = self.apply_unbounded(working_ap1)?;
-        for value in &values {
-            for channel in value.to_array() {
-                validate_channel(f64::from(channel), self.peak)?;
-            }
+        if values
+            .iter()
+            .flat_map(|value| value.to_array())
+            .any(|channel| !(0.0..=self.peak).contains(&f64::from(channel)))
+        {
+            return Err(Error::OutputRange);
         }
         Ok(values)
     }

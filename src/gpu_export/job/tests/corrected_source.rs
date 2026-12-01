@@ -114,7 +114,7 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
         let expected_path = directory.path().join(format!("scalar-{target:?}.tif"));
         let clipped_path = directory.path().join(format!("clipped-{target:?}.tif"));
         for (path, clip) in [(&expected_path, false), (&clipped_path, true)] {
-            crate::export::tiff_composed(
+            crate::reference_export::tiff_composed(
                 path,
                 recipe.composition,
                 target,

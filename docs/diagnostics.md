@@ -402,7 +402,7 @@ CPU rendering/ICC regenerates its OCIO references without preceding Metal checks
 ./scripts/probe-rendering.sh
 cargo test --locked --offline --features ocio-reference --test rendering
 ./scripts/probe-gamut.sh
-cargo run --locked --offline --features ocio-reference --bin antitone-rendering-probe -- --gamut-check
+cargo run --locked --offline -p antitone-ocio-tools --bin antitone-rendering-probe -- --gamut-check
 ```
 
 Rendering scripts share `scripts/generate-ocio-reference.sh`, which regenerates upstream CPU/GLSL/LUT artifacts; failures do not fall back to cached files. CPU/GPU agreement, transfer/profile checks and independent ColorSync/Core Image checks address different boundaries. [OCIO artifacts](../assets/ocio/README.md) and [profiles](../assets/profiles/README.md) retain provenance.

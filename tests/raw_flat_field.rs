@@ -1,4 +1,11 @@
 #![cfg(all(feature = "raw", target_os = "macos"))]
+
+#[cfg(all(feature = "export", feature = "ocio-reference"))]
+#[path = "support/ocio.rs"]
+mod ocio;
+#[cfg(all(feature = "export", feature = "ocio-reference"))]
+#[path = "support/reference_export.rs"]
+mod reference_export;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     flat_field::{FlatField, reference as reference_field, sample_camera_light},
@@ -282,12 +289,13 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
 #[cfg(all(feature = "export", feature = "ocio-reference"))]
 #[test]
 fn authored_corrected_dng_exports_reopen_in_rgb16_and_ap0() {
+    use crate::ocio::CpuRenderer;
     use antitone::{
         color::ap1_to_ap0,
         export::{self, ExrPrecision, ImageSize, Overwrite},
         processing::{InputSettings, Pipeline, RollSettings},
         profiles,
-        rendering::{CpuRenderer, OutputTarget},
+        rendering::OutputTarget,
     };
     let (scan, map) = correction_fixture();
     let anchors = calibration(&scan, &map);
@@ -316,7 +324,7 @@ fn authored_corrected_dng_exports_reopen_in_rgb16_and_ap0() {
     let directory = tempfile::tempdir().unwrap();
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let path = directory.path().join(format!("{target:?}.tif"));
-        export::tiff(&path, size, target, Overwrite::Refuse, pixel).unwrap();
+        crate::reference_export::tiff(&path, size, target, Overwrite::Refuse, pixel).unwrap();
         let mut decoder = tiff::decoder::Decoder::new(fs::File::open(path).unwrap()).unwrap();
         assert_eq!(decoder.dimensions().unwrap(), (size.width, size.height));
         assert_eq!(

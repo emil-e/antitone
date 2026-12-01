@@ -1,7 +1,7 @@
 //! Opt-in read-only photographs: shared preview latency and camera/zero/initialized panels.
 use super::*;
-use crate::rendering::{CpuRenderer, OutputTarget};
 use crate::source::SourceCache;
+use crate::{ocio::CpuRenderer, rendering::OutputTarget};
 use std::time::Instant;
 
 #[test]

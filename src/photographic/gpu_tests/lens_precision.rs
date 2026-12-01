@@ -25,9 +25,10 @@ use {
     api::{
         flat_field::FlatField,
         lens::EmbeddedLensGeometry,
+        ocio::CpuRenderer,
         processing::{Calibration, RollSettings},
         raw::RawFile,
-        rendering::{CpuRenderer, OutputTarget},
+        rendering::OutputTarget,
         scan::DevelopedSource,
     },
 };

@@ -1,5 +1,22 @@
 #![cfg(all(feature = "raw", feature = "dng-sdk", feature = "project"))]
 
+#[cfg(all(
+    feature = "gpu",
+    feature = "export",
+    feature = "ocio-reference",
+    target_os = "macos"
+))]
+#[path = "support/ocio.rs"]
+mod ocio;
+#[cfg(all(
+    feature = "gpu",
+    feature = "export",
+    feature = "ocio-reference",
+    target_os = "macos"
+))]
+#[path = "support/reference_export.rs"]
+mod reference_export;
+
 use antitone::{
     dng::{Cancellation, Header, Options},
     processing::InputSettings,

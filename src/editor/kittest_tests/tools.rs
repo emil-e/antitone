@@ -217,7 +217,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                     }),
                 )
             });
-            let cpu = crate::rendering::CpuRenderer::new(target).unwrap();
+            let cpu = crate::ocio::CpuRenderer::new(target).unwrap();
             let pixels = capture.borrow();
             for (point, code) in [([96., 32.], 128.), ([160., 96.], 3200.)] {
                 let position = layout.screen_point(egui::pos2(point[0], point[1]));

@@ -1,0 +1,18 @@
+[package]
+name = "antitone-ocio-reference"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+links = "antitone_ocio"
+
+[features]
+native = ["dep:antitone-native-logging", "dep:cc", "dep:glam"]
+
+[dependencies]
+antitone-native-logging = { workspace = true, optional = true }
+glam = { workspace = true, optional = true }
+
+[build-dependencies]
+cc = { workspace = true, optional = true }

@@ -126,7 +126,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
     .unwrap()
     .remove(0);
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-        let expected = crate::rendering::CpuRenderer::new(target)
+        let expected = crate::ocio::CpuRenderer::new(target)
             .unwrap()
             .render(&expected)
             .unwrap()

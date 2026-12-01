@@ -71,7 +71,7 @@ fn exercise(
     #[cfg(feature = "ocio-reference")]
     if backends.iter().any(|b| matches!(b, Backend::Reference)) {
         monitor.phase("reference-infrastructure", || {
-            crate::rendering::CpuRenderer::new(OutputTarget::Srgb)?.render(&[DVec3::splat(0.18)])
+            crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?.render(&[DVec3::splat(0.18)])
         })?;
     }
     let clock = if device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
@@ -585,12 +585,20 @@ fn write_reference(
         }
     };
     match format {
-        Format::Tiff(target) => {
-            export::tiff_composed(path, composition, target, Overwrite::Refuse, pixel)?
-        }
-        Format::Exr(precision) => {
-            export::exr_composed(path, composition, precision, Overwrite::Refuse, pixel)?
-        }
+        Format::Tiff(target) => crate::reference_export::tiff_composed(
+            path,
+            composition,
+            target,
+            Overwrite::Refuse,
+            pixel,
+        )?,
+        Format::Exr(precision) => crate::reference_export::exr_composed(
+            path,
+            composition,
+            precision,
+            Overwrite::Refuse,
+            pixel,
+        )?,
     }
     check()?;
     Ok(samples)

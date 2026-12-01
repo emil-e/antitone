@@ -1,4 +1,11 @@
 #![cfg(all(feature = "raw", any(target_os = "macos", target_os = "windows")))]
+
+#[cfg(all(feature = "export", feature = "ocio-reference"))]
+#[path = "support/ocio.rs"]
+mod ocio;
+#[cfg(all(feature = "export", feature = "ocio-reference"))]
+#[path = "support/reference_export.rs"]
+mod reference_export;
 use antitone::{
     geometry::SourceRaster,
     raw::{DevelopmentPriority, RawFile, Rect},
@@ -424,11 +431,12 @@ fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
 #[cfg(all(feature = "export", feature = "ocio-reference"))]
 #[test]
 fn authored_dng_model5_exports_reopen_as_rgb16_tiff_and_ap0_exr() {
+    use crate::ocio::CpuRenderer;
     use antitone::{
         color::ap1_to_ap0,
         export::{self, ExrPrecision, Overwrite},
         profiles,
-        rendering::{CpuRenderer, OutputTarget},
+        rendering::OutputTarget,
     };
     use exr::prelude::{FlatSamples, read_first_flat_layer_from_file};
     use tiff::{
@@ -440,7 +448,7 @@ fn authored_dng_model5_exports_reopen_as_rgb16_tiff_and_ap0_exr() {
     let directory = tempfile::tempdir().unwrap();
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let path = directory.path().join(format!("{target:?}.tif"));
-        export::tiff(&path, size, target, Overwrite::Refuse, pixel).unwrap();
+        crate::reference_export::tiff(&path, size, target, Overwrite::Refuse, pixel).unwrap();
         let mut decoder = Decoder::new(fs::File::open(path).unwrap()).unwrap();
         assert_eq!(decoder.dimensions().unwrap(), (size.width, size.height));
         assert_eq!(
@@ -502,7 +510,7 @@ fn authored_dng_model5_exports_reopen_as_rgb16_tiff_and_ap0_exr() {
 #[ignore = "independent macOS ImageIO reference; compiles with Apple Clang"]
 fn authored_dng_tiffs_reopen_with_independent_imageio_storage_and_profiles() {
     use antitone::{
-        export::{self, ImageSize, Overwrite},
+        export::{ImageSize, Overwrite},
         rendering::OutputTarget,
     };
     use std::{path::Path, process::Command};
@@ -562,7 +570,7 @@ fn authored_dng_tiffs_reopen_with_independent_imageio_storage_and_profiles() {
                 .path()
                 .join(format!("{}x{}-{suffix}.tif", size.width, size.height));
             let profile = root.join(format!("assets/profiles/antitone-{suffix}-v1.icc"));
-            export::tiff(&path, size, target, Overwrite::Refuse, |x, y| {
+            crate::reference_export::tiff(&path, size, target, Overwrite::Refuse, |x, y| {
                 Ok(working[(y * size.width + x) as usize])
             })
             .unwrap();

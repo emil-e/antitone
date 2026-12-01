@@ -7,8 +7,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-#[cfg(feature = "ocio-reference")]
-pub mod authoring;
 mod density;
 mod negative;
 mod positive;

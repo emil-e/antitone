@@ -112,11 +112,11 @@ fn compare_pixel(harness: &Harness<'_, Editor>) -> (DVec3, Vec<glam::Vec3>, Vec<
     .rgb;
     (
         working,
-        crate::rendering::CpuRenderer::new(OutputTarget::Srgb)
+        crate::ocio::CpuRenderer::new(OutputTarget::Srgb)
             .unwrap()
             .render(&[working])
             .unwrap(),
-        crate::rendering::CpuRenderer::new(OutputTarget::DisplayP3)
+        crate::ocio::CpuRenderer::new(OutputTarget::DisplayP3)
             .unwrap()
             .render(&[working])
             .unwrap(),

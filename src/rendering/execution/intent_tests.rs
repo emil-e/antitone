@@ -149,7 +149,7 @@ fn scene_and_display_float_results_match_scalar_and_ocio_before_reconstruction()
         let look = request.luts.lut.clone().unwrap();
         let cpu = reference
             .display_target()
-            .map(|target| crate::rendering::CpuRenderer::new(target).unwrap());
+            .map(|target| crate::ocio::CpuRenderer::new(target).unwrap());
         let OutputBlock::Linear(actual) = render(&device, &queue, &renderer, request).unwrap()
         else {
             panic!("float storage must not imply RGB16 transfer/quantization");

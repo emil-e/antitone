@@ -140,7 +140,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     let mut repair_effect = 0_f64;
     let mut look_effect = 0_f64;
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-        let cpu = crate::rendering::CpuRenderer::new(target).unwrap();
+        let cpu = crate::ocio::CpuRenderer::new(target).unwrap();
         let mut without_look: Option<DVec3> = None;
         for look in [None, Some(asset.clone())] {
             let request = Request {

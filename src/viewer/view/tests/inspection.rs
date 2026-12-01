@@ -20,7 +20,7 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
         assert!(codes.iter().any(|p| p[..3].iter().any(|v| *v > 65535.)));
         let (device, queue, renderer, kernels) = context().await;
         let ctx = egui::Context::default();
-        let cpu = crate::rendering::CpuRenderer::new(OutputTarget::Srgb).unwrap();
+        let cpu = crate::ocio::CpuRenderer::new(OutputTarget::Srgb).unwrap();
         let input = AuthoredPhotograph::from(ProcessingParameters::source_inspection(0.).unwrap());
         for corrected in [false, true] {
             let field = corrected.then(|| {

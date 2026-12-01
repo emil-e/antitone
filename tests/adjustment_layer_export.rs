@@ -4,12 +4,18 @@
     feature = "ocio-reference",
     target_os = "macos"
 ))]
+
+#[path = "support/ocio.rs"]
+mod ocio;
+use ocio::CpuRenderer;
+#[path = "support/reference_export.rs"]
+mod reference_export;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     color::ap1_to_ap0,
     crop::Crop,
-    export::{self, ExrPrecision, Overwrite},
+    export::{ExrPrecision, Overwrite},
     frame_raster::FrameRaster,
     geometry::{
         Composition, Flips, PhotoOrientation, QuarterTurns, RollOrientation, SourcePoint,
@@ -17,7 +23,7 @@ use antitone::{
     },
     processing::{Calibration, InputSettings, RollSettings},
     project::{AdjustmentLayers, Development, Project, Save, Source, SourceDevelopment, SourceId},
-    rendering::{CpuRenderer, OutputTarget},
+    rendering::OutputTarget,
     sampling::weighted_mean_iter,
 };
 use exr::prelude::*;
@@ -183,9 +189,13 @@ fn persisted_locals_export_at_source_centres_before_rotated_reconstruction() {
     let [width, height] = composition.size();
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let path = directory.path().join(format!("local-{target:?}.tif"));
-        export::tiff_composed(&path, composition, target, Overwrite::Refuse, |x, y| {
-            spatial.apply(camera(x, y), [x, y]).map(|pixel| pixel.rgb)
-        })
+        crate::reference_export::tiff_composed(
+            &path,
+            composition,
+            target,
+            Overwrite::Refuse,
+            |x, y| spatial.apply(camera(x, y), [x, y]).map(|pixel| pixel.rgb),
+        )
         .unwrap();
         let mut decoder = Decoder::new(std::fs::File::open(path).unwrap()).unwrap();
         assert_eq!(decoder.dimensions().unwrap(), (width, height));
@@ -222,9 +232,13 @@ fn persisted_locals_export_at_source_centres_before_rotated_reconstruction() {
     }
     for precision in [ExrPrecision::Half, ExrPrecision::Full] {
         let path = directory.path().join(format!("local-{precision:?}.exr"));
-        export::exr_composed(&path, composition, precision, Overwrite::Refuse, |x, y| {
-            spatial.apply(camera(x, y), [x, y]).map(|pixel| pixel.rgb)
-        })
+        crate::reference_export::exr_composed(
+            &path,
+            composition,
+            precision,
+            Overwrite::Refuse,
+            |x, y| spatial.apply(camera(x, y), [x, y]).map(|pixel| pixel.rgb),
+        )
         .unwrap();
         let image = read_first_flat_layer_from_file(path).unwrap();
         let mut signed = false;

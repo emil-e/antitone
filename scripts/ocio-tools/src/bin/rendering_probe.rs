@@ -1,12 +1,9 @@
-//! Checks production CPU rendering against generated OCIO references in `.cache/probes`.
+//! Checks the OCIO bridge against generated reference data in `.cache/probes`.
 //! Requires native rendering dependencies and fresh OCIO inputs/references; writes ICC/transfer fixtures.
 //! `--gamut-check` instead runs a cache-independent yellow/neutral gate, not the broad native grid.
 //! Numerical agreement does not establish photographic or physical-display acceptance.
-use antitone::{
-    color::BRADFORD,
-    profiles,
-    rendering::{CpuRenderer, OutputTarget, ocio_version},
-};
+use antitone::{color::BRADFORD, profiles, rendering::OutputTarget};
+use antitone_ocio_reference::{CpuRenderer, ocio_version};
 use glam::{DMat3, DVec3};
 use std::{error::Error, fs, path::Path};
 
@@ -50,7 +47,7 @@ fn gamut_check() -> Result<()> {
         ocio_version()
     );
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-        let output = CpuRenderer::new(target)?.render(&inputs)?;
+        let output = CpuRenderer::new(target as u32)?.render(&inputs)?;
         let to_srgb = target.linear_to_srgb();
         for (input, native) in inputs.into_iter().zip(&output) {
             let common = to_srgb * native.as_dvec3();
@@ -95,7 +92,7 @@ fn main() -> Result<()> {
         if inputs.len() != reference.len() {
             return Err("CPU fixture length mismatch".into());
         }
-        let output = CpuRenderer::new(target)?.render(&working)?;
+        let output = CpuRenderer::new(target as u32)?.render(&working)?;
         let mut maximum = 0.0f32;
         for (actual, expected) in output.iter().zip(reference) {
             for (channel, value) in actual.to_array().into_iter().enumerate() {

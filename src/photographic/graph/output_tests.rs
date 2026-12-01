@@ -108,7 +108,7 @@ fn frontier_baked_luts_compose_both_targets() {
                             .unwrap()
                     })
                     .collect();
-                let expected = crate::rendering::CpuRenderer::new(target)
+                let expected = crate::ocio::CpuRenderer::new(target)
                     .unwrap()
                     .render(&carrier)
                     .unwrap();
@@ -418,7 +418,7 @@ fn reference_composition_preserves_target_coverage_and_legacy_arithmetic_without
                             }
                         })
                         .collect::<Vec<_>>();
-                    let independent = crate::rendering::CpuRenderer::new(target)
+                    let independent = crate::ocio::CpuRenderer::new(target)
                         .unwrap()
                         .render(&scene)
                         .unwrap();
@@ -495,7 +495,8 @@ fn reference_composition_preserves_target_coverage_and_legacy_arithmetic_without
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn rec2020_presets_preserve_the_declared_peak_and_match_pinned_ocio() {
-    use crate::rendering::{CpuRenderer, reference_parameters};
+    use crate::ocio::CpuRenderer;
+    use antitone_ocio_reference::reference_parameters;
     use glam::DVec3;
 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
@@ -516,7 +517,10 @@ fn rec2020_presets_preserve_the_declared_peak_and_match_pinned_ocio() {
     let input = buffer(&device, &samples);
     let mut highlight = 0.;
     for (target, peak) in OutputTarget::HDR.into_iter().zip([5., 10., 20., 40.]) {
-        assert_eq!(target.parameters(), reference_parameters(target));
+        assert_eq!(
+            target.parameters(),
+            reference_parameters(target as u32).unwrap()
+        );
         let output = texture(&device, size, wgpu::TextureFormat::Rgba32Float);
         let binding = render_reference(
             &renderer,
@@ -1020,7 +1024,7 @@ fn two_lut_operations_apply_in_declared_order_with_independent_bypass_and_shared
         })
         .collect();
     let input = buffer(&device, &pixels);
-    let cpu = crate::rendering::CpuRenderer::new(OutputTarget::Srgb).unwrap();
+    let cpu = crate::ocio::CpuRenderer::new(OutputTarget::Srgb).unwrap();
     for (first, second, reversed) in [
         (false, false, false),
         (true, false, false),

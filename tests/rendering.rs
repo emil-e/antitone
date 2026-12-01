@@ -1,11 +1,11 @@
 #![cfg(feature = "ocio-reference")]
 
-use antitone::{
-    Error,
-    color::BRADFORD,
-    profiles,
-    rendering::{CpuRenderer, OutputTarget, ocio_version},
-};
+#[path = "support/ocio.rs"]
+mod ocio;
+use antitone_ocio_reference::ocio_version;
+use ocio::CpuRenderer;
+
+use antitone::{Error, color::BRADFORD, profiles, rendering::OutputTarget};
 use glam::{DMat3, DVec3, Vec3};
 use lcms2::{Flags, Intent, PixelFormat, Profile, Tag, TagSignature, Transform};
 
@@ -14,7 +14,7 @@ fn output_transfers_have_the_correct_toes_and_reject_invalid_channels() {
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         assert_eq!(
             target.parameters(),
-            antitone::rendering::reference_parameters(target)
+            antitone_ocio_reference::reference_parameters(target as u32).unwrap()
         );
         assert!((target.encode(0.0031308).unwrap() - 0.040449936).abs() < 1e-12);
         assert!((target.decode(0.04045).unwrap() - 0.04045 / 12.92).abs() < 1e-12);

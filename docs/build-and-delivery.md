@@ -4,9 +4,9 @@ The [build and run](build-and-run.md) guide owns prerequisites and commands. Loc
 
 ## Build ownership
 
-Cargo builds Rust and selects native dependencies. The root `build.rs` builds the LibRaw and OCIO bridges; the [`antitone-dng-sdk` package](../crates/dng-sdk/Cargo.toml) builds its own bridge and invokes CMake/Ninja for the vendored Adobe SDK. Antitone’s `dng-sdk` feature enables the adapter and is part of `editor`. Core-only Cargo commands need no native libraries or desktop stack.
+Cargo builds Rust and selects native dependencies. The root `build.rs` builds the LibRaw bridge; the [`antitone-dng-sdk` package](../crates/dng-sdk/Cargo.toml) builds its own bridge and invokes CMake/Ninja for the vendored Adobe SDK. Antitone’s `dng-sdk` feature enables the adapter and is part of `editor`. Core-only Cargo commands need no native libraries or desktop stack.
 
-LibRaw/RawSpeed/pugixml/OpenMP and the independent OCIO test dependency use the maintained native setup scripts. RawSpeed and its embedded camera database have no runtime resource lookup; Cargo compiles the small C++20 unpack adapter against the installed headers. Their archives are pinned and SHA-256 checked before extraction/building. The SDK is already source in the checkout, with provenance and per-file checksums; its native library is assembled from source libraries rather than an Adobe validator executable's object cache.
+LibRaw/RawSpeed/pugixml/OpenMP and the [OCIO reference](../crates/ocio-reference/Cargo.toml) use the maintained native setup scripts. Only tests and [authoring/diagnostic tools](../scripts/ocio-tools/Cargo.toml) link OCIO. RawSpeed and its embedded camera database have no runtime resource lookup; Cargo compiles the small C++20 unpack adapter against the installed headers. Their archives are pinned and SHA-256 checked before extraction/building. The SDK is already source in the checkout, with provenance and per-file checksums; its native library is assembled from source libraries rather than an Adobe validator executable's object cache.
 
 `cargo xtask` is a small host-side orchestration crate, independent of application/native dependencies. It sequences the existing setup/format/package tools and Cargo commands. The Python standard-library packager remains responsible for macOS bundle metadata, dependency loading, notices and archive verification. Neither layer implements an incremental build engine. `build.rs` never downloads SDK source, installs tools, packages or signs the app.
 
@@ -16,7 +16,7 @@ The `cargo xtask` setup/check/package sequence below is the macOS workflow. Wind
 
 `setup` checks tools, runs native setup, installs pinned Ruff/clang-format into a local Python environment and installs the revision-pinned WGSL formatter locally through Cargo. `setup-native` stops after native setup; jobs that do not format sources use it. Rustup selects the checked-in Rust toolchain. All generated tools/dependencies stay in ignored storage or Cargo's normal cache; no system installation is performed.
 
-`check` runs authored-source formatting, packaging/format-tool tests, core and standalone DNG SDK tests, production editor tests/lints, all-feature reference tests/lints and release-profile composed UI tests. Production is checked separately so feature unification cannot conceal an OCIO runtime dependency. No private samples are needed. Ignored photographic/resource diagnostics and explicitly launched native-window exercises remain separate, as described in [development](development.md).
+`check` runs authored-source formatting, packaging/format-tool tests, core and standalone DNG SDK tests, production editor tests/lints, all-feature reference tests/lints, OCIO tools tests and release-profile composed UI tests. The production package verifies its runtime dependencies separately. No private samples are needed. Ignored photographic/resource diagnostics and explicitly launched native-window exercises remain separate, as described in [development](development.md).
 
 Metal tests require a Metal device. Missing hardware is a verification failure/limit, not a reason to silently skip tests. The automated pipeline does not establish photographic, physical-input, native-window or actual macOS-14 acceptance. Relocated-package smoke checks run `--version` and one CPU segmentation inference without opening an editor window.
 
@@ -50,7 +50,7 @@ CI covers the hardware-independent subset only. The split of responsibility:
 | --- | --- |
 | Authored-source formatting, documentation links, packaging/format-tool unit tests | macOS `checks` job, hosted (`cargo xtask tools` first) |
 | Numerical-core tests | macOS `checks` job, hosted |
-| Native setup, vendored-SDK adapter tests, Lightroom protocol/CLI tests, production and all-features clippy | macOS `editor-checks` job, hosted (Metal-free stages) |
+| Native setup, vendored-SDK adapter tests, OCIO tools tests, Lightroom protocol/CLI tests, production and all-features clippy | macOS `editor-checks` job, hosted (Metal-free stages) |
 | Native setup, package build, relocated ZIP verification and ZIP artifact | macOS `package` job, hosted |
 | Windows formatting, clippy, numerical-core, authored RAW and direct-SDK tests | Windows `lint-and-tests` job, hosted |
 | Windows editor build and portable ZIP artifact | Windows `package` job, hosted |

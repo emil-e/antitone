@@ -622,7 +622,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
 
         // A constant scene colour has a known result regardless of the upstream photograph.
         // OCIO is independent of the production GPU lookup and selected-output shaders.
-        let linear = crate::rendering::CpuRenderer::new(OutputTarget::Srgb)
+        let linear = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)
             .unwrap()
             .render(&[scene])
             .unwrap()[0];

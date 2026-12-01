@@ -1,7 +1,7 @@
 use super::*;
 use crate::photographic::stages::look::{Kernel, Lut};
 #[cfg(feature = "ocio-reference")]
-use crate::rendering::{CpuRenderer, OutputTarget};
+use crate::{ocio::CpuRenderer, rendering::OutputTarget};
 use std::{sync::mpsc, time::Duration};
 use wgpu::util::DeviceExt;
 

@@ -1,17 +1,25 @@
 //! Offline authoring from caller-supplied original parameter files; never used by rendering.
-use super::{Variant, density, failure, require};
 mod curve;
 mod native;
-use crate::{
-    Error,
-    rendering::{CpuRenderer, OutputTarget, reference_parameters},
-};
+
+use antitone_ocio_reference::{CpuRenderer, ocio_version, reference_parameters};
 use curve::Curve;
 use glam::DVec3;
 use std::{fs, io::Write, path::Path};
 
 const GRID: usize = 129;
+const OUTPUT_GRID: usize = GRID.div_ceil(2);
 const WIDTH: f64 = 1. / 1024.;
+const SRGB_REFERENCE: u32 = 0;
+
+type Error = Box<dyn std::error::Error>;
+
+fn require(valid: bool, message: &'static str) -> Result<(), Error> {
+    if !valid {
+        return Err(message.into());
+    }
+    Ok(())
+}
 
 /// Read original software data without executing it and write only derived AP1 responses.
 /// `destination` must not exist, so regeneration cannot replace accepted assets in place.
@@ -20,8 +28,8 @@ pub fn generate(
     negative_setup: &Path,
     destination: &Path,
 ) -> Result<(), Error> {
-    let colour = fs::read(colour_data).map_err(failure)?;
-    let setup = fs::read(negative_setup).map_err(failure)?;
+    let colour = fs::read(colour_data)?;
+    let setup = fs::read(negative_setup)?;
     require(
         blake3::hash(&colour).to_hex().as_str()
             == "3264270f481e588ddbd815bed2d09a00d082209264adac49ede577671cace913"
@@ -42,14 +50,17 @@ pub fn generate(
         !destination.exists(),
         "choose a fresh Frontier candidate directory",
     )?;
-    let reference = reference_parameters(OutputTarget::Srgb);
+    let reference = reference_parameters(SRGB_REFERENCE)?;
     let inverse = CpuRenderer::new_inverse_reference(reference)?;
     let anchors = [
         [410.43065207185845, 422.6037663707722, 424.35454914309963],
         [475.5513132216693, 488.6933467623055, 485.5754511774941],
     ];
     let mut responses = Vec::new();
-    for (index, variant) in Variant::all().enumerate() {
+    for (index, name) in ["density-a.f32.z", "density-b.f32.z"]
+        .into_iter()
+        .enumerate()
+    {
         let mut curves = Vec::new();
         for (channel, &anchor) in anchors[index].iter().enumerate() {
             let offset = index * 0x1800 + channel * 0x800;
@@ -85,34 +96,32 @@ pub fn generate(
         let carrier = inverse.apply_unbounded(&linear)?;
         let dense: Vec<_> = carrier.iter().map(|v| v.as_dvec3()).collect();
         let smooth = gaussian(dense, GRID);
-        let nodes = (0..density::NODES)
-            .map(|i| {
-                let r = 2 * (i % density::SIZE);
-                let g = 2 * ((i / density::SIZE) % density::SIZE);
-                let b = 2 * (i / density::SIZE / density::SIZE);
-                smooth[r + GRID * (g + GRID * b)]
-                    .to_array()
-                    .map(|v| v as f32)
-            })
-            .collect();
-        responses.push((variant, density::Response::new(nodes)?));
+        let nodes = (0..OUTPUT_GRID.pow(3)).map(|i| {
+            let r = 2 * (i % OUTPUT_GRID);
+            let g = 2 * ((i / OUTPUT_GRID) % OUTPUT_GRID);
+            let b = 2 * (i / OUTPUT_GRID / OUTPUT_GRID);
+            smooth[r + GRID * (g + GRID * b)]
+                .to_array()
+                .map(|v| v as f32)
+        });
+        let mut bytes = Vec::with_capacity(OUTPUT_GRID.pow(3) * 12);
+        for channel in nodes.flatten() {
+            require(channel.is_finite(), "invalid AP1 density response")?;
+            bytes.extend_from_slice(&channel.to_le_bytes());
+        }
+        responses.push((name, bytes));
     }
-    fs::create_dir(destination).map_err(failure)?;
+    fs::create_dir(destination)?;
     let mut hashes = serde_json::Map::new();
-    for (variant, response) in responses {
-        let name = match variant {
-            Variant::A => "density-a.f32.z",
-            Variant::B => "density-b.f32.z",
-        };
-        let bytes = response.bytes();
+    for (name, bytes) in responses {
         hashes.insert(
             name.into(),
             blake3::hash(&bytes).to_hex().to_string().into(),
         );
-        let file = fs::File::create(destination.join(name)).map_err(failure)?;
+        let file = fs::File::create(destination.join(name))?;
         let mut compressor = flate2::write::ZlibEncoder::new(file, flate2::Compression::best());
-        compressor.write_all(&bytes).map_err(failure)?;
-        compressor.finish().map_err(failure)?;
+        compressor.write_all(&bytes)?;
+        compressor.finish()?;
     }
     let metadata = serde_json::json!({
         "contract": "frontier-density65-ap1-d60-v1",
@@ -128,22 +137,22 @@ pub fn generate(
             "sigma": 0.5,
             "radius": 2,
             "boundary": "odd reflection at lower code boundaries; constant upper extension",
-            "final_grid": density::SIZE,
+            "final_grid": OUTPUT_GRID,
             "space": "Gaussian AP1 response volume in code coordinates",
         },
         "shaper_anchors_GRB": anchors,
         "reference": {
-            "OCIO": crate::rendering::ocio_version(),
-            "parameters": reference_parameters(OutputTarget::Srgb),
+            "OCIO": ocio_version(),
+            "parameters": reference,
             "upper_encoded_continuation_width": WIDTH,
             "black_endpoint": "preserved",
         },
     });
     fs::write(
         destination.join("generation.json"),
-        serde_json::to_vec_pretty(&metadata).map_err(failure)?,
-    )
-    .map_err(failure)
+        serde_json::to_vec_pretty(&metadata)?,
+    )?;
+    Ok(())
 }
 fn landing(v: f64) -> f64 {
     if v > 1. - WIDTH {
@@ -212,7 +221,8 @@ mod tests {
         assert_eq!(landing(0.), 0.);
         assert_eq!(landing(1e-8), 1e-8);
         let inverse =
-            CpuRenderer::new_inverse_reference(reference_parameters(OutputTarget::Srgb)).unwrap();
+            CpuRenderer::new_inverse_reference(reference_parameters(SRGB_REFERENCE).unwrap())
+                .unwrap();
         assert_eq!(
             inverse.apply_unbounded(&[DVec3::ZERO]).unwrap()[0],
             glam::Vec3::ZERO

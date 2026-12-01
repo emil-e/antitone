@@ -300,7 +300,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                         let working =
                             scan.camera_to_ap1() * scan.pixel(x, y).unwrap() * (2. * ev.exp2());
                         let linear = target.linear_to_srgb()
-                            * crate::rendering::CpuRenderer::new(target)
+                            * crate::ocio::CpuRenderer::new(target)
                                 .unwrap()
                                 .render(&[working])
                                 .unwrap()[0]
@@ -413,7 +413,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             let pixel = output.pixels
                 [point.y.floor() as usize * output.size[0] as usize + point.x.floor() as usize];
             let linear = target.linear_to_srgb()
-                * crate::rendering::CpuRenderer::new(target)
+                * crate::ocio::CpuRenderer::new(target)
                     .unwrap()
                     .render(&[working])
                     .unwrap()[0]

@@ -35,7 +35,7 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
             editor.document.target(),
         )
     });
-    let cpu = crate::rendering::CpuRenderer::new(target).unwrap();
+    let cpu = crate::ocio::CpuRenderer::new(target).unwrap();
     let output = capture.borrow();
     let mut checked = 0;
     // Authored uniform tile centres, independent of the proxy/composition implementation.
@@ -467,7 +467,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 .apply(DVec3::splat(3200. / 4031.), [160, 96])
                 .unwrap()
                 .rgb;
-            let cpu = crate::rendering::CpuRenderer::new(target).unwrap();
+            let cpu = crate::ocio::CpuRenderer::new(target).unwrap();
             let linear = target.linear_to_srgb() * cpu.render(&[working]).unwrap()[0].as_dvec3();
             for c in 0..3 {
                 let expected = if linear[c] <= 0.0031308 {

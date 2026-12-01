@@ -2,7 +2,7 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::acquisition::camera::ProcessingSource;
 use crate::acquisition::camera::SourceGeometry;
 use super::*;
-use crate::rendering::CpuRenderer;
+use crate::ocio::CpuRenderer;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Execution {

@@ -3,8 +3,15 @@
 
 #[cfg(feature = "dng-sdk")]
 pub use antitone_dng_sdk as dng;
-#[cfg(any(feature = "raw", feature = "ocio-reference"))]
+#[cfg(feature = "raw")]
 use antitone_native_logging as _;
+
+#[cfg(all(test, feature = "ocio-reference"))]
+#[path = "../tests/support/ocio.rs"]
+mod ocio;
+#[cfg(all(test, feature = "export", feature = "ocio-reference"))]
+#[path = "../tests/support/reference_export.rs"]
+mod reference_export;
 
 #[cfg(test)]
 extern crate self as antitone;

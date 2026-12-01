@@ -109,8 +109,7 @@ fn check() -> Result {
     cargo(&["test", "--locked", "--package", "xtask"])?;
     cargo(&["test", "--locked", "--no-default-features"])?;
     cargo(&["test", "--locked", "--package", "antitone-dng-sdk"])?;
-    // Separate production from reference-feature unification: OCIO must not
-    // accidentally become a production link/runtime prerequisite.
+    // Check editor tests both with and without the native reference available.
     cargo(&["test", "--locked", "--features", "editor"])?;
     cargo(&[
         "clippy",
@@ -129,9 +128,14 @@ fn check() -> Result {
         "warnings",
     ])?;
     cargo(&["test", "--locked", "--all-features"])?;
+    cargo(&["test", "--locked", "--package", "antitone-ocio-tools"])?;
     cargo(&[
         "clippy",
         "--locked",
+        "--package",
+        "antitone",
+        "--package",
+        "antitone-ocio-tools",
         "--all-features",
         "--all-targets",
         "--",

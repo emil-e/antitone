@@ -229,7 +229,7 @@ pub(super) fn scalar(
     pixels = blur_scalar(&pixels, domain, sigma);
     #[cfg(feature = "ocio-reference")]
     if let Some(target) = target {
-        pixels = crate::rendering::CpuRenderer::new(target)
+        pixels = crate::ocio::CpuRenderer::new(target)
             .unwrap()
             .render(&pixels)
             .unwrap()

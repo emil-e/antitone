@@ -56,7 +56,7 @@ Run `python3 scripts/check-format.py` before handoff. It checks authored sources
 
 ### Feature-specific checks
 
-Find relevant tests through the [topic/module map](README.md#module-map) and the owning code. `editor` checks the production application; `ocio-reference` supplies OCIO comparisons and test diagnostics, not a production fallback. Native/GPU/editor checks need the corresponding [prerequisites](build-and-run.md). [Authored RAW fixtures](../tests/fixtures/raw/README.md) exercise declared sensor data without private photographs.
+Find relevant tests through the [topic/module map](README.md#module-map) and the owning code. `editor` checks the production application; `ocio-reference` enables the native OCIO dev-dependency for comparisons and test diagnostics. Run `cargo test --locked -p antitone-ocio-tools` for the standalone tools. Native/GPU/editor checks need the corresponding [prerequisites](build-and-run.md). [Authored RAW fixtures](../tests/fixtures/raw/README.md) exercise declared sensor data without private photographs.
 
 Justify numerical expectations independently; test exact supplied-sample serialization separately. Verify capture/routing, persistence, physical lifetimes and user interaction at their own boundaries. Unit or offscreen evidence must not be reported as photographic, native-window or physical-input acceptance.
 

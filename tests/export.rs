@@ -1,10 +1,16 @@
 #![cfg(all(feature = "export", feature = "ocio-reference", target_os = "macos"))]
+
+#[path = "support/ocio.rs"]
+mod ocio;
+use ocio::CpuRenderer;
+#[path = "support/reference_export.rs"]
+mod reference_export;
 use antitone::{
     Error,
     color::{ap0_to_ap1, ap1_to_ap0},
     export::{self, ExrPrecision, ImageSize, Overwrite},
     profiles,
-    rendering::{CpuRenderer, OutputTarget},
+    rendering::OutputTarget,
 };
 use exr::prelude::*;
 use glam::DVec3;
@@ -24,7 +30,7 @@ fn tiff_reopens_with_exact_rendered_codes_lossless_compression_and_pinned_icc() 
     let pixel = |x: u32, y: u32| DVec3::new(f64::from(x) * 0.2 - 0.1, f64::from(y) * 0.1, 0.18);
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let path = directory.path().join(format!("{target:?}.tif"));
-        export::tiff(&path, size, target, Overwrite::Refuse, |x, y| {
+        crate::reference_export::tiff(&path, size, target, Overwrite::Refuse, |x, y| {
             Ok(pixel(x, y))
         })
         .unwrap();
@@ -145,7 +151,7 @@ fn export_errors_cancel_partial_output_and_never_replace_without_confirmation() 
     let sentinel = b"existing file";
     fs::write(&path, sentinel).unwrap();
     assert!(
-        export::tiff(
+        crate::reference_export::tiff(
             &path,
             size,
             OutputTarget::Srgb,
@@ -163,7 +169,7 @@ fn export_errors_cancel_partial_output_and_never_replace_without_confirmation() 
         }
     };
     assert!(
-        export::tiff(
+        crate::reference_export::tiff(
             &path,
             size,
             OutputTarget::Srgb,
@@ -174,10 +180,13 @@ fn export_errors_cancel_partial_output_and_never_replace_without_confirmation() 
     );
     assert_eq!(fs::read(&path).unwrap(), sentinel);
     let new = directory.path().join("new.tif");
-    assert!(export::tiff(&new, size, OutputTarget::Srgb, Overwrite::Refuse, cancel).is_err());
+    assert!(
+        crate::reference_export::tiff(&new, size, OutputTarget::Srgb, Overwrite::Refuse, cancel)
+            .is_err()
+    );
     assert!(!new.exists());
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
-    export::tiff(
+    crate::reference_export::tiff(
         &path,
         size,
         OutputTarget::Srgb,

@@ -1,5 +1,4 @@
-use super::require;
-use crate::Error;
+use super::{Error, require};
 
 #[cfg(test)]
 mod tests;

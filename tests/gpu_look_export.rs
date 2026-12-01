@@ -5,14 +5,19 @@
     feature = "ocio-reference",
     target_os = "macos"
 ))]
+
 #[path = "support/output.rs"]
 mod authored_export;
+#[path = "support/ocio.rs"]
+mod ocio;
+#[path = "support/reference_export.rs"]
+mod reference_export;
 #[path = "support/render_fixture.rs"]
 mod render_fixture;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
-    export::{self, ExrPrecision, Overwrite},
+    export::{ExrPrecision, Overwrite},
     geometry::{Composition, PhotoOrientation, RollOrientation},
     looks::{LookAsset, LookOrigin, Lut3D},
     processing::{Calibration, InputSettings, RollSettings},
@@ -203,7 +208,7 @@ fn compare_tiff(repaired: bool, asset: Arc<LookAsset>) {
             )
             .unwrap();
         }
-        export::tiff_composed(
+        crate::reference_export::tiff_composed(
             &expected,
             composition,
             target,
@@ -399,7 +404,7 @@ fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destinat
     )
     .unwrap();
     let expected = directory.path().join("reference.tif");
-    export::tiff_composed(
+    crate::reference_export::tiff_composed(
         &expected,
         composition,
         OutputTarget::Srgb,

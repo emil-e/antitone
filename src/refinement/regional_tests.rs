@@ -344,7 +344,7 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
         }
     }
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-        let cpu = crate::rendering::CpuRenderer::new(target).unwrap();
+        let cpu = crate::ocio::CpuRenderer::new(target).unwrap();
         let rendered = cpu.render(&blurred).unwrap();
         let unfiltered = cpu.render(&original).unwrap();
         let mut order_difference = 0_f64;
