@@ -19,8 +19,6 @@ mod search;
 pub(in super::super) use preparation::run as prepare;
 mod pooled;
 #[cfg(test)]
-mod refine;
-#[cfg(test)]
 mod tests;
 use association::*;
 use choice::Choice;
