@@ -1,5 +1,5 @@
 use super::*;
-use crate::rendering::{CpuRenderer, OutputTarget};
+use crate::{ocio::CpuRenderer, rendering::OutputTarget};
 
 #[test]
 #[ignore = "Set ANTITONE_PAPER_REFERENCE_ASSETS to the accepted calibration's eight65 JSON assets"]

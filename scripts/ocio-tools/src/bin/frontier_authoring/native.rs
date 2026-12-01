@@ -1,6 +1,5 @@
 //! Original native response, used only to regenerate the derived source volume.
-use super::{curve::Curve, require};
-use crate::Error;
+use super::{Error, curve::Curve, require};
 use glam::DVec3;
 pub(super) const SIZE: usize = 32;
 pub(super) const NODES: usize = SIZE.pow(3);

@@ -14,11 +14,6 @@ mod tiff;
 pub use exr::exr;
 pub use jpeg::JpegQuality;
 pub use tiff::tiff_encoded;
-#[cfg(feature = "ocio-reference")]
-pub use {
-    exr::exr_composed,
-    tiff::{tiff, tiff_composed},
-};
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use {
     exr::{exr_blocks, exr_blocks_checked},

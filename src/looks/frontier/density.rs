@@ -41,14 +41,6 @@ impl Response {
                 .collect(),
         )
     }
-    #[cfg(feature = "ocio-reference")]
-    pub(super) fn bytes(&self) -> Vec<u8> {
-        self.nodes
-            .iter()
-            .flatten()
-            .flat_map(|v| v.to_le_bytes())
-            .collect()
-    }
     pub(crate) fn sample(&self, code: DVec3) -> DVec3 {
         let q = code * ((SIZE - 1) as f64 / 1023.);
         let cell = q

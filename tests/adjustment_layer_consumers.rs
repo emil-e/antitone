@@ -1,5 +1,8 @@
 #![cfg(all(feature = "ui", feature = "render", feature = "ocio-reference"))]
 
+#[path = "support/ocio.rs"]
+mod ocio;
+
 #[path = "support/render_fixture.rs"]
 mod render_fixture;
 use antitone::adjustment_layers::AdjustmentLayer;
@@ -15,13 +18,13 @@ use antitone::geometry::SourceRegion;
 use antitone::photographic::stages::flat_field::GpuFlatField;
 #[path = "support/calculation.rs"]
 mod calculation;
+use crate::ocio::CpuRenderer;
 use antitone::acquisition::camera::SourceGeometry;
 use antitone::gpu_scopes::GpuScopes;
 use antitone::photographic::parameters::ProcessingParameters;
 use antitone::processing::Calibration;
 use antitone::processing::Pipeline;
 use antitone::processing::RollSettings;
-use antitone::rendering::CpuRenderer;
 use antitone::rendering::OutputTarget;
 use antitone::scopes;
 use antitone::scopes::Plot;

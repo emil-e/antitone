@@ -82,7 +82,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
             .get_by_label(file.path().file_name().unwrap().to_str().unwrap())
             .rect()
             .center();
-        let linear = crate::rendering::CpuRenderer::new(OutputTarget::Srgb)
+        let linear = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)
             .unwrap()
             .render(&[DVec3::splat(6000. / 65535. * 1.3_f64.exp2())])
             .unwrap()[0];
@@ -299,7 +299,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
                 .get_by_label(file.path().file_name().unwrap().to_str().unwrap())
                 .rect()
                 .center();
-            let expected = crate::rendering::CpuRenderer::new(OutputTarget::Srgb)
+            let expected = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)
                 .unwrap()
                 .render(&[DVec3::splat(6000. / 65535. * expected_ev.exp2())])
                 .unwrap()[0]

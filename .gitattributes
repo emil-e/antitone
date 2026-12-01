@@ -26,4 +26,4 @@
 /assets/monochrome/*.z -text
 /tests/fixtures/monochrome/*.z -text
 /tests/fixtures/papers/*.json text eol=lf
-/native/rendering_transform.h text eol=lf
+/crates/ocio-reference/native/rendering_transform.h text eol=lf

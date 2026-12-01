@@ -4,7 +4,7 @@ use authored_export::{Format, Request};
 mod working_precision;
 use antitone::{
     adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
-    export::{self, ExrPrecision, Overwrite},
+    export::{ExrPrecision, Overwrite},
     geometry::{Composition, PhotoOrientation, RollOrientation},
     processing::{Calibration, InputSettings},
     rendering::OutputTarget,
@@ -136,7 +136,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
         .unwrap();
         match format {
             Format::Tiff(target) => {
-                export::tiff_composed(
+                crate::reference_export::tiff_composed(
                     &expected_path,
                     composition,
                     target,
@@ -151,7 +151,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
             }
             Format::Exr(precision) => {
                 use exr::prelude::*;
-                export::exr_composed(
+                crate::reference_export::exr_composed(
                     &expected_path,
                     composition,
                     precision,

@@ -96,7 +96,7 @@ fn no_reference_is_distinct_from_a_valid_zero_adjustment() {
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn quantile_fit_recovers_known_offsets_and_retains_paired_capture_differences() {
-    use crate::rendering::{CpuRenderer, OutputTarget};
+    use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     use glam::DVec3;
     let renderer = CpuRenderer::new(OutputTarget::Srgb).unwrap();
     for desired in [-0.7_f64, 0.6, 1.3] {
@@ -130,7 +130,7 @@ fn quantile_fit_recovers_known_offsets_and_retains_paired_capture_differences() 
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn generated_inverse_table_tracks_the_reference_over_the_accepted_range() {
-    use crate::rendering::{CpuRenderer, OutputTarget};
+    use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     use glam::DVec3;
     let renderer = CpuRenderer::new(OutputTarget::Srgb).unwrap();
     for i in 0..1025 {

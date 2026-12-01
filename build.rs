@@ -1,11 +1,11 @@
-#[cfg(any(feature = "raw", feature = "ocio-reference"))]
+#[cfg(feature = "raw")]
 #[path = "native/build_support/cpp_bridge.rs"]
 mod cpp_bridge;
 #[cfg(feature = "raw")]
 #[path = "native/build_support/msvc_environment.rs"]
 mod msvc_environment;
 
-#[cfg(any(feature = "raw", feature = "ocio-reference"))]
+#[cfg(feature = "raw")]
 use cpp_bridge::cpp_bridge;
 #[cfg(feature = "raw")]
 use msvc_environment::developer_environment;
@@ -26,36 +26,6 @@ fn main() {
     println!("cargo:rerun-if-changed=native/highlights.h");
     #[cfg(feature = "raw")]
     build_raw();
-    #[cfg(feature = "ocio-reference")]
-    {
-        println!("cargo:rerun-if-env-changed=OCIO_PREFIX");
-        for file in [
-            "native/ocio_bridge.cpp",
-            "native/ocio_bridge.h",
-            "native/rendering_transform.h",
-        ] {
-            println!("cargo:rerun-if-changed={file}");
-        }
-        let root = std::env::var_os("OCIO_PREFIX")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from(".cache/deps/ocio-install"));
-        let root = root
-            .canonicalize()
-            .expect("Run scripts/build-ocio.sh before building with --features ocio-reference");
-        cpp_bridge()
-            .include(root.join("include"))
-            .file("native/ocio_bridge.cpp")
-            .compile("antitone_ocio_bridge");
-        println!(
-            "cargo:rustc-link-search=native={}",
-            root.join("lib").display()
-        );
-        println!("cargo:rustc-link-lib=OpenColorIO");
-        println!(
-            "cargo:rustc-link-arg=-Wl,-rpath,{}",
-            root.join("lib").display()
-        );
-    }
 }
 
 #[cfg(feature = "raw")]

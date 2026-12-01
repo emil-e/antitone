@@ -343,8 +343,8 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
         crop::Crop,
         frame_raster::FrameRaster,
         geometry::{Flips, FramePoint, PhotoOrientation, QuarterTurns, RollOrientation},
+        ocio::CpuRenderer,
         photographic::stages::flat_field::GpuFlatField,
-        rendering::CpuRenderer,
     };
     pollster::block_on(async {
         let instance = crate::gpu::instance();

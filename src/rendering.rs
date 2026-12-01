@@ -112,8 +112,3 @@ pub(crate) fn pq_decode(encoded: f64) -> f64 {
     let power = encoded.powf(1. / M2);
     ((power - C1).max(0.) / (C2 - C3 * power)).powf(1. / M1)
 }
-
-#[cfg(feature = "ocio-reference")]
-pub use crate::photographic::stages::display_rendering::{
-    CpuRenderer, ocio_version, reference_parameters,
-};

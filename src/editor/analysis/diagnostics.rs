@@ -46,7 +46,7 @@ fn render_roll(editor: &Editor, output: &Path) -> Result<Vec<Value>, Box<dyn std
     let calibration = project.calibration()?.ok_or("no installed calibration")?;
     let picture = rect(project.analysis_area.ok_or("no installed picture area")?);
     let wb = project.acquisition_wb();
-    let renderer = crate::rendering::CpuRenderer::new(OutputTarget::Srgb)?;
+    let renderer = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?;
     let mut frames = Vec::new();
     for id in &project.order {
         let record = project.source(*id)?;

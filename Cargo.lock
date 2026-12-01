@@ -135,6 +135,7 @@ version = "0.2.0"
 dependencies = [
  "antitone-dng-sdk",
  "antitone-native-logging",
+ "antitone-ocio-reference",
  "ash",
  "async-executor",
  "async-io",
@@ -200,6 +201,27 @@ name = "antitone-native-logging"
 version = "0.2.0"
 dependencies = [
  "log",
+]
+
+[[package]]
+name = "antitone-ocio-reference"
+version = "0.2.0"
+dependencies = [
+ "antitone-native-logging",
+ "cc",
+ "glam",
+]
+
+[[package]]
+name = "antitone-ocio-tools"
+version = "0.2.0"
+dependencies = [
+ "antitone",
+ "antitone-ocio-reference",
+ "blake3",
+ "flate2",
+ "glam",
+ "serde_json",
 ]
 
 [[package]]

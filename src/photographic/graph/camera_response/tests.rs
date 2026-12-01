@@ -194,7 +194,7 @@ fn classifier_endpoint_applies_the_provisional_grade_then_srgb_without_a_rendere
 
     let inversion = Inversion::new(negative).unwrap();
     let working = camera.map(|rgb| post * inversion.apply(rgb).unwrap().rgb);
-    let reference = crate::rendering::CpuRenderer::new(OutputTarget::Srgb).unwrap();
+    let reference = crate::ocio::CpuRenderer::new(OutputTarget::Srgb).unwrap();
     let untreated = camera.map(|rgb| inversion.apply(rgb).unwrap().rgb);
     let expected = reference.render(&working).unwrap();
     let without_post = reference.render(&untreated).unwrap();

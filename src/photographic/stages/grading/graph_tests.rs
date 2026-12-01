@@ -135,7 +135,8 @@ fn record(
 fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
     use crate::{
         looks::{LutChain, spektrafilm},
-        rendering::{CpuRenderer, OutputTarget},
+        ocio::CpuRenderer,
+        rendering::OutputTarget,
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let pixels = [

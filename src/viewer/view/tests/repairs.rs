@@ -864,7 +864,7 @@ fn original_reference_repairs_are_pre_grade_and_leave_other_rendered_pixels_bit_
             * wb_matrix(roll.wb).unwrap()
             * (roll.exposure + photo.exposure).exp2();
         let grade = crate::photographic::stages::grading::Grade::new(photo).unwrap();
-        let cpu = crate::rendering::CpuRenderer::new(OutputTarget::Srgb).unwrap();
+        let cpu = crate::ocio::CpuRenderer::new(OutputTarget::Srgb).unwrap();
         let values = evaluated
             .pixels()
             .map(|(_, v)| {

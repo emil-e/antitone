@@ -45,7 +45,7 @@ A can retain small warm stock floors; B retains its native nonzero floor and sof
 
 `density-a.f32.z` and `density-b.f32.z` contain 65³ RGB float32 AP1/D60 samples, little-endian with the first input axis fastest, compressed with zlib. Input is uniformly allocated formed native code in `[0,1023]³`. These are preparation volumes: sample them after the input adapter, not directly on scene-linear AP1.
 
-The [authoring tool](../../src/looks/frontier/authoring.rs) retains each source shaper's first constant interval and grey ordinate, joins the interior with monotone Hermite curves, and evaluates the 32³ response. An upper encoded-sRGB continuation and the pinned inverse sRGB-reference ACES transform produce the AP1 carrier. A separable Gaussian smooths a 129³ code grid with σ0.5 and radius 2; difference-form odd reflection preserves lower endpoints, while upper boundaries extend constantly. Even nodes form the 65³ table. This smooths colour coordinates, not neighbouring image pixels.
+The [authoring tool](../../scripts/ocio-tools/src/bin/frontier_authoring.rs) retains each source shaper's first constant interval and grey ordinate, joins the interior with monotone Hermite curves, and evaluates the 32³ response. An upper encoded-sRGB continuation and the pinned inverse sRGB-reference ACES transform produce the AP1 carrier. A separable Gaussian smooths a 129³ code grid with σ0.5 and radius 2; difference-form odd reflection preserves lower endpoints, while upper boundaries extend constantly. Even nodes form the 65³ table. This smooths colour coordinates, not neighbouring image pixels.
 
 Preparation samples native volumes trilinearly. Their AP1 output carries authored rendering, not recovered scene light. Ordinary selected-output ACES follows, including the actual Display P3 transform. [Colour/output](../../docs/colour-and-output.md#colour-treatments-precede-output-rendering) owns composition and bypasses; do not add another inverse transform after native readout.
 
@@ -54,8 +54,7 @@ Preparation samples native volumes trilinearly. Their AP1 output carries authore
 Normal builds and tests use the derived response assets; original Fujifilm software is not included or needed. After [native setup](../../docs/build-and-run.md#build-and-run), supply the installation's `PARAM/imgp/ColorData.dat` and `ez171autoc-nega.dat`:
 
 ```sh
-cargo run --locked --release --no-default-features \
-  --features project,ocio-reference --bin antitone-frontier-bake -- \
+cargo run --locked --release -p antitone-ocio-tools --bin antitone-frontier-bake -- \
   /path/to/ColorData.dat /path/to/ez171autoc-nega.dat \
   .cache/frontier-response-candidate
 ```

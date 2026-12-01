@@ -87,8 +87,12 @@ jobs:
         run: >-
           cargo clippy --locked --package antitone --package antitone-dng-sdk
           --package antitone-native-logging --features antitone/editor --all-targets -- -D warnings
-      - name: All-features clippy
-        run: cargo clippy --locked --all-features --all-targets -- -D warnings
+      - name: OCIO tools tests
+        run: cargo test --locked --package antitone-ocio-tools
+      - name: All-features and OCIO tools clippy
+        run: >-
+          cargo clippy --locked --package antitone --package antitone-ocio-tools
+          --all-features --all-targets -- -D warnings
 
   package:
     name: package and verify

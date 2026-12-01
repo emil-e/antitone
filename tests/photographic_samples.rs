@@ -6,8 +6,13 @@
     feature = "ocio-reference",
     target_os = "macos"
 ))]
+
 #[path = "support/output.rs"]
 mod authored_export;
+#[path = "support/ocio.rs"]
+mod ocio;
+#[path = "support/reference_export.rs"]
+mod reference_export;
 #[path = "support/render_fixture.rs"]
 mod render_fixture;
 use antitone as api;
@@ -17,7 +22,7 @@ use antitone::{
         AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline, AdjustmentLayerSnapshot,
     },
     crop::Crop,
-    export::{self, Overwrite},
+    export::Overwrite,
     flat_field::FlatField,
     geometry::{Composition, SourcePoint, SourceRegion},
     photographic::stages::flat_field::GpuFlatField,
@@ -328,7 +333,7 @@ fn photographic_tiff_pairs() {
                     )
                     .unwrap();
                     let gpu_ms = start.elapsed().as_secs_f64() * 1000.;
-                    export::tiff_composed(
+                    crate::reference_export::tiff_composed(
                         &reference_path,
                         composition,
                         target,

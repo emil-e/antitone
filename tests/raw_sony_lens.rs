@@ -1,4 +1,11 @@
 #![cfg(all(feature = "raw", feature = "project", target_os = "macos"))]
+
+#[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
+#[path = "support/ocio.rs"]
+mod ocio;
+#[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
+#[path = "support/reference_export.rs"]
+mod reference_export;
 #[cfg(all(feature = "gpu", feature = "export", feature = "ocio-reference"))]
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 
@@ -503,7 +510,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
 fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_flat_field() {
     use antitone::{
         adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
-        export::{self, ExrPrecision, Overwrite},
+        export::{ExrPrecision, Overwrite},
         flat_field::FlatField,
         geometry::{Composition, PhotoOrientation, RollOrientation},
         photographic::stages::flat_field::GpuFlatField,
@@ -608,7 +615,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
             .unwrap();
             match format {
                 Format::Tiff(target) => {
-                    export::tiff_composed(
+                    crate::reference_export::tiff_composed(
                         &expected,
                         composition,
                         target,
@@ -642,7 +649,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
                     );
                 }
                 Format::Exr(precision) => {
-                    export::exr_composed(
+                    crate::reference_export::exr_composed(
                         &expected,
                         composition,
                         precision,

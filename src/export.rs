@@ -6,8 +6,6 @@ mod codec;
 pub use codec::{FileFormat, JpegQuality, exr, tiff_encoded};
 #[cfg(all(test, target_os = "macos"))]
 use codec::{exr_blocks, exr_blocks_checked, tiff_encoded_checked, tiff_encoded_ordered};
-#[cfg(feature = "ocio-reference")]
-pub use codec::{exr_composed, tiff, tiff_composed};
 mod samples;
 #[cfg(any(test, all(feature = "gpu", feature = "raw")))]
 pub(crate) use samples::Layout;

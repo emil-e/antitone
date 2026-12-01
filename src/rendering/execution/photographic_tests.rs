@@ -340,7 +340,7 @@ fn compare_display(
         scan.camera_to_ap1(),
     )
     .unwrap();
-    let reference = crate::rendering::CpuRenderer::new(target).unwrap();
+    let reference = crate::ocio::CpuRenderer::new(target).unwrap();
     let raster = FrameRaster::full(composition).unwrap();
     let [width, height] = composition.size();
     for y in 0..height {

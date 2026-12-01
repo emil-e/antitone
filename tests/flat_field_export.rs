@@ -1,4 +1,10 @@
 #![cfg(all(feature = "raw", feature = "export", feature = "ocio-reference"))]
+
+#[path = "support/ocio.rs"]
+mod ocio;
+use ocio::CpuRenderer;
+#[path = "support/reference_export.rs"]
+mod reference_export;
 use antitone::{
     color::ap1_to_ap0,
     export::{self, ExrPrecision, ImageSize, Overwrite},
@@ -6,7 +12,7 @@ use antitone::{
     processing::{Calibration, InputSettings, Pipeline, RollSettings},
     profiles,
     raw::Rect,
-    rendering::{CpuRenderer, OutputTarget},
+    rendering::OutputTarget,
     scan::DevelopedSource,
 };
 use glam::DVec3;
@@ -75,7 +81,7 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let start = Instant::now();
         let path = directory.path().join(format!("{target:?}.tif"));
-        export::tiff(&path, size, target, Overwrite::Refuse, pixel).unwrap();
+        crate::reference_export::tiff(&path, size, target, Overwrite::Refuse, pixel).unwrap();
         let mut limits = tiff::decoder::Limits::default();
         limits.decoding_buffer_size = a.width as usize * a.height as usize * 6;
         let mut decoder = tiff::decoder::Decoder::new(std::fs::File::open(&path).unwrap())

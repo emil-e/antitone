@@ -228,34 +228,3 @@ pub(crate) fn exr_blocks_checked(
         before_publish,
     )
 }
-
-/// Scalar original-sample reconstruction oracle.
-#[cfg(feature = "ocio-reference")]
-pub fn exr_composed(
-    path: &Path,
-    composition: crate::geometry::Composition,
-    precision: ExrPrecision,
-    overwrite: Overwrite,
-    mut pixel: impl FnMut(u32, u32) -> Result<DVec3>,
-) -> Result<()> {
-    let [width, height] = composition.size();
-    let raster = crate::frame_raster::FrameRaster::full(composition)?;
-    exr(
-        path,
-        ImageSize { width, height },
-        precision,
-        overwrite,
-        |x, y| {
-            if composition.is_exact() {
-                let [sx, sy] = composition.source_pixel([x, y])?;
-                return pixel(sx, sy);
-            }
-            crate::sampling::weighted_mean_iter(
-                raster
-                    .footprint([x, y])?
-                    .pixels(composition.area())?
-                    .map(|([sx, sy], weight)| pixel(sx, sy).map(|p| (p, weight))),
-            )
-        },
-    )
-}

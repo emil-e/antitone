@@ -38,7 +38,7 @@ Where each area's implementation lives — navigation, not specification. Follow
 | Roll analysis | [spatial support](../src/scan_regions.rs), [estimator](../src/roll_analysis.rs), [fitter](../src/roll_analysis/gamma.rs) | Source-owned sampling hypotheses, sample-derived starting settings |
 | GPU | [setup](../src/gpu.rs), [submission](../src/gpu/submission.rs) | Shared device and queue mechanics |
 | Image evaluation | [framework](../src/evaluation.rs), [operations and values](../src/evaluation/value.rs) | Graph planning, bounded execution and reuse |
-| Rendering/output | [display rendering](../src/photographic/stages/display_rendering.rs), [export](../src/export.rs), [native transform](../native/rendering_transform.h) | ACES, file encoding and output safety |
+| Rendering/output | [display rendering](../src/photographic/stages/display_rendering.rs), [export](../src/export.rs), [OCIO reference](../crates/ocio-reference/native/rendering_transform.h) | ACES, file encoding and output safety |
 | Film texture | [photographic stages](../src/photographic/stages.rs), [graph composition](../src/photographic/graph/composition.rs) | Coordinated source-scale image MTF and RGB grain, with independent halation |
 | Colour treatments | [asset/import](../src/looks.rs), [film/paper model](../src/looks/spektrafilm.rs), [Look stage](../src/photographic/stages/look.rs), [selection](../src/editor/look.rs) | Independent embedded LUT and Film & paper stages before output ACES |
 | Geometry | [geometry](../src/geometry.rs), [coverage](../src/coverage.rs), [crop](../src/crop.rs), [auto-crop](../src/auto_crop.rs) | Coordinate mappings, source-cell coverage, measured-frame proposals |

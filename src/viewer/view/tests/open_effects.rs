@@ -190,7 +190,7 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
     );
     #[cfg(feature = "ocio-reference")]
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-        let expected: Vec<_> = crate::rendering::CpuRenderer::new(target)
+        let expected: Vec<_> = crate::ocio::CpuRenderer::new(target)
             .unwrap()
             .render(&expected)
             .unwrap()

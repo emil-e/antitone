@@ -3,7 +3,7 @@ use crate::{
     adjustment_layers::{
         AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
     },
-    export::{self, ExrPrecision, Overwrite},
+    export::{ExrPrecision, Overwrite},
     geometry::{Composition, SourcePoint},
     gpu_export::{
         authored::{Format, Request, write},
@@ -177,7 +177,14 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
         let reference = directory
             .path()
             .join(format!("reference-{precision:?}.exr"));
-        export::exr_composed(&reference, composition, precision, Overwrite::Refuse, pixel).unwrap();
+        crate::reference_export::exr_composed(
+            &reference,
+            composition,
+            precision,
+            Overwrite::Refuse,
+            pixel,
+        )
+        .unwrap();
         for (a, b) in exr_pixels(&actual).iter().zip(exr_pixels(&reference)) {
             for c in 0..3 {
                 let tolerance = if precision == ExrPrecision::Half {
@@ -194,7 +201,7 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
     }
     let actual = write_file("halo.tif", Format::Tiff(OutputTarget::Srgb), halo, None);
     let reference = directory.path().join("reference.tif");
-    export::tiff_composed(
+    crate::reference_export::tiff_composed(
         &reference,
         composition,
         OutputTarget::Srgb,

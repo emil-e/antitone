@@ -3,7 +3,7 @@ use crate::fixture_path::FixturePath;
 
 #[cfg(feature = "ocio-reference")]
 pub fn neutral_dng(exposure: f64) -> FixturePath {
-    use crate::rendering::{CpuRenderer, OutputTarget};
+    use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     let base = crate::raw::fixture::bayer_dng_with_rgb([6000; 3]);
     let scene = glam::DVec3::splat(6000. / 65535. * exposure.exp2());
     let rendered = CpuRenderer::new(OutputTarget::Srgb)

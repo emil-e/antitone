@@ -270,8 +270,10 @@ fn session_child() {
 
     #[cfg(feature = "ocio-reference")]
     {
-        let _renderer =
-            antitone::rendering::CpuRenderer::new(antitone::rendering::OutputTarget::Srgb).unwrap();
+        let _renderer = antitone_ocio_reference::CpuRenderer::new(
+            antitone::rendering::OutputTarget::Srgb as u32,
+        )
+        .unwrap();
     }
     assert!(std::panic::catch_unwind(|| panic!("diagnostic panic")).is_err());
 

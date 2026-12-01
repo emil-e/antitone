@@ -226,7 +226,7 @@ fn uniform_scanner_od_scaling_retains_centred_code_span_strength() {
 #[cfg(feature = "ocio-reference")]
 #[test]
 fn catalogue_black_matches_approved_native_controls_without_an_output_override() {
-    use crate::rendering::{CpuRenderer, OutputTarget};
+    use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     let fixture: Fixture = serde_json::from_str(include_str!(
         "../../../../tests/fixtures/frontier/negative-controls.json"
     ))

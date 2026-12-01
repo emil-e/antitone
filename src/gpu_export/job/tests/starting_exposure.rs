@@ -1,5 +1,5 @@
 use super::*;
-use crate::{processing::InputSettings, rendering::CpuRenderer};
+use crate::{ocio::CpuRenderer, processing::InputSettings};
 
 use crate::exposure_fixture;
 

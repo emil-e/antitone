@@ -1,10 +1,16 @@
 #![cfg(all(feature = "export", feature = "ocio-reference", target_os = "macos"))]
+
+#[path = "support/ocio.rs"]
+mod ocio;
+use ocio::CpuRenderer;
+#[path = "support/reference_export.rs"]
+mod reference_export;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     color::{Balance, ap1_to_ap0},
     export::{self, ExrPrecision, ImageSize, Overwrite},
     processing::{Calibration, DEFAULT_GAMMA, InputSettings, Response, RollSettings},
-    rendering::{CpuRenderer, OutputTarget},
+    rendering::OutputTarget,
 };
 use exr::prelude::*;
 use glam::DVec3;
@@ -70,7 +76,7 @@ fn film_exports_reopen_with_unchanged_target_and_ap0_pixels() {
     };
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let path = directory.path().join(format!("{target:?}.tif"));
-        export::tiff(&path, size, target, Overwrite::Refuse, |x, _| {
+        crate::reference_export::tiff(&path, size, target, Overwrite::Refuse, |x, _| {
             Ok(working[x as usize])
         })
         .unwrap();

@@ -975,7 +975,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         });
         let metadata = crate::raw::RawFile::open(&fixture).unwrap().metadata;
         let target = harness.read(|editor| editor.document.target());
-        let cpu = crate::rendering::CpuRenderer::new(target).unwrap();
+        let cpu = crate::ocio::CpuRenderer::new(target).unwrap();
         for (source, code) in [(egui::pos2(32., 32.), 3000.), (egui::pos2(96., 32.), 128.)] {
             let position = geometry.screen_point(source);
             let pixel = output.pixels[position.y.floor() as usize * output.size[0] as usize
