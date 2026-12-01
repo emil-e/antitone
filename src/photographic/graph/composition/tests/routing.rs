@@ -179,7 +179,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                 (
                     "working",
                     physical,
-                    crate::viewer::view::rendering::photograph(
+                    crate::rendering::preview::view::rendering::photograph(
                         &limits,
                         &scan,
                         None,

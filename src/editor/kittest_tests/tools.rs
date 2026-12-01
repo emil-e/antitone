@@ -147,7 +147,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 let services = e.source_services.as_ref().unwrap();
                 let ready = e.document.visit.canvas.ready.as_mut().unwrap();
                 let renderer = services.render_fixture().unwrap();
-                ready.proxy = crate::viewer::GpuProxy::new_continuous(
+                ready.proxy = crate::rendering::preview::GpuProxy::new_continuous(
                     renderer.evaluation().clone(),
                     renderer.looks().clone(),
                     renderer.drt.clone(),

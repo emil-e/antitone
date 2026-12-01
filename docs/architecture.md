@@ -65,7 +65,7 @@ The [host](../src/platform/host.rs) owns the UI thread. [Application tasks](../s
 
 ### Scopes: nested, disposable UI state
 
-The [document](../src/editor/document_scope.rs) owns accepted state and retention; the [photo visit](../src/editor/photo_scope.rs) owns visit-bound interaction. [Working](../src/editor/working_view.rs) and [original](../src/editor/original_view.rs) view owners capture their own demand and publication rights. The [tool host](../src/editor/tool.rs) keeps unfinished interactions exclusive; replacement retires them without discarding accepted edits. Document-owned interactions can span photo visits. [Editor](editor.md#accepted-state-and-drafts) describes their actual admission and navigation behavior.
+The [document](../src/editor/document_scope.rs) owns accepted state and retention; the [photo visit](../src/editor/photo_scope.rs) owns visit-bound interaction. [Interactive](../src/editor/canvas/interactive.rs) and [original-sample](../src/editor/canvas/original.rs) preview owners capture their own demand and publication rights. The [tool host](../src/editor/tool.rs) keeps unfinished interactions exclusive; replacement retires them without discarding accepted edits. Document-owned interactions can span photo visits. [Editor](editor.md#accepted-state-and-drafts) describes their actual admission and navigation behavior.
 
 ### Services and workers
 

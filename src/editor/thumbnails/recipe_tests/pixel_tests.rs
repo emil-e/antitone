@@ -12,7 +12,7 @@ const LINEAR_TARGET_TOLERANCE: f32 = 0.0015;
 fn linear_pixels(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    image: &GpuImage,
+    image: &DisplayTexture,
 ) -> Vec<[f32; 4]> {
     let width = image.linear.width();
     let height = image.linear.height();
@@ -274,7 +274,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
                     0,
                     "subsequent calculations must use retained GPU arguments, not a CPU proxy"
                 );
-                let actual = linear_pixels(&device, &queue, &image);
+                let actual = linear_pixels(&device, &queue, image.texture());
                 assert_rendered(&actual, &expected);
                 assert_eq!(native_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
             }

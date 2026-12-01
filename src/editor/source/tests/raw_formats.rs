@@ -8,8 +8,8 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::processing::Calibration;
 use crate::processing::InputSettings;
 use crate::rendering::OutputTarget;
-use crate::viewer::view::RenderedView;
-use crate::viewer::view::ViewKernels;
+use crate::rendering::preview::view::DisplayFrame;
+use crate::rendering::preview::view::ViewKernels;
 use glam::DVec3;
 
 #[path = "../../../../tests/support/sony_ycc_fixture.rs"]
@@ -212,9 +212,10 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             .into();
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                 let view =
-                    RenderedView::new(&device, source.clone(), &input, target, None).unwrap();
-                view.ensure_submitted(&device, &queue, &egui::Context::default());
-                let pixels = crate::viewer::readback::image_pixels(&device, &queue, &view.image);
+                    DisplayFrame::new(&device, source.clone(), &input, target, None).unwrap();
+                view.ensure_submitted(&device, &queue, &|| {});
+                let pixels =
+                    crate::rendering::preview::readback::image_pixels(&device, &queue, &view.image);
                 assert_eq!(pixels.len(), (view_size[0] * view_size[1]) as usize);
                 assert!(pixels.iter().flatten().all(|v| v.is_finite()));
                 assert!(pixels.windows(2).any(|p| p[0][..3] != p[1][..3]));

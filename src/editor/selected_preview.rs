@@ -102,7 +102,9 @@ impl Editor {
         }
     }
 
-    pub(super) fn selected_view(&self) -> Option<(Rect, crate::viewer::GpuProxy, bool)> {
+    pub(super) fn selected_view(
+        &self,
+    ) -> Option<(Rect, crate::rendering::preview::GpuProxy, bool)> {
         if let Some(ready) = &self.document.visit.canvas.ready
             && (self.document.visit.working_view.displayed.is_some()
                 || self.document.visit.pending_preview.is_none())

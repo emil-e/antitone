@@ -413,8 +413,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Vec<[f32; 4]> {
         use crate::photographic::graph::view_source::SourceRequest;
-        use crate::viewer::view::RenderedView;
-        use crate::viewer::view::ViewKernels;
+        use crate::rendering::preview::view::DisplayFrame;
+        use crate::rendering::preview::view::ViewKernels;
         let services = e.source_services.as_ref().unwrap();
         let (device, queue) = (&services.device, &services.queue);
         let composition =
@@ -451,9 +451,9 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             .unwrap(),
         ));
         let view =
-            RenderedView::new(device, source, &parameters, e.document.target(), None).unwrap();
-        view.ensure_submitted(device, queue, &egui::Context::default());
-        crate::viewer::readback::image_pixels(device, queue, &view.image)
+            DisplayFrame::new(device, source, &parameters, e.document.target(), None).unwrap();
+        view.ensure_submitted(device, queue, &|| {});
+        crate::rendering::preview::readback::image_pixels(device, queue, &view.image)
     }
 }
 

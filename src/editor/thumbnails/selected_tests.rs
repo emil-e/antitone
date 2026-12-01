@@ -1,9 +1,9 @@
 use super::*;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::project::Development;
-use crate::viewer::readback::image_pixels;
+use crate::rendering::preview::readback::image_pixels;
 
-fn preview_image(editor: &Editor, input: &AuthoredPhotograph) -> Arc<GpuImage> {
+fn preview_image(editor: &Editor, input: &AuthoredPhotograph) -> Arc<DisplayTexture> {
     let view = editor
         .document
         .visit
@@ -233,33 +233,29 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                 assert!(editor.document.export.operation.is_none());
 
                 let context = egui::Context::default();
+                context.enable_accesskit();
                 let mut renderer = egui_wgpu::Renderer::new(
                     &device,
                     wgpu::TextureFormat::Rgba16Float,
                     Default::default(),
                 );
+                let mut saw_preparation = false;
                 for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                     editor.document.set_target(target);
                     for source in [false, true] {
                         editor.document.source = source;
                         editor.source_exposure = 2.;
                         let output = frame(editor, &context, cx);
-                        let cached_caption = output.shapes.iter().any(|shape| match &shape.shape {
-                            egui::Shape::Text(text) => {
-                                text.galley.job.text.contains(" · Cached preview")
-                                    && text.pos.y
-                                        >= editor
-                                            .document
-                                            .visit
-                                            .canvas
-                                            .last_layout
-                                            .unwrap()
-                                            .0
-                                            .canvas
-                                            .bottom()
-                            }
-                            _ => false,
-                        });
+                        saw_preparation |= output
+                            .platform_output
+                            .accesskit_update
+                            .as_ref()
+                            .is_some_and(|update| {
+                                update.nodes.iter().any(|(_, node)| {
+                                    node.role() == egui::accesskit::Role::ProgressIndicator
+                                        && node.label() == Some("Preparing photo view")
+                                })
+                            });
                         assert!(editor.document.visit.canvas.ready.is_none());
                         assert!(editor.document.visit.pending_preview.is_some());
                         assert_eq!(
@@ -275,7 +271,6 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                             [400, 600]
                         );
                         draw(&device, &queue, &context, &mut renderer, output);
-                        assert!(cached_caption);
 
                         let expected = if source {
                             editor.source_parameters(2.).unwrap().into()
@@ -306,6 +301,10 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                     }
                 }
 
+                assert!(
+                    saw_preparation,
+                    "the viewer must report that the photo is still loading"
+                );
                 editor.document.set_target(OutputTarget::DisplayP3);
                 assert_eq!(editor.document.state.project, before);
             });
@@ -771,7 +770,10 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         queue.submit([encoder.finish()]);
                         let actual =
                             image_pixels(&device, &queue, &preview_image(editor, &expected));
-                        assert_same_pixels(&actual, &image_pixels(&device, &queue, &selected));
+                        assert_same_pixels(
+                            &actual,
+                            &image_pixels(&device, &queue, selected.texture()),
+                        );
                         if !source_mode {
                             positive_pixels = Some(actual);
                         }
@@ -811,7 +813,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                         .unwrap();
                     queue.submit([encoder.finish()]);
                     let actual = image_pixels(&device, &queue, &preview_image(editor, &edited));
-                    assert_same_pixels(&actual, &image_pixels(&device, &queue, &selected));
+                    assert_same_pixels(&actual, &image_pixels(&device, &queue, selected.texture()));
                     assert!(
                         actual
                             .iter()

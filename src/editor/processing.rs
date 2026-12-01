@@ -169,33 +169,6 @@ impl Editor {
     }
 }
 
-pub(super) fn image_paint(
-    presentation: &Presentation,
-    image: Arc<GpuImage>,
-    capture: Option<crate::photographic::graph::request::PhotographRequest>,
-    field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
-    mapping: crate::geometry::TextureMapping,
-) -> Result<ImagePaint, Error> {
-    use crate::photographic::graph::request::PhotographRequest;
-    let (root, luts) = match capture {
-        Some(capture @ (PhotographRequest::Recipe(_) | PhotographRequest::Inspection(_))) => (
-            Some(image.capture_calculation(&capture, field)?),
-            capture.luts().clone(),
-        ),
-        None => (None, Default::default()),
-        #[cfg(test)]
-        Some(PhotographRequest::Fixture(input)) => {
-            return ImagePaint::with_processing(
-                presentation,
-                image,
-                Some(input.with_flat_field(field)),
-                mapping,
-            );
-        }
-    };
-    ImagePaint::with_calculation(presentation, image, root, luts, mapping)
-}
-
 #[cfg(test)]
 mod immutable_source_tests;
 #[cfg(test)]

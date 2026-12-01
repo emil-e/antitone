@@ -3,7 +3,7 @@ use crate::acquisition::camera::{ProcessingSource, SourceGeometry};
 use crate::evaluation::{BufferImage, ImageDelivery};
 use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::graph::view_source::SourceRequest;
-use crate::viewer::view::{RenderedView, ViewImage, ViewKernels};
+use crate::rendering::preview::view::{DisplayFrame, PreparedRaster, ViewKernels};
 
 #[test]
 fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
@@ -74,7 +74,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
             )
             .unwrap();
         let context = renderer.evaluation();
-        let evaluation = ViewImage::evaluation(context, definition.clone()).unwrap();
+        let evaluation = PreparedRaster::evaluation(context, definition.clone()).unwrap();
         crate::evaluation::test_support::take_evaluation_buffer_creations();
         let recorded = if produce {
             context.produce_image_on_worker(evaluation, &queue).unwrap()
@@ -105,7 +105,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
             );
         }
         let region = definition.domain().finite().unwrap();
-        let image = ViewImage::from_recorded(
+        let image = PreparedRaster::from_recorded(
             renderer.evaluation().clone(),
             kernels,
             spec,
@@ -123,8 +123,8 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
             );
         }
         let view =
-            RenderedView::from_image(&device, image.clone(), capture, OutputTarget::Srgb).unwrap();
-        view.ensure_submitted(&device, &queue, &egui::Context::default());
+            DisplayFrame::from_image(&device, image.clone(), capture, OutputTarget::Srgb).unwrap();
+        view.ensure_submitted(&device, &queue, &|| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert_eq!(image.byte_len(), final_bytes);
         assert!(dependencies.iter().all(|input| input.upgrade().is_none()));

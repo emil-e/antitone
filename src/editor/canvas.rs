@@ -1,6 +1,12 @@
 use super::*;
 use crate::{photographic::graph::request::PhotographRequest, viewport::CanvasLayout};
 
+pub(super) mod controls;
+pub(super) mod interactive;
+pub(super) mod navigation;
+pub(super) mod original;
+pub(super) mod state;
+
 #[cfg(test)]
 mod immutable_source_tests;
 #[cfg(test)]
@@ -105,7 +111,7 @@ pub(super) struct Surface<'a> {
     pub ui: &'a mut egui::Ui,
     pub response: &'a egui::Response,
     zoom_action: Option<Zoom>,
-    selected: Option<(Composition, crate::viewer::GpuProxy, bool)>,
+    selected: Option<(Composition, crate::rendering::preview::GpuProxy, bool)>,
 }
 
 impl Surface<'_> {
@@ -124,7 +130,7 @@ impl Surface<'_> {
     pub fn image(
         &mut self,
         composition: Composition,
-        proxy: crate::viewer::GpuProxy,
+        proxy: crate::rendering::preview::GpuProxy,
     ) -> Canvas<'_> {
         Canvas {
             ui: self.ui,
@@ -181,7 +187,7 @@ pub(super) struct Canvas<'a> {
     pub response: &'a egui::Response,
     pub composition: Composition,
     zoom_action: Option<Zoom>,
-    pub proxy: crate::viewer::GpuProxy,
+    pub proxy: crate::rendering::preview::GpuProxy,
     pub pending: bool,
 }
 
@@ -547,7 +553,7 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         geometry: CanvasLayout,
-        proxy: crate::viewer::GpuProxy,
+        proxy: crate::rendering::preview::GpuProxy,
         pending: bool,
         image: ImageMode,
         cx: &UiContext<'_, Self>,
@@ -707,7 +713,7 @@ impl Editor {
 
     fn rendered_paint(
         &mut self,
-        rendered: Arc<crate::viewer::view::RenderedView>,
+        rendered: Arc<crate::rendering::preview::view::DisplayFrame>,
         mapping: crate::geometry::TextureMapping,
         context: egui::Context,
     ) -> Option<ImagePaint> {
@@ -722,7 +728,7 @@ impl Editor {
             }
         };
         let queue = self.document.visit.working_view.queue()?.clone();
-        match ImagePaint::rendered(
+        match ImagePaint::display_frame(
             presentation,
             rendered.clone(),
             mapping,
@@ -732,7 +738,8 @@ impl Editor {
             Ok(paint) => Some(paint),
             Err(error) => {
                 self.document.visit.working_view.presentation_failed(error);
-                ImagePaint::retained(presentation, rendered, queue, context).ok()
+                let retained = rendered.image.retained_mapping();
+                ImagePaint::display_frame(presentation, rendered, retained, queue, context).ok()
             }
         }
     }
@@ -741,7 +748,7 @@ impl Editor {
     /// whole source and maps it beneath the draft frame; other previews compose before grading.
     fn preview_paint(
         &mut self,
-        proxy: &crate::viewer::GpuProxy,
+        proxy: &crate::rendering::preview::GpuProxy,
         geometry: CanvasLayout,
         capture: &crate::photographic::graph::request::PhotographRequest,
         source_outside_frame: bool,
@@ -981,7 +988,7 @@ impl SourceView {
             })
         };
         let paint = visible.and_then(|(rendered, mapping)| {
-            ImagePaint::rendered(
+            ImagePaint::display_frame(
                 presentation,
                 rendered,
                 mapping,

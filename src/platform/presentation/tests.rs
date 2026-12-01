@@ -1,6 +1,9 @@
 use super::{Bridge, COMPOSITE_FORMAT};
 use crate::platform::windows::sc_rgb_output;
-use crate::{color::OutputTarget, geometry::TextureMapping, gpu::submission, viewer::Presentation};
+use crate::{
+    color::OutputTarget, geometry::TextureMapping, gpu::submission,
+    rendering::preview::Presentation,
+};
 use std::time::Duration;
 
 #[test]

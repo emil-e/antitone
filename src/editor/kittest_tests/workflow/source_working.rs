@@ -355,7 +355,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
                 let proxy = ready.proxy.image(editor.document.target()).unwrap();
                 assert!(
-                    proxy.linear.width() < ready.area.width,
+                    proxy.texture().size()[0] < ready.area.width,
                     "fixture must exercise a reduced camera proxy"
                 );
             } else {

@@ -24,9 +24,9 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             .preview_paint(&proxy, layout, &capture, false, &context, &cx)
             .unwrap();
         let original = editor.active_canvas().preview.rendered().unwrap().clone();
-        original.ensure_submitted(&device, &queue, &context);
+        original.ensure_submitted(&device, &queue, &|| {});
         let original_pixels =
-            crate::viewer::readback::image_pixels(&device, &queue, &original.image);
+            crate::rendering::preview::readback::image_pixels(&device, &queue, &original.image);
         editor
             .preview_paint(&proxy, layout, &capture, false, &context, &cx)
             .unwrap();
@@ -65,9 +65,9 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             .unwrap();
         let corrected = editor.active_canvas().preview.rendered().unwrap().clone();
         assert!(!Arc::ptr_eq(&original, &corrected));
-        corrected.ensure_submitted(&device, &queue, &context);
+        corrected.ensure_submitted(&device, &queue, &|| {});
         let corrected_pixels =
-            crate::viewer::readback::image_pixels(&device, &queue, &corrected.image);
+            crate::rendering::preview::readback::image_pixels(&device, &queue, &corrected.image);
         assert_eq!(original_pixels.len(), corrected_pixels.len());
         assert!(
             original_pixels
@@ -78,7 +78,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         );
         assert_eq!(
             original_pixels,
-            crate::viewer::readback::image_pixels(&device, &queue, &original.image),
+            crate::rendering::preview::readback::image_pixels(&device, &queue, &original.image),
             "the prior rendered value remains valid for its held consumer"
         );
         editor
@@ -95,10 +95,10 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             .preview_paint(&proxy, layout, &capture, false, &context, &cx)
             .unwrap();
         let cleared = editor.active_canvas().preview.rendered().unwrap().clone();
-        cleared.ensure_submitted(&device, &queue, &context);
+        cleared.ensure_submitted(&device, &queue, &|| {});
         assert_eq!(
             original_pixels,
-            crate::viewer::readback::image_pixels(&device, &queue, &cleared.image)
+            crate::rendering::preview::readback::image_pixels(&device, &queue, &cleared.image)
         );
         assert!(proxy.same_source(&editor.document.visit.canvas.ready.as_ref().unwrap().proxy));
     });

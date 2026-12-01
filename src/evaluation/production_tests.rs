@@ -260,7 +260,7 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
     )
     .unwrap()
     .unwrap();
-    let actual = crate::viewer::readback::image_pixels(&device, &queue, &actual);
+    let actual = crate::rendering::preview::readback::image_pixels(&device, &queue, &actual);
     assert_eq!(actual.len(), (frame.output[0] * frame.output[1]) as usize);
     assert!(
         super::tests::max_error(&expected, &actual) < 2e-5,

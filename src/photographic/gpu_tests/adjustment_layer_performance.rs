@@ -13,7 +13,7 @@ use antitone::geometry::SourceRegion;
 use antitone::processing::Calibration;
 use antitone::processing::RollSettings;
 use antitone::rendering::OutputTarget;
-use antitone::viewer::GpuImage;
+use antitone::rendering::preview::CameraCalculation;
 use glam::{DMat3, DVec3};
 use std::{sync::Arc, time::Instant};
 
@@ -159,7 +159,7 @@ fn local_stage_cost_at_live_preview_and_refinement_tile_sizes() {
                 usage: wgpu::BufferUsages::STORAGE,
                 mapped_at_creation: false,
             });
-            let image = GpuImage::new_shared(
+            let image = CameraCalculation::new_shared(
                 renderer.evaluation().clone(),
                 renderer.looks().clone(),
                 renderer.drt(OutputTarget::Srgb),

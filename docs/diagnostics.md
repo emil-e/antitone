@@ -229,7 +229,7 @@ cargo test --locked --offline --release --features editor --lib \
   physical_view_adjustment_layer_resources -- --ignored --nocapture
 ```
 
-The [diagnostic](../src/viewer/view/tests/adjustment_layer_resources.rs) uses an authored RAW, a 1080p detail grid and the production whole-composition underlay with correction off/on, numeric/geometry edits and both targets. It samples same-process footprint/resident/Metal allocation and checkpoints current/building, deferred encoded consumers and retirement. Set `ANTITONE_SCREEN_RAW=1 ANTITONE_RAW_SAMPLES=/absolute/samples` for the supplied native-size source. Concurrent work can affect timings; report them as observations rather than isolated interaction latency.
+The [diagnostic](../src/rendering/preview/view/tests/adjustment_layer_resources.rs) uses an authored RAW, a 1080p detail grid and the production whole-composition underlay with correction off/on, numeric/geometry edits and both targets. It samples same-process footprint/resident/Metal allocation and checkpoints current/building, deferred encoded consumers and retirement. Set `ANTITONE_SCREEN_RAW=1 ANTITONE_RAW_SAMPLES=/absolute/samples` for the supplied native-size source. Concurrent work can affect timings; report them as observations rather than isolated interaction latency.
 
 Original-sample processing shares the editor's f32 inversion for integer and continuous inputs. [Continuous-source checks](../src/photographic/gpu_tests/gpu_continuous.rs), [film-response checks](../src/photographic/gpu_tests/gpu_film_response.rs) and [original export checks](../src/gpu_export/tests.rs) exercise the response, including signed light and the finite continuation at zero.
 
@@ -269,18 +269,18 @@ For a matched 1536² resident-camera comparison, run `cargo test --locked --offl
 
 For scale, the tested Sony/M5 Pro native-width workload (8640-wide originals) measures acquisition around 0.65 s uncorrected / 3.9 s corrected per view-sized replacement, fixed-view Global edits around 2–11 ms depending on display size, and composition checkpoints peaking around 280–950 MiB native resources that retire to ~2 MiB after completion. Re-measure after relevant changes.
 
-[Coverage tests](../src/viewer/view/tests/underlay.rs) compare signed/HDR ramps, textures, valid black and missing support against an independent target-linear bilinear oracle. [Inspection tests](../src/viewer/view/tests/inspection.rs) cover camera-to-AP1/correction, saved-WB normalization and inspection EV in both targets; ordinary inspection must not schedule idle original refinement or acquire a photographic grade.
+[Coverage tests](../src/rendering/preview/view/tests/underlay.rs) compare signed/HDR ramps, textures, valid black and missing support against an independent target-linear bilinear oracle. [Inspection tests](../src/rendering/preview/view/tests/inspection.rs) cover camera-to-AP1/correction, saved-WB normalization and inspection EV in both targets; ordinary inspection must not schedule idle original refinement or acquire a photographic grade.
 
 ## Stable float32 view grading
 
-The [working-view tests](../src/viewer/view/tests/colour.rs) exercise the actual `RenderedView` lifecycle and shared colour operators:
+The [working-view tests](../src/rendering/preview/view/tests/colour.rs) exercise the actual `DisplayFrame` lifecycle and shared colour operators:
 
 ```sh
-cargo test --locked --offline --features editor --lib viewer::view::tests::colour \
+cargo test --locked --offline --features editor --lib rendering::preview::view::tests::colour \
   -- --nocapture
 ```
 
-[Model and geometry checks](../src/viewer/view/tests/colour/model.rs) cover Digital coverage, exactly-once exposure, asymmetric crops and rounded proxy dimensions. [Scalar/sampling/lifetime checks](../src/viewer/view/tests/colour/oracles.rs) cover continuous original-coordinate masks, corrected footprints and deferred encoded consumers after owner release. These isolate stage and sampling behavior from the working view's filtering-before-grading approximation.
+[Model and geometry checks](../src/rendering/preview/view/tests/colour/model.rs) cover Digital coverage, exactly-once exposure, asymmetric crops and rounded proxy dimensions. [Scalar/sampling/lifetime checks](../src/rendering/preview/view/tests/colour/oracles.rs) cover continuous original-coordinate masks, corrected footprints and deferred encoded consumers after owner release. These isolate stage and sampling behavior from the working view's filtering-before-grading approximation.
 
 ## Digital starting brightness
 

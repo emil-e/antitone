@@ -45,7 +45,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
         .await
         .unwrap();
-    let proxy = crate::viewer::GpuProxy::new(
+    let proxy = crate::rendering::preview::GpuProxy::new(
         renderer.evaluation().clone(),
         renderer.looks().clone(),
         renderer.drt.clone(),
@@ -536,7 +536,9 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
                 .unwrap()
                 .proxy
                 .image(editor.document.target())
-                .unwrap(),
+                .unwrap()
+                .texture()
+                .clone(),
         )));
         assert!(editor.document.visit.canvas.original.settled().is_none());
         assert!(!editor.document.visit.canvas.original.refining());
@@ -623,10 +625,10 @@ fn captured_calculations_and_recipes_follow_active_consumers_not_ui_history() {
         let scope_frame =
             crate::frame_raster::FrameRaster::full(editor.source_composition(source)).unwrap();
         let presentation = Presentation::new(&device).await.unwrap();
-        let image_paint = ImagePaint::with_calculation(
+        let image_paint = ImagePaint::camera_calculation(
             &presentation,
             images[index].clone(),
-            Some(roots[index].clone()),
+            roots[index].clone(),
             recipe.luts.clone(),
             crate::geometry::TextureMapping::IDENTITY,
         )

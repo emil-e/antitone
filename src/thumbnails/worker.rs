@@ -131,7 +131,7 @@ pub(crate) struct Worker {
     gpu: ThumbnailGpu,
     disk: Option<disk::DiskCache>,
     repaint: Arc<std::sync::OnceLock<egui::Context>>,
-    kernels: std::sync::OnceLock<Result<Arc<crate::viewer::view::ViewKernels>, Error>>,
+    kernels: std::sync::OnceLock<Result<Arc<crate::rendering::preview::view::ViewKernels>, Error>>,
 }
 
 impl Worker {
@@ -157,7 +157,7 @@ impl Worker {
                     && job
                         .previous
                         .as_ref()
-                        .is_some_and(|product| product.positive.is_some())
+                        .is_some_and(|product| product.positive().is_some())
                 {
                     return Ok(Input::Positive);
                 }
@@ -208,9 +208,9 @@ impl Worker {
         metrics: &mut ThumbnailMetrics,
     ) -> Result<Option<Arc<Product>>, Error> {
         use crate::photographic::graph::view_source::SourceRequest;
-        use crate::viewer::view::RenderedView;
-        use crate::viewer::view::ViewImage;
-        use crate::viewer::view::ViewKernels;
+        use crate::rendering::preview::view::DisplayFrame;
+        use crate::rendering::preview::view::PreparedRaster;
+        use crate::rendering::preview::view::ViewKernels;
         if !self.active(job) {
             return Ok(None);
         }
@@ -222,16 +222,13 @@ impl Worker {
         let device = self.gpu.evaluation.device();
         let transform = targets.get(job.key.target);
         metrics.renderer_seconds = tick.elapsed().as_secs_f64();
-        let previous = job
-            .previous
-            .as_ref()
-            .and_then(|product| product.positive.as_ref());
+        let previous = job.previous.as_ref().and_then(|product| product.positive());
         let tick = std::time::Instant::now();
         let capture =
             crate::photographic::graph::request::PhotographRequest::Recipe(recipe.clone());
         let view = if let Some(previous) = previous {
             let source = previous.product().expect("photographic thumbnail product");
-            RenderedView::render_from_retained(
+            DisplayFrame::render_from_retained(
                 &self.gpu.queue,
                 source.clone(),
                 capture,
@@ -255,7 +252,7 @@ impl Worker {
                 .kernels
                 .get_or_init(|| pollster::block_on(ViewKernels::new(device)))
                 .clone()?;
-            let source = ViewImage::camera_preview(
+            let source = PreparedRaster::camera_preview(
                 self.gpu.evaluation.clone(),
                 &self.gpu.queue,
                 &self.gpu.looks,
@@ -268,14 +265,15 @@ impl Worker {
                 &|| !self.active(job),
             )?;
             metrics.calculation_seconds = tick.elapsed().as_secs_f64();
-            RenderedView::from_image(device, source, capture, job.key.target)?
+            DisplayFrame::from_image(device, source, capture, job.key.target)?
         };
         metrics.camera_reused = previous.is_some();
-        view.ensure_submitted(
-            device,
-            &self.gpu.queue,
-            self.repaint.get().unwrap_or(&egui::Context::default()),
-        );
+        let repaint = self.repaint.get().cloned();
+        view.ensure_submitted(device, &self.gpu.queue, &move || {
+            if let Some(context) = &repaint {
+                context.request_repaint();
+            }
+        });
         while view.in_flight() {
             device
                 .poll(wgpu::PollType::wait_indefinitely())
@@ -285,12 +283,7 @@ impl Worker {
             }
         }
         metrics.image_seconds = tick.elapsed().as_secs_f64();
-        Ok(self.active(job).then(|| {
-            Arc::new(Product {
-                image: view.image.clone(),
-                positive: Some(view),
-            })
-        }))
+        Ok(self.active(job).then(|| Arc::new(Product::Graded(view))))
     }
 
     fn finish(&self, mut work: Work) -> Completion {

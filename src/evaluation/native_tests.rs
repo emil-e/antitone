@@ -100,7 +100,7 @@ fn regional(
     queue: &crate::gpu::submission::Queue,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     case: &Case,
-) -> Arc<crate::viewer::GpuImage> {
+) -> Arc<crate::rendering::preview::DisplayTexture> {
     crate::refinement::refine(
         renderer,
         device,
@@ -128,7 +128,7 @@ fn authored_native_source_and_real_grade_mtf_display_match_regional_execution() 
     let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
     let case = case(&device, &renderer, scan, [73, 59]);
     let original = regional(&device, &queue, &renderer, &case);
-    let original = crate::viewer::readback::image_pixels(&device, &queue, &original);
+    let original = crate::rendering::preview::readback::image_pixels(&device, &queue, &original);
     assert!(original.iter().flatten().all(|v| v.is_finite()));
     let expected = original
         .iter()
@@ -249,7 +249,8 @@ fn native_evaluation_resource_comparison() {
             if run == 0
                 && let Some(path) = std::env::var_os("ANTITONE_EVALUATION_OUTPUT")
             {
-                let pixels = crate::viewer::readback::image_pixels(&device, &queue, &result);
+                let pixels =
+                    crate::rendering::preview::readback::image_pixels(&device, &queue, &result);
                 std::fs::write(path, bytemuck::cast_slice(&pixels)).unwrap();
             }
             drop(result);

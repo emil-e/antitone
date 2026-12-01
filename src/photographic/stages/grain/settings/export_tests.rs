@@ -250,7 +250,7 @@ fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
         )
         .unwrap()
         .unwrap();
-        let actual = crate::viewer::readback::image_pixels(&device, &queue, &view);
+        let actual = crate::rendering::preview::readback::image_pixels(&device, &queue, &view);
         let path = directory.path().join(if crop.is_some() {
             "cropped.tif"
         } else {

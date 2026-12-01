@@ -5,8 +5,11 @@ use crate::{
     Error,
     project::{Source, SourceDevelopment, SourceId},
     rendering::OutputTarget,
+    rendering::preview::{
+        CameraCalculation, DisplayTexture,
+        view::{DisplayFrame, PreparedRaster},
+    },
     source::{self as source_loading, FileKey, SourceKey as NativeKey},
-    viewer::GpuImage,
 };
 use std::{sync::Arc, time::Duration};
 pub(crate) mod disk;
@@ -20,19 +23,14 @@ const SOURCE_SIZE: u32 = Proxy::MAX_EDGE;
 pub(crate) const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
 
 pub(crate) struct Thumbnail {
-    pub image: Arc<GpuImage>,
-    pub graded: bool,
+    pub product: Arc<Product>,
     pub current: bool,
 }
 
 impl Processed {
     pub(crate) fn image(&self, key: &ImageKey) -> Option<Result<Thumbnail, String>> {
         let (product, current) = self.image_product(key)?;
-        Some(product.map(|product| Thumbnail {
-            image: product.image.clone(),
-            graded: product.positive.is_some(),
-            current,
-        }))
+        Some(product.map(|product| Thumbnail { product, current }))
     }
 
     fn image_product(&self, key: &ImageKey) -> Option<(CachedProduct, bool)> {
@@ -324,7 +322,7 @@ impl Processed {
         }
         self.cache.entries.iter().rev().find_map(|(old, product)| {
             let product = product.as_ref().ok()?;
-            (key.source.same_pixels(&old.source) && product.positive.is_some())
+            (key.source.same_pixels(&old.source) && product.positive().is_some())
                 .then_some((old, product))
         })
     }
@@ -505,56 +503,62 @@ pub(crate) struct ImageKey {
     pub(crate) recipe: Result<Option<Arc<crate::image_recipe::ImageRecipe>>, String>,
 }
 
-pub(crate) struct Product {
-    pub(crate) image: Arc<GpuImage>,
-    pub(crate) positive: Option<Arc<crate::viewer::view::RenderedView>>,
-}
-
-impl std::ops::Deref for Product {
-    type Target = GpuImage;
-
-    fn deref(&self) -> &Self::Target {
-        &self.image
-    }
+pub(crate) enum Product {
+    Camera(Arc<CameraCalculation>),
+    Graded(Arc<DisplayFrame>),
 }
 
 impl Product {
-    pub(crate) fn camera(image: Arc<GpuImage>) -> Arc<Self> {
-        Arc::new(Self {
-            image,
-            positive: None,
-        })
+    pub(crate) fn camera(image: Arc<CameraCalculation>) -> Arc<Self> {
+        Arc::new(Self::Camera(image))
+    }
+
+    pub(crate) fn positive(&self) -> Option<&Arc<DisplayFrame>> {
+        match self {
+            Self::Graded(frame) => Some(frame),
+            Self::Camera(_) => None,
+        }
+    }
+
+    pub(crate) fn texture(&self) -> &Arc<DisplayTexture> {
+        match self {
+            Self::Camera(image) => image.texture(),
+            Self::Graded(frame) => &frame.image,
+        }
     }
 
     pub(crate) fn overhead(positive: bool) -> usize {
         std::mem::size_of::<Self>()
-            + std::mem::size_of::<GpuImage>()
+            + std::mem::size_of::<DisplayTexture>()
             + 1024
             + if positive {
-                std::mem::size_of::<crate::viewer::view::ViewImage>()
-                    + std::mem::size_of::<crate::viewer::view::RenderedView>()
+                std::mem::size_of::<PreparedRaster>()
+                    + std::mem::size_of::<DisplayFrame>()
                     + 2 * std::mem::size_of::<crate::photographic::graph::request::PhotographRequest>(
                     )
             } else {
-                0
+                std::mem::size_of::<CameraCalculation>()
             }
     }
 
     pub(crate) fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
-        self.positive
-            .as_ref()
-            .map_or_else(|| self.image.look_resources(), |view| view.look_resources())
+        match self {
+            Self::Camera(image) => image.look_resources(),
+            Self::Graded(frame) => frame.look_resources(),
+        }
     }
 
     pub(crate) fn byte_len(&self) -> usize {
-        let (source, working) = self.image.processing_byte_len();
-        let image =
-            u64::from(self.image.linear.width()) * u64::from(self.image.linear.height()) * 16;
-        let positive = self
-            .positive
-            .as_ref()
-            .map_or(0, |view| view.photographic_bytes());
-        (source + working + image + positive) as usize + Self::overhead(self.positive.is_some())
+        let [width, height] = self.texture().size();
+        let texture = u64::from(width) * u64::from(height) * 16;
+        let retained = match self {
+            Self::Camera(image) => {
+                let (source, working) = image.processing_byte_len();
+                source + working
+            }
+            Self::Graded(frame) => frame.photographic_bytes(),
+        };
+        (texture + retained) as usize + Self::overhead(self.positive().is_some())
     }
 }
 
@@ -623,8 +627,8 @@ impl Proxy {
         looks: Arc<crate::photographic::stages::look::Looks>,
         transform: &crate::photographic::stages::display_rendering::Target,
         area: [u32; 4],
-    ) -> Result<Arc<GpuImage>, Error> {
-        let image = GpuImage::new_continuous_shared(
+    ) -> Result<Arc<CameraCalculation>, Error> {
+        let image = CameraCalculation::new_continuous_shared(
             evaluation,
             looks,
             transform,

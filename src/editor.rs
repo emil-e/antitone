@@ -17,16 +17,16 @@ use crate::photographic::stages::{
     halation,
 };
 use crate::platform::host;
+use crate::presentation::ImagePaint;
 use crate::processing::Calibration;
 use crate::processing::InputSettings;
 use crate::processing::RollSettings;
 use crate::raw::Rect;
 use crate::refinement::ViewRequest;
 use crate::rendering::OutputTarget;
+use crate::rendering::preview::Presentation;
 #[cfg(test)]
 use crate::scan::DevelopedSource;
-use crate::viewer::GpuImage;
-use crate::viewer::{ImagePaint, Presentation};
 use crate::viewport::PickDrag;
 use crate::viewport::Viewport;
 use glam::DVec3;
@@ -73,9 +73,11 @@ mod look;
 mod processing;
 use adjustment_layers::AdjustmentLayerEditor;
 mod white_balance;
-mod working_view;
+use canvas::{
+    controls as viewer_ui, interactive as working_view, navigation, original as original_view,
+    state as canvas_view,
+};
 use working_view::WorkingView;
-mod original_view;
 mod selected_preview;
 use selected_preview::{SelectionPaint, SelectionTiming};
 mod scopes;
@@ -100,7 +102,6 @@ mod auto_crop;
 mod cache_preferences_tests;
 mod calibration;
 mod canvas;
-mod canvas_view;
 mod crop_editor;
 pub(crate) mod display;
 mod export;
@@ -112,7 +113,6 @@ mod lightbox;
 mod mask_editor;
 mod measurement;
 mod memory;
-mod navigation;
 mod output;
 mod photo_scope;
 mod photo_ui;
@@ -127,7 +127,6 @@ mod roll_selection;
 mod roll_ui;
 #[cfg(test)]
 mod tests;
-mod viewer_ui;
 use roll_selection::RollSelection;
 
 #[cfg(test)]
@@ -143,7 +142,7 @@ struct Ready {
     area: Rect,
     // None: not requested; Some(None): no local hint (or explicit roll-search reset).
     analysis_support: Option<Option<Rect>>,
-    proxy: crate::viewer::GpuProxy,
+    proxy: crate::rendering::preview::GpuProxy,
     record: Source,
 }
 
@@ -382,7 +381,9 @@ impl Editor {
         self.document.visit.working_view = WorkingView::new(device.clone(), queue.clone());
         // Preview, thumbnail and viewport rendering share one lazy kernel set; initialising it
         // here avoids a shader-compilation pause when the first provisional view is selected.
-        if let Ok(kernels) = pollster::block_on(crate::viewer::view::ViewKernels::new(device)) {
+        if let Ok(kernels) =
+            pollster::block_on(crate::rendering::preview::view::ViewKernels::new(device))
+        {
             let _ = self.document.visit.working_view.kernels.set(kernels);
         }
     }

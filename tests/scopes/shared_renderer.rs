@@ -16,7 +16,9 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
         let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        let presentation = antitone::viewer::Presentation::new(&device).await.unwrap();
+        let presentation = antitone::rendering::preview::Presentation::new(&device)
+            .await
+            .unwrap();
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             for viewer_first in [false, true] {
                 let field = Arc::new(
@@ -46,7 +48,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                 let pixels: Vec<_> = (0..32u16)
                     .map(|i| [2000 + i * 900, 3000 + i * 700, 4000 + i * 1100, 0])
                     .collect();
-                let image = GpuImage::new_shared(
+                let image = CameraCalculation::new_shared(
                     renderer.evaluation().clone(),
                     renderer.looks().clone(),
                     renderer.drt(target),
@@ -77,7 +79,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                 let viewer = calculation::image_paint(
                     &presentation,
                     image.clone(),
-                    Some(parameters.clone()),
+                    parameters.clone(),
                     [0.25, 0., 0.5, 1.],
                 )
                 .unwrap();
@@ -114,7 +116,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
 
                 // Different matrices, source storage and parameters still share only pipelines.
                 let thumbnail = Arc::new(
-                    GpuImage::new_shared(
+                    CameraCalculation::new_shared(
                         renderer.evaluation().clone(),
                         renderer.looks().clone(),
                         renderer.drt(target),
@@ -126,7 +128,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                     .await
                     .unwrap(),
                 );
-                let tile = GpuImage::new_shared(
+                let tile = CameraCalculation::new_shared(
                     renderer.evaluation().clone(),
                     renderer.looks().clone(),
                     renderer.drt(target),
@@ -195,7 +197,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
 
                 let original = image.clone();
                 let image = Arc::new(
-                    GpuImage::new_shared(
+                    CameraCalculation::new_shared(
                         renderer.evaluation().clone(),
                         renderer.looks().clone(),
                         renderer.drt(target),
@@ -228,7 +230,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                 let viewer = calculation::image_paint(
                     &presentation,
                     image.clone(),
-                    Some(parameters.clone()),
+                    parameters.clone(),
                     [0.25, 0., 0.5, 1.],
                 )
                 .unwrap();
