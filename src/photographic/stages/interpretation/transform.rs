@@ -1,6 +1,6 @@
 //! Captured photographic input transforms and source-inspection interpretation.
 
-#[cfg(feature = "editor")]
+#[cfg(feature = "render")]
 use crate::evaluation::{Function, Value, value};
 use crate::{Error, processing::InputInterpretation};
 use crate::{
@@ -49,7 +49,7 @@ impl InspectionView {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(feature = "render")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct FilteredInspection {
@@ -57,7 +57,7 @@ struct FilteredInspection {
     coverage: [u32; 4],
 }
 
-#[cfg(feature = "editor")]
+#[cfg(feature = "render")]
 impl std::hash::Hash for FilteredInspection {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         for value in self.columns.into_iter().flatten() {
@@ -68,7 +68,7 @@ impl std::hash::Hash for FilteredInspection {
 }
 
 /// Apply the viewing transform to already-filtered, ungraded working light.
-#[cfg(feature = "editor")]
+#[cfg(feature = "render")]
 pub(crate) fn inspect_filtered(
     input: Value,
     parameters: ProcessingParameters,

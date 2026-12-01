@@ -3,9 +3,12 @@ use crate::acquisition::camera::ProcessingSource;
 use crate::acquisition::camera::SourceGeometry;
 use crate::geometry::TextureMapping;
 use crate::gpu::allocation::DeviceAllocationExt;
-use crate::photographic::stages::{display_rendering as drt, look::Looks};
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
+use crate::photographic::{
+    graph::prewarm,
+    stages::{display_rendering as drt, look::Looks},
+};
 use crate::rendering::OutputTarget;
 use crate::{evaluation, photographic::parameters::ProcessingParameters};
 use glam::DMat3;
@@ -59,7 +62,9 @@ impl GpuImage {
         let evaluation = evaluation::Context::new(device, Default::default());
         let looks = Arc::new(Looks::new(device));
         let targets = drt::Targets::new(device, queue).await?;
-        crate::photographic::graph::prewarm_viewer(&evaluation, &targets)?;
+        let previews = [OutputTarget::Srgb, OutputTarget::DisplayP3].map(|t| targets.get(t));
+        prewarm::output(&evaluation, &previews)?;
+        prewarm::resident_camera(&evaluation, &previews)?;
         Self::new_shared(
             evaluation,
             looks,

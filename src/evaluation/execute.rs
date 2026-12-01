@@ -210,7 +210,7 @@ pub struct Programs {
     pub(super) libraries: sampling::Libraries,
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(test, feature = "render"))]
 impl Programs {
     pub fn len(&self) -> usize {
         self.compiled.lock().unwrap().len()

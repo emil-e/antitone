@@ -1,8 +1,7 @@
 //! Display resources and the editor's one-time foreground warm-up.
 
-use crate::Error;
-use crate::photographic::stages::display_rendering::Targets;
-use crate::{evaluation::Context, gpu::submission::Queue};
+use crate::photographic::{graph::prewarm, stages::display_rendering::Targets};
+use crate::{Error, color::OutputTarget, evaluation::Context, gpu::submission::Queue};
 use std::sync::{Arc, LazyLock};
 
 type LoadTargets = Box<dyn FnOnce() -> Result<Arc<Targets>, Error> + Send>;
@@ -25,7 +24,11 @@ impl Warmup {
             targets,
             foreground: LazyLock::new(Box::new(move || {
                 let targets = LazyLock::force(&pending).as_ref().map_err(Clone::clone)?;
-                crate::photographic::graph::prewarm_viewer(&context, targets)
+                let previews =
+                    [OutputTarget::Srgb, OutputTarget::DisplayP3].map(|target| targets.get(target));
+                prewarm::output(&context, &previews)?;
+                prewarm::filtered_view(&context, &previews)?;
+                prewarm::resident_camera(&context, &previews)
             })),
         })
     }

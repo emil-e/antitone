@@ -1,9 +1,13 @@
 //! Device-scoped test fixtures, not part of the application API.
 #![allow(dead_code)] // Integration crates exercise different fixture operations.
 
-use antitone::photographic::stages::{display_rendering as drt, look};
+use antitone::photographic::{
+    graph::prewarm,
+    stages::{display_rendering as drt, look},
+};
 use antitone::{
     Error,
+    color::OutputTarget,
     evaluation::{CachePolicy, Context},
 };
 use std::sync::Arc;
@@ -51,12 +55,17 @@ impl RenderFixture {
         let device = evaluation.device().clone();
         let looks = Arc::new(look::Looks::new(&device));
         let drt = Arc::new(drt::Targets::new(&device, queue).await?);
-        let renderer = Arc::new(Self {
+        let previews = [OutputTarget::Srgb, OutputTarget::DisplayP3].map(|t| drt.get(t));
+        prewarm::output(&evaluation, &previews)?;
+        #[cfg(feature = "editor")]
+        prewarm::filtered_view(&evaluation, &previews)?;
+        #[cfg(feature = "ui")]
+        prewarm::resident_camera(&evaluation, &previews)?;
+
+        Ok(Arc::new(Self {
             drt,
             looks,
             evaluation,
-        });
-        antitone::photographic::graph::prewarm_viewer(&renderer.evaluation, &renderer.drt)?;
-        Ok(renderer)
+        }))
     }
 }

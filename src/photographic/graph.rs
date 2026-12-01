@@ -37,13 +37,11 @@ pub(crate) mod test_effects;
 #[cfg(feature = "render")]
 pub use composition::display_output;
 pub use composition::original_image;
-#[cfg(feature = "render")]
-pub use prewarm::prewarm_viewer;
 #[cfg(all(test, feature = "editor"))]
 mod provenance_tests;
 #[cfg(feature = "editor")]
 pub(crate) mod request;
-#[cfg(all(feature = "ui", feature = "render"))]
+#[cfg(feature = "render")]
 pub(crate) mod resident;
 #[cfg(all(test, feature = "editor"))]
 mod tests;
@@ -52,7 +50,7 @@ pub(crate) mod view_source;
 use crate::photographic::stages::interpretation::operation::{Interpretation, NativeIdentity};
 use operations::{ResidentCamera, validate_camera_range};
 #[cfg(feature = "render")]
-mod prewarm;
+pub mod prewarm;
 #[cfg(test)]
 pub mod test_support;
 
