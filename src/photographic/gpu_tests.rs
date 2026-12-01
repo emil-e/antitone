@@ -12,8 +12,6 @@ mod gpu_continuous;
 mod gpu_film_response;
 mod gpu_processing;
 mod lens_precision;
-#[path = "../../tests/support/photographic_reference.rs"]
-mod photographic_reference;
 
 #[test]
 fn source_inspection_is_zero_default_and_changes_only_the_source_post_matrix() {

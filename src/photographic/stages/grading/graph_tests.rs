@@ -1,4 +1,5 @@
 use crate::evaluation::*;
+use crate::photographic::reference::oklab;
 use crate::{
     adjustment_layers::{
         AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
@@ -128,6 +129,73 @@ fn record(
         .unwrap();
     queue.submit([encoder.finish()]);
     (read_buffer(device, queue, &destination), computes)
+}
+
+#[test]
+fn vibrance_changes_muted_colours_more_without_rotating_hue_or_reordering_chroma() {
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let mut pixels = vec![[-0.18, -0.18, -0.18, 0.], [4., 4., 4., 0.]];
+    for hue in [0.7_f64, 3.5] {
+        for chroma in [0.03, 0.12, 0.24] {
+            let rgb = oklab::from_oklab(DVec3::new(0.6, chroma * hue.cos(), chroma * hue.sin()));
+            pixels.push(rgb.as_vec3().extend(0.).to_array());
+        }
+    }
+    let region = CellRegion::new([0, 0], [pixels.len() as u32, 1]);
+    let domain = Domain {
+        bounds: Some(region),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    };
+    let input = buffer(&device, &pixels);
+    let lab = |p: &[f32; 4]| oklab::to_oklab(DVec3::new(p[0].into(), p[1].into(), p[2].into()));
+    for vibrance in [-1., 0., 1.] {
+        let layer = AdjustmentLayer::global(AdjustmentLayerSettings {
+            vibrance,
+            ..Default::default()
+        });
+        let grade = Grading::new(
+            &device.limits(),
+            RollSettings::default(),
+            AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
+            region.source().unwrap(),
+        )
+        .unwrap();
+        let image = grade.compose(borrowed_input(domain)).unwrap();
+        let actual = record(&device, &queue, &renderer, image, region, &input).0;
+        assert_eq!(actual[..2], pixels[..2]);
+        if vibrance == 0. {
+            assert_eq!(actual, pixels);
+            continue;
+        }
+        for (original, edited) in pixels[2..]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(actual[2..].as_chunks::<3>().0)
+        {
+            let mut gains = Vec::new();
+            let mut previous_chroma = 0.;
+            for (p, q) in original.iter().zip(edited) {
+                let (p, q) = (lab(p), lab(q));
+                let (before, after) = (p.y.hypot(p.z), q.y.hypot(q.z));
+                assert!((p.x - q.x).abs() < 2e-6, "lightness changed");
+                // Compare unit hue vectors so a hue reversal cannot pass as collinearity.
+                assert!((p.y / before - q.y / after).abs() < 2e-4);
+                assert!((p.z / before - q.z / after).abs() < 2e-4);
+                assert!(after > previous_chroma, "chroma order changed");
+                previous_chroma = after;
+                gains.push((after / before - 1.) * vibrance);
+            }
+            assert!(
+                gains[0] > 0.1,
+                "full Vibrance must materially change muted chroma"
+            );
+            assert!(
+                gains[0] > gains[1] && gains[1] > gains[2] && gains[2] > 0.,
+                "{gains:?}"
+            );
+        }
+    }
 }
 
 #[cfg(all(feature = "project", feature = "ocio-reference"))]

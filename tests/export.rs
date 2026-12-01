@@ -17,7 +17,7 @@ use glam::DVec3;
 use std::fs;
 use tiff::{
     decoder::{Decoder, DecodingResult},
-    tags::{CompressionMethod, Tag},
+    tags::{CompressionMethod, Predictor, Tag},
 };
 
 #[test]
@@ -43,6 +43,10 @@ fn tiff_reopens_with_exact_rendered_codes_lossless_compression_and_pinned_icc() 
         assert_eq!(
             decoder.get_tag_u32(Tag::Compression).unwrap(),
             u32::from(CompressionMethod::Deflate.to_u16())
+        );
+        assert_eq!(
+            decoder.get_tag_u32(Tag::Predictor).unwrap(),
+            u32::from(Predictor::Horizontal.to_u16())
         );
         assert_eq!(
             decoder.get_tag_u8_vec(Tag::Unknown(34675)).unwrap(),

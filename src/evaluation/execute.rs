@@ -1730,7 +1730,7 @@ fn bind<'a>(
     }))
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(test)]
 pub fn read(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,

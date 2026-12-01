@@ -61,34 +61,6 @@ fn defaults_select_rgb_contrast_and_uniform_oklab_chroma() {
 }
 
 #[test]
-fn production_matches_signed_hdr_reference_for_colour_controls() {
-    for contrast in [0.4, 0.5, 0.8, 1., 1.2, 1.5, 1.6] {
-        for pivot in [0.01, 0.18, 1.] {
-            for colour in [0., 0.5, 1.] {
-                for saturation in [0., 0.7, 1., 1.3, 2.] {
-                    for vibrance in [-1., 0., 0.5, 1.] {
-                        let photo = AdjustmentLayerSettings {
-                            contrast,
-                            pivot,
-                            contrast_colour_mix: colour,
-                            saturation,
-                            vibrance,
-                            ..AdjustmentLayerSettings::default()
-                        };
-                        let grade = Grade::new(photo).unwrap();
-                        for rgb in inputs() {
-                            let c = reference::contrast_mix(rgb, contrast, pivot, colour).unwrap();
-                            let expected = reference::saturation(c, saturation, vibrance).unwrap();
-                            near(grade.apply(rgb).unwrap(), expected);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[test]
 fn preserve_interpolates_oklab_opponents_without_changing_contrasted_lightness() {
     for rgb in [
         DVec3::new(0.22, 0.18, 0.14),

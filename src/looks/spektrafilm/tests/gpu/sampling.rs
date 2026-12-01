@@ -1,9 +1,7 @@
 use super::*;
-use crate::photographic::stages::look::{Kernel, Lut};
+use crate::photographic::stages::look::sample_lut;
 #[cfg(feature = "ocio-reference")]
 use crate::{ocio::CpuRenderer, rendering::OutputTarget};
-use std::{sync::mpsc, time::Duration};
-use wgpu::util::DeviceExt;
 
 fn check(input: Vec<DVec3>) {
     assert!(!input.is_empty() && input.iter().all(|p| p.is_finite()));
@@ -14,6 +12,11 @@ fn check(input: Vec<DVec3>) {
         let (device, queue) = crate::gpu::submission::request_device(&adapter, &Default::default())
             .await
             .unwrap();
+        let context = crate::evaluation::Context::new(&device, Default::default());
+        let pixels: Vec<_> = input
+            .iter()
+            .map(|p| [p.x as f32, p.y as f32, p.z as f32, 8.])
+            .collect();
         for paper in Paper::all() {
             let model = Model::new(
                 Selection {
@@ -29,60 +32,13 @@ fn check(input: Vec<DVec3>) {
                     &AtomicBool::new(false),
                 )
                 .unwrap();
-            let gpu = Lut::new(&device, asset.lut()).unwrap();
-            let kernel = Kernel::new(&device).await.unwrap();
-            let pixels: Vec<_> = input
-                .iter()
-                .map(|p| [p.x as f32, p.y as f32, p.z as f32, 8.])
-                .collect();
-            let source = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Colour media signed/HDR sampling controls"),
-                contents: bytemuck::cast_slice(&pixels),
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-            let output = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: source.size(),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            });
-            let readback = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: source.size(),
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let dispatch = kernel
-                .bind(&device, &source, &output, gpu, input.len() as u32, false)
-                .unwrap();
-            let mut encoder = device.create_command_encoder(&Default::default());
-            kernel.encode(&mut encoder, &dispatch);
-            encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, output.size());
-            let submission = queue.submit([encoder.finish()]);
-
-            let (send, receive) = mpsc::channel();
-            readback.map_async(wgpu::MapMode::Read, .., move |r| send.send(r).unwrap());
-            device
-                .poll(wgpu::PollType::Wait {
-                    submission_index: Some(submission),
-                    timeout: Some(Duration::from_secs(30)),
-                })
-                .unwrap();
-            receive
-                .recv_timeout(Duration::from_secs(30))
-                .unwrap()
-                .unwrap();
-
-            let mapped = readback.get_mapped_range(..).unwrap();
-            let actual: Vec<_> = bytemuck::cast_slice::<u8, [f32; 4]>(&mapped)
-                .iter()
+            let actual: Vec<_> = sample_lut(&context, &queue, asset.lut(), &pixels)
+                .into_iter()
                 .map(|p| {
                     assert_eq!(p[3], 8.);
                     DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64)
                 })
                 .collect();
-            drop(mapped);
-            readback.unmap();
             let expected: Vec<_> = input
                 .iter()
                 .map(|&p| asset.lut().apply(p).unwrap())

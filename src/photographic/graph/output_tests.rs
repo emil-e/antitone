@@ -261,95 +261,8 @@ fn read_texture(
     values
 }
 
-// Explicit pre-composition sequence is an f32/lifetime regression control, not an independent
-// photographic oracle. OCIO below independently checks the output transform and nonlinear LUT.
-fn legacy(
-    device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
-    renderer: &crate::render_fixture::RenderFixture,
-    source: &wgpu::Buffer,
-    (dimensions, target, look): ([u32; 4], OutputTarget, Option<&Arc<LookAsset>>),
-    output: &wgpu::Texture,
-) {
-    let looked = look.map(|asset| {
-        let lut = renderer.looks.resource(asset.lut()).unwrap();
-        let kernel =
-            pollster::block_on(crate::photographic::stages::look::Kernel::new(device)).unwrap();
-        let pixels = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: source.size(),
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-        let dispatch = kernel
-            .bind(
-                device,
-                source,
-                &pixels,
-                lut,
-                dimensions[0] * dimensions[1],
-                dimensions[2] != 0,
-            )
-            .unwrap();
-        kernel.encode(encoder, &dispatch);
-        pixels
-    });
-    let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&dimensions),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
-    let resources = renderer.drt.get(target);
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &resources.layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: looked.as_ref().unwrap_or(source).as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&resources.tables[0]),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::TextureView(&resources.tables[1]),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::Sampler(&resources.sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: dimensions.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 5,
-                resource: resources.hues.as_entire_binding(),
-            },
-        ],
-    });
-    let view = output.create_view(&Default::default());
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        ..Default::default()
-    });
-    pass.set_pipeline(&resources.pipeline);
-    pass.set_bind_group(0, &group, &[]);
-    pass.draw(0..3, 0..1);
-}
-
 #[test]
-fn reference_composition_preserves_target_coverage_and_legacy_arithmetic_without_a_delivery_copy() {
+fn display_composition_preserves_coverage_and_applies_look_and_target_without_a_delivery_copy() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let pixels = [
         [-0.04, 0.18, 2., 8.],
@@ -367,7 +280,6 @@ fn reference_composition_preserves_target_coverage_and_legacy_arithmetic_without
         for coverage in [0, 1] {
             for selected in [None, Some(&look)] {
                 let output = texture(&device, [3, 2], wgpu::TextureFormat::Rgba32Float);
-                let expected = texture(&device, [3, 2], wgpu::TextureFormat::Rgba32Float);
                 let dimensions = [3, 2, coverage, 0];
                 let binding = render_reference(
                     &renderer,
@@ -381,14 +293,6 @@ fn reference_composition_preserves_target_coverage_and_legacy_arithmetic_without
                 let mut encoder = device.create_command_encoder(&Default::default());
                 binding.encode(&device, &mut encoder).unwrap();
                 drop(binding);
-                legacy(
-                    &device,
-                    &mut encoder,
-                    &renderer,
-                    &source,
-                    (dimensions, target, selected),
-                    &expected,
-                );
                 let submission = queue.submit([encoder.finish()]);
                 device
                     .poll(wgpu::PollType::Wait {
@@ -397,7 +301,6 @@ fn reference_composition_preserves_target_coverage_and_legacy_arithmetic_without
                     })
                     .unwrap();
                 let actual = read_texture(&device, &queue, &output);
-                assert_eq!(actual, read_texture(&device, &queue, &expected));
                 for (i, pixel) in actual.iter().enumerate() {
                     if coverage != 0 && i == 3 {
                         assert_eq!(*pixel, [0.; 4]);

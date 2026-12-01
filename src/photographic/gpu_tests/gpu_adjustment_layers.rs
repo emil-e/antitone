@@ -1,9 +1,9 @@
 #![cfg(feature = "gpu")]
-use super::photographic_reference as reference;
 use crate::acquisition::camera::ProcessingSource;
 use crate::acquisition::camera::SourceGeometry;
 use crate::photographic::graph::test_support::CameraFixture;
 use crate::photographic::parameters::ProcessingParameters;
+use crate::photographic::reference;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use antitone::adjustment_layers::AdjustmentLayer;

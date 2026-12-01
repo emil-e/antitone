@@ -13,7 +13,7 @@ use antitone::color::Balance;
 use antitone::processing::{Calibration, InputSettings, NegativeInput, Response, RollSettings};
 use glam::{DMat3, DVec3, Vec4};
 
-use super::photographic_reference as reference;
+use crate::photographic::reference;
 
 fn negative(cal: Calibration, gamma: f64, balance: Balance) -> NegativeInput {
     NegativeInput {
@@ -373,14 +373,18 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
         for contrast in [0.4_f64, 0.5, 0.8, 1., 1.2, 1.5, 1.6, 2.] {
             for pivot in [0.01, 0.03, 0.18, 1.] {
                 let mut baseline_lab = vec![DVec3::ZERO; inputs.len()];
-                for (mix, vibrance) in [
-                    (0., 0.),
-                    (0.5, 0.),
-                    (1., 0.),
-                    (0., -1.),
-                    (0.5, 0.5),
-                    (1., 1.),
-                ] {
+                // Exercise Vibrance on neutral-axis gradients and in a combined grade,
+                // without repeating those probes across the entire contrast/pivot grid.
+                let vibrance_probes: &[(f64, f64)] =
+                    if pivot == 0.18 && (contrast == 1. || contrast == 1.5) {
+                        &[(0., -1.), (0.5, 0.5), (1., 1.)]
+                    } else {
+                        &[]
+                    };
+                for &(mix, vibrance) in [(0., 0.), (0.5, 0.), (1., 0.)]
+                    .iter()
+                    .chain(vibrance_probes)
+                {
                     for saturation in [0., 1., 2.] {
                         let photo = AdjustmentLayerSettings {
                             contrast,
