@@ -4,7 +4,10 @@ use crate::{Error, photographic::stages::display_rendering::validate_channel};
 
 #[cfg(all(feature = "gpu", any(feature = "raw", feature = "ui")))]
 pub(crate) mod execution;
-#[cfg(feature = "ui")]
+#[cfg(all(
+    feature = "gpu",
+    any(feature = "ui", all(feature = "raw", feature = "project"))
+))]
 pub mod preview;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 pub(crate) mod rgb16;

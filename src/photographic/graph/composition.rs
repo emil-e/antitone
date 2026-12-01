@@ -11,7 +11,7 @@ use crate::photographic::stages::interpretation::operation::{Native, Working};
 use crate::photographic::stages::{
     grain::GrainResponse, halation::HalationParameters, image_mtf::ImageMtfParameters,
 };
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 use crate::{frame_raster::FrameRaster, image_recipe::quality::PreviewQuality};
 #[cfg(feature = "project")]
 use crate::{image_recipe::ImageRecipe, photographic::stages::denoise};
@@ -29,7 +29,7 @@ pub(crate) struct PresentationMapping {
 }
 
 impl PresentationMapping {
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(super) fn new(
         presentation: crate::frame_raster::FrameRaster,
         processing: crate::frame_raster::FrameRaster,
@@ -204,7 +204,7 @@ pub(super) fn film_on_input_grid(graded: Value, recipe: &ImageRecipe) -> Result<
     film_effects(graded, grain, halation, recipe.neutral.source.0, None)
 }
 
-#[cfg(all(feature = "project", feature = "ui", feature = "render"))]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(super) fn sampled_unrepaired(
     codes: Value,
     source: &ProcessingSource,
@@ -227,7 +227,7 @@ pub(super) fn sampled_unrepaired(
     )
 }
 
-#[cfg(all(feature = "project", feature = "ui", feature = "render"))]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(super) fn processed_resident(
     limits: &wgpu::Limits,
     source: &ProcessingSource,
@@ -281,7 +281,7 @@ pub(super) fn recipe_grading(
     Ok(grading)
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(super) fn plan_sampling(
     recipe: &ImageRecipe,
     frame: FrameRaster,
@@ -312,7 +312,7 @@ pub(super) fn plan_sampling(
     )
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 fn physical_view(
     limits: &wgpu::Limits,
     codes: Value,
@@ -348,7 +348,7 @@ fn physical_view(
     Ok((processed, plan))
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn preview(
     limits: &wgpu::Limits,
     developed: &Arc<crate::scan::DevelopedSource>,
@@ -365,7 +365,7 @@ pub(crate) fn preview(
     physical_view(limits, source, field, recipe, request)
 }
 
-#[cfg(all(feature = "project", feature = "ui", feature = "render"))]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 fn sampled_raster(
     source: &ProcessingSource,
     recipe: &ImageRecipe,
@@ -388,7 +388,7 @@ fn sampled_raster(
     resident::raster(source, layout)
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn reconstruct_neutral(neutral: Value, working: FrameRaster) -> Result<Value, Error> {
     // Repair before filtering. The filtered positive is reusable across grading edits.
     let mut grid = Grid::from_frame(working);
@@ -500,7 +500,7 @@ pub(super) fn film_parameters(
     ))
 }
 
-#[cfg(any(test, feature = "editor"))]
+#[cfg(any(test, all(feature = "render", feature = "raw", feature = "project")))]
 pub(super) fn preferred_view_pitch(
     grain: Option<GrainResponse>,
     halation: Option<HalationParameters>,
@@ -546,7 +546,7 @@ pub(super) fn film_effects(
     Ok(image)
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn filtered_recipe(
     limits: &wgpu::Limits,
     spec: &crate::photographic::graph::view_source::SourceRequest,
@@ -669,7 +669,7 @@ pub(crate) fn inspection_original(
     inspection(source, field, Mapping::Originals, matrix, true, view)
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn inspection_view(
     neutral: Value,
     parameters: ProcessingParameters,

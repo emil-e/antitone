@@ -3,9 +3,9 @@
 use crate::Error;
 use crate::acquisition::camera::{Mapping, ProcessingSource};
 use crate::evaluation::*;
-#[cfg(any(test, feature = "editor"))]
+#[cfg(any(test, all(feature = "render", feature = "raw", feature = "project")))]
 use crate::photographic::parameters::ProcessingParameters;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 use crate::photographic::stages::flat_field::operation::CameraCorrection;
 use crate::photographic::stages::flat_field::{GpuFlatField, operation::apply as camera_image};
 use crate::photographic::stages::grading::Grading;
@@ -30,7 +30,7 @@ mod neutral_readout;
 pub(crate) mod operations;
 #[cfg(all(test, feature = "editor"))]
 mod output_tests;
-#[cfg(any(test, feature = "editor"))]
+#[cfg(any(test, all(feature = "render", feature = "raw", feature = "project")))]
 pub(crate) mod sampling;
 #[cfg(all(test, feature = "editor"))]
 pub(crate) mod test_effects;
@@ -39,13 +39,13 @@ pub use composition::display_output;
 pub use composition::original_image;
 #[cfg(all(test, feature = "editor"))]
 mod provenance_tests;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod request;
 #[cfg(feature = "render")]
 pub(crate) mod resident;
 #[cfg(all(test, feature = "editor"))]
 mod tests;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod view_source;
 use crate::photographic::stages::interpretation::operation::{Interpretation, NativeIdentity};
 use operations::{ResidentCamera, validate_camera_range};
@@ -54,7 +54,7 @@ pub mod prewarm;
 #[cfg(test)]
 pub mod test_support;
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn resident_camera_buffers(image: &Value) -> Vec<wgpu::Buffer> {
     let mut buffers = Vec::new();
     for node in image.ancestors() {
@@ -68,7 +68,7 @@ pub(crate) fn resident_camera_buffers(image: &Value) -> Vec<wgpu::Buffer> {
     buffers.into_iter().cloned().collect()
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn input_transform(
     image: &Value,
 ) -> Result<Option<crate::photographic::stages::interpretation::InputTransform>, Error> {
@@ -135,7 +135,7 @@ pub fn camera_light(source: Value, field: Option<Arc<GpuFlatField>>) -> Result<V
     Ok(camera_image(source, field, Mapping::Originals))
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 fn view_domain(frame: crate::frame_raster::FrameRaster, coverage: u32) -> Domain {
     Domain {
         bounds: Some(CellRegion::new([0, 0], frame.output)),
@@ -146,7 +146,7 @@ fn view_domain(frame: crate::frame_raster::FrameRaster, coverage: u32) -> Domain
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 fn resident_camera_argument(image: &Value) -> Result<(&Value, Mapping, bool), Error> {
     let mut argument: Option<(&crate::evaluation::value::Value, Mapping, bool)> = None;
     for current in image.ancestors() {

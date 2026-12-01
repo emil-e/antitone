@@ -1,0 +1,112 @@
+use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, ViewKernels, rendering};
+use crate::processing::InputSettings;
+use crate::project::{DevelopmentMode, Project, Source, SourceDevelopment, SourceId};
+use crate::rendering::preview::readback::image_pixels;
+use std::sync::{Arc, atomic::Ordering, mpsc};
+use std::time::Duration;
+
+#[test]
+fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
+    let (device, queue) = crate::gpu::test_device();
+    let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
+    let developed = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
+    let mut project = Project {
+        input: InputSettings::Digital,
+        ..Default::default()
+    };
+    project.output.grain.enabled = false;
+    project.output.halation.enabled = false;
+    let id = project
+        .add_source(Source {
+            id: SourceId(0),
+            path: file.path().into(),
+            capture_time: None,
+            development_mode: DevelopmentMode::Unity,
+            development: SourceDevelopment::from_developed(&developed).unwrap(),
+            orientation: Default::default(),
+            crop: None,
+            repairs: Default::default(),
+            adjustment_layers: None,
+        })
+        .unwrap();
+
+    let context = crate::evaluation::Context::new(&device, Default::default());
+    let looks = crate::photographic::stages::look::Looks::new(&device);
+    let targets = pollster::block_on(
+        crate::photographic::stages::display_rendering::Targets::new(&device, &queue),
+    )
+    .unwrap();
+    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+    let target = OutputTarget::Srgb;
+
+    let mut render =
+        |exposure| {
+            project.roll.exposure = exposure;
+            let recipe = Arc::new(project.image_recipe(id).unwrap());
+            let frame = FrameRaster {
+                output: [16, 12],
+                ..FrameRaster::full(recipe.composition).unwrap()
+            };
+            let capture = PhotographRequest::Recipe(recipe);
+            let request = rendering::Request::photograph(
+                context.clone(),
+                kernels.clone(),
+                &developed,
+                None,
+                None,
+                rendering::Intent {
+                    capture: &capture,
+                    frame,
+                    looks: &looks,
+                    transform: targets.get(target),
+                },
+                None,
+            )
+            .unwrap();
+            let run = crate::evaluation::EvaluationRun::default();
+            let detail = pollster::block_on(request.produce(&queue, &run, || false))
+                .unwrap()
+                .unwrap()
+                .into_iter()
+                .next()
+                .expect("a developed-source request must produce detail");
+            let display = DisplayFrame::from_image(&device, detail, capture, target).unwrap();
+            assert_eq!(display.spec.frame(), frame);
+            assert_eq!(display.image.target(), target);
+
+            let (sent, received) = mpsc::channel();
+            let complete = display.complete.clone();
+            let wake = move || {
+                let _ = sent.send(complete.load(Ordering::Acquire));
+            };
+            assert!(!display.complete.load(Ordering::Acquire));
+            display.ensure_submitted(&device, &queue, &wake);
+            display.ensure_submitted(&device, &queue, &wake);
+            device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: None,
+                    timeout: Some(Duration::from_secs(10)),
+                })
+                .unwrap();
+            assert!(
+                received
+                    .try_recv()
+                    .expect("completion must notify after polling")
+            );
+            assert_eq!(received.try_recv(), Err(mpsc::TryRecvError::Empty));
+            assert!(!display.in_flight());
+
+            let pixels = image_pixels(&device, &queue, &display.image);
+            assert_eq!(display.image.size(), frame.output);
+            assert!(pixels.iter().all(|pixel| {
+                pixel.iter().all(|channel| channel.is_finite()) && pixel[3] == 1.
+            }));
+            pixels[6 * 16 + 8][1]
+        };
+    let baseline = render(0.);
+    let brighter = render(1.);
+    assert!(
+        baseline > 0. && brighter > baseline,
+        "green: {baseline} → {brighter}"
+    );
+}

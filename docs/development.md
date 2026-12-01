@@ -60,6 +60,15 @@ Find relevant tests through the [topic/module map](README.md#module-map) and the
 
 Justify numerical expectations independently; test exact supplied-sample serialization separately. Verify capture/routing, persistence, physical lifetimes and user interaction at their own boundaries. Unit or offscreen evidence must not be reported as photographic, native-window or physical-input acceptance.
 
+#### Headless preview rendering
+
+Run the [developed-source preview check](../src/rendering/preview/view/headless_tests.rs) on a GPU with the native RAW dependencies installed. It exercises a photographic frame request, submission, completion and texture readback without enabling the desktop features:
+
+```sh
+cargo test --locked --no-default-features --features gpu,render,raw,project --lib \
+  developed_preview_submits_completes_and_reads_back_without_a_painter
+```
+
 #### Export checks
 
 Check captured recipes, source-specific output, cold acquisition, failure continuation, collision races, atomic publication and preservation of completed files. [Original-processing comparisons](../src/rendering/execution/photographic_tests.rs) check scalar/OCIO correspondence at linear GPU readback, independently of file storage. Their negative fixture measures calibration from the authored native-camera patches; nominal sensor ratios can introduce a near-base mismatch amplified by inversion and grading. [Writer checks](../tests/gpu_export.rs) and [encoder checks](../tests/export.rs) instead verify serialization of supplied samples and colour metadata. [Output](colour-and-output.md#render-and-encode-a-file) owns those contracts; [editor](editor.md#export-photographs) owns the composed interaction.

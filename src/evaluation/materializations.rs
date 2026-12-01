@@ -224,7 +224,7 @@ impl std::fmt::Debug for BufferImage {
         std::fmt::Debug::fmt(&**self, f)
     }
 }
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 impl BufferImage {
     pub(crate) fn recorded(
         definition: &super::Value,

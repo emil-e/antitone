@@ -1,5 +1,5 @@
 //! Fixture graph authoring uses the ordinary operation functions.
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 use super::composition::reconstruct_neutral;
 use super::composition::{
     PresentationMapping, film_effects, interpret_camera, preferred_view_pitch, repair_neutral,
@@ -109,7 +109,7 @@ impl Assembly {
         })
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(super) fn preview(
         mut self,
         images: SourceImages,
@@ -154,7 +154,7 @@ impl Assembly {
         self.processed(graded, None)
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(crate) fn processing_plan(
         &self,
         source: &super::view_source::SourceRequest,
@@ -180,7 +180,7 @@ impl Assembly {
     }
 }
 
-#[cfg(all(feature = "raw", feature = "render", feature = "editor"))]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn original_chain(
     limits: &wgpu::Limits,
     developed: &Arc<crate::scan::DevelopedSource>,
@@ -369,7 +369,7 @@ impl PhotographTaps {
         assembly.photograph(images, Mapping::Originals)
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(crate) fn preview_with_input(
         limits: &wgpu::Limits,
         source: Value,
@@ -585,7 +585,7 @@ pub(crate) fn has_correction(image: &Value, field: Option<&Arc<GpuFlatField>>) -
     found
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn filtered(
     grading: &Grading,
     neutral: Value,

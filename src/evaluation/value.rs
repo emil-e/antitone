@@ -63,7 +63,7 @@ impl Value {
 
     /// Produce demanded pixels at this graph boundary for reuse. The ordinary
     /// cache decides retention; mathematical identity and coverage are unchanged.
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(crate) fn for_reuse(mut self) -> Self {
         self.reuse = true;
         self
