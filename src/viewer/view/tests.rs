@@ -337,11 +337,18 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
                 .unwrap();
             assert!(!view.in_flight());
             let buffer = view.product.as_ref().unwrap().pixels.clone();
-            view.ensure_submitted(&device, &queue, &context);
-            view.ensure_submitted(&device, &queue, &context);
+            let (send, wakes) = std::sync::mpsc::channel();
+            let complete = view.complete.clone();
+            let wake = move || {
+                let _ = send.send(complete.load(Ordering::Acquire));
+            };
+
+            view.ensure_submitted(&device, &queue, &wake);
+            view.ensure_submitted(&device, &queue, &wake);
             let actual = image(&device, &queue, &view.image);
             assert!(!view.in_flight());
             assert!(!gate.pending());
+            assert_eq!(wakes.try_iter().collect::<Vec<_>>(), [true]);
             let generation = AtomicU64::new(9);
             let reference = crate::refinement::refine(
                 &renderer,
@@ -381,7 +388,7 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             )
             .unwrap();
             assert_eq!(buffer, p3.product.as_ref().unwrap().pixels);
-            p3.ensure_submitted(&device, &queue, &context);
+            p3.ensure_submitted(&device, &queue, &|| {});
             image(&device, &queue, &p3.image);
             assert_eq!(original, read(&device, &queue, &source.pixels));
             let changed_cal = Calibration {
@@ -422,7 +429,7 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             ));
             let partial =
                 RenderedView::new(&device, partial, &input, OutputTarget::Srgb, None).unwrap();
-            partial.ensure_submitted(&device, &queue, &context);
+            partial.ensure_submitted(&device, &queue, &|| {});
             let actual = image(&device, &queue, &partial.image);
             assert_eq!(actual.last().unwrap()[3], 0.);
             let gpu = Arc::new(crate::gpu_scopes::GpuScopes::new(&device).await.unwrap());

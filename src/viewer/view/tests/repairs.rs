@@ -215,7 +215,7 @@ fn render_repaired(
     .unwrap()
     .remove(0);
     let view = RenderedView::new(device, source, &input, target, previous).unwrap();
-    view.ensure_submitted(device, queue, &egui::Context::default());
+    view.ensure_submitted(device, queue, &|| {});
     view
 }
 
@@ -413,7 +413,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
         input.replacements = patches;
         let view =
             RenderedView::new(&device, source.clone(), &input, OutputTarget::Srgb, None).unwrap();
-        view.ensure_submitted(&device, &queue, &egui::Context::default());
+        view.ensure_submitted(&device, &queue, &|| {});
         let actual = read(
             &device,
             &queue,

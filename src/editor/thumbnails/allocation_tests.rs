@@ -124,7 +124,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         }
         let view =
             RenderedView::from_image(&device, image.clone(), capture, OutputTarget::Srgb).unwrap();
-        view.ensure_submitted(&device, &queue, &egui::Context::default());
+        view.ensure_submitted(&device, &queue, &|| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert_eq!(image.byte_len(), final_bytes);
         assert!(dependencies.iter().all(|input| input.upgrade().is_none()));

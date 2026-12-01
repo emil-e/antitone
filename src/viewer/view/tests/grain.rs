@@ -200,7 +200,7 @@ fn render_probe(
         enabled,
         seed,
     );
-    rendered.ensure_submitted(device, queue, &egui::Context::default());
+    rendered.ensure_submitted(device, queue, &|| {});
     read(device, queue, &rendered.product.as_ref().unwrap().pixels)
 }
 
@@ -335,7 +335,7 @@ fn grain_gpu_bandwidth_and_zoom_scaling() {
                     true,
                     17,
                 );
-                view.ensure_submitted(&device, &queue, &egui::Context::default());
+                view.ensure_submitted(&device, &queue, &|| {});
                 let pixels = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
                 let expected = reconstructed_impulse(&view, scale);
                 assert!(pixels.iter().flatten().all(|v| v.is_finite()));

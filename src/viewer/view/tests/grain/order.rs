@@ -57,7 +57,7 @@ fn complete_ordered_grade_precedes_image_mtf_and_unblurred_grain() {
         );
         let view = RenderedView::new(&device, source, &input, OutputTarget::Srgb, None).unwrap();
         let field = cached_field(&view).unwrap().pixels.clone();
-        view.ensure_submitted(&device, &queue, &egui::Context::default());
+        view.ensure_submitted(&device, &queue, &|| {});
         let graded = view.product.as_ref().unwrap();
         let actual = read(&device, &queue, &graded.pixels);
         let field = read(&device, &queue, &field);

@@ -336,7 +336,7 @@ fn the_same_effect_uses_affine_source_coordinates_and_declared_support_in_physic
         None,
     )
     .unwrap();
-    view.ensure_submitted(&device, &queue, &egui::Context::default());
+    view.ensure_submitted(&device, &queue, &|| {});
     let actual = read_buffer(&device, &queue, &view.product.as_ref().unwrap().pixels);
     let expected: Vec<_> = (0..frame.output[1])
         .flat_map(|y| (0..frame.output[0]).map(move |x| [x, y]))

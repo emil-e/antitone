@@ -213,7 +213,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                 let view =
                     RenderedView::new(&device, source.clone(), &input, target, None).unwrap();
-                view.ensure_submitted(&device, &queue, &egui::Context::default());
+                view.ensure_submitted(&device, &queue, &|| {});
                 let pixels = crate::viewer::readback::image_pixels(&device, &queue, &view.image);
                 assert_eq!(pixels.len(), (view_size[0] * view_size[1]) as usize);
                 assert!(pixels.iter().flatten().all(|v| v.is_finite()));

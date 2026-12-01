@@ -115,7 +115,6 @@ fn exercise(
         )
     };
     let gate = queue.clone();
-    let context = egui::Context::default();
     println!(
         "local_resources output=1920x1080 private_raw={private_raw} native_source_bytes={:?} excludes=native_host_scopes isolated_timings=false",
         scan.retained_bytes()
@@ -218,7 +217,7 @@ fn exercise(
                 Ok::<_, Error>((next, background, visible))
             })?;
             checkpoint(device, "current-building-encoded");
-            next.2.ensure_submitted(device, queue, &context);
+            next.2.ensure_submitted(device, queue, &|| {});
             if let Some((command, texture)) = encoded.take() {
                 queue.submit_with_completion([command], || {});
                 drop(texture);

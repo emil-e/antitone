@@ -105,8 +105,7 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
         .unwrap();
         let first =
             RenderedView::new(&device, source.clone(), &input, OutputTarget::Srgb, None).unwrap();
-        let context = egui::Context::default();
-        first.ensure_submitted(&device, &queue, &context);
+        first.ensure_submitted(&device, &queue, &|| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let pixels = crate::viewer::readback::image_pixels(&device, &queue, &first.image);
         assert!(pixels.iter().any(|p| p[..3].iter().any(|&c| c > 0.)));
@@ -124,7 +123,7 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
             next.product.as_ref().unwrap()
         ));
         assert!(first.matches(&next.spec, &input, OutputTarget::Srgb));
-        next.ensure_submitted(&device, &queue, &context);
+        next.ensure_submitted(&device, &queue, &|| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert_eq!(
             pixels,
@@ -195,9 +194,8 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
         );
         let other =
             RenderedView::new(&device, b, &input, OutputTarget::Srgb, Some(&first)).unwrap();
-        let ui = egui::Context::default();
-        first.ensure_submitted(&device, &queue, &ui);
-        other.ensure_submitted(&device, &queue, &ui);
+        first.ensure_submitted(&device, &queue, &|| {});
+        other.ensure_submitted(&device, &queue, &|| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         for (view, expected) in [(&first, [0.25, 0.5, 1.]), (&other, [0.75, 1., 1.5])] {
             let pixels = read(&device, &queue, &view.product.as_ref().unwrap().pixels);

@@ -271,11 +271,12 @@ impl Worker {
             RenderedView::from_image(device, source, capture, job.key.target)?
         };
         metrics.camera_reused = previous.is_some();
-        view.ensure_submitted(
-            device,
-            &self.gpu.queue,
-            self.repaint.get().unwrap_or(&egui::Context::default()),
-        );
+        let repaint = self.repaint.get().cloned();
+        view.ensure_submitted(device, &self.gpu.queue, &move || {
+            if let Some(context) = &repaint {
+                context.request_repaint();
+            }
+        });
         while view.in_flight() {
             device
                 .poll(wgpu::PollType::wait_indefinitely())

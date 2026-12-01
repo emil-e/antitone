@@ -168,10 +168,10 @@ impl Composite {
         &self,
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
-        context: &egui::Context,
+        wake: &(impl Fn() + Clone + Send + 'static),
     ) {
-        self.detail.ensure_submitted(device, queue, context);
-        self.underlay.ensure_submitted(device, queue, context);
+        self.detail.ensure_submitted(device, queue, wake);
+        self.underlay.ensure_submitted(device, queue, wake);
     }
 
     pub(super) fn encode(&self, encoder: &mut wgpu::CommandEncoder, image: &GpuImage) {

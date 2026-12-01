@@ -123,7 +123,6 @@ fn fixture() -> (
 }
 
 fn complete_frame(frame: &Arc<Frame>, services: &source::Services) {
-    let ui = egui::Context::default();
     for image in std::iter::once(&frame.source).chain(frame.underlay.as_ref()) {
         let rendered = RenderedView::from_image(
             &services.device,
@@ -132,7 +131,7 @@ fn complete_frame(frame: &Arc<Frame>, services: &source::Services) {
             frame.request.target,
         )
         .unwrap();
-        rendered.ensure_submitted(&services.device, &services.queue, &ui);
+        rendered.ensure_submitted(&services.device, &services.queue, &|| {});
     }
     services
         .device
@@ -665,7 +664,6 @@ fn recipe_request_produces_complete_graph_values_and_presents_them_without_recom
                 e.source_services.as_ref().unwrap().queue.clone(),
             )
         });
-        let ui = egui::Context::default();
         let product = rendered.product().unwrap();
         let second = RenderedView::from_image(
             &device,
@@ -676,7 +674,7 @@ fn recipe_request_produces_complete_graph_values_and_presents_them_without_recom
         .unwrap();
         assert!(product.recording().is_some());
         for output in [&rendered, &underlay, &second] {
-            output.ensure_submitted(&device, &queue, &ui);
+            output.ensure_submitted(&device, &queue, &|| {});
             assert!(output.product().unwrap().recording().is_none());
         }
         let layout = definition.domain();
@@ -721,7 +719,7 @@ fn recipe_request_produces_complete_graph_values_and_presents_them_without_recom
             rendered.target,
         )
         .unwrap();
-        redraw.ensure_submitted(&device, &queue, &ui);
+        redraw.ensure_submitted(&device, &queue, &|| {});
         assert_eq!(
             crate::viewer::readback::image_pixels(&device, &queue, &redraw.image),
             expected,
@@ -923,7 +921,7 @@ fn queued_navigation_uses_latest_demand_and_reuses_native_values_after_output_ch
             assert_eq!(rendered.target, OutputTarget::Srgb);
             (rendered, device, queue)
         });
-        rendered.ensure_submitted(&device, &queue, &ui);
+        rendered.ensure_submitted(&device, &queue, &|| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert!(!rendered.in_flight());
     });

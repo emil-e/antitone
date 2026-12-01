@@ -9,7 +9,7 @@ fn render_configured(
     seed: u64,
 ) -> Vec<[f32; 4]> {
     let view = configured_probe(device, renderer, kernels, config, seed);
-    view.ensure_submitted(device, queue, &egui::Context::default());
+    view.ensure_submitted(device, queue, &|| {});
     read(device, queue, &view.product.as_ref().unwrap().pixels)
 }
 

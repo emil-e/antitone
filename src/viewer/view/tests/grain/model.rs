@@ -192,7 +192,7 @@ fn grain_gpu_grain_matches_at_fixed_frame_sampling_across_source_resolutions() {
                                 ..Default::default()
                             };
                             let view = configured_probe(&device, &renderer, &kernels, config, seed);
-                            view.ensure_submitted(&device, &queue, &egui::Context::default());
+                            view.ensure_submitted(&device, &queue, &|| {});
                             let pixels =
                                 read(&device, &queue, &view.product.as_ref().unwrap().pixels);
                             assert_eq!(pixels.len(), config.side * config.side);
@@ -265,7 +265,7 @@ fn grain_gpu_amount_is_preintegration_rms_with_sampling_loss() {
                     },
                     seed,
                 );
-                view.ensure_submitted(&device, &queue, &egui::Context::default());
+                view.ensure_submitted(&device, &queue, &|| {});
                 let pixels = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
                 let log: Vec<_> = pixels
                     .iter()

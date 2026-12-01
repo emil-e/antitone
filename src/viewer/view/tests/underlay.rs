@@ -267,8 +267,8 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                             .is_err()
                     );
                 }
-                detail.ensure_submitted(&device, &queue, &context);
-                base.ensure_submitted(&device, &queue, &context);
+                detail.ensure_submitted(&device, &queue, &|| {});
+                base.ensure_submitted(&device, &queue, &|| {});
                 let detail_values = image(&device, &queue, &detail.image);
                 let base_values = image(&device, &queue, &base.image);
                 let mut turned = FrameRaster::full(
@@ -322,7 +322,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                         .is_err(),
                         "never recursively resample a composite"
                     );
-                    composite.ensure_submitted(&device, &queue, &context);
+                    composite.ensure_submitted(&device, &queue, &|| {});
                     let actual = image(&device, &queue, &composite.image);
                     let dmap = detail.mapping(requested);
                     let bmap = base.mapping(requested);
@@ -401,7 +401,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                                     "coalesce navigation rather than queue another display-sized target"
                                 );
                             }
-                            next.ensure_submitted(&device, &queue, &context);
+                            next.ensure_submitted(&device, &queue, &|| {});
                             held = next;
                         }
                         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -418,7 +418,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                             latest,
                             "completion reaches the latest requested navigation"
                         );
-                        newest.ensure_submitted(&device, &queue, &context);
+                        newest.ensure_submitted(&device, &queue, &|| {});
                         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
 
                         #[cfg(feature = "editor")]
@@ -429,7 +429,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                             let previous = navigation
                                 .present(&device, &detail, Some(&base), latest)
                                 .unwrap();
-                            previous.ensure_submitted(&device, &queue, &context);
+                            previous.ensure_submitted(&device, &queue, &|| {});
                             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
                             let previous_owner = Arc::downgrade(&previous);
                             drop(previous);
@@ -471,7 +471,6 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
 fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        let context = egui::Context::default();
         let scan = scan();
         let cal = calibration();
         let input = NegativeInput {
@@ -525,7 +524,7 @@ fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam
                 let base = make(base_source.clone());
                 let composite =
                     RenderedView::composite(&device, detail.clone(), base, full, None).unwrap();
-                composite.ensure_submitted(&device, &queue, &context);
+                composite.ensure_submitted(&device, &queue, &|| {});
                 let expected = image(&device, &queue, &detail.image)[0];
                 for pixel in image(&device, &queue, &composite.image) {
                     assert_eq!(pixel[3], 1.);
@@ -546,7 +545,6 @@ fn physical_view_underlay_in_flight_callbacks_do_not_retain_support_or_renderer_
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
         let gate = queue.clone();
-        let context = egui::Context::default();
         let scan = scan();
         let cal = calibration();
         let roll = RollSettings::default();
@@ -588,7 +586,14 @@ fn physical_view_underlay_in_flight_callbacks_do_not_retain_support_or_renderer_
         let detail = make(detail_source.clone());
         let base = make(base_source.clone());
         let composite = RenderedView::composite(&device, detail, base, full, None).unwrap();
-        composite.ensure_submitted(&device, &queue, &context);
+        let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let wake = {
+            let wakes = wakes.clone();
+            move || {
+                wakes.fetch_add(1, Ordering::Relaxed);
+            }
+        };
+        composite.ensure_submitted(&device, &queue, &wake);
         drop(composite);
         drop(detail_source);
         drop(base_source);
@@ -597,6 +602,11 @@ fn physical_view_underlay_in_flight_callbacks_do_not_retain_support_or_renderer_
         assert!(renderer_owner.upgrade().is_none());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert!(!gate.pending());
+        assert_eq!(
+            wakes.load(Ordering::Relaxed),
+            3,
+            "detail, underlay, and composite"
+        );
     });
 }
 
@@ -622,7 +632,6 @@ fn physical_view_underlay_texture_composition_does_not_inherit_storage_buffer_si
             .await
             .unwrap();
         let kernels = ViewKernels::new(&device).await.unwrap();
-        let context = egui::Context::default();
         let scan = scan();
         let cal = calibration();
         let roll = RollSettings::default();
@@ -670,7 +679,7 @@ fn physical_view_underlay_texture_composition_does_not_inherit_storage_buffer_si
             || RenderedView::composite(&device, detail, underlay, full, None),
         )
         .unwrap();
-        composite.ensure_submitted(&device, &queue, &context);
+        composite.ensure_submitted(&device, &queue, &|| {});
         assert!(
             image(&device, &queue, &composite.image)
                 .iter()

@@ -414,7 +414,8 @@ impl ImagePaint {
     pub fn prepare_frame(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
         #[cfg(feature = "editor")]
         if let Some((view, queue, context)) = &self.rendered {
-            view.ensure_submitted(device, queue, context);
+            let context = context.clone();
+            view.ensure_submitted(device, queue, &move || context.request_repaint());
         }
         if let Some(root) = &self.calculation {
             self.image

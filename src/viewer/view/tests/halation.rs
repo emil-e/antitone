@@ -97,7 +97,7 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
         }),
     ));
     let view = RenderedView::new(&device, source, &processing, OutputTarget::Srgb, None).unwrap();
-    view.ensure_submitted(&device, &queue, &egui::Context::default());
+    view.ensure_submitted(&device, &queue, &|| {});
     let actual =
         crate::evaluation::read_buffer(&device, &queue, &view.product.as_ref().unwrap().pixels);
     assert_eq!(actual.len(), (frame.output[0] * frame.output[1]) as usize);

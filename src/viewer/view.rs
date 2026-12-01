@@ -383,21 +383,25 @@ impl RenderedView {
         *self.submitted.lock().unwrap() && !self.complete.load(Ordering::Acquire)
     }
 
-    // Submission, not encoder creation, initializes the cache. Abandoned UI passes cannot poison it.
+    /// Submit the view and any unsubmitted inputs before their first draw.
+    /// Each new submission marks its view complete before invoking `wake`.
+    /// The callback may run under the queue lock: signal only, without holding GPU leases
+    /// or re-entering submission, surface configuration, or device polling.
     pub fn ensure_submitted(
         self: &Arc<Self>,
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
-        context: &egui::Context,
+        wake: &(impl Fn() + Clone + Send + 'static),
     ) {
         let mut submitted = self.submitted.lock().unwrap();
         if *submitted {
             return;
         }
+
         let mut pending = self.product.as_ref().map(|image| image.recording());
         let mut encoder = device.create_command_encoder(&Default::default());
         if let Some(composite) = &self.composite {
-            composite.ensure_parents(device, queue, context);
+            composite.ensure_parents(device, queue, wake);
             composite.encode(&mut encoder, &self.image);
         } else {
             let graded = self.product.as_ref().expect("unsubmitted working view");
@@ -411,8 +415,8 @@ impl RenderedView {
                 .encode(device, &mut encoder)
                 .expect("validated physical-view reference composition");
         }
-        // Submitted bindings own their native versions until completion. The callback owns no
-        // renderer/queue or GPU-resource lease: it may run under the shared submission gate.
+
+        // Submitted bindings own their native versions until completion.
         let complete = self.complete.clone();
         let started = std::time::Instant::now();
         let repairs = self
@@ -422,12 +426,20 @@ impl RenderedView {
         if repairs > 0 {
             log::info!(repairs = repairs; "working_colour_submitted");
         }
-        let context = context.clone();
+        let wake = wake.clone();
         queue.submit_with_completion([encoder.finish()], move || {
             complete.store(true, Ordering::Release);
-            if repairs > 0 { log::info!(repairs = repairs, seconds = started.elapsed().as_secs_f64(); "working_colour_complete"); }
-            context.request_repaint();
+            if repairs > 0 {
+                log::info!(
+                    repairs = repairs,
+                    seconds = started.elapsed().as_secs_f64();
+                    "working_colour_complete"
+                );
+            }
+            wake();
         });
+
+        // Submission, not encoder creation, initializes the cache.
         if let Some(graded) = &self.product {
             if let Some(commands) = pending.as_mut().and_then(|recording| recording.take()) {
                 commands.submitted();

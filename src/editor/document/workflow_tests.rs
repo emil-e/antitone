@@ -452,7 +452,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         ));
         let view =
             RenderedView::new(device, source, &parameters, e.document.target(), None).unwrap();
-        view.ensure_submitted(device, queue, &egui::Context::default());
+        view.ensure_submitted(device, queue, &|| {});
         crate::viewer::readback::image_pixels(device, queue, &view.image)
     }
 }

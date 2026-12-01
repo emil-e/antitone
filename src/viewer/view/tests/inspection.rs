@@ -19,7 +19,6 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
         let codes = scan.tile_region(scan.area(), 0, 0, 64, 64).unwrap();
         assert!(codes.iter().any(|p| p[..3].iter().any(|v| *v > 65535.)));
         let (device, queue, renderer, kernels) = context().await;
-        let ctx = egui::Context::default();
         let cpu = crate::ocio::CpuRenderer::new(OutputTarget::Srgb).unwrap();
         let input = AuthoredPhotograph::from(ProcessingParameters::source_inspection(0.).unwrap());
         for corrected in [false, true] {
@@ -79,7 +78,7 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
             let rendered =
                 RenderedView::inspection(&device, source, &input, OutputTarget::Srgb, None)
                     .unwrap();
-            rendered.ensure_submitted(&device, &queue, &ctx);
+            rendered.ensure_submitted(&device, &queue, &|| {});
             let expected = cpu.render(&expected).unwrap();
             for (a, b) in image(&device, &queue, &rendered.image).iter().zip(expected) {
                 for c in 0..3 {
@@ -98,7 +97,6 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
 fn physical_view_source_inspection_preserves_normalization_correction_and_reuses_linear_support() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        let context = egui::Context::default();
         let scan = scan();
         let frame = frame(&scan);
         let identity = crate::acquisition::camera::identity::Identity::camera(scan.identity());
@@ -211,7 +209,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
                             old.product.as_ref().unwrap()
                         ));
                     }
-                    view.ensure_submitted(&device, &queue, &context);
+                    view.ensure_submitted(&device, &queue, &|| {});
                     let graded = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
                     for (pixel, neutral) in graded.iter().zip(&neutral) {
                         assert_eq!(pixel[3], neutral[3]);
@@ -285,7 +283,6 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
 fn source_view_applies_camera_white_balance_after_acquisition_without_changing_support() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        let ctx = egui::Context::default();
         let scan = scan();
         let spec =
             SourceRequest::inspection_fixture(frame(&scan), scan.camera_to_ap1(), None).unwrap();
@@ -311,7 +308,7 @@ fn source_view_applies_camera_white_balance_after_acquisition_without_changing_s
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             let view =
                 RenderedView::inspection(&device, source.clone(), &input, target, None).unwrap();
-            view.ensure_submitted(&device, &queue, &ctx);
+            view.ensure_submitted(&device, &queue, &|| {});
             let actual = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
             for (actual, neutral) in actual.iter().zip(&neutral) {
                 let working = DVec3::new(neutral[0] as f64, neutral[1] as f64, neutral[2] as f64);
@@ -334,7 +331,6 @@ fn source_view_applies_camera_white_balance_after_acquisition_without_changing_s
 fn physical_view_source_inspection_composite_covers_missing_regional_support() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        let context = egui::Context::default();
         let scan = scan();
         let full = frame(&scan);
         let regional = FrameRaster::new(
@@ -373,7 +369,7 @@ fn physical_view_source_inspection_composite_covers_missing_regional_support() {
                 RenderedView::inspection(&device, detail.clone(), &input, target, None).unwrap();
             let b = RenderedView::inspection(&device, base.clone(), &input, target, None).unwrap();
             let view = RenderedView::composite(&device, a.clone(), b.clone(), full, None).unwrap();
-            view.ensure_submitted(&device, &queue, &context);
+            view.ensure_submitted(&device, &queue, &|| {});
             let actual = image(&device, &queue, &view.image);
             assert!(
                 actual

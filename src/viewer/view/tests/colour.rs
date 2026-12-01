@@ -73,7 +73,7 @@ fn render_with_basis(
     )
     .unwrap();
     let view = RenderedView::new(device, source, &input, target, None).unwrap();
-    view.ensure_submitted(device, queue, &egui::Context::default());
+    view.ensure_submitted(device, queue, &|| {});
     view
 }
 

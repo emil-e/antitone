@@ -87,7 +87,6 @@ fn exercise(
     let directory =
         tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".cache"))
             .map_err(|e| e.to_string())?;
-    let context = egui::Context::default();
     let cases = match std::env::var("ANTITONE_EXPORT_RESOURCE_CASE").as_deref() {
         Ok("corrected-native") => vec![(true, false)],
         Ok("rotated") => vec![(false, true)],
@@ -206,7 +205,7 @@ fn exercise(
         for source in &sources {
             let view = RenderedView::new(device, source.clone(), &input, OutputTarget::Srgb, None)
                 .map_err(|e| e.to_string())?;
-            view.ensure_submitted(device, queue, &context);
+            view.ensure_submitted(device, queue, &|| {});
             rendered.push(view);
         }
         observation::wait(device, queue).map_err(|e| e.to_string())?;
@@ -406,7 +405,7 @@ fn exercise(
                             OutputTarget::Srgb,
                             Some(&rendered[0]),
                         )?;
-                        updated.ensure_submitted(device, queue, &context);
+                        updated.ensure_submitted(device, queue, &|| {});
                         observation::wait(device, queue).map_err(|e| Error::Gpu(e.to_string()))?;
                         assert!(!updated.in_flight());
                         assert_eq!(updated.processing(), edited_input.clone());

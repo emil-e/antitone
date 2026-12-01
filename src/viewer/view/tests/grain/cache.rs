@@ -99,7 +99,7 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
         };
         let first = make(0.2, &base);
         let first_field = field(&first);
-        first.ensure_submitted(&device, &queue, &egui::Context::default());
+        first.ensure_submitted(&device, &queue, &|| {});
         let pixels = read(&device, &queue, &first.product.as_ref().unwrap().pixels);
         let noise = read(&device, &queue, &first_field.pixels);
         assert!(first_field.ready());
@@ -109,7 +109,7 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
         let changed_field = field(&changed);
         assert_eq!(first_buffer, changed_field.pixels);
         assert!(changed_field.ready());
-        changed.ensure_submitted(&device, &queue, &egui::Context::default());
+        changed.ensure_submitted(&device, &queue, &|| {});
         assert_eq!(noise, read(&device, &queue, &changed_field.pixels));
         let rendered = read(&device, &queue, &changed.product.as_ref().unwrap().pixels);
         assert!(
@@ -226,7 +226,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         );
         drop(cold_zero);
         assert!(cached_field(&zero).is_none());
-        zero.ensure_submitted(&device, &queue, &egui::Context::default());
+        zero.ensure_submitted(&device, &queue, &|| {});
         assert!(
             !field(&base).ready(),
             "zero Amount must not compute or mark an uninitialized field ready"
@@ -245,7 +245,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         drop(abandoned);
         assert!(!field(&edited).ready());
         let edited_field = field(&edited).pixels.clone();
-        edited.ensure_submitted(&device, &queue, &egui::Context::default());
+        edited.ensure_submitted(&device, &queue, &|| {});
         assert!(field(&base).ready());
         let cached = read(&device, &queue, &edited.product.as_ref().unwrap().pixels);
         let generated = read(&device, &queue, &edited_field);
@@ -292,7 +292,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         assert_eq!(edited_field, warm_field);
         drop(base);
         drop(edited);
-        warm.ensure_submitted(&device, &queue, &egui::Context::default());
+        warm.ensure_submitted(&device, &queue, &|| {});
         let warm_pixels = read(&device, &queue, &warm.product.as_ref().unwrap().pixels);
         let cold_renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
@@ -315,7 +315,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             None,
         );
         assert_ne!(warm_field, field(&cold).pixels);
-        cold.ensure_submitted(&device, &queue, &egui::Context::default());
+        cold.ensure_submitted(&device, &queue, &|| {});
         let cold_pixels = read(&device, &queue, &cold.product.as_ref().unwrap().pixels);
         assert_eq!(warm_pixels, cold_pixels);
         assert_ne!(
@@ -338,7 +338,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             field(&softer).pixels,
             "independent image softness reuses the selected field"
         );
-        softer.ensure_submitted(&device, &queue, &egui::Context::default());
+        softer.ensure_submitted(&device, &queue, &|| {});
         let softer_pixels = read(&device, &queue, &softer.product.as_ref().unwrap().pixels);
         assert!(
             warm_pixels
@@ -365,7 +365,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         let other = candidate(&device, other_source, warm_settings, photo, Some(&warm));
         let other_field = field(&other).pixels.clone();
         assert_eq!(warm_field, other_field);
-        other.ensure_submitted(&device, &queue, &egui::Context::default());
+        other.ensure_submitted(&device, &queue, &|| {});
         assert_eq!(
             read(&device, &queue, &warm_field),
             read(&device, &queue, &other_field),
@@ -392,7 +392,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         );
         let shifted_field = field(&shifted).pixels.clone();
         assert_ne!(warm_field, shifted_field);
-        shifted.ensure_submitted(&device, &queue, &egui::Context::default());
+        shifted.ensure_submitted(&device, &queue, &|| {});
         let a = read(&device, &queue, &warm_field);
         let b = read(&device, &queue, &shifted_field);
         let size = warm.spec.frame().output.map(|n| n as usize);
@@ -414,7 +414,7 @@ fn grain_retention_limits_and_pressure_preserve_rendered_pixels() {
             .set_test_pressure(crate::sys::MemoryPressure::Normal);
         let baseline = configured_probe(&device, &renderer, &kernels, ProbeConfig::default(), 17);
         let baseline_field = field(&baseline);
-        baseline.ensure_submitted(&device, &queue, &egui::Context::default());
+        baseline.ensure_submitted(&device, &queue, &|| {});
         let expected = read(&device, &queue, &baseline.product.as_ref().unwrap().pixels);
         assert!(baseline_field.ready());
         let no_grain = configured_probe(
@@ -427,7 +427,7 @@ fn grain_retention_limits_and_pressure_preserve_rendered_pixels() {
             },
             17,
         );
-        no_grain.ensure_submitted(&device, &queue, &egui::Context::default());
+        no_grain.ensure_submitted(&device, &queue, &|| {});
         let control = read(&device, &queue, &no_grain.product.as_ref().unwrap().pixels);
         assert!(
             expected
@@ -467,7 +467,7 @@ fn grain_retention_limits_and_pressure_preserve_rendered_pixels() {
                     cached_field(&view).is_some(),
                     "a live recording owns its required field independently of optional retention"
                 );
-                view.ensure_submitted(&device, &queue, &egui::Context::default());
+                view.ensure_submitted(&device, &queue, &|| {});
                 assert_eq!(
                     read(&device, &queue, &view.product.as_ref().unwrap().pixels),
                     expected

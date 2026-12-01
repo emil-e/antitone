@@ -80,7 +80,7 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
         source.upgrade().is_none(),
         "the endpoint captures pixels, not the proxy owner"
     );
-    p3.ensure_submitted(&device, &queue, &egui::Context::default());
+    p3.ensure_submitted(&device, &queue, &|| {});
     let pixels = crate::viewer::readback::image_pixels(&device, &queue, &p3.image);
     assert_eq!(pixels.len(), (size[0] * size[1]) as usize);
     assert!(
@@ -161,7 +161,7 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
         OutputTarget::Srgb,
     )
     .unwrap();
-    rendered.ensure_submitted(&device, &queue, &egui::Context::default());
+    rendered.ensure_submitted(&device, &queue, &|| {});
     assert_eq!(count.load(Ordering::Relaxed), 1);
     let pixels = crate::viewer::readback::image_pixels(&device, &queue, &rendered.image);
     assert_eq!(pixels.len(), 4);

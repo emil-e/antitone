@@ -88,7 +88,7 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
                 }),
             ));
             let view = RenderedView::new(&device, source, &input, OutputTarget::Srgb, None)?;
-            view.ensure_submitted(&device, &queue, &egui::Context::default());
+            view.ensure_submitted(&device, &queue, &|| {});
             Ok::<_, Error>(read(
                 &device,
                 &queue,

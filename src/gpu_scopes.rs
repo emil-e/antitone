@@ -674,7 +674,8 @@ impl ScopePaint {
         let rendered: Option<()> = None;
         #[cfg(feature = "editor")]
         if let Some((view, queue)) = rendered {
-            view.ensure_submitted(device, queue, &self.context);
+            let context = self.context.clone();
+            view.ensure_submitted(device, queue, &move || context.request_repaint());
             key = Key::rendered(view, self.frame, self.mapping, self.settings);
         } else {
             let root = self

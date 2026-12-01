@@ -116,7 +116,6 @@ fn acquisition_execution_resources() {
         let detail = sources.pop().unwrap();
         let mut previous = None;
         let mut previous_underlay = None;
-        let context = egui::Context::default();
         for edit in 0..7 {
             monitor.check()?;
             let input = make_input(edit as f64 * 0.1);
@@ -138,8 +137,8 @@ fn acquisition_execution_resources() {
                 previous_underlay.as_ref(),
             )
             .unwrap();
-            view.ensure_submitted(device, queue, &context);
-            background.ensure_submitted(device, queue, &context);
+            view.ensure_submitted(device, queue, &|| {});
+            background.ensure_submitted(device, queue, &|| {});
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             checkpoint(
                 if edit == 0 {

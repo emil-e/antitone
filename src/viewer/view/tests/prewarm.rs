@@ -147,7 +147,6 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
         .unwrap();
         // This renderer/device has never prepared thumbnails or photographic views.
         let compiled = renderer.evaluation.programs.len();
-        let context = egui::Context::default();
         let complete = |source: Arc<ViewImage>, input: &AuthoredPhotograph, target| {
             let capture =
                 crate::photographic::graph::request::PhotographRequest::Fixture(input.clone());
@@ -185,7 +184,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
         ] {
             let input = processing_input(&device, calibration(), Default::default(), photo, &scan);
             let view = complete(source.clone(), &input, OutputTarget::Srgb);
-            view.ensure_submitted(&device, &queue, &context);
+            view.ensure_submitted(&device, &queue, &|| {});
             assert_eq!(
                 renderer.evaluation.programs.len(),
                 compiled,
@@ -194,7 +193,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
         }
         let input = AuthoredPhotograph::from(ProcessingParameters::source_inspection(1.2).unwrap());
         let view = complete(inspection, &input, OutputTarget::DisplayP3);
-        view.ensure_submitted(&device, &queue, &context);
+        view.ensure_submitted(&device, &queue, &|| {});
         assert_eq!(
             renderer.evaluation.programs.len(),
             compiled,

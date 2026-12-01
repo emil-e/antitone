@@ -45,7 +45,7 @@ fn render(
     input: &AuthoredPhotograph,
 ) -> Vec<[f32; 4]> {
     let view = RenderedView::new(device, source, input, OutputTarget::Srgb, None).unwrap();
-    view.ensure_submitted(device, queue, &egui::Context::default());
+    view.ensure_submitted(device, queue, &|| {});
     read(device, queue, &view.product.as_ref().unwrap().pixels)
 }
 

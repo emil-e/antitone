@@ -88,7 +88,7 @@ fn render(
 ) -> Vec<[f32; 4]> {
     let input = input(device, source.spec.frame(), pipeline);
     let view = RenderedView::new(device, source, &input, OutputTarget::Srgb, None).unwrap();
-    view.ensure_submitted(device, queue, &egui::Context::default());
+    view.ensure_submitted(device, queue, &|| {});
     read(device, queue, &view.product.as_ref().unwrap().pixels)
 }
 
@@ -284,7 +284,7 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
                 "recording alone must not initialize a generated value"
             );
         }
-        view.ensure_submitted(&device, &queue, &egui::Context::default());
+        view.ensure_submitted(&device, &queue, &|| {});
         let initial = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
         let p = pipeline(0.09, 0.8, 0.8);
         let edited = RenderedView::new(
@@ -318,7 +318,7 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
             assert_ne!(first_field, edited_field.pixels);
             assert!(!edited_field.ready());
         }
-        edited.ensure_submitted(&device, &queue, &egui::Context::default());
+        edited.ensure_submitted(&device, &queue, &|| {});
         let pixels = read(&device, &queue, &edited.product.as_ref().unwrap().pixels);
         assert!(
             pixels
@@ -438,7 +438,7 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
                 None,
             )
             .unwrap();
-            view.ensure_submitted(&device, &queue, &egui::Context::default());
+            view.ensure_submitted(&device, &queue, &|| {});
             read(&device, &queue, &view.product.as_ref().unwrap().pixels)
         };
         let source = acquire(frame, pipeline.clone());

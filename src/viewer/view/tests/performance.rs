@@ -107,7 +107,6 @@ fn cost_and_retirement(with_underlay: bool) {
         let mut accepted_underlay: Option<Arc<RenderedView>> = None;
         let mut displayed: Option<Arc<RenderedView>> = None;
         let mut peak = native();
-        let context = egui::Context::default();
         let cases = if with_underlay {
             vec![
                 "fixed-view",
@@ -190,7 +189,7 @@ fn cost_and_retirement(with_underlay: bool) {
                         previous.as_ref().unwrap().product.as_ref().unwrap()
                     ));
                 }
-                visible.ensure_submitted(&device, &queue, &context);
+                visible.ensure_submitted(&device, &queue, &|| {});
                 peak = peak.max(native());
                 device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
                 assert!(!visible.in_flight());
