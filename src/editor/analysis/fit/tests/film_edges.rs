@@ -502,7 +502,10 @@ fn unknown_camera_and_inferred_limits_do_not_exclude_samples() {
 fn too_little_picture_after_edge_exclusion_fails_without_relaxing_or_installing_partial_grade() {
     let (mut request, _directory, device, queue) = request();
     approved(&mut request);
-    attach_film(&mut request, 1, left_edge(400.));
+    // Leave enough film for Dmin, but too few picture sites across both frames for Dmax.
+    attach_film(&mut request, 0, left_edge(400.));
+    let rows = &mut Arc::make_mut(&mut request.document.spatial_metadata).groups[0].sources;
+    rows[1].film = rows[0].film.clone();
     let before = request.document.project.clone();
     let (scheduler, _) = observed();
     let services = Resources {
@@ -524,7 +527,7 @@ fn too_little_picture_after_edge_exclusion_fails_without_relaxing_or_installing_
     .err()
     .unwrap();
     assert!(
-        error.to_string().contains("picture samples; need 512"),
+        error.to_string().contains("picture samples for Dmax"),
         "{error}"
     );
     assert_eq!(request.document.project, before);

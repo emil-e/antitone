@@ -98,6 +98,28 @@ fn confirm(harness: &mut Harness<'_, Editor>) {
     harness.read(|editor| assert!(editor.interaction_blocked()));
 }
 
+fn visit_review_photo(harness: &mut Harness<'_, Editor>, id: SourceId) {
+    let label = harness.read(|editor| {
+        editor
+            .document
+            .project
+            .source(id)
+            .unwrap()
+            .path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    });
+    harness.get_by_label(&label).click();
+    harness.step();
+    wait_for(harness, |editor| {
+        !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+    });
+    harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(id)));
+}
+
 fn draw_picture(harness: &mut Harness<'_, Editor>, area: Rect) {
     harness.read(|editor| assert!(editor.document.analysis_review().is_some()));
     harness.get_by_label("Fit").click();
@@ -176,7 +198,12 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
     stage(harness, "Roll");
 }
 
-fn exercise_analyze(harness: &mut Harness<'_, Editor>, picture: Rect, case: &str) {
+fn exercise_analyze(
+    harness: &mut Harness<'_, Editor>,
+    picture: Rect,
+    case: &str,
+    insufficient_samples: &str,
+) {
     harness.update(|editor| {
         editor.set_gamma(0.7);
         let crate::processing::InputSettings::Film {
@@ -272,20 +299,8 @@ fn exercise_analyze(harness: &mut Harness<'_, Editor>, picture: Rect, case: &str
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
     show_confirmation(harness);
-    for id in &before.order {
-        let label = before
-            .source(*id)
-            .unwrap()
-            .path
-            .file_name()
-            .unwrap()
-            .to_str()
-            .unwrap();
-        harness.get_by_label(label).click();
-        harness.step();
-        wait_for(harness, |editor| {
-            !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
-        });
+    for &id in &before.order {
+        visit_review_photo(harness, id);
         draw_picture(harness, picture);
     }
     let selected = harness.read(|editor| editor.document.visit.current_source);
@@ -384,19 +399,20 @@ fn exercise_analyze(harness: &mut Harness<'_, Editor>, picture: Rect, case: &str
     let failed = harness.read(|editor| editor.document.state.project.clone());
     // Default and adjusted Photos both review areas; only adjusted Photos show the reset warning.
     show_confirmation(harness);
-    draw_picture(
-        harness,
-        Rect {
-            width: 8,
-            height: 8,
-            ..picture
-        },
-    );
+    let tiny_picture = Rect {
+        width: 8,
+        height: 8,
+        ..picture
+    };
+    for &id in &failed.order {
+        visit_review_photo(harness, id);
+        draw_picture(harness, tiny_picture);
+    }
     confirm(harness);
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.read(|editor| {
         assert!(
-            editor.status.contains("picture samples"),
+            editor.status.contains(insufficient_samples),
             "{}",
             editor.status
         )
@@ -745,6 +761,7 @@ fn analyze_widgets_preserve_area_cancel_failure_and_both_settled_targets() {
                 height: 320,
             },
             "roll",
+            "too few eligible roll picture samples for Dmax",
         );
     });
 }
@@ -788,6 +805,8 @@ fn analyze_widgets_keep_real_correction_and_both_settled_targets() {
                 height: 192,
             },
             "corrected",
+            // Unlike the ramp, the patch mosaic has no broad clear-film border.
+            "too few eligible roll film samples for Dmin",
         );
     });
 }

@@ -236,7 +236,9 @@ fn roll_placement(
             let region = observation.region.as_ref()?;
             if !region
                 .boundaries
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .any(|axis| axis.iter().all(Boundary::is_measured))
             {
                 return None;
