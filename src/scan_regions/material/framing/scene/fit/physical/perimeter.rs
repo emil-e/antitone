@@ -52,6 +52,7 @@ impl Side {
                     report.measured
                 })
     }
+    #[cfg(test)]
     pub(super) fn score(&self) -> f64 {
         if let Some(report) = &self.directional {
             return report.rank;

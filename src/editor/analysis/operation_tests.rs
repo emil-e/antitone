@@ -34,10 +34,9 @@ fn confirmation_after_history_freezes_reviewed_areas_and_captures_the_restored_d
             editor.confirm_analysis_review(cx);
             assert!(editor.analysis_fitting(), "{}", editor.status);
             // Deliberately bypass disabled controls before the action resumes.
-            // Neither a changed draft nor its presentation snapshot is fit input.
+            // The fit owns the draft captured at confirmation.
             let review = editor.document.analysis_review_mut().unwrap();
             review.approved.entries[0].areas.picture = None;
-            review.document.project.set_gamma(0.1);
             (reviewed, reply)
         });
         let request = testing::request(app, &mut reply);
@@ -126,9 +125,12 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
 }
 
 #[test]
-fn incomplete_confirmation_keeps_the_review_available_for_a_valid_retry() {
+fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_roll() {
     let sources = source_loading::SourceLoader::new();
-    let editor = fixture(sources.clone());
+    let mut editor = fixture(sources.clone());
+    let first = editor.document.project.order[0];
+    assert_eq!(editor.document.visit.current_source, Some(first));
+    editor.photo_settings_mut().exposure = 0.75;
     let before = editor.document.project.clone();
     with_application(editor, |app| {
         open(app);
@@ -145,27 +147,18 @@ fn incomplete_confirmation_keeps_the_review_available_for_a_valid_retry() {
                 .analysis_review_mut()
                 .unwrap()
                 .approved
-                .entries[0]
-                .areas
-                .picture = None;
+                .entries
+                .remove(0);
             editor.confirm_analysis_review(cx);
             assert!(!editor.analysis_fitting());
             assert!(editor.document.analysis_review().is_some() && !editor.interaction_blocked());
             assert_eq!(editor.document.project, before);
             assert!(editor.history_label(Direction::Undo).is_none());
-            editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries = reviewed;
-            let records = editor
-                .document
-                .analysis_review()
-                .unwrap()
-                .approved
-                .records()
-                .collect::<Vec<_>>();
+            let approved = &mut editor.document.analysis_review_mut().unwrap().approved;
+            approved.entries = reviewed;
+            approved.entries[0].areas.picture = None;
+            approved.entries[1].areas.opening = None;
+            let records = approved.records().collect::<Vec<_>>();
             editor.confirm_analysis_review(cx);
             assert!(editor.analysis_fitting(), "{}", editor.status);
             records
@@ -174,10 +167,50 @@ fn incomplete_confirmation_keeps_the_review_available_for_a_valid_retry() {
             editor.document.analysis_operation().is_none() && !editor.interaction_blocked()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project.analysis_regions, reviewed);
-            assert_ne!(editor.document.project.dmin(), before.dmin());
+            assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
+            let project = &editor.document.project;
+            assert_eq!(project.order, before.order);
+            assert_eq!(project.analysis_regions, reviewed);
+            assert_ne!(project.dmin(), before.dmin());
+            let layers = project
+                .source(first)
+                .unwrap()
+                .adjustment_layers
+                .as_ref()
+                .unwrap();
+            assert_eq!(layers.layers[0].adjustment.photo.exposure, 0.);
             assert!(editor.document.analysis_review().is_none());
             assert!(editor.history_label(Direction::Undo).is_some());
+        });
+        app.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
+        app.run_until(LIMIT, |editor| !editor.interaction_blocked());
+        app.read(|editor| assert_eq!(editor.document.project, before));
+    });
+    sources.close_and_wait().unwrap();
+}
+
+#[test]
+fn reviewed_pictures_can_supply_dmin_without_any_openings() {
+    let sources = source_loading::SourceLoader::new();
+    let editor = fixture(sources.clone());
+    let before = editor.document.project.dmin();
+    with_application(editor, |app| {
+        open(app);
+        app.enter(|editor, cx| {
+            let approved = &mut editor.document.analysis_review_mut().unwrap().approved;
+            for entry in &mut approved.entries {
+                assert!(entry.areas.picture.is_some());
+                entry.areas.opening = None;
+            }
+            editor.confirm_analysis_review(cx);
+            assert!(editor.analysis_fitting(), "{}", editor.status);
+        });
+        app.run_until(LIMIT, |editor| {
+            editor.document.analysis_operation().is_none() && !editor.interaction_blocked()
+        });
+        app.read(|editor| {
+            assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
+            assert_ne!(editor.document.project.dmin(), before);
         });
     });
     sources.close_and_wait().unwrap();

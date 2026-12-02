@@ -8,7 +8,6 @@ use crate::{
 pub(super) struct Search<'a> {
     pub captures: &'a [Capture],
     pub evidence: &'a [Evidence],
-    pub model: &'a RollModel,
     pub baselines: &'a [Areas],
     pub lines: &'a [[Option<Line>; 4]],
     pub workers: &'a SpatialWorkers,
@@ -16,43 +15,14 @@ pub(super) struct Search<'a> {
 
 struct Observation {
     region: Option<Region>,
-    target_geometry: Areas,
+    target_geometry: Option<PictureGeometry>,
     lines: [Option<Line>; 4],
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-struct TrialSupport {
-    strip_frames: usize,
-    measured_edges: usize,
-    partial_edges: usize,
-}
-
-impl TrialSupport {
-    fn native_only(pictures: &[Option<Region>], captures: &[Capture]) -> Self {
-        // A partial alternative can win only if it establishes usable visible
-        // coverage. An unresolved physical extent alone cannot displace the baseline.
-        let partial_edges = pictures
-            .iter()
-            .zip(captures)
-            .filter_map(|(region, capture)| {
-                region
-                    .as_ref()
-                    .filter(|region| region.visible_crop(capture.area, &[]).is_ok())
-            })
-            .flat_map(|region| &region.boundaries)
-            .filter(|boundary| boundary.is_measured())
-            .count();
-        Self {
-            partial_edges,
-            ..Self::default()
-        }
-    }
 }
 
 struct Solution {
     size: CommonSize,
     pictures: Vec<Option<Region>>,
-    support: TrialSupport,
+    objective: f64,
 }
 
 struct Explanation {
@@ -71,12 +41,14 @@ impl Search<'_> {
         checkpoint: &(impl Fn() -> Result<(), String> + Sync),
     ) -> Result<CommonSize, String> {
         let mut best: Option<Explanation> = None;
-        let mut ambiguous = false;
-        let mut runner_up: Option<TrialSupport> = None;
         let mut trial_count = 0;
-        let bases = std::iter::once(scene.base.clone()).chain(candidates.into_iter().map(Some));
-
-        for (index, base) in bases.enumerate() {
+        let mut bases = vec![scene.base.clone()];
+        for candidate in candidates.into_iter().map(Some) {
+            if !bases.contains(&candidate) {
+                bases.push(candidate);
+            }
+        }
+        for (index, base) in bases.into_iter().enumerate() {
             checkpoint()?;
             scene.base = base.clone();
             let started = std::time::Instant::now();
@@ -89,74 +61,34 @@ impl Search<'_> {
             for (source, observation) in sources.iter_mut().zip(&observations) {
                 source.observation = observation.region.clone();
             }
-            let sizes = size_hypotheses(sources);
-            let mut calibration = None;
-
+            let capture = &self.captures[0];
+            let pitch = [
+                f64::from(capture.area.width) / f64::from(capture.size[0]),
+                f64::from(capture.area.height) / f64::from(capture.size[1]),
+            ];
+            let sizes = size_hypotheses(sources, pitch);
+            let placement = roll_placement(self.captures, &observations);
             for size in sizes {
                 checkpoint()?;
-                let solution = if let [Some(width), Some(height)] = size.extent {
-                    let dimensions = [width, height];
-                    let calibrated = match &mut calibration {
-                        Some(calibrated) => calibrated,
-                        slot @ None => slot.insert(physical::rigid::group_model(
-                            self.captures,
-                            self.model,
-                            scene,
-                            dimensions,
-                            checkpoint,
-                        )?),
-                    };
-                    calibrated.set_source_size(dimensions);
-                    self.pose(scene, &roles, &observations, size, calibrated, checkpoint)?
-                } else {
-                    let pictures: Vec<_> =
-                        observations.iter().map(|row| row.region.clone()).collect();
-                    let support = TrialSupport::native_only(&pictures, self.captures);
-                    Solution {
-                        size,
-                        pictures,
-                        support,
-                    }
-                };
+                let solution =
+                    self.pose(scene, &roles, &observations, placement, size, checkpoint)?;
                 trial_count += 1;
-                log::debug!(trial = trial_count, base = index, dimensions:? = solution.size.extent, support:? = solution.support; "framing hypothesis");
-
-                // A native-only observation remains useful as a fallback (for example a
-                // camera-limited picture), but cannot beat a corroborated completed pose.
-                let order = best
+                log::debug!(trial = trial_count, base = index, dimensions:? = solution.size.extent, score = solution.objective; "framing hypothesis");
+                if best
                     .as_ref()
-                    .map(|b| solution.support.cmp(&b.solution.support));
-                if order.is_none() || order == Some(std::cmp::Ordering::Greater) {
-                    if let Some(previous) = &best {
-                        runner_up = Some(previous.solution.support);
-                    }
-                    ambiguous = false;
+                    .is_none_or(|b| solution.objective > b.solution.objective)
+                {
                     best = Some(Explanation {
                         base: base.clone(),
                         trial: trial_count,
                         native: observations.iter().map(|row| row.region.clone()).collect(),
                         solution,
                     });
-                } else {
-                    runner_up = runner_up.max(Some(solution.support));
-                    if solution.support != TrialSupport::default()
-                        && order == Some(std::cmp::Ordering::Equal)
-                    {
-                        ambiguous |=
-                            !equivalent(&best.as_ref().unwrap().solution, &solution, self.captures);
-                    }
                 }
             }
         }
         let best = best.expect("the baseline always supplies a size hypothesis");
-        log::debug!(hypotheses = trial_count, trial = best.trial, winner:? = best.solution.support, runner_up:? = runner_up, ambiguous; "framing search result");
-        if ambiguous {
-            scene.base = None;
-            for source in sources.iter_mut() {
-                source.observation = None;
-            }
-            return Ok(CommonSize::fit(sources));
-        }
+        log::debug!(hypotheses = trial_count, trial = best.trial, score = best.solution.objective; "framing search result");
 
         scene.base = best.base;
         for ((source, observation), picture) in sources
@@ -176,47 +108,25 @@ impl Search<'_> {
         roll_roles: &[Vec<Role>],
         checkpoint: &(impl Fn() -> Result<(), String> + Sync),
     ) -> Result<Vec<Observation>, String> {
-        let native = self.workers.map(0..self.captures.len(), |index| {
+        self.workers.map(0..self.captures.len(), |index| {
             checkpoint()?;
-            native_observation(
+            let capture = &self.captures[index];
+            let roles = &roll_roles[index];
+            let (native, mut lines) = native_observation(
                 scene,
-                &self.captures[index],
-                &roll_roles[index],
+                capture,
+                roles,
                 &self.baselines[index],
                 self.lines[index].clone(),
                 checkpoint,
-            )
-        })?;
-
-        // Only revisit weak cues on axes with little independent size evidence.
-        // Neither the missing side nor its search window comes from the roll size.
-        let sparse: [bool; 2] = std::array::from_fn(|axis| {
-            native
-                .iter()
-                .filter(|(frame, _)| {
-                    frame.as_ref().is_some_and(|frame| {
-                        frame.sides[2 * axis].is_some() && frame.sides[2 * axis + 1].is_some()
-                    })
-                })
-                .take(2)
-                .count()
-                < 2
-        });
-        self.workers.map(0..native.len(), |index| {
-            checkpoint()?;
-            let (native, mut lines) = native[index].clone();
-            let capture = &self.captures[index];
-            let roles = &roll_roles[index];
-            let mut target_geometry = self.baselines[index].clone();
+            )?;
+            let mut target_geometry = None;
             let region = if let Some(mut frame) = native {
                 for (side, line) in lines.iter_mut().enumerate() {
-                    if !sparse[side / 2]
-                        || frame.sides[side].is_some()
-                        || frame.sides[side ^ 1].is_none()
-                    {
+                    if frame.sides[side].is_some() || frame.sides[side ^ 1].is_none() {
                         continue;
                     }
-                    if let Some((bound, cue)) = retry_opposite(
+                    if let Some((bound, cue)) = qualify_opposite(
                         scene,
                         capture,
                         roles,
@@ -240,9 +150,7 @@ impl Search<'_> {
                         region.boundaries[side] = Boundary::CameraClipped;
                     }
                 }
-                target_geometry.picture_observed = observed;
-                target_geometry.picture_weak = [false; 4];
-                target_geometry.picture_geometry = Some(frame);
+                target_geometry = Some(frame);
                 Some(region)
             } else {
                 None
@@ -260,8 +168,8 @@ impl Search<'_> {
         scene: &Scene,
         roll_roles: &[Vec<Role>],
         observations: &[Observation],
+        placement: physical::objective::Placement,
         size: CommonSize,
-        calibration: &physical::rigid::Calibration,
         checkpoint: &(impl Fn() -> Result<(), String> + Sync),
     ) -> Result<Solution, String> {
         let started = std::time::Instant::now();
@@ -270,62 +178,115 @@ impl Search<'_> {
             let capture = &self.captures[index];
             let observation = &observations[index];
             let roles = &roll_roles[index];
-            let mut support = TrialSupport::default();
-            let result = physical::rigid::run_group(
-                scene,
-                Target {
-                    capture,
-                    evidence: &self.evidence[index],
-                    baseline: &observation.target_geometry,
-                    lines: observation.lines.clone(),
-                },
-                roles,
-                calibration,
-                checkpoint,
-            )?;
-            let picture = if let Some(choice) = result.proposal {
-                support.measured_edges += choice.measured.into_iter().filter(|&v| v).count();
-                support.strip_frames += usize::from(physical::has_base_to_light_strip(
+            let observed = observation.target_geometry.as_ref();
+            let found = if let [Some(width), Some(height)] = size.extent {
+                physical::objective::fit(
+                    scene,
                     capture,
                     roles,
-                    &choice.physical,
-                    choice.measured,
-                ));
-                Some(
-                    Region::from_picture(&choice.physical, capture.area, choice.measured)
-                        .map_err(|e| e.to_string())?,
-                )
-            } else if !result.ambiguous() {
-                observation.region.clone().filter(|region| {
-                    region
-                        .boundaries
-                        .iter()
-                        .any(|boundary| matches!(boundary, Boundary::CameraClipped))
-                })
+                    physical::objective::Cues {
+                        observed,
+                        lines: &observation.lines,
+                        evidence: &self.evidence[index],
+                        placement,
+                    },
+                    [width, height],
+                    checkpoint,
+                )?
             } else {
                 None
             };
-            Ok::<_, String>((picture, support))
+            if let Some(choice) = found {
+                let region = Region::from_picture(&choice.frame, capture.area, choice.measured)
+                    .map_err(|e| e.to_string())?;
+                Ok::<_, String>((Some(region), choice.score))
+            } else {
+                let score = observation
+                    .region
+                    .as_ref()
+                    .filter(|region| region.visible_crop(capture.area, &[]).is_ok())
+                    .and(observed)
+                    .map_or(0., |frame| {
+                        physical::objective::partial_score(scene, capture, roles, frame)
+                    });
+                Ok((observation.region.clone(), score))
+            }
         };
         let frames = self.workers.map(0..self.captures.len(), fit)?;
         log::debug!(seconds = started.elapsed().as_secs_f64(), photos = frames.len(); "framing pose pass");
 
-        let mut support = TrialSupport::default();
-        let mut pictures = Vec::with_capacity(frames.len());
-        for (picture, evidence) in frames {
-            pictures.push(picture);
-            support.strip_frames += evidence.strip_frames;
-            support.measured_edges += evidence.measured_edges;
-        }
-        if support.strip_frames < 2 {
-            support.strip_frames = 0;
-        }
+        let (pictures, scores): (Vec<_>, Vec<_>) = frames.into_iter().unzip();
         Ok(Solution {
             size,
             pictures,
-            support,
+            objective: scores.into_iter().sum(),
         })
     }
+}
+
+/// Propose a roll pose and search bands from independently measured opposing edges.
+/// Bands use active-raster fractions; they do not limit where detected lines can compete.
+fn roll_placement(
+    captures: &[Capture],
+    observations: &[Observation],
+) -> physical::objective::Placement {
+    let mut angles: Vec<_> = observations
+        .iter()
+        .filter_map(|observation| {
+            let region = observation.region.as_ref()?;
+            if !region
+                .boundaries
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .any(|axis| axis.iter().all(Boundary::is_measured))
+            {
+                return None;
+            }
+            observation
+                .target_geometry
+                .as_ref()
+                .map(|frame| frame.angle)
+        })
+        .collect();
+    angles.sort_by(f64::total_cmp);
+    let angle = angles.get(angles.len() / 2).copied().unwrap_or_default();
+    let bands = std::array::from_fn(|side| {
+        let axis = side / 2;
+        let mut positions = Vec::new();
+        for (capture, observation) in captures.iter().zip(observations) {
+            let Some(region) = &observation.region else {
+                continue;
+            };
+            let Boundary::Measured {
+                plane: [nx, ny, offset],
+            } = region.boundaries[side]
+            else {
+                continue;
+            };
+            if !region.boundaries[side ^ 1].is_measured() {
+                continue;
+            }
+            let origin = [f64::from(capture.area.x), f64::from(capture.area.y)];
+            let size = [
+                f64::from(capture.area.width),
+                f64::from(capture.area.height),
+            ];
+            let norm = [nx, ny];
+            let cross =
+                (offset - norm[axis ^ 1] * (origin[axis ^ 1] + size[axis ^ 1] / 2.)) / norm[axis];
+            positions.push((cross - origin[axis]) / size[axis]);
+        }
+        positions.sort_by(f64::total_cmp);
+        let last = positions.len().checked_sub(1)?;
+        (last > 0).then(|| {
+            let low = positions[last / 4];
+            let high = positions[last - last / 4];
+            let spread = high - low;
+            [low - 2. * spread, high + 2. * spread]
+        })
+    });
+    physical::objective::Placement { bands, angle }
 }
 
 fn native_observation(
@@ -336,11 +297,15 @@ fn native_observation(
     selected: [Option<Line>; 4],
     checkpoint: &impl Fn() -> Result<(), String>,
 ) -> Result<(Option<PictureGeometry>, [Option<Line>; 4]), String> {
-    if let Some(frame) = physical::observe_native(scene, capture, roles, baseline) {
-        return Ok((Some(frame), selected));
-    }
-    // A pooled position prior can suppress a family when individual frames shift.
-    // Requalify existing families; do not derive a size from a guessed side.
+    let mut best = physical::observe_native(scene, capture, roles, baseline).map(|frame| {
+        (
+            physical::objective::partial_score(scene, capture, roles, &frame),
+            frame,
+            selected.clone(),
+        )
+    });
+    // Competing native families use the same edge objective. Finite companion
+    // spans are needed to score observed lines, but do not supply dimensions.
     for family in capture.group.families.iter().take(16) {
         checkpoint()?;
         let lines: [Option<Line>; 4] =
@@ -360,7 +325,7 @@ fn native_observation(
             sides: std::array::from_fn(|side| {
                 lines[side]
                     .as_ref()
-                    .and_then(|line| physical::rigid::native_bound(line, side, capture.size, angle))
+                    .and_then(|line| native_bound(line, side, capture.size, angle))
             }),
         };
         let areas = Areas {
@@ -369,13 +334,16 @@ fn native_observation(
             ..Areas::default()
         };
         if let Some(frame) = physical::observe_native(scene, capture, roles, &areas) {
-            return Ok((Some(frame), lines));
+            let score = physical::objective::partial_score(scene, capture, roles, &frame);
+            if best.as_ref().is_none_or(|(best, _, _)| score > *best) {
+                best = Some((score, frame, lines));
+            }
         }
     }
-    Ok((None, selected))
+    Ok(best.map_or((None, selected), |(_, frame, lines)| (Some(frame), lines)))
 }
 
-fn retry_opposite(
+fn qualify_opposite(
     scene: &Scene,
     capture: &Capture,
     roles: &[Role],
@@ -391,8 +359,7 @@ fn retry_opposite(
         if line.angle_limit_reached || (line.physical_angle(side) - frame.angle).abs() > 0.75 {
             continue;
         }
-        let Some(bound) = physical::rigid::native_bound(line, side, capture.size, frame.angle)
-        else {
+        let Some(bound) = native_bound(line, side, capture.size, frame.angle) else {
             continue;
         };
         let mut candidate = frame.clone();
@@ -424,50 +391,47 @@ fn retry_opposite(
 
 type Measurements = [(SourceId, f64)];
 
-fn axis_hypotheses(values: &Measurements) -> Vec<&Measurements> {
+fn axis_hypotheses(values: &Measurements, pitch: f64) -> Vec<&Measurements> {
     let mut result = vec![values];
-    if values.len() < 3 || values.last().unwrap().1 <= 1.02 * values[0].1 {
+    if values.len() < 3 {
         return result;
     }
-    let median = 0.5 * (values[(values.len() - 1) / 2].1 + values[values.len() / 2].1);
-    let mut windows: Vec<_> = (0..values.len() - 1)
-        .filter_map(|start| {
-            let end = start + values[start..].partition_point(|v| v.1 <= 1.02 * values[start].1);
-            (end - start >= 2).then_some((start, end))
+    let centre = |v: &[(SourceId, f64)]| 0.5 * (v[(v.len() - 1) / 2].1 + v[v.len() / 2].1);
+    let loss = |v: &[(SourceId, f64)]| {
+        let centre = centre(v);
+        v.iter()
+            .map(|&(_, width)| (width - centre).abs())
+            .sum::<f64>()
+    };
+    // Two one-dimensional medians give a bounded set of search seeds without
+    // assuming a percentage at which a measured population becomes a new size.
+    let split = (1..values.len())
+        .min_by(|&a, &b| {
+            let cost = |i| loss(&values[..i]) + loss(&values[i..]);
+            cost(a).total_cmp(&cost(b))
         })
-        .collect();
-    windows.sort_by(|&(a, b), &(c, d)| {
-        (d - c).cmp(&(b - a)).then_with(|| {
-            (values[a].1 - median)
-                .abs()
-                .total_cmp(&(values[c].1 - median).abs())
-        })
-    });
-    let mut used = vec![];
-    for (start, end) in windows {
-        if used.iter().any(|&(a, b)| a < end && start < b) {
-            continue;
-        }
-        used.push((start, end));
-        let v = &values[start..end];
-        let center = 0.5 * (v[(v.len() - 1) / 2].1 + v[v.len() / 2].1);
-        if (center - median).abs() > 0.005 * median {
-            result.push(v);
-        }
-        if result.len() == 3 {
-            break;
+        .unwrap();
+    for group in [&values[..split], &values[split..]] {
+        // Adjacent extent seeds inside one evidence cell lead to the same
+        // refinement neighbourhood; keep the more broadly supported seed.
+        if group.len() >= 2
+            && result
+                .iter()
+                .all(|v| (centre(v) - centre(group)).abs() >= pitch)
+        {
+            result.push(group);
         }
     }
     result
 }
 
-fn size_hypotheses(sources: &[SourceRegions]) -> Vec<CommonSize> {
+fn size_hypotheses(sources: &[SourceRegions], pitch: [f64; 2]) -> Vec<CommonSize> {
     let [widths, heights] = CommonSize::measurements(sources);
     if widths.is_empty() || heights.is_empty() {
         return vec![CommonSize::from_measurements(&[&widths[..], &heights[..]])];
     }
-    let heights = axis_hypotheses(&heights);
-    axis_hypotheses(&widths)
+    let heights = axis_hypotheses(&heights, pitch[1]);
+    axis_hypotheses(&widths, pitch[0])
         .into_iter()
         .flat_map(|width| {
             heights
@@ -475,46 +439,6 @@ fn size_hypotheses(sources: &[SourceRegions]) -> Vec<CommonSize> {
                 .map(move |&height| CommonSize::from_measurements(&[width, height]))
         })
         .collect()
-}
-
-fn equivalent(a: &Solution, b: &Solution, captures: &[Capture]) -> bool {
-    let mut compared = false;
-    for ((a, b), capture) in a.pictures.iter().zip(&b.pictures).zip(captures) {
-        let usable = |region: &Option<Region>| {
-            region
-                .as_ref()
-                .is_some_and(|region| region.visible_crop(capture.area, &[]).is_ok())
-        };
-        if usable(a) != usable(b) {
-            return false;
-        }
-        let (Some(a), Some(b)) = (a, b) else {
-            continue;
-        };
-        let [w, h] = capture.size.map(f64::from);
-        let pitch = (f64::from(capture.area.width) / w).max(f64::from(capture.area.height) / h);
-        let camera = crate::coverage::Coverage::rectangle(capture.area).corners();
-        for (a, b) in a.boundaries.iter().zip(&b.boundaries) {
-            let (Some(a), Some(b)) = (a.plane(), b.plane()) else {
-                continue;
-            };
-            compared = true;
-            // Compare boundary-normal shifts separately, including lines on partial
-            // frames. The camera gives a finite comparison span without inventing sides.
-            for (from, to) in [(a, b), (b, a)] {
-                for corner in camera {
-                    let [x, y] = corner.0;
-                    let distance = from[0] * x + from[1] * y - from[2];
-                    let on_line = [x - from[0] * distance, y - from[1] * distance];
-                    let shift = to[0] * on_line[0] + to[1] * on_line[1] - to[2];
-                    if shift.abs() > 3. * pitch {
-                        return false;
-                    }
-                }
-            }
-        }
-    }
-    compared
 }
 
 #[cfg(test)]
@@ -530,81 +454,9 @@ mod tests {
             (SourceId(4), 70.),
             (SourceId(5), 71.),
         ];
-        let trials = axis_hypotheses(&values);
-        assert_eq!(trials, [&values[..], &values[..2], &values[3..]]);
+        let trials = axis_hypotheses(&values, 1.);
+        assert_eq!(trials, [&values[..], &values[..3], &values[3..]]);
         let coherent = &values[..2];
-        assert_eq!(axis_hypotheses(coherent), [coherent]);
-    }
-
-    #[test]
-    fn a_short_picture_edge_can_corroborate_clear_film_ending_at_light() {
-        let bounds = [44., 84., 32., 64.];
-        let (mut capture, _, scene) = super::super::tests::fixture([128, 96], bounds, None, true);
-        for y in 0..96 {
-            for x in 0..128 {
-                if !(40..88).contains(&x) || !(28..68).contains(&y) {
-                    capture.rgb[y * 128 + x] = [40000.; 3];
-                }
-            }
-        }
-        let frame = PictureGeometry {
-            size: capture.size,
-            angle: 0.,
-            sides: bounds.map(Some),
-        };
-        let roles = scene.roles(&capture);
-        assert!(physical::has_base_to_light_strip(
-            &capture,
-            &roles,
-            &frame,
-            [true, false, false, false]
-        ));
-        assert!(!physical::has_base_to_light_strip(
-            &capture, &roles, &frame, [false; 4]
-        ));
-    }
-
-    #[test]
-    fn tied_completed_placements_distinguish_rounding_from_a_shift() {
-        let (capture, _, _) =
-            super::super::tests::fixture([128, 96], [16., 112., 12., 84.], None, true);
-        let (size, active) = (capture.size, capture.area);
-        let picture = |shift, clipped| {
-            let observation = PictureGeometry {
-                size,
-                angle: 0.,
-                sides: [16. + shift, 112. + shift, 12. + shift, 84. + shift].map(Some),
-            };
-            let mut region = Region::from_picture(&observation, active, [true; 4]).unwrap();
-            if clipped {
-                region.boundaries[0] = Boundary::CameraClipped;
-            }
-            Some(region)
-        };
-        let solution = |shift| Solution {
-            size: CommonSize::fit(&[]),
-            pictures: vec![picture(0., false), picture(shift, true)],
-            support: TrialSupport {
-                strip_frames: 0,
-                measured_edges: 4,
-                partial_edges: 0,
-            },
-        };
-        let (other, _, _) =
-            super::super::tests::fixture([128, 96], [16., 112., 12., 84.], None, true);
-        let captures = [capture, other];
-        assert!(equivalent(&solution(0.), &solution(2.5), &captures));
-        assert!(!equivalent(&solution(0.), &solution(4.), &captures));
-        let mut missing = solution(0.);
-        missing.pictures[1] = None;
-        assert!(!equivalent(&solution(0.), &missing, &captures));
-
-        let partial = TrialSupport::native_only(&[picture(0., true)], &captures[..1]);
-        let mut unresolved = picture(0., true).unwrap();
-        unresolved.boundaries[0] = Boundary::Unknown;
-        let unsupported = TrialSupport::native_only(&[Some(unresolved)], &captures[..1]);
-        assert_eq!(unsupported, TrialSupport::default());
-        assert!(partial > unsupported);
-        assert!(partial < solution(0.).support);
+        assert_eq!(axis_hypotheses(coherent, 1.), [coherent]);
     }
 }

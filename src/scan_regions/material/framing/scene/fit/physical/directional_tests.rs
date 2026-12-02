@@ -149,6 +149,12 @@ fn a_coherent_signed_scene_edge_does_not_erase_structured_photographic_exterior(
     );
     assert!(!side.measured());
     assert!(side.contradiction);
+    let report = side.directional.unwrap();
+    assert!(report.structure_bins.iter().sum::<usize>() > 0);
+    assert!(
+        report.objective < 0.,
+        "structured continuation should lower the crop score"
+    );
 }
 
 #[test]

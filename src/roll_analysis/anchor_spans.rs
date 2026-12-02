@@ -53,7 +53,8 @@ pub(crate) fn estimate_anchor_spans(
     };
     negative.channel_gammas()?;
     let picture = SampleBatch::new(frames.iter().map(|frame| frame.picture));
-    let Some((wb, _)) = median_wb::estimate(&picture, negative, &matrices, model, cancelled)?
+    let Some((wb, balance_counts)) =
+        median_wb::estimate(&picture, negative, &matrices, model, cancelled)?
     else {
         return Ok(None);
     };
@@ -62,18 +63,19 @@ pub(crate) fn estimate_anchor_spans(
     else {
         return Ok(None);
     };
-    let anchor_count = frames.iter().map(|f| f.picture.len()).min().unwrap();
     let statistics = frames
         .iter()
-        .zip(exposure_counts)
-        .map(|(frame, exposure_samples)| FrameStatistics {
-            film_samples: frame.film.len(),
-            picture_samples: frame.picture.len(),
-            balance_eligible: frame.picture.len(),
-            balance_samples: anchor_count,
-            exposure_samples,
-            grayness: None,
-        })
+        .zip(balance_counts.into_iter().zip(exposure_counts))
+        .map(
+            |(frame, (balance_samples, exposure_samples))| FrameStatistics {
+                film_samples: frame.film.len(),
+                picture_samples: frame.picture.len(),
+                balance_eligible: frame.picture.len(),
+                balance_samples,
+                exposure_samples,
+                grayness: None,
+            },
+        )
         .collect();
     Ok((!cancelled()).then(|| Proposal {
         negative,

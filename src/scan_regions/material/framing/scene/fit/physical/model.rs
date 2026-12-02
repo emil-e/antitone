@@ -13,6 +13,7 @@ pub(super) fn median(values: impl Iterator<Item = f64>) -> f64 {
 }
 
 impl Band {
+    #[cfg(test)]
     fn fit(values: &[f64], floor: f64) -> Self {
         let center = median(values.iter().copied());
         let mad = 1.4826 * median(values.iter().map(|value| (value - center).abs()));
@@ -41,6 +42,7 @@ pub(super) enum Material {
 }
 
 impl Exterior {
+    #[cfg(test)]
     fn fit(values: &[[f64; 3]]) -> Option<Self> {
         if values.len() < 12 {
             return None;
@@ -123,6 +125,7 @@ impl Template {
         Self::fit_refs(scene, &captures.iter().collect::<Vec<_>>(), roles, frames)
     }
 
+    #[cfg(test)]
     pub(super) fn fit_refs(
         scene: &Scene,
         captures: &[&Capture],
@@ -271,6 +274,7 @@ impl Template {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn frame(&self, angle: f64) -> PictureGeometry {
         // Position and physical extents have different jobs: changing pose rotates the
         // predicted rectangle about its centre; it must not enlarge a bounding envelope.
@@ -294,6 +298,7 @@ impl Template {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn search_band(&self, angle: f64, side: usize) -> Band {
         let axis = usize::from(side >= 2);
         let (sine, cosine) = (angle - self.pose.center).to_radians().sin_cos();

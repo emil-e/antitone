@@ -8,7 +8,6 @@ mod joint;
 mod projection;
 #[cfg(test)]
 mod tests;
-pub(in super::super) use geometry::native_bound;
 use geometry::{boundary_distance, frame_from_pair, validation_template};
 
 // Exploratory equivalence settings, not calibrated blur widths or physical-error bounds.
@@ -22,12 +21,6 @@ pub(in super::super) struct Calibration {
     donors: Vec<usize>,
     excluded_targets: Vec<usize>,
     template: Option<Template>,
-}
-
-impl Calibration {
-    pub(in super::super) fn set_source_size(&mut self, size: [f64; 2]) {
-        self.source_size = size;
-    }
 }
 
 #[derive(Serialize)]
@@ -91,42 +84,6 @@ pub(in super::super) fn calibrate(
     checkpoint: impl Fn() -> Result<(), String>,
 ) -> Result<CalibrationReport, String> {
     calibration::fit(captures, excluded_targets, checkpoint)
-}
-
-impl Outcome {
-    pub(in super::super) fn ambiguous(&self) -> bool {
-        self.two_edge
-            .as_ref()
-            .is_some_and(|report| report.ambiguity)
-    }
-}
-
-pub(in super::super) fn group_model(
-    captures: &[Capture],
-    model: &RollModel,
-    scene: &Scene,
-    source_size: [f64; 2],
-    checkpoint: impl Fn() -> Result<(), String>,
-) -> Result<Calibration, String> {
-    let report = calibration::fit_group(captures, model, scene, checkpoint)?;
-    let mut model = report.model.unwrap_or(Calibration {
-        source_size,
-        donors: vec![],
-        excluded_targets: vec![],
-        template: None,
-    });
-    model.source_size = source_size;
-    Ok(model)
-}
-
-pub(in super::super) fn run_group(
-    scene: &Scene,
-    target: Target<'_>,
-    roles: &[Role],
-    calibration: &Calibration,
-    checkpoint: impl Fn() -> Result<(), String>,
-) -> Result<Outcome, String> {
-    evaluate_optional(scene, target, roles, calibration, checkpoint)
 }
 
 #[cfg(test)]

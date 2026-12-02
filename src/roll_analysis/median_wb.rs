@@ -100,6 +100,11 @@ pub(crate) fn semantic_refit(
         let count = sites.len().min(WB_SAMPLES_PER_FRAME);
         let candidates: Vec<_> = (0..count).map(|i| centre_sample(sites, count, i)).collect();
         let indices: Vec<_> = candidates.iter().map(|&(i, _)| i).collect();
+        if indices.is_empty() {
+            votes.push(None);
+            counts.push((0, 0));
+            continue;
+        }
         let Some(kept) = classify(frame, &indices, cancelled)? else {
             return Ok(false);
         };
@@ -119,11 +124,15 @@ pub(crate) fn semantic_refit(
     }
     let mut warmth: Vec<_> = votes.iter().flatten().map(|v| v.x).collect();
     let mut tint: Vec<_> = votes.iter().flatten().map(|v| v.y).collect();
-    if warmth.len() < frames.len().div_ceil(2) {
+    let picture_frames = frames
+        .iter()
+        .filter(|frame| !frame.picture.is_empty())
+        .count();
+    if warmth.is_empty() || warmth.len() < picture_frames.div_ceil(2) {
         log::info!(
-            "Analyze semantic WB abstained: {} of {} photos could vote",
+            "Analyze semantic WB abstained: {} of {} picture contributors could vote",
             warmth.len(),
-            frames.len()
+            picture_frames
         );
         return Ok(!cancelled());
     }

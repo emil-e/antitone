@@ -369,6 +369,19 @@ impl RollModel {
         )
     }
 
+    #[cfg(feature = "project")]
+    pub(super) fn recover_shared_opening(
+        &self,
+        capture: &Capture,
+        selection: Selection,
+    ) -> Result<Option<Areas>, Error> {
+        let Some(shared) = &self.opening else {
+            return Ok(None);
+        };
+        let areas = fit_with_opening(capture, selection, capture.size, &capture.rgb, Some(shared))?;
+        Ok(areas.opening.is_some().then_some(areas))
+    }
+
     #[cfg(all(test, feature = "raw"))]
     pub(super) fn local_areas(
         &self,

@@ -7,6 +7,7 @@ use crate::{
 use serde::Serialize;
 
 mod scene;
+#[cfg(test)]
 mod shape;
 mod workers;
 

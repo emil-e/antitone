@@ -568,15 +568,104 @@ fn missing_local_support_never_becomes_whole_camera_picture_statistics() {
 }
 
 #[test]
+fn mask_safety_distance_scales_with_the_active_scan() {
+    use crate::scan_regions::film_support::{Cell, FilmSupport};
+
+    let mask: FilmSupport = serde_json::from_value(serde_json::json!({
+        "size": [32, 24],
+        "cells": format!("{}{}", "C".repeat(16), "X".repeat(16)).repeat(24),
+    }))
+    .unwrap();
+    mask.validate().unwrap();
+    for [width, height] in [[4320, 2880], [12240, 8160]] {
+        let inset = sampling_inset(rect([0, 0, width, height]));
+        let expected = 2. * f64::from(width) / 768.;
+        assert!((0. ..1.).contains(&(inset - expected)));
+        let active = [0, 0, width, height].into();
+        let classify = |fraction: f64| {
+            let x = (f64::from(width) * fraction).round() as u32;
+            mask.classify([x, height / 2, 1, 1].into(), active, inset)
+        };
+        assert_eq!(classify(0.498), Cell::Excluded);
+        assert_eq!(classify(0.496), Cell::Clear);
+    }
+}
+
+#[test]
+fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples() {
+    use crate::spatial_metadata::{Input, Region, SamplingAreas, SourceRegions};
+    let editor = state();
+    let request = capture_request(&editor);
+    let source = request.document.project.source(request.selected).unwrap();
+    let active: Rect = source.development.active_area.into();
+    let picture = Region::from_picture(
+        &crate::scan_regions::PictureGeometry {
+            size: [128, 96],
+            angle: 0.,
+            sides: [Some(12.), Some(116.), Some(12.), Some(84.)],
+        },
+        active,
+        [true; 4],
+    )
+    .unwrap();
+    let regions = SourceRegions {
+        input: Input {
+            source: source.id,
+            source_path: source.path.clone(),
+            development: source.development.clone(),
+            correction: None,
+        },
+        picture: Some(picture),
+        observation: None,
+        film: None,
+        holder_opening: None,
+        sampling: SamplingAreas::new(&Areas::default()),
+        material: Some(crate::scan_regions::Material {
+            size: [128, 96],
+            xs: vec![32, 64, 96],
+            ys: vec![48],
+            labels: "FFL".into(),
+        }),
+    };
+    let fallback = review_windows(&request, &regions).unwrap();
+    assert!(fallback.opening.is_none());
+    let [w, h] = regions.picture_crop().unwrap().size;
+    let margin = sampling_inset(active) as u32;
+    let area = Areas::coverage(fallback.picture.unwrap()).unwrap().area();
+    assert!((area - f64::from(w - 2 * margin) * f64::from(h - 2 * margin)).abs() < 1e-6);
+    let centre = rect([
+        active.x + active.width / 2,
+        active.y + active.height / 2,
+        8,
+        8,
+    ]);
+    let outside = rect([active.x, active.y, 8, 8]);
+    let crossing = rect([active.x + active.width * 81 / 128 - 4, centre.y, 8, 8]);
+    let unmasked = Areas {
+        material: None,
+        ..fallback.clone()
+    };
+    for picture_statistics in [false, true] {
+        assert!(fallback.contains_footprint(centre, active, picture_statistics));
+        assert!(!fallback.contains_footprint(outside, active, picture_statistics));
+        assert!(unmasked.contains_footprint(crossing, active, picture_statistics));
+        assert!(!fallback.contains_footprint(crossing, active, picture_statistics));
+    }
+}
+
+#[test]
+fn dense_tail_budget_is_pooled_at_equal_photo_weight() {
+    assert_eq!(picture_sample_floor([0, 400, 256, 1]).unwrap(), 256);
+    assert_eq!(picture_sample_floor([1024, 100, 0]).unwrap(), 1024);
+    assert!(picture_sample_floor([0, 250, 250]).is_err());
+}
+
+#[test]
 fn sparse_eligibility_is_rejected_before_any_grade_installation() {
     let mut editor = state();
     let before = editor.document.state.project.clone();
     let request = capture_request(&editor);
-    let samples = AnalysisSamples {
-        pixels: vec![DVec3::splat(0.1)],
-        ..Default::default()
-    };
-    let error = require_picture(&samples).unwrap_err();
+    let error = require_statistics(MIN_ROLL_FILM_SAMPLES, &[]).unwrap_err();
     editor.accept_analysis(
         &request,
         Err(error.to_string()),
@@ -613,7 +702,19 @@ fn sparse_eligibility_is_rejected_before_any_grade_installation() {
         )
         .is_err()
     );
-    assert!(require_statistics(2048, &[enough]).is_ok()); // Film adequacy is pooled, never per-frame.
+    let partial = roll_analysis::FrameStatistics {
+        balance_samples: 128,
+        exposure_samples: 256,
+        ..enough
+    };
+    let neither = roll_analysis::FrameStatistics {
+        picture_samples: 0,
+        balance_eligible: 0,
+        balance_samples: 0,
+        exposure_samples: 0,
+        ..partial.clone()
+    };
+    assert!(require_statistics(2048, &[partial.clone(), neither, partial]).is_ok());
 }
 
 #[test]

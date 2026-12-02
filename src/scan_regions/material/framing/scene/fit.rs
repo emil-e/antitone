@@ -1,14 +1,18 @@
 //! Picture geometry and peer evidence for roll-conditioned framing.
 use super::*;
+#[cfg(test)]
+use crate::auto_crop;
 use crate::{
-    auto_crop,
     crop::Crop,
     scan_regions::{Areas, PictureGeometry, rectangles::project},
 };
 
+#[cfg(test)]
 mod association;
+#[cfg(test)]
 mod choice;
 mod geometry;
+#[cfg(test)]
 mod light;
 mod measurement;
 mod physical;
@@ -20,15 +24,19 @@ pub(in super::super) use preparation::run as prepare;
 mod pooled;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
 use association::*;
+#[cfg(test)]
 use choice::Choice;
-use geometry::visible_crop;
+use geometry::{native_bound, visible_crop};
 use measurement::*;
 
+#[cfg(test)]
 struct Prepared {
     roles: Vec<Vec<Role>>,
     base_votes: Vec<usize>,
 }
+#[cfg(test)]
 impl Prepared {
     #[cfg(test)]
     fn new(scene: &Scene, captures: &[Capture]) -> Self {
@@ -83,6 +91,7 @@ fn selected_lines(model: &RollModel, index: usize, capture: &Capture) -> [Option
     })
 }
 
+#[cfg(test)]
 fn nonfilm_fraction(capture: &Capture, roles: &[Role], crop: Crop) -> f64 {
     let mut invalid = 0;
     let mut samples = 0;
@@ -109,6 +118,7 @@ fn nonfilm_fraction(capture: &Capture, roles: &[Role], crop: Crop) -> f64 {
     invalid as f64 / samples.max(1) as f64
 }
 
+#[cfg(test)]
 fn physical_ratio(frame: &PictureGeometry, active: SourceRegion) -> Option<f64> {
     let q = frame.frame(active)?;
     Some(
@@ -117,6 +127,7 @@ fn physical_ratio(frame: &PictureGeometry, active: SourceRegion) -> Option<f64> 
 }
 
 #[derive(Serialize)]
+#[cfg(test)]
 struct Reference {
     ratio: Option<f64>,
     interval: Option<[f64; 2]>,
@@ -145,6 +156,7 @@ fn reference(
     )
 }
 
+#[cfg(test)]
 fn reference_refs(
     scene: &Scene,
     captures: &[&Capture],
@@ -216,6 +228,7 @@ fn reference_refs(
     )
 }
 
+#[cfg(test)]
 fn candidate_locations(
     capture: &Capture,
     evidence: &Evidence,
@@ -253,6 +266,7 @@ fn candidate_locations(
 }
 
 #[derive(Clone)]
+#[cfg(test)]
 struct Target<'a> {
     capture: &'a Capture,
     evidence: &'a Evidence,

@@ -24,8 +24,8 @@ If you photographed a bare-light reference to correct uneven lighting, set up
 ## 3. Analyze the roll
 
 Click **Analyze** on the Roll tool shelf. Browse the filmstrip in the review and check
-that the outlined areas follow the film opening and the picture. Adjust any that are off,
-then click **Analyze roll** to develop the positives.
+that each **Picture** outline follows the image inside the film border. Correct any
+missing or misplaced outlines, then click **Analyze roll** to develop the positives.
 
 **Run Analyze before grading by hand.** Confirming it replaces any existing
 calibration and Photo adjustment layers. See [Analyze](analyze.md) for review and manual

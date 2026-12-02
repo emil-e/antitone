@@ -4,6 +4,28 @@ use crate::{
     scan_regions::{PictureGeometry, rectangles::project},
 };
 
+pub(super) fn native_bound(line: &Line, side: usize, size: [u32; 2], pose: f64) -> Option<f64> {
+    let along_axis = usize::from(side < 2);
+    let mut values = line
+        .spans()
+        .into_iter()
+        .flat_map(|[lo, hi]| {
+            [lo, (lo + hi) * 0.5, hi].map(|fraction| {
+                let along = f64::from(size[along_axis] - 1) * fraction + 0.5;
+                let cross = line.cross(side, size, along);
+                let point = if side < 2 {
+                    [cross, along]
+                } else {
+                    [along, cross]
+                };
+                project(point, pose)[1 - along_axis]
+            })
+        })
+        .peekable();
+    values.peek()?;
+    Some(median(values))
+}
+
 fn clip(points: Vec<[f64; 2]>, signed: impl Fn([f64; 2]) -> f64) -> Vec<[f64; 2]> {
     let mut result = vec![];
     for i in 0..points.len() {

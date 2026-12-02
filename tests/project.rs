@@ -162,8 +162,21 @@ fn accepted_per_source_analysis_support_roundtrips_and_rejects_invalid_associati
     let mut unknown = project.clone();
     unknown.analysis_regions[0].source = SourceId(999);
     assert!(serde_json::to_value(&unknown).is_err());
+    for missing_picture in [true, false] {
+        let mut partial = project.clone();
+        let areas = &mut partial.analysis_regions[0].areas;
+        if missing_picture {
+            areas.picture = None;
+            areas.picture_edited = false;
+        } else {
+            areas.opening = None;
+            areas.opening_edited = false;
+        }
+        let encoded = serde_json::to_value(&partial).unwrap();
+        assert_eq!(serde_json::from_value::<Project>(encoded).unwrap(), partial);
+    }
     let mut draft = project.clone();
-    draft.analysis_regions[0].areas.picture = None;
+    draft.analysis_regions[0].areas = Areas::default();
     assert!(serde_json::to_value(&draft).is_err());
     let mut malformed = serde_json::to_value(&project).unwrap();
     malformed["analysis_regions"][0]["areas"]["unknown_support"] = true.into();

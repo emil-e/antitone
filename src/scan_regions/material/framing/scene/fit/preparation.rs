@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     project::Development,
+    scan_regions::film_support::{Cell, FilmSupport},
     spatial_metadata::{Boundary, Group, Input, Region, SamplingAreas, SourceRegions},
 };
 
@@ -13,7 +14,7 @@ fn film_limits(capture: &Capture, roles: &[Role]) -> Option<Region> {
         });
         for line in candidates {
             let angle = line.physical_angle(side);
-            let Some(bound) = physical::rigid::native_bound(line, side, capture.size, angle) else {
+            let Some(bound) = native_bound(line, side, capture.size, angle) else {
                 continue;
             };
             let camera = [
@@ -79,9 +80,6 @@ pub(in super::super::super) fn run(
         lines.push(selected_lines(&model, index, capture));
     }
     let mut sampling = baselines.clone();
-    model
-        .refine_areas(&mut sampling)
-        .map_err(|e| e.to_string())?;
 
     let mut sources = Vec::with_capacity(captures.len());
     let holder = PictureGeometry {
@@ -111,15 +109,58 @@ pub(in super::super::super) fn run(
     let search = search::Search {
         captures,
         evidence,
-        model: &model,
         baselines: &baselines,
         lines: &lines,
         workers,
     };
     let common_size = search.run(&mut scene, candidates, &mut sources, checkpoint)?;
-    for (capture, source) in captures.iter().zip(&mut sources) {
+    let mut masks = Vec::with_capacity(captures.len());
+    for (index, ((capture, source), areas)) in captures
+        .iter()
+        .zip(&mut sources)
+        .zip(&mut sampling)
+        .enumerate()
+    {
         checkpoint()?;
-        source.film = film_limits(capture, &scene.roles(capture));
+        let roles = scene.roles(capture);
+        source.film = film_limits(capture, &roles);
+        masks.push(scene.base.as_ref().map(|_| {
+            FilmSupport::new(
+                capture.size,
+                roles.into_iter().map(|role| match role {
+                    Role::BaseCompatible => Cell::Clear,
+                    Role::AttenuatedCompatible => Cell::Attenuated,
+                    Role::BrighterThanBase | Role::Holder | Role::Unknown => Cell::Excluded,
+                }),
+            )
+        }));
+        // Holder evidence is fixed across film-base hypotheses. Use the framing-supported
+        // base for sampling exclusions as well: an older material prior can accept bare
+        // light as film, or deny the shared opening to a photo with no bare light.
+        let Some(selection) = scene
+            .base
+            .as_ref()
+            .and_then(|base| model.sampling_selection(index, base))
+        else {
+            continue;
+        };
+        if areas.opening.is_some() {
+            areas.material = Some(selection.material);
+        } else if source.picture.is_some()
+            && let Some(recovery) = model
+                .recover_shared_opening(capture, selection)
+                .map_err(|e| e.to_string())?
+        {
+            *areas = recovery;
+        }
+    }
+    model
+        .refine_areas(&mut sampling)
+        .map_err(|e| e.to_string())?;
+    for ((source, areas), mask) in sources.iter_mut().zip(&sampling).zip(masks) {
+        source.sampling = SamplingAreas::new(areas);
+        source.sampling.film_support = mask;
+        source.material = areas.material.clone();
     }
     Ok(Group {
         development,
