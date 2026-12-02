@@ -35,7 +35,7 @@ fixtures and omits the hero. Keep those test-pattern shots under `.cache/`.
 | --- | --- |
 | `readme-hero` | Finished hiker-and-dog frame in Photo, with the saved crop and grade. |
 | `getting-started-filmstrip` | Oriented source negative with the imported scans and no calibration yet. |
-| `analyze-review` | Uncropped source negative with the Opening and Picture overlays, before accepting Analyze. |
+| `analyze-review` | Uncropped source negative with the editable Picture outline, before accepting Analyze. |
 | `window-overview` | Analyzed, cropped positives in the viewer and filmstrip, with the Roll panel open. |
 | `grading-photo` | The valley frame with its exposure refined in Photo, before adding a paper look. |
 | `viewer-bar` | Viewer help open over the same photograph. |

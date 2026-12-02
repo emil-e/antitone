@@ -7,23 +7,22 @@ rather than correcting each photograph separately, so differences between frames
 
 ## Review the sampling areas
 
-The review shows the uncropped scan with two outlines:
+The review shows the uncropped scan with one editable **Picture** outline. Keep the
+holder, clear border and gaps outside it. This area supplies samples for dense tones,
+white balance and exposure. Analyze detects the usable film area for the film-base
+measurement automatically.
 
-- **Opening** marks the film inside the holder. Keep the holder out and include clear
-  film around the picture where available; this helps measure the film base.
-- **Picture** marks the image on the film. Keep the clear border and gaps outside this
-  area; it supplies the samples used for dense tones, white balance and exposure.
-
-Check the filmstrip for warnings, and browse the frames to check the outlines. Drag
-edges or corners to resize an area, or drag inside to move it. If the outlines overlap,
-click the label of the area you want to edit. Click **Analyze roll** to confirm the
-whole set; **Cancel** leaves the grade unchanged.
+Browse the filmstrip to check each frame and look for missing-area warnings. Drag
+an edge or corner to resize the outline, drag inside it to move it, or drag to draw
+an outline where one is missing. If there are enough usable samples across the roll,
+Analyze can still fit a grade and apply it to every frame. Click **Analyze roll** to
+confirm; **Cancel** leaves the grade unchanged.
 
 > **Confirming replaces the calibration and Photo grading.** Analyze replaces the
 > adjustment layers on analyzed photographs with one global layer each. Orientation,
 > crop and noise reduction are kept. **Undo** restores the previous grade and masks.
 
-![Analyze review showing the Opening and Picture outlines on a source negative](../assets/docs/analyze-review.png)
+![Analyze review showing the editable Picture outline on an uncropped negative](../assets/docs/analyze-review.png)
 
 ## Refine the result
 

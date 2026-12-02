@@ -1,4 +1,6 @@
-Antitone 0.2.0, captured 2026-11-30
+Antitone 0.2.0
+Analyze review and subsequent walkthrough states: captured 2026-12-02
+Imported filmstrip and README hero: captured 2026-11-30
 Window 1440x900, harness density, sRGB preview
 Input: 13 real scans, DSC04285.ARW to DSC04297.ARW
 README hero: DSC04294.ARW (saved project)
