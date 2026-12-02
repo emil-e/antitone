@@ -47,7 +47,7 @@ pub(crate) fn memory_pressure() -> MemoryPressure {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) fn physical_memory() -> u64 {
     meminfo_kib("MemTotal:").map_or(0, |kib| kib.saturating_mul(1024))
 }

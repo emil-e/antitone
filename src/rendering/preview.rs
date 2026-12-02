@@ -7,9 +7,9 @@ use crate::gpu::allocation::DeviceAllocationExt;
 use crate::rendering::OutputTarget;
 
 mod calculation;
-#[cfg(all(feature = "raw", feature = "project", any(feature = "editor", test)))]
+#[cfg(all(feature = "raw", feature = "project"))]
 mod renderer;
-#[cfg(all(feature = "raw", feature = "project", any(feature = "editor", test)))]
+#[cfg(all(feature = "raw", feature = "project"))]
 pub(crate) use renderer::{PreviewRenderer, SampledPreview};
 #[cfg(feature = "ui")]
 mod presentation;

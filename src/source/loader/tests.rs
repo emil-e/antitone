@@ -376,6 +376,7 @@ fn actual_native_development_preserves_frozen_pixels_and_native_charge() {
 #[cfg(all(feature = "gpu", feature = "project"))]
 #[test]
 fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
+    #[cfg(feature = "logging")]
     let _session = std::env::var_os("ANTITONE_LOG_DIR").and_then(|_| crate::logging::init());
     use std::sync::atomic::{AtomicUsize, Ordering};
     let (device, queue) = pollster::block_on(async {
@@ -464,6 +465,7 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
 #[ignore = "explicit composed native-overlap diagnostic; needs private RAW samples"]
 fn composed_native_overlap_throughput_and_foreground_latency() {
     use std::time::{Duration, Instant};
+    #[cfg(feature = "logging")]
     let _session = std::env::var_os("ANTITONE_LOG_DIR").and_then(|_| crate::logging::init());
     fn same_development(a: &crate::scan::DevelopedSource, b: &crate::scan::DevelopedSource) {
         let a = a.camera_image().unwrap();
@@ -1146,6 +1148,7 @@ fn closing_the_pair_wakes_waiters_and_stops_both_owners() {
     scheduler.close_and_wait().unwrap();
 }
 
+#[cfg(feature = "dng-sdk")]
 #[test]
 fn sdk_development_holds_native_execution_exclusive_end_to_end() {
     // The direct-SDK route serializes its transactions process-wide in the

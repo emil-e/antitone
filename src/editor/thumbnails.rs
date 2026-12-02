@@ -20,6 +20,7 @@ use crate::thumbnails::{
 const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
 
 mod embedded;
+mod work;
 #[cfg(test)]
 mod worker_tests;
 #[cfg(test)]
@@ -97,6 +98,7 @@ fn thumbnail_renderer(
 
 pub(super) struct Thumbnails {
     pub(super) processed: Processed,
+    work: work::ThumbnailWork,
     pub(super) sources: Arc<crate::source::SourceCache>,
     selected_key: Option<NativeKey>,
     visible_keys: Vec<NativeKey>,
@@ -121,6 +123,7 @@ impl Default for Thumbnails {
         let budgets = memory::CacheBudgets::new(limits, memory::Pressure::Normal);
         Self {
             processed: Processed::new(budgets.images),
+            work: Default::default(),
             sources: Arc::new(crate::source::SourceCache::new(budgets.sources as u64)),
             selected_key: None,
             visible_keys: Vec::new(),
@@ -966,7 +969,7 @@ impl Editor {
         let Some(continuation) = cx.spawn(move |cx| async move {
             let result = request.await;
             cx.update(|editor| {
-                let Some(pending) = editor.document.thumbnails.processed.take_work(&completion) else {
+                let Some(pending) = editor.document.thumbnails.work.take(&completion) else {
                     return;
                 };
                 editor.document.state.capture_initialization(&editor.document.initialization);
@@ -994,7 +997,7 @@ impl Editor {
             processed.stopped(task.id.ticket, task.key);
             return;
         };
-        processed.track(task, continuation);
+        self.document.thumbnails.work.track(task, continuation);
     }
 
     pub(super) fn advance_thumbnail_demand(&mut self, cx: &UiContext<'_, Self>) {

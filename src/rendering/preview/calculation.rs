@@ -148,7 +148,7 @@ impl CameraCalculation {
         )
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "raw", feature = "project"))]
     pub(crate) fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
         self.recording
             .lock()

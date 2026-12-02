@@ -21,10 +21,12 @@ pub mod demosaic;
 #[cfg(all(test, feature = "editor"))]
 mod highlights_observation;
 mod lens_source;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 mod source_preview;
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub(crate) use source_preview::SourcePreview;
 #[cfg(feature = "editor")]
-pub(crate) use source_preview::{SourcePreview, SourceWhiteBalance};
+pub(crate) use source_preview::SourceWhiteBalance;
 
 #[cfg(test)]
 #[path = "../tests/support/raw_fixture.rs"]

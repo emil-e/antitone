@@ -42,11 +42,12 @@ pub(crate) struct Acquired {
     pub prepared: PreparedSource,
     pub record: Source,
     pub file: FileKey,
-    #[cfg(test)]
+    #[cfg(all(test, feature = "editor"))]
     capture_observer: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Original camera sites and the development that supplied them; no full-image lease is retained.
+#[cfg(feature = "editor")]
 #[derive(Clone)]
 pub(crate) struct CameraSamples {
     key: SourceKey,
@@ -54,6 +55,7 @@ pub(crate) struct CameraSamples {
     pixels: Arc<crate::scan::AnalysisInput>,
 }
 
+#[cfg(feature = "editor")]
 impl CameraSamples {
     #[cfg(test)]
     pub fn authored(
@@ -81,6 +83,7 @@ impl CameraSamples {
     }
 }
 
+#[cfg(feature = "editor")]
 impl Acquired {
     pub async fn camera_samples(
         self,
@@ -278,11 +281,12 @@ impl Input {
             prepared,
             record,
             file,
-            #[cfg(test)]
+            #[cfg(all(test, feature = "editor"))]
             capture_observer: provider.camera_capture_observer(),
         })
     }
 
+    #[cfg(feature = "editor")]
     pub async fn camera_samples(
         &self,
         provider: &dyn SourceProvider,

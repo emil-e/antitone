@@ -16,31 +16,31 @@ mod cache;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use cache::{Charges, SourceCache};
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod preview;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) use preview::PreviewLoader;
 
 #[cfg(all(feature = "raw", feature = "project"))]
 pub(crate) type PreviewResult =
     Result<Option<std::sync::Arc<crate::embedded_preview::Preview>>, String>;
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod loader;
 #[cfg(all(test, feature = "editor"))]
 pub(crate) use loader::{NativePhase, Request};
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub use loader::{Priority, SourceLoader};
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod metadata;
 #[cfg(all(test, feature = "editor"))]
 pub(crate) use metadata::developed_record;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) use metadata::{open_source, verify_development};
 
 /// Acquires an owning source lease. Dropping the future retires that request;
 /// a native call already in progress keeps its inputs until it finishes.
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) trait SourceProvider: Send + Sync {
     fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_>;
 
@@ -69,22 +69,29 @@ pub(crate) trait SourceProvider: Send + Sync {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) type Acquisition<'a, T> =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, crate::Error>> + Send + 'a>>;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) type SourceFuture<'a> = Acquisition<'a, std::sync::Arc<crate::scan::DevelopedSource>>;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) type PreviewFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = PreviewResult> + Send + 'a>>;
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) mod input;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod provider;
 #[cfg(feature = "editor")]
-pub(crate) use input::{CameraSamples, Input};
-#[cfg(feature = "editor")]
+pub(crate) use input::CameraSamples;
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
+pub(crate) use input::Input;
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod initialization;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    any(feature = "editor", test)
+))]
 pub(crate) use initialization::Initialization;

@@ -1104,7 +1104,7 @@ fn eager_zero_budget_pass_completes_unvisited_work_without_idle_or_eviction_loop
             assert_eq!(e.document.thumbnails.sources.charges().retained, 0);
             assert!(
                 e.document.thumbnails.processed.pending.is_none()
-                    && !e.document.thumbnails.processed.work.pending()
+                    && !e.document.thumbnails.work.pending()
             );
         });
         for _ in 0..4 {
@@ -1152,7 +1152,7 @@ fn visible_work_advances_while_modal_input_remains_reserved() {
             finish_submission(submitted, Err("controlled card completed".into()), true);
         }
         app.run_until(Duration::from_secs(5), |e| {
-            !e.document.thumbnails.processed.work.pending()
+            !e.document.thumbnails.work.pending()
         });
         app.read(|e| {
             assert!(e.document.thumbnails.processed.pending.is_none());
@@ -1283,7 +1283,7 @@ fn take_submission(
                 e.document.thumbnails.processed.services.is_some(),
                 e.document.thumbnails.budgets,
                 e.document.thumbnails.processed.attempted_sources.len(),
-                e.document.thumbnails.processed.work.pending(),
+                e.document.thumbnails.work.pending(),
                 e.document.thumbnails.visible.is_empty(),
             )
         });
@@ -1385,7 +1385,7 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
         assert!(!cpu.job.render);
         finish_submission(cpu, Ok(None), true);
         app.run_until(Duration::from_secs(5), |e| {
-            !e.document.thumbnails.processed.work.pending()
+            !e.document.thumbnails.work.pending()
         });
         app.enter(|e, cx| {
             e.document.visit.canvas.original.last_edit = std::time::Instant::now();
@@ -1504,7 +1504,7 @@ fn memory_pressure_suspends_eager_prefetch_without_blocking_visible_work() {
                 app.read(|e| {
                     assert!(
                         e.document.thumbnails.processed.pending.is_none()
-                            && !e.document.thumbnails.processed.work.pending()
+                            && !e.document.thumbnails.work.pending()
                     )
                 });
                 return;
@@ -1666,7 +1666,7 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
         });
         finish_submission(submitted, Err("prepared across departure".into()), true);
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.processed.work.pending()
+            !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
             assert!(
@@ -1770,7 +1770,7 @@ fn crop_draft_preserves_offscreen_rendering_and_its_completion() {
         ));
         finish_submission(pending, Err("controlled card completed".into()), true);
         app.run_until(Duration::from_secs(5), |e| {
-            !e.document.thumbnails.processed.work.pending()
+            !e.document.thumbnails.work.pending()
         });
         app.read(|e| {
             assert!(e.cropping());

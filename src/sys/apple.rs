@@ -18,7 +18,7 @@ pub(crate) fn memory_pressure() -> MemoryPressure {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) fn physical_memory() -> u64 {
     sysctl::<u64>(c"hw.memsize").unwrap_or(0)
 }

@@ -143,7 +143,7 @@ impl Grading {
         &self.snapshot
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(crate) fn byte_len_for(layers: &AdjustmentLayerSnapshot) -> u64 {
         let active = layers
             .layers()

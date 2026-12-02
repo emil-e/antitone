@@ -37,7 +37,7 @@ impl SourceKey {
         &self.locator
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(feature = "gpu")]
     pub(crate) fn file(&self) -> &FileKey {
         &self.file
     }

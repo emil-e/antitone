@@ -109,7 +109,12 @@ pub mod spatial_metadata;
     feature = "ui"
 ))]
 pub(crate) mod sys;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "render",
+    feature = "raw",
+    feature = "project"
+))]
 mod thumbnails;
 #[cfg(feature = "editor")]
 pub mod viewport;

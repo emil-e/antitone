@@ -62,11 +62,11 @@ Justify numerical expectations independently; test exact supplied-sample seriali
 
 #### Headless preview rendering
 
-Run the [developed-source preview check](../src/rendering/preview/view/headless_tests.rs) on a GPU with the native RAW dependencies installed. It exercises a photographic frame request, submission, completion and texture readback without enabling the desktop features:
+Build the library and run the [preview](../src/rendering/preview/view/headless_tests.rs) and [thumbnail worker](../src/thumbnails/tests.rs) checks on a GPU with the native RAW dependencies installed. They exercise frame submission and readback, cold RAW proxy acquisition, and both resident-camera and graded thumbnails without the desktop stack:
 
 ```sh
-cargo test --locked --no-default-features --features gpu,render,raw,project --lib \
-  developed_preview_submits_completes_and_reads_back_without_a_painter
+cargo build --locked --no-default-features --features gpu,render,raw,project --lib
+cargo test --locked --no-default-features --features gpu,render,raw,project --lib without_a_painter
 ```
 
 #### Export checks
