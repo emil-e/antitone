@@ -2,8 +2,6 @@
 #[cfg(all(test, feature = "render", any(feature = "raw", feature = "ui")))]
 use crate::Error;
 use crate::{frame_raster::FrameRaster, geometry::SourceRegion};
-#[cfg(all(test, feature = "editor"))]
-use wgpu::util::DeviceExt;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -116,17 +114,4 @@ pub(crate) fn buffer(
             | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     }))
-}
-
-#[cfg(all(test, feature = "editor"))]
-pub(crate) fn uniform<T: bytemuck::Pod>(
-    device: &wgpu::Device,
-    value: &T,
-    label: &str,
-) -> wgpu::Buffer {
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some(label),
-        contents: bytemuck::bytes_of(value),
-        usage: wgpu::BufferUsages::UNIFORM,
-    })
 }

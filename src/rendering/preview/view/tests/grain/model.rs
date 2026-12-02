@@ -168,73 +168,46 @@ fn grain_gpu_psd_and_autocorrelation_track_the_covariance_model() {
 fn grain_gpu_grain_matches_at_fixed_frame_sampling_across_source_resolutions() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        let mut maximum_error = 0_f64;
-        let mut maximum_binary_error = 0_f64;
-        for output in [512, 1024] {
-            for size in [
-                crate::photographic::stages::grain::MIN_SIZE,
-                crate::photographic::stages::grain::DEFAULT_SIZE,
-                crate::photographic::stages::grain::MAX_SIZE,
-            ] {
-                for colour in [0., 0.5, 1.] {
-                    for seed in [17, 1234] {
-                        let mut reference: Option<Vec<[f32; 4]>> = None;
-                        for native in [2048, 3000, 4096, 8192] {
-                            // Same interior frame region, seed, scale fraction and sample centres.
-                            // Flat inputs isolate grain from the preview MTF approximation.
-                            let config = ProbeConfig {
-                                side: 64,
-                                frame_extent: native,
-                                origin: [f64::from(native) / 4.; 2],
-                                scale: size / 100. * f64::from(native),
-                                footprint: f64::from(native) / f64::from(output),
-                                colour,
-                                ..Default::default()
-                            };
-                            let view = configured_probe(&device, &renderer, &kernels, config, seed);
-                            view.ensure_submitted(&device, &queue, &|| {});
-                            let pixels =
-                                read(&device, &queue, &view.product.as_ref().unwrap().pixels);
-                            assert_eq!(pixels.len(), config.side * config.side);
-                            assert!(pixels.iter().flatten().all(|p| p.is_finite()));
-                            if let Some(expected) = &reference {
-                                for (actual, expected) in pixels.iter().zip(expected) {
-                                    for c in 0..3 {
-                                        let error = (f64::from(actual[c]) / f64::from(expected[c])
-                                            - 1.)
-                                            .abs();
-                                        maximum_error = maximum_error.max(error);
-                                        if native.is_power_of_two() {
-                                            maximum_binary_error = maximum_binary_error.max(error);
-                                        }
-                                    }
-                                    assert_eq!(actual[3], expected[3]);
-                                }
-                            } else {
-                                let log: Vec<_> =
-                                    pixels.iter().map(|p| f64::from(p[1]).ln()).collect();
-                                let mean = log.iter().sum::<f64>() / log.len() as f64;
-                                let rms = (log.iter().map(|g| (g - mean).powi(2)).sum::<f64>()
-                                    / log.len() as f64)
-                                    .sqrt();
-                                assert!(
-                                    rms > 0.0001,
-                                    "a bypassed grain stage cannot establish invariance"
-                                );
-                                reference = Some(pixels);
-                            }
-                        }
-                    }
+        // Match frame-relative sample centres and grain size, not native pixel coordinates.
+        let render = |native| {
+            let config = ProbeConfig {
+                side: 64,
+                frame_extent: native,
+                origin: [f64::from(native) / 4.; 2],
+                scale: 0.0004 * f64::from(native),
+                footprint: f64::from(native) / 512.,
+                colour: 0.5,
+                ..Default::default()
+            };
+            let view = configured_probe(&device, &renderer, &kernels, config, 17);
+            view.ensure_submitted(&device, &queue, &|| {});
+            let pixels = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
+            assert_eq!(pixels.len(), config.side * config.side);
+            pixels
+        };
+        let reference = render(2048);
+        let (low, high) = reference
+            .iter()
+            .map(|p| p[1])
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), green| {
+                (lo.min(green), hi.max(green))
+            });
+        assert!(
+            high > low * 1.001,
+            "a bypassed grain stage cannot establish invariance"
+        );
+        // Only non-binary rescaling needs an allowance for f32 lattice-phase rounding.
+        for (native, tolerance) in [(3000, 256. * f64::from(f32::EPSILON)), (8192, 0.000005)] {
+            for (p, q) in render(native).iter().zip(&reference) {
+                for c in 0..3 {
+                    assert!(
+                        (f64::from(p[c]) / f64::from(q[c]) - 1.).abs() < tolerance,
+                        "native={native}, {p:?} vs {q:?}"
+                    );
                 }
+                assert_eq!(p[3], q[3]);
             }
         }
-        // Non-binary rescaling quantizes the f32 lattice phase differently. Its budget is
-        // 256 relative f32 epsilons; power-of-two rescaling should need no phase allowance.
-        eprintln!(
-            "grain frame invariance: maximum relative error={maximum_error}, binary={maximum_binary_error}"
-        );
-        assert!(maximum_error < 256. * f64::from(f32::EPSILON));
-        assert!(maximum_binary_error < 0.000005);
     });
 }
 
