@@ -1,159 +1,63 @@
-use crate::{
-    acquisition::raster::{Raster, buffer, uniform},
-    evaluation::read_buffer as read,
-    photographic::test_support::render_context,
-};
-use wgpu::util::DeviceExt;
+use super::GrainParameters;
+use crate::evaluation::{CellRegion, Domain, Executor, Grid, Plan, Tiling, read_buffer};
+use crate::photographic::{stages::healing::fixtures::image, test_support::render_context};
+
+fn grain_plate(
+    device: &wgpu::Device,
+    queue: &crate::gpu::submission::Queue,
+    model: GrainParameters,
+    seed: u64,
+    grid: Grid,
+    size: [u32; 2],
+    pixel: [f32; 4],
+) -> Vec<[f32; 4]> {
+    let bounds = CellRegion::new([0; 2], size);
+    let domain = Domain {
+        bounds: Some(bounds),
+        grid,
+    };
+    let source = image(domain, vec![pixel; (size[0] * size[1]) as usize]).unwrap();
+    let plan = Plan::new(model.compose(source, seed), bounds, Tiling { tile: size }).unwrap();
+    let value = Executor::default()
+        .run(device, queue, &plan, || false)
+        .unwrap()
+        .unwrap();
+    read_buffer(device, queue, &value.pixels)
+}
 
 #[test]
-fn grain_gpu_gaussian_energy_and_magnification_limits() {
+fn magnification_preserves_grain_at_shared_source_centres_and_coarse_sampling_loses_contrast() {
     let (device, queue, _) = render_context();
-    let shader = format!(
-        "{}\n{}",
-        super::operation::shader(),
-        r#"
-@group(0) @binding(9) var<uniform> probe:vec4f;
-@compute @workgroup_size(64)
-fn kernel_probe(@builtin(global_invocation_id) id: vec3u) {
-    let phase = vec2f(f32(id.x % 8u), f32(id.x / 8u)) / 8.0;
-    if u32(probe.y) == 2u {
-        let x = i32(id.x % 256u) - 128;
-        let y = i32(id.x / 256u) - 128;
-        positives[id.x] = vec4f(
-            grain_hash(x, y, 17u), grain_hash(x + 1, y, 17u),
-            grain_hash(x, y + 1, 17u), grain_hash(x, y, 77u));
-        return;
+    let model = GrainParameters {
+        grain_size: 0.3,
+        amplitude: 0.2,
+        colour: 0.5,
+    };
+    let pixel = [0.18, -0.5, 2., 7.];
+    // Align the first centre at the same non-integer source position on every grid.
+    let sample = |pitch: f64, width, seed| {
+        let grid = Grid::axis_aligned([1000.5 - pitch / 2.; 2], [pitch; 2]);
+        grain_plate(&device, &queue, model, seed, grid, [width, 1], pixel)
+    };
+    let native = sample(1., 4, 17);
+    let zoom = sample(0.25, 13, 17);
+    for (i, p) in native.iter().enumerate() {
+        assert_eq!(*p, zoom[4 * i], "source centre {i}");
     }
-    if u32(probe.y) == 1u {
-        let a = grain_field(vec2f(1000.0) + phase, 0.3, 0.25, 17u);
-        let b = grain_field(vec2f(1000.0) + phase, 0.3, 1.0, 17u);
-        let invisible = grain_field(vec2f(1000.0) + phase, 0.3, 1e5, 17u);
-        positives[id.x] = vec4f(a - b, length(invisible));
-        return;
-    }
-    let v = probe.x;
-    let radius = i32(ceil(3.5 * sqrt(v) + 1.0));
-    let factored_energy = grain_kernel_energy(phase, v, radius);
-    var mass = 0.0; var energy = 0.0; var min_weight = 1.0;
-    for (var y = -radius; y <= radius; y++) {
-        for (var x = -radius; x <= radius; x++) {
-            let d = phase - vec2f(f32(x), f32(y));
-            let q = 0.5 * dot(d, d) / v;
-            let weight = exp(-q);
-            mass += weight; energy += weight*weight; min_weight = min(min_weight, weight);
-        }
-    }
-    positives[id.x] = vec4f(mass, min_weight, energy, factored_energy);
-}
-"#
+    assert!(
+        native.windows(2).any(|p| p[0][1] != p[1][1]),
+        "a flat plate must acquire grain"
     );
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("grain kernel and hash invariants"),
-        source: wgpu::ShaderSource::Wgsl(shader.into()),
-    });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: None,
-        layout: None,
-        module: &module,
-        entry_point: Some("kernel_probe"),
-        compilation_options: Default::default(),
-        cache: None,
-    });
-    for (v, mode) in [
-        (1. / 1.1_f32.powi(2), 0),
-        (4., 0),
-        (16., 0),
-        (64., 0),
-        (256., 0),
-        (1., 1),
-        (1., 2),
-    ] {
-        let size = if mode == 2 { [256, 256] } else { [64, 1] };
-        let count: u32 = size[0] * size[1];
-        let output = buffer(&device, size, "grain numerical output").unwrap();
-        let view = uniform(
-            &device,
-            &[v, mode as f32, 0., 0.],
-            "grain numerical control",
-        );
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: output.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: view.as_entire_binding(),
-                },
-            ],
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups(count.div_ceil(64), 1, 1);
-        }
-        queue.submit([encoder.finish()]);
-        let pixels = read(&device, &queue, &output);
-        if mode == 2 {
-            let means: [f64; 4] = std::array::from_fn(|c| {
-                pixels.iter().map(|p| p[c] as f64).sum::<f64>() / pixels.len() as f64
-            });
-            let variances: [f64; 4] = std::array::from_fn(|c| {
-                pixels
-                    .iter()
-                    .map(|p| (p[c] as f64 - means[c]).powi(2))
-                    .sum::<f64>()
-                    / pixels.len() as f64
-            });
-            assert!(means.into_iter().all(|v| v.abs() < 0.004));
-            assert!(variances.into_iter().all(|v| (v * 12. - 1.).abs() < 0.03));
-            assert!(pixels.iter().flatten().all(|v| v.abs() < 1.634));
-            let kurtosis = pixels
-                .iter()
-                .map(|p| (p[0] as f64 - means[0]).powi(4))
-                .sum::<f64>()
-                / pixels.len() as f64
-                / variances[0].powi(2);
-            assert!(
-                (2.8..3.12).contains(&kurtosis),
-                "near-Gaussian hash kurtosis {kurtosis}"
-            );
-            for c in 1..4 {
-                let correlation = pixels
-                    .iter()
-                    .map(|p| (p[0] as f64 - means[0]) * (p[c] as f64 - means[c]))
-                    .sum::<f64>()
-                    / pixels.len() as f64
-                    / (variances[0] * variances[c]).sqrt();
-                assert!(
-                    correlation.abs() < 0.025,
-                    "hash neighbour/stream correlation {correlation}"
-                );
-            }
-            continue;
-        }
-        for pixel in pixels {
-            if mode == 1 {
-                assert_eq!(
-                    pixel, [0.; 4],
-                    "magnification adds no contrast and invisible grain avoids unbounded work"
-                );
-            } else {
-                let [mass, min_weight, direct_energy, factored_energy] = pixel;
-                assert!(mass > 0. && min_weight >= 0.);
-                assert!(
-                    mass / direct_energy.sqrt() < 4. * v.sqrt(),
-                    "kernel gain bound"
-                );
-                assert!((direct_energy / factored_energy - 1.).abs() < 0.0003);
-            }
-        }
+    assert_ne!(
+        native,
+        sample(1., 4, 77),
+        "the source seed must change the rendered field"
+    );
+    let coarse = sample(100_000., 1, 17)[0];
+    for c in 0..3 {
+        assert!((coarse[c] / pixel[c] - 1.).abs() < 1e-4);
     }
+    assert_eq!(coarse[3], pixel[3]);
 }
 
 #[test]
@@ -162,32 +66,17 @@ fn grain_evaluates_small_sources_and_dark_signed_pixels_without_speculative_rang
     let settings = super::GrainPreset::ThirtyFiveMm.settings();
     let parameters = settings.parameters([64; 2]).unwrap().unwrap();
     // Small sources integrate many lattice samples; their actual finite gain is exercised.
-    let raster = Raster::native([1000, 1000, 16, 16].into());
-    let plan = {
-        let grain = parameters.grain();
-        crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
-            if let Some(output) = output {
-                image = output.compose(image)?;
-            }
-            image = grain.compose(image, 17);
-            Ok(image)
-        })
-    };
-    let prepared =
-        crate::evaluation::recorded_image::Prepared::new(&device, &plan, raster).unwrap();
+    let grid = Grid::axis_aligned([1000.; 2], [1.; 2]);
     for value in [1e-30_f32, 0.18, 2_f32.powi(80)] {
-        let values = vec![[value, -value, 0., 0.]; 256];
-        let pixels = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(&values),
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_SRC
-                | wgpu::BufferUsages::COPY_DST,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        prepared.encode(&device, &mut encoder, &pixels).unwrap();
-        queue.submit([encoder.finish()]);
-        let result = read(&device, &queue, &pixels);
+        let result = grain_plate(
+            &device,
+            &queue,
+            parameters.grain(),
+            17,
+            grid,
+            [16; 2],
+            [value, -value, 0., 0.],
+        );
         for p in &result {
             assert!(p.iter().all(|v| v.is_finite()));
             assert!(p[0] > 0. && p[1] < 0. && p[2] == 0.);

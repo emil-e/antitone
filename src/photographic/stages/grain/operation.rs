@@ -153,20 +153,6 @@ pub(crate) fn is_field_key(key: &RetainedKey) -> bool {
         .is_some_and(|(name, _)| *name == "source-anchored grain field v1")
 }
 
-#[cfg(test)]
-pub(crate) fn shader() -> String {
-    [
-        include_str!("../../../acquisition/raster.wgsl"),
-        include_str!("../working_range.wgsl"),
-        include_str!("parameters.wgsl"),
-        include_str!("bindings.wgsl"),
-        include_str!("apply.wgsl"),
-        include_str!("field.wgsl"),
-        include_str!("kernels.wgsl"),
-    ]
-    .join("\n")
-}
-
 fn pack_seed(value: u64) -> u32 {
     value as u32 ^ ((value >> 32) as u32).rotate_left(16)
 }

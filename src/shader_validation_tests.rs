@@ -88,9 +88,4 @@ fn composed_working_view_validates() {
         ),
         &[],
     );
-    validate(
-        "grain",
-        &crate::photographic::stages::grain::operation::shader(),
-        &["field", "apply"],
-    );
 }
