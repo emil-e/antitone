@@ -194,6 +194,60 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
 }
 
 #[test]
+fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_key() {
+    use crate::{project::DevelopmentMode, raw::sony_fixture};
+
+    let raw = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
+    let mut document = Document::default();
+    document.project.input = Calibration {
+        dmin: DVec3::splat(0.8),
+        dmax: DVec3::splat(0.02),
+    }
+    .into();
+    document.import(&[raw.path().to_owned()]).unwrap();
+    let source = document.project.sources[0].clone();
+    let mut editor = Editor::state();
+    editor.document = editor.document.replacement(document);
+    let accepted = editor.thumbnail_key(&source, raw.path());
+    let loader = source_loading::SourceLoader::new();
+    let cache = Arc::new(crate::source::SourceCache::new(1 << 20));
+    let provider = loader.provider(Some(cache.clone()));
+    let priority = source_loading::Priority::Visible;
+    let unity = pollster::block_on(
+        editor
+            .thumbnail_source_input(&accepted)
+            .proxy(provider.as_ref(), priority),
+    )
+    .unwrap();
+    let unity_key = accepted.source.store_key().unwrap();
+    assert_eq!(accepted.source.development.mode(), DevelopmentMode::Unity);
+    assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
+
+    let mut draft = editor.edit_project("Digital input").unwrap();
+    draft.update(|project| project.input = InputSettings::Digital);
+    let key = editor.thumbnail_key(&source, raw.path());
+    let recipe = key.recipe.as_ref().unwrap().as_ref().unwrap();
+    let physical = editor.thumbnail_source_input(&key);
+    assert_eq!(
+        recipe.neutral.source_development.mode(),
+        DevelopmentMode::AsShot
+    );
+    assert!(recipe.neutral.input == physical.input());
+    assert!(recipe.neutral.source_development.resolved().is_err());
+
+    let proxy = pollster::block_on(physical.proxy(provider.as_ref(), priority)).unwrap();
+    let resolved = recipe.neutral.source_development.resolved().unwrap();
+    assert_eq!(resolved.decode.white_balance, [2., 1., 3., 1.]);
+    let cache_key = key.source.store_key().unwrap();
+    assert_eq!(cache_key, physical.cached_key().unwrap());
+    assert_ne!(cache_key, unity_key);
+    assert!(!Arc::ptr_eq(&proxy, &unity));
+    assert!(Arc::ptr_eq(&cache.get_proxy(&cache_key).unwrap(), &proxy));
+    assert_eq!(proxy.matrix.to_cols_array_2d(), resolved.camera_to_ap1);
+    loader.close_and_wait().unwrap();
+}
+
+#[test]
 fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest_roll() {
     let (mut document, _sources) = document(2);
     document.project.set_dmin(Some([0.8; 3]));

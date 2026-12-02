@@ -52,16 +52,7 @@ impl SourceKey {
         } else {
             std::env::current_dir().ok()?.join(path)
         };
-        Self::from_revision(&locator, FileKey::new(&locator), source)
-    }
-
-    pub(crate) fn from_revision(
-        path: &Path,
-        file: FileKey,
-        source: &SourceDevelopment,
-    ) -> Option<Self> {
-        file.revision.as_ref()?;
-        Some(Self::for_load(path, file, source))
+        Some(Self::for_load(&locator, FileKey::new(&locator), source))
     }
 
     pub(crate) fn matches(&self, source: &DevelopedSource) -> bool {

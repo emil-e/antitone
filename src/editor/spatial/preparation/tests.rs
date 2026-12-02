@@ -13,10 +13,7 @@ fn captured(
 ) -> CapturedSource {
     let input = crate::spatial_metadata::Input {
         source: SourceId(id),
-        revision: crate::source::FileRevision::read(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
-        )
-        .unwrap(),
+        source_path: "authored".into(),
         development: SourceDevelopment {
             decode: Development::new([1.; 4]),
             dimensions: [area.x + area.width, area.y + area.height],
@@ -32,7 +29,7 @@ fn captured(
     ));
     let key = crate::source::SourceKey::for_load(
         std::path::Path::new("authored"),
-        crate::source::FileKey::unversioned(std::path::Path::new("authored")),
+        crate::source::FileKey::from_locator(std::path::Path::new("authored")),
         &input.development,
     );
     let camera = crate::source::CameraSamples::authored(key, input.development.clone(), camera);

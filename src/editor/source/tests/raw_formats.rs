@@ -171,7 +171,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 .prepare_gpu(
                     renderers.evaluation().clone(),
                     renderers.looks().clone(),
-                    &renderers.warmup(&queue),
+                    &renderers.renderer(&queue),
                     &|| false,
                 )
                 .unwrap();

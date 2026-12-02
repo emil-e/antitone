@@ -20,8 +20,6 @@ pub(crate) use imp::allocated_resource_bytes;
 pub(crate) use imp::cache_dir;
 #[cfg(feature = "export")]
 pub(crate) use imp::exclusive_rename;
-#[cfg(any(feature = "project", feature = "raw"))]
-pub(crate) use imp::file_identity;
 #[cfg(all(windows, feature = "ui"))]
 pub(crate) use imp::local_appdata;
 #[cfg(feature = "editor")]

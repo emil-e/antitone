@@ -226,7 +226,7 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                 .prepare_gpu(
                     renderers.evaluation().clone(),
                     renderers.looks().clone(),
-                    &renderers.warmup(&queue),
+                    &renderers.renderer(&queue),
                     &|| false,
                 )
                 .unwrap();

@@ -53,7 +53,7 @@ enum PhotoResult {
 pub(super) struct Services {
     evaluation: crate::evaluation::Context,
     looks: Arc<crate::photographic::stages::look::Looks>,
-    pub(super) display: Arc<super::display::Warmup>,
+    pub(super) display: Arc<crate::rendering::preview::PreviewRenderer>,
     pub(super) queue: crate::gpu::submission::Queue,
     pub(super) sources: source::Services,
 }
@@ -62,7 +62,7 @@ impl Services {
     pub fn new(
         evaluation: crate::evaluation::Context,
         looks: Arc<crate::photographic::stages::look::Looks>,
-        display: Arc<super::display::Warmup>,
+        display: Arc<crate::rendering::preview::PreviewRenderer>,
         queue: crate::gpu::submission::Queue,
         sources: source::Services,
     ) -> Self {

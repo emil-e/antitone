@@ -103,9 +103,9 @@ fn legacy_identity_fields_do_not_discard_a_saved_photo_baseline() {
         serde_json::to_value(&project.sources[0].development).unwrap();
     encoded["entries"][0]["development"]["decode"]["white_balance"] =
         serde_json::json!([2., 1., 1., 1.]);
-    encoded["entries"][0]["revision"] =
-        serde_json::to_value(crate::source::FileRevision::read(&path).unwrap()).unwrap();
-    std::fs::write(&path, b"a different capture revision").unwrap();
+    encoded["entries"][0]["revision"] = serde_json::json!({
+        "bytes": 42, "modified": { "secs_since_epoch": 0, "nanos_since_epoch": 0 }
+    });
     let restored: Metadata = serde_json::from_value(encoded).unwrap();
     let store = Store::restored(&restored, |_| Some(path.clone()));
     assert_eq!(store.snapshot(&project, |_| Some(path.clone())), metadata);

@@ -7,12 +7,12 @@ use std::sync::atomic::AtomicU64;
 mod adjustment_layers;
 
 #[test]
-fn calculation_retention_honors_the_full_settings_share_before_and_after_display_warmup() {
+fn calculation_retention_honors_the_settings_before_and_after_display_setup() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let renderers = Arc::new(DisplayFixture::for_device(&device));
     let mut editor = Editor::state();
     editor.document.thumbnails.processed.gpu =
-        Some(ThumbnailGpu::fixture(&device, &queue, &renderers));
+        Some(thumbnail_renderer(&device, &queue, &renderers));
     editor.source_services = Some(crate::editor::source::Services::fixture(
         source_loading::SourceLoader::new(),
         &device,
@@ -25,8 +25,8 @@ fn calculation_retention_honors_the_full_settings_share_before_and_after_display
         gpu_bytes: 768 << 20,
     };
     editor.set_cache_limits(limits);
-    let display = renderers.warmup(&queue);
-    assert!(!display.is_ready());
+    let display = renderers.renderer(&queue);
+    assert!(!display.targets_initialized());
     assert_eq!(
         renderers.evaluation().cache_policy().generated_bytes,
         limits.gpu_bytes
@@ -45,7 +45,7 @@ fn calculation_retention_honors_the_full_settings_share_before_and_after_display
         renderer.evaluation.cache_policy().generated_bytes,
         changed.gpu_bytes
     );
-    assert!(Arc::ptr_eq(&renderer.drt, &display.ready().unwrap()));
+    assert!(Arc::ptr_eq(&renderer.drt, &display.targets().unwrap()));
     for (pressure, bytes) in [
         (memory::Pressure::Warning, changed.gpu_bytes / 2),
         (memory::Pressure::Critical, 0),
@@ -79,7 +79,7 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
         let mut editor = Editor::state();
         *editor.document = super::tests::fixture();
         editor.document.thumbnails.processed.gpu =
-            Some(ThumbnailGpu::fixture(&device, &queue, &renderers));
+            Some(thumbnail_renderer(&device, &queue, &renderers));
         editor.source_services = Some(crate::editor::source::Services::fixture(
             source_loading::SourceLoader::new(),
             &device,
@@ -209,7 +209,7 @@ fn gpu_retention_settings_include_calculation_values_without_withdrawing_live_ow
             .unwrap();
         let renderers = Arc::new(DisplayFixture::for_device(&device));
         let mut thumbnails = Thumbnails::default();
-        thumbnails.processed.gpu = Some(ThumbnailGpu::fixture(&device, &queue, &renderers));
+        thumbnails.processed.gpu = Some(thumbnail_renderer(&device, &queue, &renderers));
         let limits = cache_limits::CacheLimits {
             cpu_bytes: 0,
             gpu_bytes: 8 << 20,
@@ -540,7 +540,7 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
 }
 
 #[test]
-fn authored_prewarm_reuses_selected_processing_scopes_and_disk_thumbnail() {
+fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -548,7 +548,6 @@ fn authored_prewarm_reuses_selected_processing_scopes_and_disk_thumbnail() {
             .await
             .unwrap();
         let renderers = Arc::new(DisplayFixture::for_device(&device));
-        renderers.warmup(&queue).start();
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw");
         let paths = [
             "patches.dng",
@@ -688,7 +687,7 @@ fn authored_prewarm_reuses_selected_processing_scopes_and_disk_thumbnail() {
             Some(Ok(()))
         );
         println!(
-            "prewarm_scope_thumbnail_integration reductions=1 samples={sample_count} selected_processing_reused=true"
+            "scope_thumbnail_integration reductions=1 samples={sample_count} selected_processing_reused=true"
         );
     });
 }

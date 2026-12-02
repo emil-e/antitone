@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 fn request(path: &std::path::Path) -> Request {
     let (expected, _) = source_metadata::open_source(path, Some([1.; 4])).unwrap();
     let file = crate::source::FileKey::new(path);
-    let key = SourceKey::from_revision(path, file.clone(), &expected.development);
+    let key = Some(SourceKey::for_load(path, file, &expected.development));
 
     Request {
         path: path.to_owned(),
@@ -833,15 +833,8 @@ fn joining_uses_captured_source_identity_and_development() {
     assert!(!unkeyed.joins(&original));
     assert!(request(file.path()).joins(&original));
     let key = original.key.as_ref().unwrap();
-    let mut reopened_file = key.file().clone();
-    reopened_file.revision.as_mut().unwrap().bytes += 1;
-    let mut reopened = original.clone();
-    reopened.key = Some(SourceKey::for_load(
-        file.path(),
-        reopened_file,
-        key.development(),
-    ));
-    assert!(!reopened.joins(&original));
+    let other = fixture::bayer_dng();
+    assert!(!request(other.path()).joins(&original));
     let mut development = key.development().clone();
     development.decode.white_balance = [2., 1., 1., 1.];
     let mut different_wb = original.clone();

@@ -1,4 +1,4 @@
-#[cfg(any(feature = "project", feature = "export", feature = "raw"))]
+#[cfg(any(feature = "editor", feature = "export"))]
 use std::path::Path;
 
 #[cfg(feature = "raw")]
@@ -32,15 +32,13 @@ pub(crate) fn physical_memory() -> u64 {
     memory_status().map_or(0, |status| status.ullTotalPhys)
 }
 
-#[cfg(any(feature = "project", feature = "raw"))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct FileIdentity {
+#[cfg(feature = "editor")]
+struct FileIdentity {
     pub(crate) device: u64,
     pub(crate) inode: u64,
-    pub(crate) changed: (i64, i64),
 }
 
-#[cfg(any(feature = "project", feature = "raw"))]
+#[cfg(feature = "editor")]
 fn handle_identity(path: &Path) -> std::io::Result<FileIdentity> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -54,14 +52,7 @@ fn handle_identity(path: &Path) -> std::io::Result<FileIdentity> {
     Ok(FileIdentity {
         device: info.dwVolumeSerialNumber as u64,
         inode: ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64,
-        // Windows exposes no ctime equivalent here; modification time remains in FileRevision.
-        changed: (0, 0),
     })
-}
-
-#[cfg(any(feature = "project", feature = "raw"))]
-pub(crate) fn file_identity(path: &Path) -> std::io::Result<FileIdentity> {
-    handle_identity(path)
 }
 
 #[cfg(feature = "editor")]

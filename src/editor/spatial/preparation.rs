@@ -211,9 +211,7 @@ async fn capture_source(
     };
     let input = crate::spatial_metadata::Input {
         source,
-        revision: camera.file().revision.clone().ok_or(Error::UnusableSample(
-            "spatial source revision is unavailable",
-        ))?,
+        source_path: camera.file().path.clone(),
         development: camera.development().clone(),
         correction: None,
     };

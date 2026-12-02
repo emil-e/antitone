@@ -3,8 +3,9 @@ use super::{ImageKey, Product, Proxy, disk};
 #[cfg(test)]
 use crate::project::SourceId;
 use crate::{
-    Error, evaluation, geometry::Composition, gpu::submission::Queue,
-    photographic::stages::look::Looks, source as source_loading,
+    Error,
+    rendering::preview::{PreviewRenderer, SampledPreview},
+    source as source_loading,
 };
 use std::sync::Arc;
 
@@ -29,14 +30,6 @@ pub(crate) struct Outcome {
     pub(crate) proper: bool,
 }
 
-#[derive(Clone)]
-pub(crate) struct ThumbnailGpu {
-    pub(crate) evaluation: evaluation::Context,
-    pub(crate) queue: Queue,
-    pub(crate) looks: Arc<Looks>,
-    pub(crate) display: Arc<crate::editor::display::Warmup>,
-}
-
 #[derive(Default, Debug)]
 pub(crate) struct ThumbnailMetrics {
     pub(crate) disk_hit: bool,
@@ -44,12 +37,11 @@ pub(crate) struct ThumbnailMetrics {
     pub(crate) calculation_seconds: f64,
     pub(crate) disk_seconds: f64,
     pub(crate) development_seconds: f64,
-    pub(crate) renderer_seconds: f64,
     pub(crate) image_seconds: f64,
 }
 
 fn make_image(
-    gpu: &ThumbnailGpu,
+    gpu: &PreviewRenderer,
     job: &Job,
     proxy: &Proxy,
     active: &impl Fn() -> bool,
@@ -59,15 +51,11 @@ fn make_image(
         return Ok(None);
     }
     let tick = std::time::Instant::now();
-    let targets = gpu.display.ready()?;
-    metrics.renderer_seconds = tick.elapsed().as_secs_f64();
-    let tick = std::time::Instant::now();
-    let image = pollster::block_on(proxy.image(
-        gpu.evaluation.clone(),
-        gpu.looks.clone(),
-        targets.get(job.key.target),
-        job.key.source.source.active_area,
-    ))?;
+    let image = gpu.resident_proxy(
+        proxy,
+        job.key.source.development.active_area(),
+        job.key.target,
+    )?;
     metrics.image_seconds = tick.elapsed().as_secs_f64();
     Ok(active().then(|| Product::camera(image)))
 }
@@ -128,10 +116,8 @@ pub(crate) struct Worker {
     ready: std::sync::Mutex<ReadyWork>,
     #[cfg(test)]
     pub(crate) observe: Option<Arc<dyn Fn(SourceId, bool) + Send + Sync>>,
-    gpu: ThumbnailGpu,
+    gpu: Arc<PreviewRenderer>,
     disk: Option<disk::DiskCache>,
-    repaint: Arc<std::sync::OnceLock<egui::Context>>,
-    kernels: std::sync::OnceLock<Result<Arc<crate::rendering::preview::view::ViewKernels>, Error>>,
 }
 
 impl Worker {
@@ -207,73 +193,31 @@ impl Worker {
         proxy: Option<&crate::scan::CameraProxy>,
         metrics: &mut ThumbnailMetrics,
     ) -> Result<Option<Arc<Product>>, Error> {
-        use crate::photographic::graph::view_source::SourceRequest;
-        use crate::rendering::preview::view::DisplayFrame;
-        use crate::rendering::preview::view::PreparedRaster;
-        use crate::rendering::preview::view::ViewKernels;
         if !self.active(job) {
             return Ok(None);
         }
-        let mut recipe = recipe.clone();
-        Arc::make_mut(&mut recipe).neutral.source_development =
-            job.physical.development().expect("photo development");
-        let tick = std::time::Instant::now();
-        let targets = self.gpu.display.ready()?;
         let device = self.gpu.evaluation.device();
-        let transform = targets.get(job.key.target);
-        metrics.renderer_seconds = tick.elapsed().as_secs_f64();
         let previous = job.previous.as_ref().and_then(|product| product.positive());
-        let tick = std::time::Instant::now();
-        let capture =
-            crate::photographic::graph::request::PhotographRequest::Recipe(recipe.clone());
-        let view = if let Some(previous) = previous {
-            let source = previous.product().expect("photographic thumbnail product");
-            DisplayFrame::render_from_retained(
-                &self.gpu.queue,
-                source.clone(),
-                capture,
-                job.correction.gpu()?,
-                &self.gpu.looks,
-                transform,
-                &|| !self.active(job),
-            )?
-        } else {
-            let proxy =
-                proxy.ok_or_else(|| Error::Gpu("thumbnail requires a camera proxy".into()))?;
-            let tick = std::time::Instant::now();
-            let mut frame = crate::frame_raster::FrameRaster::full(Composition::new(
-                job.key.source.source.active_area.into(),
-                Default::default(),
-                Default::default(),
-            )?)?;
-            frame.output = proxy.dimensions();
-            let spec = SourceRequest::for_frame(frame)?;
-            let kernels = self
-                .kernels
-                .get_or_init(|| pollster::block_on(ViewKernels::new(device)))
-                .clone()?;
-            let source = PreparedRaster::camera_preview(
-                self.gpu.evaluation.clone(),
-                &self.gpu.queue,
-                &self.gpu.looks,
-                transform,
-                kernels,
-                proxy,
-                job.correction.gpu()?,
-                spec,
-                &capture,
-                &|| !self.active(job),
-            )?;
-            metrics.calculation_seconds = tick.elapsed().as_secs_f64();
-            DisplayFrame::from_image(device, source, capture, job.key.target)?
-        };
-        metrics.camera_reused = previous.is_some();
-        let repaint = self.repaint.get().cloned();
-        view.ensure_submitted(device, &self.gpu.queue, &move || {
-            if let Some(context) = &repaint {
-                context.request_repaint();
+        let candidate = match previous {
+            Some(frame) => {
+                SampledPreview::Retained(frame.product().expect("photographic thumbnail product"))
             }
-        });
+            None => SampledPreview::Proxy(
+                proxy.ok_or_else(|| Error::Gpu("thumbnail requires a camera proxy".into()))?,
+            ),
+        };
+        let tick = std::time::Instant::now();
+        let view = self.gpu.sampled(
+            candidate,
+            recipe.clone(),
+            job.key.target,
+            job.correction.gpu()?,
+            &|| !self.active(job),
+        )?;
+        metrics.calculation_seconds = tick.elapsed().as_secs_f64();
+        metrics.camera_reused = previous.is_some();
+        let tick = std::time::Instant::now();
+        view.ensure_submitted(device, &self.gpu.queue, &|| {});
         while view.in_flight() {
             device
                 .poll(wgpu::PollType::wait_indefinitely())
@@ -407,16 +351,10 @@ impl Worker {
         self.ready.lock().unwrap().pending.len()
     }
 
-    pub(crate) fn new(
-        gpu: ThumbnailGpu,
-        disk: Option<disk::DiskCache>,
-        repaint: Arc<std::sync::OnceLock<egui::Context>>,
-    ) -> Arc<Self> {
+    pub(crate) fn new(gpu: Arc<PreviewRenderer>, disk: Option<disk::DiskCache>) -> Arc<Self> {
         Arc::new(Self {
             gpu,
             disk,
-            repaint,
-            kernels: Default::default(),
             ready: Default::default(),
             #[cfg(test)]
             observe: None,
@@ -425,14 +363,10 @@ impl Worker {
 
     pub(crate) async fn process(
         self: Arc<Self>,
-        mut job: Job,
+        job: Job,
         sources: Arc<dyn crate::source::SourceProvider>,
     ) -> Result<Outcome, Stopped> {
         let cancelled = job.cancelled.clone();
-        job.key.source = job
-            .key
-            .source
-            .with_development(job.physical.development().expect("photo development"));
         let cached = job
             .key
             .source
@@ -509,9 +443,6 @@ impl Worker {
         }
         work.metrics.development_seconds =
             work.started.elapsed().as_secs_f64() - work.metrics.disk_seconds;
-        if let Ok(record) = work.job.physical.record() {
-            work.job.key.source.source = record.development;
-        }
         let (reply, result) = futures_channel::oneshot::channel();
         let start = {
             let mut ready = self.ready.lock().unwrap();

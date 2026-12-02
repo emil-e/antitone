@@ -38,16 +38,27 @@ impl Initialization {
             crate::project::DevelopmentMode::for_input(project.input),
             metadata,
         );
-        let reference = self.exposures.memo(id, &file.path);
-        Ok(Input::photo(
+        Ok(self.photo(path, file, project.input, record, development))
+    }
+
+    pub(crate) fn photo(
+        &self,
+        path: PathBuf,
+        file: FileKey,
+        input: impl Into<crate::processing::InputInterpretation>,
+        record: crate::project::Source,
+        development: development_metadata::Development,
+    ) -> Input {
+        let reference = self.exposures.memo(record.id, &file.path);
+        Input::photo(
             path,
             file,
-            project.input,
+            input,
             reference,
             super::input::Photograph {
                 record,
                 development,
             },
-        ))
+        )
     }
 }

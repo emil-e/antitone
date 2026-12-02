@@ -3,12 +3,12 @@ use crate::{
     auto_crop,
     project::{Development, SourceDevelopment, SourceId},
     scan_regions::{Evidence, FrameInput, prepare_spatial},
-    spatial_metadata::{FileRevision, Input},
+    spatial_metadata::Input,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -22,7 +22,7 @@ struct Protocol {
     cases: Vec<String>,
 }
 
-fn read(path: &Path, revisions: &mut BTreeMap<PathBuf, FileRevision>) -> Vec<u8> {
+fn read(path: &Path, inputs: &mut BTreeSet<PathBuf>) -> Vec<u8> {
     assert_ne!(
         path.extension()
             .and_then(|s| s.to_str())
@@ -30,14 +30,12 @@ fn read(path: &Path, revisions: &mut BTreeMap<PathBuf, FileRevision>) -> Vec<u8>
             .as_deref(),
         Some("arw")
     );
-    let before = FileRevision::read(path).unwrap();
     let data = std::fs::read(path).unwrap();
-    assert_eq!(FileRevision::read(path).unwrap(), before);
-    revisions.insert(path.to_path_buf(), before);
+    inputs.insert(path.to_path_buf());
     data
 }
-fn json_read(path: &Path, revisions: &mut BTreeMap<PathBuf, FileRevision>) -> Value {
-    serde_json::from_slice(&read(path, revisions)).unwrap()
+fn json_read(path: &Path, inputs: &mut BTreeSet<PathBuf>) -> Value {
+    serde_json::from_slice(&read(path, inputs)).unwrap()
 }
 fn quality(crop: crate::crop::Crop, active: crate::geometry::SourceRegion, marks: &Value) -> Value {
     if marks.is_null() {
@@ -66,11 +64,11 @@ fn observe_spatial_metadata_cached_roll() {
             Err("spatial replay deadline".into())
         }
     };
-    let mut revisions = BTreeMap::new();
+    let mut inputs = BTreeSet::new();
     let protocol_path =
         std::env::var_os("ANTITONE_SPATIAL_PROTOCOL").expect("explicit spatial protocol");
     let protocol: Protocol =
-        serde_json::from_slice(&read(Path::new(&protocol_path), &mut revisions)).unwrap();
+        serde_json::from_slice(&read(Path::new(&protocol_path), &mut inputs)).unwrap();
     assert_eq!(protocol.version, 1);
     assert!((1..=64).contains(&protocol.cases.len()));
     assert_eq!(
@@ -89,7 +87,7 @@ fn observe_spatial_metadata_cached_roll() {
     assert!(output.is_absolute() && !output.exists());
     let rolls = json_read(
         &protocol.evidence_root.join("roll-input/rolls.json"),
-        &mut revisions,
+        &mut inputs,
     );
     let roll = rolls["rolls"]
         .as_array()
@@ -118,7 +116,7 @@ fn observe_spatial_metadata_cached_roll() {
             &protocol
                 .evidence_root
                 .join(format!("roll-input/proxies/{stem}.json")),
-            &mut revisions,
+            &mut inputs,
         );
         let fixed: [f64; 4] = serde_json::from_value(meta["fixed_wb"].clone()).unwrap();
         if let Some(expected) = wb {
@@ -131,7 +129,7 @@ fn observe_spatial_metadata_cached_roll() {
         let path = protocol
             .evidence_root
             .join(format!("roll-input/proxies/{stem}.rgb16"));
-        let bytes = read(&path, &mut revisions);
+        let bytes = read(&path, &mut inputs);
         assert_eq!(bytes.len(), size[0] as usize * size[1] as usize * 6);
         let rgb = bytes
             .as_chunks::<6>()
@@ -154,7 +152,7 @@ fn observe_spatial_metadata_cached_roll() {
             FrameInput::new(
                 Input {
                     source: SourceId(index as u64 + 1),
-                    revision: FileRevision::read(&path).unwrap(),
+                    source_path: path,
                     development,
                     correction: None,
                 },
@@ -182,19 +180,16 @@ fn observe_spatial_metadata_cached_roll() {
         let crop = auto_crop::propose_spatial(source).ok();
         let prior_protocol = json_read(
             &protocol.prior_trial.join(format!("protocol-{stem}.json")),
-            &mut revisions,
+            &mut inputs,
         );
         let prior = json_read(
             &protocol
                 .prior_trial
                 .join(format!("case-{stem}/report.json")),
-            &mut revisions,
+            &mut inputs,
         );
         cases.push(json!({"source":stem,"metadata":source,"crop":crop,"quality":crop.map(|c|quality(c,source.input.development.active_area.into(),&prior_protocol["marks"][stem])),"gross_quality":crop.map(|c|quality(c,source.input.development.active_area.into(),&prior_protocol["gross_marks"][stem])),"prior_trial":prior["case"]["fixed_size_candidate"]["joint_fit_trial"]}));
     }
-    for (path, revision) in &revisions {
-        assert_eq!(&FileRevision::read(path).unwrap(), revision);
-    }
     std::fs::create_dir(&output).unwrap();
-    std::fs::write(output.join("report.json"),serde_json::to_vec_pretty(&json!({"roll":roll["name"],"metadata":metadata,"cases":cases,"inputs":revisions,"elapsed_seconds":started.elapsed().as_secs_f64(),"limits":"Consumed older camera-code inputs; runtime whole-group fit, not held-out accuracy or current-development/application acceptance. No acquisition."})).unwrap()).unwrap();
+    std::fs::write(output.join("report.json"),serde_json::to_vec_pretty(&json!({"roll":roll["name"],"metadata":metadata,"cases":cases,"inputs":inputs,"elapsed_seconds":started.elapsed().as_secs_f64(),"limits":"Consumed older camera-code inputs; runtime whole-group fit, not held-out accuracy or current-development/application acceptance. No acquisition."})).unwrap()).unwrap();
 }

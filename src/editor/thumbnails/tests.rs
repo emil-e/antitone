@@ -213,12 +213,11 @@ fn transient_reference_with_the_same_development_cannot_seed_the_working_photo()
 }
 
 #[test]
-fn file_stats_and_resolved_locators_keep_cache_revisions_separate() {
+fn captured_locators_distinguish_sources_and_share_aliases() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("photo.ARW");
-    std::fs::write(&path, b"original").unwrap();
+    std::fs::write(&path, b"source").unwrap();
     let original = FileKey::new(&path);
-    assert!(original.revision.is_some());
     std::fs::create_dir(directory.path().join("other-card")).unwrap();
     let other = directory.path().join("other-card/photo.ARW");
     std::fs::copy(&path, &other).unwrap();
@@ -229,37 +228,6 @@ fn file_stats_and_resolved_locators_keep_cache_revisions_separate() {
         std::os::unix::fs::symlink(&path, &alias).unwrap();
         assert_eq!(FileKey::new(&alias), original);
     }
-    #[cfg(unix)]
-    {
-        std::fs::write(&path, b"modified").unwrap();
-        std::fs::File::options()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_times(
-                std::fs::FileTimes::new()
-                    .set_modified(original.revision.as_ref().unwrap().modified),
-            )
-            .unwrap();
-        let edited = FileKey::new(&path);
-        assert_eq!(
-            edited.revision.as_ref().unwrap().bytes,
-            original.revision.as_ref().unwrap().bytes
-        );
-        assert_eq!(
-            edited.revision.as_ref().unwrap().modified,
-            original.revision.as_ref().unwrap().modified
-        );
-        assert_ne!(edited, original);
-    }
-    std::fs::write(&path, b"intentionally edited source").unwrap();
-    assert_ne!(FileKey::new(&path), original);
-    let edited = FileKey::new(&path);
-    std::fs::remove_file(&path).unwrap();
-    std::fs::copy(&other, &path).unwrap();
-    assert_ne!(FileKey::new(&path), edited);
-    std::fs::remove_file(&path).unwrap();
-    assert!(FileKey::new(&path).revision.is_none());
 }
 
 #[test]
@@ -306,7 +274,7 @@ fn cache_is_bounded_lru_and_replacement_does_not_grow_it() {
 }
 
 #[test]
-fn source_cache_key_excludes_grading_but_includes_locator_revision_matrix_wb_and_id() {
+fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
     let mut document = fixture();
     let id = document.project.order[0];
     let original = key(&document, id);
@@ -341,10 +309,14 @@ fn source_cache_key_excludes_grading_but_includes_locator_revision_matrix_wb_and
     document.project.source_mut(id).unwrap().path = "moved.ARW".into();
     assert_ne!(key(&document, id), original);
     let mut candidate = original.clone();
-    candidate.source.source.camera_to_ap1[0][0] += 0.1;
+    let mut development = original.source.development.registered().clone();
+    development.camera_to_ap1[0][0] += 0.1;
+    candidate.source.development = development.into();
     assert_ne!(candidate, original);
     candidate = original.clone();
-    candidate.source.source.decode.white_balance = [2., 1., 1., 1.];
+    let mut development = original.source.development.registered().clone();
+    development.decode.white_balance = [2., 1., 1., 1.];
+    candidate.source.development = development.into();
     assert_ne!(candidate, original);
     candidate = original.clone();
     candidate.source.id = SourceId(42);
@@ -1854,7 +1826,7 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
         let mut editor = Editor::state();
         editor.presentation = Ok(Presentation::new(&device).await.unwrap());
         *editor.document = fixture();
-        editor.document.thumbnails.processed.gpu = Some(ThumbnailGpu::fixture(
+        editor.document.thumbnails.processed.gpu = Some(thumbnail_renderer(
             &device,
             &queue,
             &crate::editor::display::DisplayFixture::for_device(&device),
@@ -2015,7 +1987,7 @@ fn obsolete_scroll_work_is_replaced_once_without_dropping_valid_source_seeds() {
 }
 
 #[test]
-fn disk_worker_reuses_camera_pixels_and_reopening_uses_a_new_identity() {
+fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -2101,25 +2073,6 @@ fn disk_worker_reuses_camera_pixels_and_reopening_uses_a_new_identity() {
                 .positive()
                 .is_some(),
             "a fresh session must grade its disk camera proxy without reopening the RAW"
-        );
-        std::fs::write(&path, b"changed").unwrap();
-        document.capture_source_files().unwrap();
-        let mut restarted = Thumbnails::with_disk(
-            device,
-            queue,
-            renderers,
-            Some(disk::DiskCache::at(directory.path().join("cache"))),
-        );
-        let job = service_job(&restarted, key(&document, id), path, source, None, true);
-        complete_service_request(&mut restarted, &document, job);
-        assert!(
-            matches!(restarted.processed.cache.get(&key(&document, id)).unwrap(), Err(error) if !error.contains("content changed"))
-        );
-        assert!(
-            disk::DiskCache::at(directory.path().join("cache"))
-                .load(&key(&document, id).source)
-                .unwrap()
-                .is_none()
         );
     });
 }

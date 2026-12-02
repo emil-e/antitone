@@ -131,7 +131,7 @@ pub(super) struct Services {
     pub developments: source_loading::SourceLoader,
     pub evaluation: crate::evaluation::Context,
     pub looks: Arc<crate::photographic::stages::look::Looks>,
-    pub display: Arc<super::display::Warmup>,
+    pub display: Arc<crate::rendering::preview::PreviewRenderer>,
     pub device: wgpu::Device,
     pub queue: crate::gpu::submission::Queue,
 }
@@ -148,7 +148,7 @@ impl Services {
             developments,
             evaluation: resources.evaluation().clone(),
             looks: resources.looks().clone(),
-            display: resources.warmup(queue),
+            display: resources.renderer(queue),
             device: device.clone(),
             queue: queue.clone(),
         }
@@ -159,7 +159,7 @@ impl Services {
         Ok(Arc::new(crate::render_fixture::RenderFixture {
             evaluation: self.evaluation.clone(),
             looks: self.looks.clone(),
-            drt: self.display.ready()?,
+            drt: self.display.targets()?,
         }))
     }
 
@@ -329,7 +329,7 @@ impl Developed {
         self,
         evaluation: crate::evaluation::Context,
         looks: Arc<crate::photographic::stages::look::Looks>,
-        display: &super::display::Warmup,
+        display: &crate::rendering::preview::PreviewRenderer,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Ready, Error> {
         if cancelled() {
@@ -344,7 +344,7 @@ impl Developed {
         let thumbnail = Some((self.file.clone(), proxy));
         let proxy_seconds = tick.elapsed().as_secs_f64();
         let tick = std::time::Instant::now();
-        let targets = display.ready()?;
+        let targets = display.targets()?;
         let renderer_seconds = tick.elapsed().as_secs_f64();
         let tick = std::time::Instant::now();
         let area = source.area();

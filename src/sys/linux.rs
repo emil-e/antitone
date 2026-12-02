@@ -1,4 +1,4 @@
-#[cfg(any(feature = "project", feature = "export", feature = "raw"))]
+#[cfg(any(feature = "editor", feature = "export"))]
 use std::path::Path;
 
 #[cfg(feature = "raw")]
@@ -52,22 +52,19 @@ pub(crate) fn physical_memory() -> u64 {
     meminfo_kib("MemTotal:").map_or(0, |kib| kib.saturating_mul(1024))
 }
 
-#[cfg(any(feature = "project", feature = "raw"))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct FileIdentity {
+#[cfg(feature = "editor")]
+struct FileIdentity {
     pub(crate) device: u64,
     pub(crate) inode: u64,
-    pub(crate) changed: (i64, i64),
 }
 
-#[cfg(any(feature = "project", feature = "raw"))]
-pub(crate) fn file_identity(path: &Path) -> std::io::Result<FileIdentity> {
+#[cfg(feature = "editor")]
+fn file_identity(path: &Path) -> std::io::Result<FileIdentity> {
     use std::os::unix::fs::MetadataExt;
     let metadata = std::fs::metadata(path)?;
     Ok(FileIdentity {
         device: metadata.dev(),
         inode: metadata.ino(),
-        changed: (metadata.ctime(), metadata.ctime_nsec()),
     })
 }
 

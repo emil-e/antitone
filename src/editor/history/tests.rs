@@ -370,7 +370,6 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     let mut document = Document::open(&original_path).unwrap();
     let removed = document.project.order[0];
     let identity = document.file_key(&document.source_path(removed).unwrap());
-    assert!(identity.revision.is_some());
     let before = document.project.clone();
     document.project.remove_from_filmstrip(removed).unwrap();
     let mut history = History::default();

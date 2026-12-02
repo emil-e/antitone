@@ -2,25 +2,6 @@ use super::*;
 use crate::gpu_export::authored::{Request, write, write_checked};
 use crate::processing::Calibration;
 
-#[cfg(feature = "editor")]
-#[test]
-fn editor_background_prewarm_initializes_the_shared_display_targets() {
-    let (device, queue, _) = super::tests::context();
-    let evaluation = evaluation::Context::new(&device, Default::default());
-    let display = crate::editor::display::Warmup::new(evaluation, queue);
-    display.start();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while !display.is_ready() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!(
-        display.is_ready(),
-        "background prewarm must initialize processing without a foreground consumer"
-    );
-    let targets = display.targets().unwrap();
-    assert!(Arc::ptr_eq(&targets, &display.ready().unwrap()));
-}
-
 #[test]
 fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely() {
     let (device, queue, renderer) = super::tests::context();

@@ -1,8 +1,8 @@
 //! Immutable source acquisition, native execution and optional pixel retention.
+#[cfg(feature = "raw")]
 mod identity;
 #[cfg(feature = "raw")]
 pub(crate) use identity::FileKey;
-pub use identity::FileRevision;
 
 #[cfg(all(feature = "raw", feature = "project"))]
 mod development;

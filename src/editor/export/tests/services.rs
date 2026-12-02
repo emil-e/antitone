@@ -35,7 +35,7 @@ fn a_display_initialization_failure_stops_tiff_before_acquiring_later_photos() {
             Ok(())
         });
     let injected = crate::Error::Gpu("controlled display initialization failure".into());
-    services.display = crate::editor::display::Warmup::failed(injected.clone());
+    services.display = services.display.with_target_failure(injected.clone());
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
@@ -73,8 +73,9 @@ fn scene_export_can_publish_without_display_targets() {
     settings.kind = Kind::Exr;
     let request = editor.capture_export(&settings).unwrap();
     let mut services = editor.output_services.take().unwrap();
-    services.display =
-        crate::editor::display::Warmup::failed(crate::Error::Gpu("display unavailable".into()));
+    services.display = services
+        .display
+        .with_target_failure(crate::Error::Gpu("display unavailable".into()));
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
     assert!(!summary.stopped);

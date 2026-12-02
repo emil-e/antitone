@@ -30,27 +30,26 @@ impl PreparedRaster {
         kernels: Arc<ViewKernels>,
         proxy: &crate::scan::CameraProxy,
         field: Option<Arc<GpuFlatField>>,
-        spec: SourceRequest,
+        area: crate::geometry::SourceRegion,
         request: &PhotographRequest,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Arc<Self>, Error> {
         request.require_proxy(proxy)?;
-        let spec = spec.capture(crate::acquisition::camera::identity::Identity::proxy(proxy))?;
         let mut frame = FrameRaster::full(Composition::new(
-            spec.area,
+            area,
             Default::default(),
             Default::default(),
         )?)?;
         frame.output = proxy.dimensions();
+        let spec = SourceRequest::for_frame(frame)?
+            .capture(crate::acquisition::camera::identity::Identity::proxy(proxy))?;
         if proxy.width.max(proxy.height) > crate::scan::CameraProxy::MAX_EDGE
             || proxy.pixels.len() as u64 != u64::from(proxy.width) * u64::from(proxy.height)
-            || spec.frame() != frame
         {
             return Err(Error::Gpu(
                 "camera proxy does not match thumbnail source raster".into(),
             ));
         }
-        let area = spec.area;
         let spec = request.plan_sampling(
             spec,
             crate::acquisition::Sampling::CameraCells {

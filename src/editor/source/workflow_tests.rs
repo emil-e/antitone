@@ -195,10 +195,7 @@ fn unregistered_source_requests_defer_file_identity_until_preparation() {
         );
         let loader = source_loading::SourceLoader::new();
         let acquired = request.load(&loader, &|| false).unwrap();
-        assert!(
-            acquired.file.revision.is_some(),
-            "acquisition captures persisted-cache identity"
-        );
+        assert_eq!(acquired.file, crate::source::FileKey::new(&path));
         loader.close_and_wait().unwrap();
     }
 }

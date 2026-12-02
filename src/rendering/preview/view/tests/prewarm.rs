@@ -61,9 +61,13 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
             .unwrap();
         let evaluation = crate::evaluation::Context::new(&device, Default::default());
         let looks = Arc::new(crate::photographic::stages::look::Looks::new(&device));
-        let targets = crate::editor::display::Warmup::new(evaluation.clone(), queue.clone())
-            .ready()
+        let targets = crate::photographic::stages::display_rendering::Targets::new(&device, &queue)
+            .await
             .unwrap();
+        let previews =
+            [OutputTarget::Srgb, OutputTarget::DisplayP3].map(|target| targets.get(target));
+        crate::photographic::graph::prewarm::output(&evaluation, &previews).unwrap();
+        crate::photographic::graph::prewarm::resident_camera(&evaluation, &previews).unwrap();
         let image = CameraCalculation::new_shared(
             evaluation.clone(),
             looks,
@@ -96,7 +100,7 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
             assert_eq!(
                 evaluation.programs.len(),
                 compiled,
-                "camera paint must use initialization's compiled endpoint (positive: {})",
+                "camera paint must use the warmed endpoint (positive: {})",
                 input.is_positive()
             );
             queue.submit([encoder.finish()]);
@@ -115,8 +119,8 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
  {
     pollster::block_on(async {
         let (device, queue) = test_device().await;
-        let renderer = crate::editor::display::DisplayFixture::for_device(&device)
-            .get(&device, &queue)
+        let renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
+            .await
             .unwrap();
         let kernels = ViewKernels::new(&device).await.unwrap();
         let scan = scan();
@@ -188,7 +192,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             assert_eq!(
                 renderer.evaluation.programs.len(),
                 compiled,
-                "paint must reuse background-initialized component programs"
+                "paint must reuse the warmed component programs"
             );
         }
         let input = AuthoredPhotograph::from(ProcessingParameters::source_inspection(1.2).unwrap());

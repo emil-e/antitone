@@ -318,7 +318,7 @@ fn proxy_basis_rejection_does_not_replace_a_working_entry() {
 }
 
 #[test]
-fn exact_keys_exclude_grade_identity_and_fail_closed_without_stats() {
+fn exact_keys_follow_the_locator_and_development_not_the_grade() {
     let mut input = Input::new();
     let before = input.key.clone();
     input.record.id = SourceId(99);
@@ -331,12 +331,12 @@ fn exact_keys_exclude_grade_identity_and_fail_closed_without_stats() {
         before
     );
     let directory = tempfile::tempdir().unwrap();
-    assert!(
-        SourceKey::capture(
+    assert_ne!(
+        SourceKey::new(
             &directory.path().join("missing.dng"),
             &input.record.development
-        )
-        .is_none()
+        ),
+        before
     );
     #[cfg(unix)]
     {
@@ -614,7 +614,7 @@ fn duplicate_completions_share_one_charge_and_reject_alias_or_reweighting() {
 }
 
 #[test]
-fn cache_uses_captured_keys_without_revalidating_the_filesystem() {
+fn cache_reuses_the_same_immutable_source_and_preserves_its_active_lease() {
     let input = Input::new();
     let source = input.source();
     let store = SourceCache::new(10);
@@ -622,11 +622,8 @@ fn cache_uses_captured_keys_without_revalidating_the_filesystem() {
         .publish(input.key.clone(), source.clone(), 10)
         .unwrap()
         .unwrap();
-    input.file.append(b"different identity for a later open");
-    let reopened = SourceKey::capture(input.file.path(), &input.record.development).unwrap();
-    assert_ne!(reopened, input.key);
-    assert!(store.get(&reopened).is_none());
-    assert!(Arc::ptr_eq(&store.get(&input.key).unwrap(), &source));
+    let reopened = SourceKey::new(input.file.path(), &input.record.development);
+    assert!(Arc::ptr_eq(&store.get(&reopened).unwrap(), &source));
     assert!(Arc::ptr_eq(
         &store
             .publish(input.key.clone(), source.clone(), 10)

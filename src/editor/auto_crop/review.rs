@@ -102,8 +102,7 @@ impl Entry {
             .flat_map(|group| &group.sources)
             .find(|row| row.input.source == id)
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
-        if regions.input.development != source.development
-            || file.revision.as_ref() != Some(&regions.input.revision)
+        if regions.input.development != source.development || file.path != regions.input.source_path
         {
             return Err(Error::UnusableSample(
                 "shared picture regions are out of date",

@@ -153,7 +153,7 @@ fn captured_loaded_source_keys_accept_locator_aliases_but_reject_foreign_inputs(
         std::fs::remove_dir(&alias).unwrap();
         if foreign {
             editor.document.visit.canvas.ready.as_mut().unwrap().file =
-                thumbnails::FileKey::unversioned(&directory.path().join("foreign.ARW"));
+                thumbnails::FileKey::from_locator(&directory.path().join("foreign.ARW"));
         }
         let before = editor.document.state.project.clone();
         editor.begin_auto_crop_review(vec![id], "Entry selection");
