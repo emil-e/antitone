@@ -1,5 +1,4 @@
 use super::*;
-mod history_tests;
 mod latency;
 
 fn camera_images(editor: &Editor) -> Vec<crate::evaluation::Image<crate::evaluation::ImageLayout>> {

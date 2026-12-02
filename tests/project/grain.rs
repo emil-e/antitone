@@ -1,4 +1,3 @@
-#![cfg(feature = "project")]
 use antitone::{
     grain::{CONTRACT, GrainPreset, GrainSettings},
     project::{Project, Save},

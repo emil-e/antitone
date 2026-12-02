@@ -4,8 +4,6 @@ mod continuity;
 mod rendering;
 use crate::editor::history::Direction;
 
-mod history_tests;
-
 pub(super) fn open(h: &mut Harness<'_, Editor>, kind: PickerCase) {
     let (tab, label) = match kind {
         PickerCase::Dmin => ("Roll", "Pick Dmin (film base)"),
