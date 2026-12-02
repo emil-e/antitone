@@ -1,5 +1,4 @@
-//! Missing observations cannot manufacture positive evidence or supply an independent ratio.
-use super::super::tests::{fixture, shape_reference};
+use super::super::tests::fixture;
 use super::tests::{geometry, template};
 use super::*;
 
@@ -21,7 +20,7 @@ fn a_smooth_ramp_with_heterogeneous_unavailable_controls_is_not_a_boundary() {
             roles[y * 128 + 116] = Role::Unknown;
         }
     }
-    let side = Mode::Joint.measure(
+    let side = directional::measure(
         &capture,
         &roles,
         &geometry(capture.size, [16., 112., 12., 84.]),
@@ -29,25 +28,4 @@ fn a_smooth_ramp_with_heterogeneous_unavailable_controls_is_not_a_boundary() {
         template(capture.size, [16., 112., 12., 84.]).exterior[1],
     );
     assert!(!side.measured());
-}
-
-#[test]
-fn three_visible_sides_without_an_independent_shape_do_not_complete_the_camera_clipped_side() {
-    let bounds = [8., 56., -3., 42.];
-    let (capture, evidence, scene) = fixture([64, 48], bounds, None, false);
-    let report = evaluate(
-        &scene,
-        Target {
-            capture: &capture,
-            evidence: &evidence,
-            baseline: &Areas::default(),
-            lines: [None, None, None, None],
-        },
-        &scene.roles(&capture),
-        &shape_reference(None),
-        Some(template(capture.size, bounds)),
-        || Ok(()),
-    )
-    .unwrap();
-    assert!(report.proposal.is_none());
 }

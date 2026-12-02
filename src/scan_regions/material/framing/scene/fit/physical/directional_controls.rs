@@ -1,9 +1,9 @@
 use super::super::tests::fixture;
-use super::tests::{geometry, reference, template};
+use super::tests::{geometry, template};
 use super::*;
 
 #[test]
-fn source_censoring_and_known_film_cut_do_not_turn_into_directional_anchors() {
+fn a_source_censored_side_is_neither_measured_nor_contradictory() {
     let (capture, _, scene) = fixture([64, 48], [8., 56., -3., 42.], None, false);
     let side = directional::measure(
         &capture,
@@ -14,23 +14,6 @@ fn source_censoring_and_known_film_cut_do_not_turn_into_directional_anchors() {
     );
     assert!(!side.measured());
     assert!(!side.contradiction);
-    let (capture, evidence, scene) = fixture([64, 48], [8., 56., 6., 42.], Some(50.), false);
-    let result = evaluate_with(
-        &scene,
-        Target {
-            capture: &capture,
-            evidence: &evidence,
-            baseline: &Areas::default(),
-            lines: [None, None, None, None],
-        },
-        &scene.roles(&capture),
-        &reference(4. / 3.),
-        Some(template(capture.size, [8., 56., 6., 42.])),
-        || Ok(()),
-        Mode::Joint,
-    )
-    .unwrap();
-    assert!(result.proposal.is_none());
 }
 
 #[test]
@@ -79,45 +62,6 @@ fn a_narrow_observed_rebate_can_end_in_known_holder_without_a_photo_veto() {
     );
     assert!(side.measured());
     assert!(!side.contradiction);
-}
-
-#[test]
-fn directional_evidence_keeps_arbitrary_learned_hues_and_blank_target_abstention() {
-    for base in color_tests::BASES {
-        for blank in [false, true] {
-            let (captures, scene, prior) = color_tests::coloured_roll(base, blank);
-            let capture = &captures[3];
-            let (_, evidence, _) = fixture(capture.size, [8., 56., 6., 42.], None, true);
-            let baseline = if blank {
-                Areas::default()
-            } else {
-                Areas {
-                    picture_geometry: Some(geometry(capture.size, [8., 56., 6., 42.])),
-                    picture_observed: [true; 4],
-                    ..Areas::default()
-                }
-            };
-            let report = evaluate_with(
-                &scene,
-                Target {
-                    capture,
-                    evidence: &evidence,
-                    baseline: &baseline,
-                    lines: [None, None, None, None],
-                },
-                &scene.roles(capture),
-                &reference(4. / 3.),
-                Some(prior),
-                || Ok(()),
-                Mode::Joint,
-            )
-            .unwrap();
-            assert_eq!(report.proposal.is_none(), blank);
-            if let Some(choice) = report.proposal {
-                assert_eq!(choice.measured, [true; 4]);
-            }
-        }
-    }
 }
 
 #[test]

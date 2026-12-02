@@ -130,21 +130,21 @@ pub(in super::super) fn run_group(
 }
 
 #[cfg(test)]
-pub(in super::super) fn run(
-    context: &Context<'_>,
+fn run_held_out(
+    scene: &Scene,
+    prepared: &Prepared,
+    index: usize,
     target: Target<'_>,
     calibration: &Calibration,
     checkpoint: impl Fn() -> Result<(), String>,
 ) -> Result<Outcome, String> {
-    if !calibration.excluded_targets.contains(&context.index)
-        || calibration.donors.contains(&context.index)
-    {
+    if !calibration.excluded_targets.contains(&index) || calibration.donors.contains(&index) {
         return Err("rigid target was not excluded from calibration".into());
     }
     evaluate_optional(
-        context.scene,
+        scene,
         target,
-        &context.prepared.roles[context.index],
+        &prepared.roles[index],
         calibration,
         checkpoint,
     )
@@ -401,7 +401,7 @@ fn search(
     } else {
         prior.pose.center
     };
-    let locations = ranked_locations(capture, roles, &target, prior, pose, Mode::Joint);
+    let locations = ranked_locations(capture, roles, &target, prior, pose);
     for vertical in 0..2 {
         for horizontal in 2..4 {
             for &(v, _) in &locations[vertical] {

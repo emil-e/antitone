@@ -125,13 +125,6 @@ fn rectangle(active: SourceRegion, q: Quad) -> Result<Crop, Error> {
     Ok(crop)
 }
 
-/// Research regression adapter; inferred input is not relabelled as measured evidence.
-#[cfg(test)]
-pub(crate) fn inferred_draft(active: SourceRegion, frame: Quad) -> Result<Crop, Error> {
-    Areas::coverage(frame)?.bounds(active)?;
-    rectangle(active, frame)
-}
-
 #[cfg(test)]
 mod tests;
 

@@ -6,8 +6,6 @@ use neighbors::Neighbor;
 use perimeter::Side;
 
 #[cfg(test)]
-mod anchor_tests;
-#[cfg(test)]
 mod color_tests;
 #[cfg(test)]
 mod coverage_tests;
@@ -18,11 +16,6 @@ mod directional_controls;
 mod directional_tests;
 #[cfg(test)]
 mod geometry_tests;
-mod joint;
-#[cfg(test)]
-mod joint_tests;
-#[cfg(test)]
-mod known_limitations;
 #[cfg(test)]
 mod limit_tests;
 mod model;
@@ -36,76 +29,7 @@ mod weak_fixtures;
 #[cfg(test)]
 mod weak_tests;
 
-#[derive(Serialize)]
-#[cfg(test)]
-pub(super) struct Report {
-    pub(super) proposal: Option<Choice>,
-    template: Option<Template>,
-    sides: Option<[Side; 4]>,
-    neighbors: Vec<Neighbor>,
-    neighbor_candidates: Vec<Neighbor>,
-    pub(super) rejected: BTreeMap<String, usize>,
-    pub(super) tested: usize,
-    pub(super) ambiguity: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    joint_search: Option<joint::Search>,
-}
-
-#[cfg(test)]
-pub(super) struct Context<'a> {
-    pub(super) scene: &'a Scene,
-    pub(super) captures: &'a [Capture],
-    pub(super) model: &'a RollModel,
-    pub(super) prepared: &'a Prepared,
-    pub(super) reference: &'a Reference,
-    pub(super) index: usize,
-}
-
-#[cfg(test)]
-fn reject(report: &mut Report, reason: &str) {
-    *report.rejected.entry(reason.into()).or_default() += 1;
-}
-
-#[derive(Clone, Copy)]
-enum Mode {
-    #[cfg(test)]
-    Material,
-    Joint,
-}
-
-impl Mode {
-    fn joint_search(self) -> bool {
-        matches!(self, Self::Joint)
-    }
-    fn measure(
-        self,
-        capture: &Capture,
-        roles: &[Role],
-        frame: &PictureGeometry,
-        side: usize,
-        exterior: Option<Exterior>,
-    ) -> Side {
-        match self {
-            #[cfg(test)]
-            Self::Material => perimeter::measure(capture, roles, frame, side, exterior),
-            Self::Joint => directional::measure(capture, roles, frame, side, exterior),
-        }
-    }
-    #[cfg(test)]
-    fn method(self, count: usize, retained: bool) -> &'static str {
-        match (self, count, retained) {
-            (Self::Material, _, true) => "physical_retained_four",
-            (Self::Material, 4, false) => "physical_four",
-            (Self::Material, _, false) => "physical_three_plus_ratio",
-            (Self::Joint, _, true) => "joint_retained_four",
-            (Self::Joint, 4, false) => "joint_four",
-            (Self::Joint, _, false) => "joint_three_plus_ratio",
-        }
-    }
-}
-
-// Complete available-picture qualification for material-backed calibration/retained checks.
-// Nominal framing qualifies pose separately from material availability.
+// Size donors need available picture material, not just a plausible nominal pose.
 fn eligible_with(
     scene: &Scene,
     capture: &Capture,
@@ -113,8 +37,7 @@ fn eligible_with(
     frame: &PictureGeometry,
     template: Option<&Template>,
     light: &light::ExteriorLight,
-    mode: Mode,
-) -> Result<(Crop, [Side; 4]), &'static str> {
+) -> Result<[Side; 4], &'static str> {
     if template.is_some_and(|template| !template.compatible(frame)) {
         return Err("roll_geometry");
     }
@@ -124,7 +47,7 @@ fn eligible_with(
         samples: 0,
     });
     let sides = std::array::from_fn(|side| {
-        mode.measure(
+        directional::measure(
             capture,
             roles,
             frame,
@@ -153,7 +76,7 @@ fn eligible_with(
     if nonfilm_fraction(capture, roles, crop) > 0.02 {
         return Err("visible_nonfilm");
     }
-    Ok((crop, sides))
+    Ok(sides)
 }
 
 /// Qualify a nominal frame pose independently of how much film is available.
@@ -174,7 +97,7 @@ fn nominal_with(
         samples: 0,
     });
     let sides = std::array::from_fn(|side| {
-        Mode::Joint.measure(
+        directional::measure(
             capture,
             roles,
             frame,
@@ -361,76 +284,17 @@ fn make_choice(
     }
 }
 
-#[cfg(test)]
-fn distinct_competitor(
-    count: usize,
-    score: f64,
-    bounds: [Option<f64>; 4],
-    alternatives: &[(usize, f64, [Option<f64>; 4])],
-) -> bool {
-    alternatives.iter().any(|(n, s, other)| {
-        *n == count
-            && score - s < 0.1
-            && (0..4).any(|side| (bounds[side].unwrap() - other[side].unwrap()).abs() > 3.)
-    })
-}
-
-#[cfg(test)]
-fn retain(report: &mut Report, choice: Choice, sides: [Side; 4]) {
-    // A distant transition need not be a neighbor: it may be unresolved holder or other
-    // exterior material. Only neighbors needed inside the assessed strip enter the model.
-    report.neighbor_candidates = sides
-        .iter()
-        .filter_map(|side| side.neighbor.clone())
-        .collect();
-    report.neighbors = sides
-        .iter()
-        .filter(|side| side.neighbor_required)
-        .filter_map(|side| side.neighbor.clone())
-        .collect();
-    report.sides = Some(sides);
-    report.proposal = Some(choice);
-}
-
-#[cfg(test)]
-fn candidates_with(
-    capture: &Capture,
-    roles: &[Role],
-    target: &Target<'_>,
-    template: &Template,
-    pose: f64,
-    mode: Mode,
-) -> [Vec<Option<f64>>; 4] {
-    ranked_locations(capture, roles, target, template, pose, mode).map(|ranked| {
-        let mut result = vec![None];
-        let limit = if mode.joint_search() { usize::MAX } else { 2 };
-        result.extend(ranked.into_iter().take(limit).map(|(bound, _)| Some(bound)));
-        result
-    })
-}
-
 fn ranked_locations(
     capture: &Capture,
     roles: &[Role],
     target: &Target<'_>,
     template: &Template,
     pose: f64,
-    mode: Mode,
 ) -> [Vec<(f64, f64)>; 4] {
     let prior = template.frame(pose);
     let native = candidate_locations(capture, target.evidence, &target.lines, pose);
     std::array::from_fn(|side| {
-        let (center, radius) = if mode.joint_search() {
-            let band = joint::search_band(template, pose, side);
-            (band.center, band.radius)
-        } else {
-            (
-                prior.sides[side].unwrap(),
-                template.sides[side].radius
-                    + f64::from(capture.size[0].max(capture.size[1]))
-                        * (pose - template.pose.center).to_radians().abs(),
-            )
-        };
+        let Band { center, radius } = template.search_band(pose, side);
         let mut locations: Vec<f64> = native[side]
             .iter()
             .flatten()
@@ -451,279 +315,17 @@ fn ranked_locations(
         for value in locations {
             let mut trial = prior.clone();
             trial.sides[side] = Some(value);
-            if mode.joint_search() {
-                // A moved cue must not be scored against an inverted normal span.
-                // This is a ranking probe at nominal size, not an accepted companion edge.
-                let axis = usize::from(side >= 2);
-                let extent = prior.sides[2 * axis + 1].unwrap() - prior.sides[2 * axis].unwrap();
-                trial.sides[side ^ 1] = Some(
-                    value
-                        + if side.is_multiple_of(2) {
-                            extent
-                        } else {
-                            -extent
-                        },
-                );
-            }
-            let support = mode.measure(capture, roles, &trial, side, template.exterior[side]);
-            // Joint discovery ranks an uncertain cue; only completed companion
-            // geometry can qualify it as an actual measured anchor.
-            if support.measured() || mode.joint_search() {
-                ranked.push((
-                    value,
-                    support.score() - (value - center).abs() / radius.max(1.) * 0.1,
-                ));
-            }
+            // Rank the cue at nominal size; only the completed frame qualifies an anchor.
+            let extent = prior.sides[side ^ 1].unwrap() - prior.sides[side].unwrap();
+            trial.sides[side ^ 1] = Some(value + extent);
+            let support =
+                directional::measure(capture, roles, &trial, side, template.exterior[side]);
+            ranked.push((
+                value,
+                support.score() - (value - center).abs() / radius.max(1.) * 0.1,
+            ));
         }
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
         ranked
     })
-}
-
-#[cfg(test)]
-pub(super) fn run(
-    context: Context<'_>,
-    target: Target<'_>,
-    checkpoint: impl Fn() -> Result<(), String>,
-) -> Result<Report, String> {
-    run_with(context, target, checkpoint, Mode::Joint)
-}
-
-#[cfg(test)]
-fn run_with(
-    context: Context<'_>,
-    target: Target<'_>,
-    checkpoint: impl Fn() -> Result<(), String>,
-    mode: Mode,
-) -> Result<Report, String> {
-    let template = fit_template(&context, &checkpoint)?;
-    evaluate_with(
-        context.scene,
-        target,
-        &context.prepared.roles[context.index],
-        context.reference,
-        template,
-        checkpoint,
-        mode,
-    )
-}
-
-#[cfg(test)]
-fn fit_template(
-    context: &Context<'_>,
-    checkpoint: impl Fn() -> Result<(), String>,
-) -> Result<Option<Template>, String> {
-    let mut frames = vec![];
-    for &id in &context.reference.donors {
-        if id == context.index {
-            return Err("target cannot donate physical frame geometry".into());
-        }
-        checkpoint()?;
-        let capture = &context.captures[id];
-        let areas = context
-            .model
-            .areas(id, capture, capture.size, &capture.rgb)
-            .map_err(|e| e.to_string())?;
-        if let Some(frame) = observed_geometry(&areas)
-            && frame.sides.iter().all(Option::is_some)
-        {
-            frames.push((id, frame));
-        }
-    }
-    Ok(Template::fit(
-        context.scene,
-        context.captures,
-        &context.prepared.roles,
-        &frames,
-    ))
-}
-
-#[cfg(test)]
-fn evaluate(
-    scene: &Scene,
-    target: Target<'_>,
-    roles: &[Role],
-    reference: &Reference,
-    template: Option<Template>,
-    checkpoint: impl Fn() -> Result<(), String>,
-) -> Result<Report, String> {
-    evaluate_with(
-        scene,
-        target,
-        roles,
-        reference,
-        template,
-        checkpoint,
-        Mode::Joint,
-    )
-}
-
-#[cfg(test)]
-fn evaluate_with(
-    scene: &Scene,
-    target: Target<'_>,
-    roles: &[Role],
-    reference: &Reference,
-    template: Option<Template>,
-    checkpoint: impl Fn() -> Result<(), String>,
-    mode: Mode,
-) -> Result<Report, String> {
-    let mut report = Report {
-        proposal: None,
-        template,
-        sides: None,
-        neighbors: vec![],
-        neighbor_candidates: vec![],
-        rejected: BTreeMap::new(),
-        tested: 0,
-        ambiguity: false,
-        joint_search: None,
-    };
-    let capture = target.capture;
-    let light = light::ExteriorLight::new(capture, roles);
-    // Established four-side geometry is kept only after the same physical/context checks;
-    // it is never moved toward the peer ratio or an unrelated stronger line.
-    if let Some(frame) = observed_geometry(target.baseline)
-        && frame.sides.iter().all(Option::is_some)
-    {
-        match eligible_with(
-            scene,
-            capture,
-            roles,
-            &frame,
-            report.template.as_ref(),
-            &light,
-            mode,
-        ) {
-            Ok((crop, sides)) if sides.iter().all(Side::measured) => {
-                let choice = make_choice(
-                    frame,
-                    crop,
-                    &sides,
-                    [true; 4],
-                    None,
-                    mode.method(4, true),
-                    capture,
-                );
-                retain(&mut report, choice, sides);
-                return Ok(report);
-            }
-            Ok(_) => reject(&mut report, "unidentified_retained_anchor"),
-            Err(reason) => reject(&mut report, reason),
-        }
-    }
-    let Some(template) = report.template.clone() else {
-        reject(&mut report, "insufficient_complete_peers");
-        return Ok(report);
-    };
-    let pose = target
-        .baseline
-        .picture_geometry
-        .as_ref()
-        .map_or(template.pose.center, |frame| frame.angle);
-    let pose = if template.pose.contains(pose) {
-        pose
-    } else {
-        template.pose.center
-    };
-    if mode.joint_search() {
-        return joint::evaluate(
-            report,
-            target,
-            joint::Context {
-                scene,
-                roles,
-                reference,
-                template: &template,
-                pose,
-                mode,
-            },
-            checkpoint,
-        );
-    }
-    let options = candidates_with(capture, roles, &target, &template, pose, mode);
-    let mut best: Option<(usize, f64, Choice, [Side; 4])> = None;
-    let mut alternatives = vec![];
-    for l in &options[0] {
-        for r in &options[1] {
-            for t in &options[2] {
-                for b in &options[3] {
-                    let measured = [l.is_some(), r.is_some(), t.is_some(), b.is_some()];
-                    let count = measured.iter().filter(|&&value| value).count();
-                    if count < 3 {
-                        continue;
-                    }
-                    report.tested += 1;
-                    if report.tested.is_multiple_of(16) {
-                        checkpoint()?;
-                    }
-                    let mut frame = PictureGeometry {
-                        size: capture.size,
-                        angle: pose,
-                        sides: [*l, *r, *t, *b],
-                    };
-                    let band = if count == 3 {
-                        let Some(shape) = &reference.shape else {
-                            continue;
-                        };
-                        let Ok(draft) =
-                            super::super::super::shape::complete(&frame, capture.area, shape)
-                        else {
-                            continue;
-                        };
-                        frame = draft.geometry;
-                        Some(draft.inferred_band_raster)
-                    } else {
-                        None
-                    };
-                    let (crop, sides) = match eligible_with(
-                        scene,
-                        capture,
-                        roles,
-                        &frame,
-                        Some(&template),
-                        &light,
-                        mode,
-                    ) {
-                        Ok(value) => value,
-                        Err(reason) => {
-                            reject(&mut report, reason);
-                            continue;
-                        }
-                    };
-                    if (0..4).any(|side| measured[side] && !sides[side].measured()) {
-                        reject(&mut report, "unidentified_anchor");
-                        continue;
-                    }
-                    let score =
-                        sides.iter().map(Side::score).sum::<f64>() - template.displacement(&frame);
-                    let choice = make_choice(
-                        frame,
-                        crop,
-                        &sides,
-                        measured,
-                        band,
-                        mode.method(count, false),
-                        capture,
-                    );
-                    let wins = best
-                        .as_ref()
-                        .is_none_or(|(n, s, _, _)| count > *n || (count == *n && score > *s));
-                    alternatives.push((count, score, choice.physical.sides));
-                    if wins {
-                        best = Some((count, score, choice, sides));
-                    }
-                }
-            }
-        }
-    }
-    if let Some((count, score, choice, sides)) = best {
-        if distinct_competitor(count, score, choice.physical.sides, &alternatives) {
-            report.ambiguity = true;
-            reject(&mut report, "competing_physical_frames");
-        } else {
-            retain(&mut report, choice, sides);
-        }
-    }
-    Ok(report)
 }

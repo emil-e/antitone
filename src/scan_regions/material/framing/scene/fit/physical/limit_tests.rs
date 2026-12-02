@@ -1,5 +1,5 @@
 use super::super::tests::fixture;
-use super::tests::{geometry, run, template};
+use super::tests::{geometry, template};
 use super::*;
 
 #[test]
@@ -111,7 +111,7 @@ fn separated_photo_without_known_holder_remains_a_neighbor_explanation() {
 
 #[test]
 fn clipped_corners_do_not_disqualify_four_independently_observable_physical_sides() {
-    let (mut capture, evidence, scene) = fixture([64, 48], [1., 63., 1., 47.], None, true);
+    let (mut capture, _, scene) = fixture([64, 48], [1., 63., 1., 47.], None, true);
     let mut frame = geometry(capture.size, [1., 63., 1., 47.]);
     frame.angle = 2.;
     for y in 0..48 {
@@ -130,8 +130,7 @@ fn clipped_corners_do_not_disqualify_four_independently_observable_physical_side
         ..Areas::default()
     };
     assert!(auto_crop::propose(capture.area, &baseline).is_err());
-    let mut prior = template(capture.size, [1., 63., 1., 47.]);
-    prior.pose.center = 2.;
+    let prior = template(capture.size, [1., 63., 1., 47.]);
     let roles = scene.roles(&capture);
     for side in 0..4 {
         assert!(
@@ -139,18 +138,4 @@ fn clipped_corners_do_not_disqualify_four_independently_observable_physical_side
             "side{side} must be independently visible"
         );
     }
-    let report = run(&capture, &evidence, &scene, &baseline, prior, 62. / 46.);
-    let proposal = report.proposal.unwrap();
-    assert_eq!(proposal.physical.sides, frame.sides);
-    assert_eq!(proposal.measured, [true; 4]);
-    assert_eq!(proposal.inferred, [false; 4]);
-    assert!(proposal.source_clipped);
-    assert!(
-        proposal
-            .crop
-            .coverage()
-            .unwrap()
-            .bounds(capture.area)
-            .is_ok()
-    );
 }

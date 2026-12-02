@@ -1,4 +1,4 @@
-//! Shared geometry and target-excluded peers for the Joint03 research detector.
+//! Picture geometry and peer evidence for roll-conditioned framing.
 use super::*;
 use crate::{
     auto_crop,
@@ -120,8 +120,6 @@ fn physical_ratio(frame: &PictureGeometry, active: SourceRegion) -> Option<f64> 
 struct Reference {
     ratio: Option<f64>,
     interval: Option<[f64; 2]>,
-    #[serde(skip)]
-    shape: Option<super::super::shape::Shape>,
     eligible: Vec<usize>,
     donors: Vec<usize>,
     rejected: Vec<usize>,
@@ -202,10 +200,9 @@ fn reference_refs(
                 ratio: Some(shape.ratio),
                 interval: Some(shape.interval),
                 eligible,
-                donors: shape.donors.clone(),
-                rejected: shape.rejected.clone(),
+                donors: shape.donors,
+                rejected: shape.rejected,
                 error: None,
-                shape: Some(shape),
             },
             Err(reason) => Reference {
                 ratio: None,
@@ -214,7 +211,6 @@ fn reference_refs(
                 donors: vec![],
                 rejected: vec![],
                 error: Some(reason.into()),
-                shape: None,
             },
         },
     )

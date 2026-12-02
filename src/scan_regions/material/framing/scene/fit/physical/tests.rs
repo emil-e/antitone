@@ -46,47 +46,6 @@ pub(super) fn geometry(size: [u32; 2], bounds: [f64; 4]) -> PictureGeometry {
     }
 }
 
-pub(super) fn reference(ratio: f64) -> Reference {
-    Reference {
-        ratio: Some(ratio),
-        interval: Some([ratio * 0.998, ratio * 1.002]),
-        shape: Some(super::super::super::super::shape::Shape {
-            ratio,
-            interval: [ratio * 0.998, ratio * 1.002],
-            donors: vec![100, 101, 102],
-            rejected: vec![],
-        }),
-        eligible: vec![100, 101, 102],
-        donors: vec![100, 101, 102],
-        rejected: vec![],
-        error: None,
-    }
-}
-
-pub(super) fn run(
-    capture: &Capture,
-    evidence: &Evidence,
-    scene: &Scene,
-    baseline: &Areas,
-    prior: Template,
-    ratio: f64,
-) -> Report {
-    evaluate(
-        scene,
-        Target {
-            capture,
-            evidence,
-            baseline,
-            lines: [None, None, None, None],
-        },
-        &scene.roles(capture),
-        &reference(ratio),
-        Some(prior),
-        || Ok(()),
-    )
-    .unwrap()
-}
-
 #[test]
 fn a_short_positive_scene_segment_cannot_outvote_road_continuing_outside_the_rest() {
     let (mut capture, _, scene) = fixture([64, 48], [8., 56., 6., 42.], None, false);
@@ -115,83 +74,6 @@ fn grossly_wrong_placement_cannot_be_legitimized_by_ratio_or_source_completion()
     assert!(!prior.compatible(&wrong));
     let shifted = geometry([768, 512], [15., 755., 7., 501.]);
     assert!(prior.compatible(&shifted));
-}
-
-#[test]
-fn four_physical_measurements_are_preserved_even_with_a_different_ratio_hint() {
-    let (capture, evidence, scene) = fixture([64, 48], [8., 56., 6., 42.], None, true);
-    let baseline = Areas {
-        picture_geometry: Some(geometry(capture.size, [8., 56., 6., 42.])),
-        picture_observed: [true; 4],
-        ..Areas::default()
-    };
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &baseline,
-        template(capture.size, [8., 56., 6., 42.]),
-        2.7,
-    );
-    let proposal = result.proposal.unwrap();
-    assert_eq!(
-        proposal.physical.sides,
-        baseline.picture_geometry.unwrap().sides
-    );
-    assert_eq!(proposal.inferred, [false; 4]);
-}
-
-#[test]
-fn a_missing_native_location_can_be_measured_near_the_roll_prediction() {
-    let (capture, mut evidence, scene) = fixture([64, 48], [8., 56., 6., 42.], None, false);
-    evidence.lines.get_mut("right").unwrap().clear();
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &Areas::default(),
-        template(capture.size, [8., 56., 6., 42.]),
-        4. / 3.,
-    );
-    let proposal = result.proposal.unwrap();
-    assert!(proposal.measured.iter().all(|&value| value));
-    assert!((proposal.physical.sides[1].unwrap() - 56.).abs() <= 1.);
-}
-
-#[test]
-fn intentionally_camera_clipped_frame_uses_three_sides_and_independent_shape() {
-    let (capture, evidence, scene) = fixture([64, 48], [8., 56., -3., 42.], None, false);
-    let mut prior = template(capture.size, [8., 56., 1., 46.]);
-    prior.sides[2].radius = 6.;
-    prior.sides[3].radius = 6.;
-    prior.centers[1].radius = 6.;
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &Areas::default(),
-        prior,
-        48. / 45.,
-    );
-    let proposal = result.proposal.unwrap();
-    assert!(proposal.inferred[2]);
-    assert!(!proposal.measured[2]);
-    assert!(proposal.physical.sides[2].unwrap() < 0.);
-    proposal.crop.region(capture.area).unwrap();
-}
-
-#[test]
-fn physical_film_cut_is_not_camera_clipping_or_a_picture_anchor() {
-    let (capture, evidence, scene) = fixture([64, 48], [8., 56., 6., 42.], Some(50.), false);
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &Areas::default(),
-        template(capture.size, [8., 56., 6., 42.]),
-        4. / 3.,
-    );
-    assert!(result.proposal.is_none());
 }
 
 #[test]
@@ -365,39 +247,8 @@ fn off_source_exterior_is_unknown_not_contradictory_or_a_measured_camera_side() 
 }
 
 #[test]
-fn a_target_or_completed_frame_cannot_silently_donate_its_own_geometry() {
-    let mut captures = vec![];
-    for _ in 0..4 {
-        captures.push(fixture([64, 48], [8., 56., 6., 42.], None, true).0);
-    }
-    let model = RollModel::fit(&captures).unwrap();
-    let (_, evidence, scene) = fixture([64, 48], [8., 56., 6., 42.], None, true);
-    let prepared = Prepared::new(&scene, &captures);
-    let mut reference = reference(4. / 3.);
-    reference.donors = vec![0];
-    let result = super::run(
-        Context {
-            scene: &scene,
-            captures: &captures,
-            model: &model,
-            prepared: &prepared,
-            reference: &reference,
-            index: 0,
-        },
-        Target {
-            capture: &captures[0],
-            evidence: &evidence,
-            baseline: &Areas::default(),
-            lines: [None, None, None, None],
-        },
-        || Ok(()),
-    );
-    assert!(result.is_err());
-}
-
-#[test]
 fn distant_dark_exterior_is_not_forced_into_simultaneous_neighbor_axes() {
-    let (mut capture, evidence, scene) = fixture([72, 72], [20., 52., 20., 52.], None, true);
+    let (mut capture, _, scene) = fixture([72, 72], [20., 52., 20., 52.], None, true);
     for y in 20..52 {
         for x in 0..16 {
             capture.rgb[y * 72 + x] = [8000.; 3];
@@ -408,47 +259,32 @@ fn distant_dark_exterior_is_not_forced_into_simultaneous_neighbor_axes() {
             capture.rgb[y * 72 + x] = [8000.; 3];
         }
     }
-    let baseline = Areas {
-        picture_geometry: Some(geometry(capture.size, [20., 52., 20., 52.])),
-        picture_observed: [true; 4],
-        ..Areas::default()
-    };
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &baseline,
-        template(capture.size, [20., 52., 20., 52.]),
-        1.,
-    );
-    assert!(result.proposal.is_some());
-    assert!(result.neighbors.is_empty());
-    assert!(result.neighbor_candidates.len() >= 2);
+    let frame = geometry(capture.size, [20., 52., 20., 52.]);
+    let roles = scene.roles(&capture);
+    let (_, sides) = nominal_with(&scene, &capture, &roles, &frame, None).unwrap();
+    for side in [0, 2] {
+        assert!(sides[side].neighbor.is_some());
+        assert!(!sides[side].neighbor_required);
+    }
 }
 
 #[test]
 fn a_narrow_visible_base_gap_can_explain_a_real_neighbor_inside_the_outer_strip() {
-    let (mut capture, evidence, scene) = fixture([64, 48], [20., 52., 8., 40.], None, true);
+    let (mut capture, _, scene) = fixture([64, 48], [20., 52., 8., 40.], None, true);
     for y in 8..40 {
         for x in 0..18 {
             capture.rgb[y * 64 + x] = [8000.; 3];
         }
     }
-    let baseline = Areas {
-        picture_geometry: Some(geometry(capture.size, [20., 52., 8., 40.])),
-        picture_observed: [true; 4],
-        ..Areas::default()
-    };
-    let result = run(
+    let frame = geometry(capture.size, [20., 52., 8., 40.]);
+    let prior = template(capture.size, [20., 52., 8., 40.]);
+    let side = perimeter::measure(
         &capture,
-        &evidence,
-        &scene,
-        &baseline,
-        template(capture.size, [20., 52., 8., 40.]),
-        1.,
+        &scene.roles(&capture),
+        &frame,
+        0,
+        prior.exterior[0],
     );
-    assert!(result.proposal.is_some());
-    assert_eq!(result.neighbors.len(), 1);
-    assert_eq!(result.neighbors[0].axis, 0);
-    assert_eq!(result.neighbors[0].gap, 2.);
+    assert!(side.neighbor_required);
+    assert_eq!(side.neighbor.unwrap().gap, 2.);
 }

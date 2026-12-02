@@ -152,7 +152,7 @@ fn physical_dimensions_use_target_source_scale_not_the_donors_raster_scale() {
 fn zero_noise_step_projection_uses_the_measured_gradient() {
     for base in [0.5, 20000., 131070.] {
         let (mut captures, scene, prior) =
-            super::super::color_tests::coloured_roll([base; 3], false);
+            super::super::color_tests::fitted_coloured_roll([base; 3]);
         let capture = &mut captures[3];
         for y in 0..48 {
             for x in 0..64 {
@@ -161,7 +161,7 @@ fn zero_noise_step_projection_uses_the_measured_gradient() {
         }
         let frame = rectangle(capture.size, [8., 56., 6., 42.]);
         let side =
-            Mode::Joint.measure(capture, &scene.roles(capture), &frame, 1, prior.exterior[1]);
+            directional::measure(capture, &scene.roles(capture), &frame, 1, prior.exterior[1]);
         assert!(side.measured());
         let stations = &side.directional.as_ref().unwrap().stations;
         assert!(stations.len() >= 12);
@@ -316,14 +316,6 @@ fn one_batch_calibration_excludes_all_targets_and_is_identical_for_each_target()
     assert_eq!(calibrated.template.as_ref().unwrap().donors, vec![1, 3, 5]);
     let frozen = serde_json::to_value(&calibrated).unwrap();
     for index in [0, 2] {
-        let context = Context {
-            scene: &scene,
-            captures: &captures,
-            model: &model,
-            prepared: &prepared,
-            reference: &reference,
-            index,
-        };
         let baseline = model
             .areas(
                 index,
@@ -339,22 +331,18 @@ fn one_batch_calibration_excludes_all_targets_and_is_identical_for_each_target()
             lines: selected_lines(&model, index, &captures[index]),
         };
         assert!(
-            run(&context, target, &calibrated, || Ok(()))
+            run_held_out(&scene, &prepared, index, target, &calibrated, || Ok(()))
                 .unwrap()
                 .proposal
                 .is_some()
         );
-        let context = Context {
-            index: 1,
-            ..context
-        };
         let bad = Target {
             capture: &captures[1],
             evidence: &evidence[1],
             baseline: &baseline,
             lines: [const { None }; 4],
         };
-        assert!(run(&context, bad, &calibrated, || Ok(())).is_err());
+        assert!(run_held_out(&scene, &prepared, 1, bad, &calibrated, || Ok(())).is_err());
     }
     let unchanged = |captures: &[Capture]| {
         let changed = calibrate(captures, &excluded, || Ok(()))
@@ -496,26 +484,24 @@ fn completed_companions_requalify_both_rigid_anchors() {
     let roles = scene.roles(&capture);
     let provisional = calibrated.template.as_ref().unwrap().frame(0.);
     assert!(
-        Mode::Joint
-            .measure(
-                &capture,
-                &roles,
-                &provisional,
-                2,
-                calibrated.template.as_ref().unwrap().exterior[2]
-            )
-            .measured()
+        directional::measure(
+            &capture,
+            &roles,
+            &provisional,
+            2,
+            calibrated.template.as_ref().unwrap().exterior[2]
+        )
+        .measured()
     );
     let frame = frame_from_pair(&capture, calibrated.source_size, 0, 2, [8., 6.], 0.).unwrap();
     let validation = validation_template(&capture, &calibrated, &frame);
-    let (_, sides) = eligible_with(
+    let sides = eligible_with(
         &scene,
         &capture,
         &roles,
         &frame,
         validation.as_ref(),
         &light::ExteriorLight::new(&capture, &roles),
-        Mode::Joint,
     )
     .unwrap();
     assert!(sides[0].measured());
@@ -577,7 +563,7 @@ fn adaptive_weak_partial_and_missing_sides_keep_content_without_four_measurement
 #[test]
 fn a_stronger_internal_line_cannot_move_the_fixed_frame_inward_and_lose_authored_content() {
     for seed in [15001, 15002, 15003, 15004, 71801, 71802, 71803, 71804] {
-        let (capture, evidence, scene, truth) = known_limitations::interior_line(seed);
+        let (capture, evidence, scene, truth) = weak_fixtures::interior_line(seed);
         let report = evaluate(
             &capture,
             &evidence,
@@ -678,17 +664,9 @@ fn unavailable_material_cannot_hide_picture_continuation_on_the_surviving_inferr
     }
     let roles = scene.roles(&capture);
     let exterior = calibration.template.as_ref().unwrap().exterior;
-    assert!(
-        Mode::Joint
-            .measure(&capture, &roles, &frame, 0, exterior[0])
-            .measured()
-    );
-    assert!(
-        Mode::Joint
-            .measure(&capture, &roles, &frame, 2, exterior[2])
-            .measured()
-    );
-    let side = Mode::Joint.measure(&capture, &roles, &frame, 1, exterior[1]);
+    assert!(directional::measure(&capture, &roles, &frame, 0, exterior[0]).measured());
+    assert!(directional::measure(&capture, &roles, &frame, 2, exterior[2]).measured());
+    let side = directional::measure(&capture, &roles, &frame, 1, exterior[1]);
     assert!(
         side.support.contradicted(),
         "fixture must exercise unavailable material as well as picture continuation"
@@ -750,7 +728,7 @@ fn direct_gradient_sign_constant_and_unavailable_pixels_have_independent_referen
         assert!((gradient[0] * outward[0] + gradient[1] * outward[1] - expected).abs() < 0.0002);
     }
     let frame = rectangle(capture.size, [8., 56., 6., 42.]);
-    let evidence = Mode::Joint.measure(
+    let evidence = directional::measure(
         &capture,
         &scene.roles(&capture),
         &frame,
@@ -789,7 +767,7 @@ fn direct_gradient_sign_constant_and_unavailable_pixels_have_independent_referen
     capture.rgb[20 * 64 + 31] = [0.; 3];
     assert!(projection::gradient(&capture, [30.5, 20.5]).is_none());
     let frame = rectangle(capture.size, [8., 56., -8., 42.]);
-    let side = Mode::Joint.measure(
+    let side = directional::measure(
         &capture,
         &scene.roles(&capture),
         &frame,
@@ -799,4 +777,19 @@ fn direct_gradient_sign_constant_and_unavailable_pixels_have_independent_referen
     let projection = projection::measure(&capture, &frame, 2, &side);
     assert_eq!(projection.available, 0);
     assert_eq!(projection.mean, 0.);
+}
+
+#[test]
+fn raster_search_finds_a_frame_outside_its_priors_companion_span() {
+    let bounds = [48., 80., 60., 84.];
+    let (capture, mut evidence, scene) = fixture([128, 96], bounds, None, false);
+    evidence.lines.clear();
+    let mut calibration = calibration_for(&capture, [48., 80., 12., 36.]);
+    calibration.template.as_mut().unwrap().centers[1].radius = 48.;
+
+    // At the prior's height both vertical search bands see only clear film.
+    // Rejecting those cues before placing the horizontal anchor loses the frame.
+    let report = evaluate(&capture, &evidence, &scene, &calibration);
+    let choice = report.proposal.expect("raster anchors on displaced frame");
+    content_is_preserved(&capture, &choice, &rectangle(capture.size, bounds));
 }

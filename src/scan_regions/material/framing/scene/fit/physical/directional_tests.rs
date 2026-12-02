@@ -1,5 +1,5 @@
 use super::super::tests::fixture;
-use super::tests::{geometry, reference, template};
+use super::tests::{geometry, template};
 use super::*;
 
 mod float;
@@ -291,84 +291,4 @@ fn texture_beyond_an_observed_base_separator_is_not_target_picture_continuation(
     );
     assert!(!side.contradiction);
     assert!(side.measured());
-}
-
-#[test]
-fn a_uniform_base_coloured_target_cannot_become_a_frame_from_roll_geometry() {
-    let (mut capture, evidence, scene) = fixture([64, 48], [8., 56., 6., 42.], None, true);
-    capture.rgb.fill([20000.; 3]);
-    let report = evaluate_with(
-        &scene,
-        Target {
-            capture: &capture,
-            evidence: &evidence,
-            baseline: &Areas::default(),
-            lines: [None, None, None, None],
-        },
-        &scene.roles(&capture),
-        &reference(4. / 3.),
-        Some(template(capture.size, [8., 56., 6., 42.])),
-        || Ok(()),
-        Mode::Joint,
-    )
-    .unwrap();
-    assert!(report.proposal.is_none());
-}
-
-#[test]
-fn source_clipping_still_requires_three_identified_sides_and_marks_the_missing_one_inferred() {
-    let (capture, evidence, scene) = fixture([64, 48], [8., 56., -3., 42.], None, false);
-    let mut prior = template(capture.size, [8., 56., 1., 46.]);
-    prior.sides[2].radius = 6.;
-    prior.sides[3].radius = 6.;
-    prior.centers[1].radius = 6.;
-    let report = evaluate_with(
-        &scene,
-        Target {
-            capture: &capture,
-            evidence: &evidence,
-            baseline: &Areas::default(),
-            lines: [None, None, None, None],
-        },
-        &scene.roles(&capture),
-        &reference(48. / 45.),
-        Some(prior),
-        || Ok(()),
-        Mode::Joint,
-    )
-    .unwrap();
-    let choice = report.proposal.unwrap();
-    assert_eq!(choice.inferred, [false, false, true, false]);
-    assert_eq!(choice.measured, [true, true, false, true]);
-    assert!(choice.source_clipped);
-}
-
-#[test]
-fn source_censoring_does_not_allow_two_anchors_to_complete_two_missing_sides() {
-    let (mut capture, evidence, scene) = fixture([64, 48], [8., 56., -3., 42.], None, false);
-    for y in 0..42 {
-        for x in 48..64 {
-            capture.rgb[y * 64 + x] = [8000.; 3];
-        }
-    }
-    let mut prior = template(capture.size, [8., 56., 1., 46.]);
-    prior.sides[2].radius = 6.;
-    prior.sides[3].radius = 6.;
-    prior.centers[1].radius = 6.;
-    let report = evaluate_with(
-        &scene,
-        Target {
-            capture: &capture,
-            evidence: &evidence,
-            baseline: &Areas::default(),
-            lines: [None, None, None, None],
-        },
-        &scene.roles(&capture),
-        &reference(48. / 45.),
-        Some(prior),
-        || Ok(()),
-        Mode::Joint,
-    )
-    .unwrap();
-    assert!(report.proposal.is_none());
 }

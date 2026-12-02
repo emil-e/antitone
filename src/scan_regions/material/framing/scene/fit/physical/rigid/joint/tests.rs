@@ -235,15 +235,14 @@ fn all_supplied_sides_requalify_on_completed_companions_before_joint_acceptance(
     calibration.template = calibration_for(&capture, [8., 88., 6., 42.]).template;
     let provisional = calibration.template.as_ref().unwrap().frame(0.);
     assert!(
-        Mode::Joint
-            .measure(
-                &capture,
-                &roles,
-                &provisional,
-                2,
-                calibration.template.as_ref().unwrap().exterior[2]
-            )
-            .measured()
+        directional::measure(
+            &capture,
+            &roles,
+            &provisional,
+            2,
+            calibration.template.as_ref().unwrap().exterior[2]
+        )
+        .measured()
     );
     let report = evaluate(
         &scene,
@@ -263,7 +262,7 @@ fn adaptive_joint_route_preserves_content_blank_abstention_and_nominal_cut_frami
     for seed in [15001, 15002, 15003, 15004, 71801, 71802, 71803, 71804] {
         for kind in ["weak", "partial", "blank", "interior"] {
             let (capture, evidence, scene, truth) = match kind {
-                "interior" => known_limitations::interior_line(seed),
+                "interior" => weak_fixtures::interior_line(seed),
                 "partial" => weak_fixtures::patch_surface(seed, 0.04, true, 3),
                 _ => weak_fixtures::surface(seed, 0.04, true, kind == "blank"),
             };

@@ -1,10 +1,10 @@
-use super::super::color_tests::coloured_roll;
+use super::super::color_tests::fitted_coloured_roll;
 use super::*;
 
 #[test]
 fn fractional_one_dimensional_smooth_ramps_do_not_become_directional_edges() {
     for base in [0.5, 20000., 131070.] {
-        let (mut captures, scene, prior) = coloured_roll([base; 3], false);
+        let (mut captures, scene, prior) = fitted_coloured_roll([base; 3]);
         let capture = &mut captures[3];
         for phase in [0., 0.25, 0.5, 0.75] {
             for slope in [-0.002, 0.002] {
@@ -50,7 +50,7 @@ fn fractional_one_dimensional_smooth_ramps_do_not_become_directional_edges() {
 #[test]
 fn fractional_one_dimensional_localized_steps_remain_measurable() {
     for base in [0.5, 20000., 131070.] {
-        let (mut captures, scene, prior) = coloured_roll([base; 3], false);
+        let (mut captures, scene, prior) = fitted_coloured_roll([base; 3]);
         let capture = &mut captures[3];
         for y in 0..48 {
             for x in 0..64 {

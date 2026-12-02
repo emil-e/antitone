@@ -294,6 +294,21 @@ impl Template {
         }
     }
 
+    pub(super) fn search_band(&self, angle: f64, side: usize) -> Band {
+        let axis = usize::from(side >= 2);
+        let (sine, cosine) = (angle - self.pose.center).to_radians().sin_cos();
+        let center_radius =
+            cosine.abs() * self.centers[axis].radius + sine.abs() * self.centers[1 - axis].radius;
+        let extent = if axis == 0 { self.width } else { self.height };
+        let scale = axis_scales(angle, self.scale)[axis];
+        // Project the same centre/physical-size box used by complete-frame validation.
+        // A tighter marginal side fit must not censor otherwise admissible combinations.
+        Band {
+            center: self.frame(angle).sides[side].unwrap(),
+            radius: center_radius + extent.radius / (2. * scale),
+        }
+    }
+
     pub(super) fn compatible(&self, frame: &PictureGeometry) -> bool {
         let Some((center, extent)) = parameters(frame, self.pose.center, self.scale) else {
             return false;
@@ -302,20 +317,5 @@ impl Template {
             && (0..2).all(|axis| self.centers[axis].contains(center[axis]))
             && self.width.contains(extent[0])
             && self.height.contains(extent[1])
-    }
-
-    #[cfg(test)]
-    pub(super) fn displacement(&self, frame: &PictureGeometry) -> f64 {
-        parameters(frame, self.pose.center, self.scale).map_or(f64::INFINITY, |(center, extent)| {
-            let position = (0..2)
-                .map(|axis| {
-                    ((center[axis] - self.centers[axis].center) / self.centers[axis].radius).powi(2)
-                })
-                .sum::<f64>();
-            (position
-                + ((extent[0] - self.width.center) / self.width.radius).powi(2)
-                + ((extent[1] - self.height.center) / self.height.radius).powi(2))
-                / 4.
-        })
     }
 }

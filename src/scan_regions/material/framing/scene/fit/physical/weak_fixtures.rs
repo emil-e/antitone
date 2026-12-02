@@ -36,6 +36,29 @@ pub(super) fn patch_surface(
     render(seed, density, correlated, false, Some(patch), 2.)
 }
 
+// Phase the stronger scene line against the physical coverage, rather than snapping it to pixels.
+pub(super) fn interior_line(seed: u64) -> (Capture, Evidence, Scene, PictureGeometry) {
+    let (mut capture, evidence, scene, frame) = surface(seed, 0.08, false, false);
+    let line = frame.sides[1].unwrap() - 3.;
+    for y in 0..96 {
+        for x in 0..128 {
+            let px = x as f64 + 0.5;
+            let py = y as f64 + 0.5;
+            let bounds = frame.sides.map(Option::unwrap);
+            let distance = (px - bounds[0])
+                .min(bounds[1] - px)
+                .min(py - bounds[2])
+                .min(bounds[3] - py);
+            let coverage = (distance / 2. + 0.5).clamp(0., 1.);
+            let density = ((line - px) / 0.5 + 0.5).clamp(0., 1.) * 0.8 * coverage;
+            for value in &mut capture.rgb[y * 128 + x] {
+                *value = (f64::from(*value) * (-density).exp2()).round() as f32;
+            }
+        }
+    }
+    (capture, evidence, scene, frame)
+}
+
 fn render(
     seed: u64,
     density: f64,
