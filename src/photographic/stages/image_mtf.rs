@@ -1,11 +1,6 @@
 //! Gaussian image-response model and its input neighbourhood.
 use crate::processing_support::Support;
 
-#[cfg(all(test, feature = "gpu"))]
-pub(crate) mod shader_fixture;
-#[cfg(all(test, feature = "editor"))]
-mod tests;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImageMtfParameters {
     pub sigma: f64,

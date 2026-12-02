@@ -462,7 +462,9 @@ fn gaussian_opposite_extreme_signs_use_a_finite_convex_mean_and_preserve_metadat
         fn domain(&self) -> Domain {
             Domain {
                 bounds: Some([0, 0, 2, 1].into()),
-                grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+                // The horizontal pass mixes opposite signs; the wide vertical
+                // kernel must preserve that result on a single clamped row.
+                grid: Grid::axis_aligned([0.; 2], [1., 0.025]),
             }
         }
         fn identity(&self) -> Option<RetainedKey> {

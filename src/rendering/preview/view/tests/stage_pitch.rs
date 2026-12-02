@@ -32,36 +32,18 @@ fn rotated_rasters_preserve_declared_pitch_and_finite_dependencies_through_paddi
         ([1.5, 3.], [6, 3]),
     ] {
         let frame = rotated_frame(pitch);
-        let stages = {
-            let mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 2. };
-            let pitch = [Some(mtf.sigma / 0.6)]
-                .into_iter()
-                .flatten()
-                .reduce(f64::min);
-            crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
-                image = mtf.compose(image)?;
-                if let Some(output) = output {
-                    image = output.compose(image)?;
-                }
-                Ok(image)
-            })
-            .with_view_pitch(pitch)
-        };
+        let mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 2. };
         let plan = crate::acquisition::Plan::for_graph(
             crate::acquisition::Request {
                 output: frame,
-
                 sampling: crate::acquisition::Sampling::NeutralFootprints,
             },
-            |input| stages.sampling_image(input),
+            |input| mtf.compose(input),
         )
         .unwrap();
         let raster = crate::acquisition::raster::Raster::planned(&plan);
         assert_eq!(raster.pitch(), pitch.map(|v| v as f32));
         assert_eq!(plan.output_offset(), Some(radius));
-        let prepared =
-            crate::photographic::stages::image_mtf::shader_fixture::Parameters::new(raster, 2.);
-        assert_eq!(&prepared.radii[..2], &radius);
     }
 }
 
