@@ -1,0 +1,86 @@
+use super::PreviewRenderer;
+use crate::{
+    Error,
+    color::OutputTarget,
+    image_recipe::ImageRecipe,
+    photographic::{graph::request::PhotographRequest, stages::flat_field::GpuFlatField},
+    rendering::preview::{
+        CameraCalculation,
+        view::{DisplayFrame, PreparedRaster, ViewKernels},
+    },
+    scan::{CameraPixels, CameraProxy},
+};
+use std::sync::Arc;
+
+pub(crate) enum SampledPreview<'a> {
+    Proxy(&'a CameraProxy),
+    Retained(&'a Arc<PreparedRaster>),
+}
+
+impl PreviewRenderer {
+    pub(crate) fn resident_proxy(
+        &self,
+        proxy: &CameraPixels,
+        area: [u32; 4],
+        target: OutputTarget,
+    ) -> Result<Arc<CameraCalculation>, Error> {
+        let targets = self.targets()?;
+        let size = proxy.dimensions();
+        let geometry = crate::acquisition::camera::SourceGeometry::new(area, size)?;
+        pollster::block_on(CameraCalculation::new_continuous_shared(
+            self.evaluation.clone(),
+            self.looks.clone(),
+            targets.get(target),
+            size,
+            &proxy.pixels,
+            proxy.matrix,
+            Some(geometry),
+        ))
+        .map(Arc::new)
+    }
+
+    pub(crate) fn sampled(
+        &self,
+        source: SampledPreview<'_>,
+        recipe: Arc<ImageRecipe>,
+        target: OutputTarget,
+        field: Option<Arc<GpuFlatField>>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Arc<DisplayFrame>, Error> {
+        let targets = self.targets()?;
+        let transform = targets.get(target);
+        let area = recipe.neutral.source_development.active_area().into();
+        let capture = PhotographRequest::Recipe(recipe);
+        match source {
+            SampledPreview::Proxy(proxy) => {
+                let device = self.evaluation.device();
+                let kernels = self
+                    .proxy_kernels
+                    .get_or_init(|| pollster::block_on(ViewKernels::new(device)))
+                    .clone()?;
+                let prepared = PreparedRaster::camera_preview(
+                    self.evaluation.clone(),
+                    &self.queue,
+                    &self.looks,
+                    transform,
+                    kernels,
+                    proxy,
+                    field,
+                    area,
+                    &capture,
+                    cancelled,
+                )?;
+                DisplayFrame::from_image(device, prepared, capture, transform.output_target())
+            }
+            SampledPreview::Retained(source) => DisplayFrame::render_from_retained(
+                &self.queue,
+                source.clone(),
+                capture,
+                field,
+                &self.looks,
+                transform,
+                cancelled,
+            ),
+        }
+    }
+}

@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     project::{Development, SourceDevelopment, SourceId},
     scan_regions::{Evidence, FrameInput, prepare_spatial},
-    spatial_metadata::{FileRevision, Input},
+    spatial_metadata::Input,
 };
 
 #[test]
@@ -18,7 +18,7 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
                 std::fs::write(&path, [i as u8; 16]).unwrap();
                 let input = Input {
                     source: SourceId(i as u64 + 1),
-                    revision: FileRevision::read(&path).unwrap(),
+                    source_path: path,
                     correction: None,
                     development: SourceDevelopment {
                         decode: Development::new([1.; 4]),

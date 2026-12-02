@@ -194,7 +194,7 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                     let mut editor = crate::editor::tests::fixture();
                     editor.initialize_viewer(&device, &queue);
                     *editor.document = super::tests::fixture();
-                    editor.document.thumbnails.processed.gpu = Some(ThumbnailGpu::fixture(
+                    editor.document.thumbnails.processed.gpu = Some(thumbnail_renderer(
                         &device,
                         &queue,
                         &crate::editor::display::DisplayFixture::for_device(&device),

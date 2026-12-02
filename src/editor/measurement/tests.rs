@@ -77,7 +77,7 @@ fn original_grid_measurement_does_not_require_display_initialization() {
     let scan = editor.source_context().unwrap().source;
     let mut services = editor.source_services.clone().unwrap();
     let display_error = Error::Gpu("injected display initialization failure".into());
-    services.display = super::super::display::Warmup::failed(display_error.clone());
+    services.display = services.display.with_target_failure(display_error.clone());
 
     let coverage = Coverage::rectangle(Rect {
         x: scan.area().x + 8,
@@ -98,7 +98,7 @@ fn original_grid_measurement_does_not_require_display_initialization() {
         .mean(samples.camera_light().unwrap(), &|| false)
         .unwrap();
     assert!((actual - expected).abs().max_element() / expected.abs().max_element() < 2e-6);
-    assert_eq!(services.display.ready().err(), Some(display_error));
+    assert_eq!(services.display.targets().err(), Some(display_error));
 }
 
 // Gated to macOS: LibRaw holds an open RAW with write sharing denied on Windows, so the test cannot

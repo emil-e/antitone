@@ -1,11 +1,9 @@
 use super::*;
-use std::sync::Weak;
 
 /// Captured developed-camera content, independent of interpretation and publication.
 /// Retaining this value keeps provenance, not a native pixel lease.
 #[derive(Clone)]
 pub struct CameraIdentity {
-    native: Weak<FrozenRaw>,
     capture: crate::source::FileKey,
     white_balance: [f64; 4],
     lens_correction: bool,
@@ -17,12 +15,7 @@ pub struct CameraIdentity {
 
 impl PartialEq for CameraIdentity {
     fn eq(&self, other: &Self) -> bool {
-        let same_capture = if self.capture.revision.is_some() && other.capture.revision.is_some() {
-            self.capture == other.capture
-        } else {
-            self.native.ptr_eq(&other.native)
-        };
-        same_capture
+        self.capture == other.capture
             && self.white_balance == other.white_balance
             && self.lens_correction == other.lens_correction
             && self.dng_interpretation == other.dng_interpretation
@@ -34,12 +27,7 @@ impl PartialEq for CameraIdentity {
 
 impl std::hash::Hash for CameraIdentity {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        // A native allocation carries one immutable file key, including revision availability.
-        // Reloads can compare equal only when both carry the same versioned key.
-        match self.capture.revision {
-            Some(_) => self.capture.hash(state),
-            None => self.native.as_ptr().hash(state),
-        }
+        self.capture.hash(state);
         self.area.hash(state);
         self.lens_correction.hash(state);
         self.dng_interpretation.hash(state);
@@ -64,7 +52,6 @@ impl DevelopedSource {
     pub fn identity(&self) -> CameraIdentity {
         let metadata = self.metadata();
         CameraIdentity {
-            native: Arc::downgrade(&self.raw),
             capture: self.file.clone(),
             white_balance: self.white_balance,
             lens_correction: metadata.lens_correction_enabled(),

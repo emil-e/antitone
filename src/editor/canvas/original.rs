@@ -98,7 +98,7 @@ impl Request {
                 return Ok(None);
             }
             let source = &demand.source;
-            let targets = services.display.ready()?;
+            let targets = services.display.targets()?;
             let original = demand.capture.original(
                 &services.device.limits(),
                 &source.source,

@@ -326,15 +326,13 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
         let path = directory.path().join("selected.ARW");
         let id = add_source(&mut editor, path.clone());
         let source = editor.document.state.project.source(id).unwrap();
-        let renderer = renderers.get(&device, &queue).unwrap();
-        let image = proxy()
-            .image(
-                renderer.evaluation().clone(),
-                renderer.looks().clone(),
-                renderer.drt(OutputTarget::DisplayP3),
+        let image = renderers
+            .renderer(&queue)
+            .resident_proxy(
+                &proxy(),
                 source.development.active_area,
+                OutputTarget::DisplayP3,
             )
-            .await
             .unwrap();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {

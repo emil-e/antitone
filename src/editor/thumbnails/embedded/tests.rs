@@ -778,7 +778,7 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
                     _ => None,
                 })
                 .unwrap();
-            editor.document.thumbnails.processed.gpu = Some(ThumbnailGpu::fixture(
+            editor.document.thumbnails.processed.gpu = Some(thumbnail_renderer(
                 &device,
                 &queue,
                 &crate::editor::display::DisplayFixture::for_device(&device),

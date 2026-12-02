@@ -110,3 +110,87 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
         "green: {baseline} → {brighter}"
     );
 }
+
+#[test]
+fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter() {
+    use crate::rendering::preview::{PreviewRenderer, SampledPreview};
+    use crate::scan::{CameraProxy, DevelopedSource};
+
+    let (device, queue) = crate::gpu::test_device();
+    let evaluation = crate::evaluation::Context::new(&device, Default::default());
+    let renderer = PreviewRenderer::new(
+        evaluation.clone(),
+        queue.clone(),
+        Arc::new(crate::photographic::stages::look::Looks::new(&device)),
+    );
+    let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
+    let developed = DevelopedSource::open(file.path(), None).unwrap();
+    let proxy = CameraProxy::from_source(&developed, None).unwrap();
+    let mut project = Project {
+        input: InputSettings::Digital,
+        ..Default::default()
+    };
+    project.output.grain.enabled = false;
+    project.output.halation.enabled = false;
+    let id = project
+        .add_source(Source {
+            id: SourceId(0),
+            path: file.path().into(),
+            capture_time: None,
+            development_mode: DevelopmentMode::AsShot,
+            development: SourceDevelopment::from_developed(&developed).unwrap(),
+            orientation: Default::default(),
+            crop: None,
+            repairs: Default::default(),
+            adjustment_layers: None,
+        })
+        .unwrap();
+
+    let target = OutputTarget::Srgb;
+    let resident = renderer
+        .resident_proxy(
+            &proxy,
+            project.source(id).unwrap().development.active_area,
+            target,
+        )
+        .unwrap();
+    let mut encoder = device.create_command_encoder(&Default::default());
+    resident.encode(
+        &device,
+        &mut encoder,
+        crate::photographic::parameters::ProcessingParameters::source(),
+    );
+    queue.submit([encoder.finish()]);
+    let camera = image_pixels(&device, &queue, resident.texture());
+    let centre = camera.len() / 2;
+    assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
+
+    let recipe = Arc::new(project.image_recipe(id).unwrap());
+    let baseline = renderer
+        .sampled(SampledPreview::Proxy(&proxy), recipe, target, None, &|| {
+            false
+        })
+        .unwrap();
+    assert_eq!(baseline.image.size(), proxy.dimensions());
+    baseline.ensure_submitted(&device, &queue, &|| {});
+    let before = image_pixels(&device, &queue, &baseline.image);
+
+    project.roll.exposure = 1.;
+    let recipe = Arc::new(project.image_recipe(id).unwrap());
+    let changed = renderer
+        .sampled(
+            SampledPreview::Retained(baseline.product().unwrap()),
+            recipe.clone(),
+            target,
+            None,
+            &|| false,
+        )
+        .unwrap();
+    changed.ensure_submitted(&device, &queue, &|| {});
+    let after = image_pixels(&device, &queue, &changed.image);
+
+    assert_eq!(changed.capture.recipe(), Some(&recipe));
+    assert_eq!(changed.spec.frame(), baseline.spec.frame());
+    assert!(before[centre][1] > 0. && after[centre][1] > before[centre][1]);
+    assert_eq!(after[centre][3], 1.);
+}

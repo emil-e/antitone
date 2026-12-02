@@ -82,7 +82,7 @@ impl Document {
                     .filter(|(locator, _)| *locator == source.path)
             })
             .map(|(_, file)| file.clone())
-            .unwrap_or_else(|| crate::source::FileKey::unversioned(path))
+            .unwrap_or_else(|| crate::source::FileKey::from_locator(path))
     }
 
     pub fn source_key(&self, id: SourceId) -> Result<crate::source::SourceKey> {
@@ -235,7 +235,7 @@ impl Document {
             .filter_map(|source| {
                 Some(crate::spatial_metadata::Input {
                     source: source.id,
-                    revision: self.file_key(&self.source_path(source.id).ok()?).revision?,
+                    source_path: self.file_key(&self.source_path(source.id).ok()?).path,
                     development: self
                         .source_input(source.id, initialization)
                         .ok()?
@@ -305,7 +305,6 @@ impl Document {
             #[cfg(test)]
             write_observer: None,
         };
-        // Best-effort cache freshness only: missing files do not reject metadata.
         document.capture_source_files()?;
         Ok(document)
     }

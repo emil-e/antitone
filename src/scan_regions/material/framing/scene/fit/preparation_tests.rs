@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     project::{SourceDevelopment, SourceId},
-    spatial_metadata::{Boundary, FileRevision},
+    spatial_metadata::Boundary,
 };
 
 fn inputs() -> (tempfile::TempDir, Vec<Input>) {
@@ -13,7 +13,7 @@ fn inputs() -> (tempfile::TempDir, Vec<Input>) {
             std::fs::write(&path, [id as u8; 16]).unwrap();
             Input {
                 source: SourceId(id),
-                revision: FileRevision::read(&path).unwrap(),
+                source_path: path,
                 correction: None,
                 development: SourceDevelopment {
                     decode: crate::project::Development::new([1.; 4]),

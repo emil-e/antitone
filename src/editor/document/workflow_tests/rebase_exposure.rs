@@ -125,15 +125,10 @@ fn reopening_keeps_the_recorded_baseline_when_legacy_fingerprints_differ() {
         serde_json::to_value(&document.project.source(id).unwrap().development).unwrap();
     encoded["exposure_metadata"]["entries"][0]["development"]["decode"]["white_balance"] =
         serde_json::json!([2., 1., 1., 1.]);
-    encoded["exposure_metadata"]["entries"][0]["revision"] =
-        serde_json::to_value(crate::source::FileRevision::read(raw.path()).unwrap()).unwrap();
+    encoded["exposure_metadata"]["entries"][0]["revision"] = serde_json::json!({
+        "bytes": 42, "modified": { "secs_since_epoch": 0, "nanos_since_epoch": 0 }
+    });
     std::fs::write(&project, serde_json::to_vec(&encoded).unwrap()).unwrap();
-    std::fs::File::open(raw.path())
-        .unwrap()
-        .set_times(
-            std::fs::FileTimes::new().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1)),
-        )
-        .unwrap();
 
     let loader = source_loading::SourceLoader::new();
     with_application(editor(loader.clone()), |app| {

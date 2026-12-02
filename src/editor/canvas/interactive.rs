@@ -988,7 +988,7 @@ impl Acquisition {
             if stop.is_cancelled() {
                 return Ok(None);
             }
-            let targets = services.display.ready()?;
+            let targets = services.display.targets()?;
             let pipelines = if let Some(pipelines) = kernels.get() {
                 pipelines.clone()
             } else {

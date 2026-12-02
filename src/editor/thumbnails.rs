@@ -1,21 +1,24 @@
 use super::*;
 #[cfg(test)]
+use crate::gpu::submission::Queue;
+use crate::photographic::graph::request::PhotographRequest;
+use crate::photographic::parameters::ProcessingParameters;
+#[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::photographic::{graph::request::PhotographRequest, stages::look::Looks};
 #[cfg(test)]
 use crate::project::SourceDevelopment;
-use crate::rendering::preview::{CameraCalculation, DisplayTexture};
+use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
 pub(super) use crate::source::FileKey;
 use crate::source::SourceKey as NativeKey;
 use crate::thumbnails::{
-    FieldKey, ImageKey, Outcome, Processed, Product, Services, SourceKey, ThumbnailGpu, Worker,
-    disk,
+    FieldKey, ImageKey, Outcome, Processed, Product, Services, SourceKey, Worker, disk,
 };
 #[cfg(test)]
 use crate::thumbnails::{
-    Job, REFRESH_QUIET_PERIOD, Stopped, Submission, ThumbnailMetrics, lru::Cache, shared_look_bytes,
+    Job, Stopped, Submission, ThumbnailMetrics, lru::Cache, shared_look_bytes,
 };
-use crate::{evaluation, gpu::submission::Queue, photographic::parameters::ProcessingParameters};
+const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
+
 mod embedded;
 #[cfg(test)]
 mod worker_tests;
@@ -25,13 +28,16 @@ pub(super) use crate::scan::CameraPixels as Proxy;
 
 impl SourceKey {
     fn for_document(source: &Source, file: FileKey, document: &Document) -> Self {
-        Self::new(source, file).with_development(
-            document
-                .source_input(source.id, &Default::default())
-                .expect("registered photo input")
-                .development()
-                .expect("photo development"),
-        )
+        let development = document
+            .source_input(source.id, &Default::default())
+            .expect("registered photo input")
+            .development()
+            .expect("photo development");
+        Self {
+            id: source.id,
+            file,
+            development,
+        }
     }
 }
 
@@ -56,7 +62,7 @@ pub(super) struct SelectedPreview {
 
 impl SelectedPreview {
     pub(super) fn area(&self) -> Rect {
-        self.key.source.active_area.into()
+        self.key.development.active_area().into()
     }
 
     pub(super) fn current_source(&self, document: &Document, source: Option<SourceId>) -> bool {
@@ -80,29 +86,13 @@ pub(super) struct Preview {
 }
 
 #[cfg(test)]
-impl ThumbnailGpu {
-    fn fixture(
-        device: &wgpu::Device,
-        queue: &Queue,
-        resources: &crate::editor::display::DisplayFixture,
-    ) -> Self {
-        assert_eq!(resources.evaluation().device(), device);
-        Self {
-            evaluation: resources.evaluation().clone(),
-            queue: queue.clone(),
-            looks: resources.looks().clone(),
-            display: resources.warmup(queue),
-        }
-    }
-
-    fn from_source_services(services: &super::source::Services) -> Self {
-        Self {
-            evaluation: services.evaluation.clone(),
-            queue: services.queue.clone(),
-            looks: services.looks.clone(),
-            display: services.display.clone(),
-        }
-    }
+fn thumbnail_renderer(
+    device: &wgpu::Device,
+    queue: &Queue,
+    resources: &crate::editor::display::DisplayFixture,
+) -> Arc<PreviewRenderer> {
+    assert_eq!(resources.evaluation().device(), device);
+    resources.renderer(queue)
 }
 
 pub(super) struct Thumbnails {
@@ -111,6 +101,7 @@ pub(super) struct Thumbnails {
     selected_key: Option<NativeKey>,
     visible_keys: Vec<NativeKey>,
     budgets: memory::CacheBudgets,
+    refresh: Option<(ImageKey, std::time::Instant)>,
     repaint: Arc<std::sync::OnceLock<egui::Context>>,
     embedded: embedded::EmbeddedPreviews,
     backend: Option<Arc<dyn crate::source::SourceProvider>>,
@@ -128,14 +119,14 @@ impl Default for Thumbnails {
         #[cfg(test)]
         let limits = cache_limits::Hardware::current(None).defaults();
         let budgets = memory::CacheBudgets::new(limits, memory::Pressure::Normal);
-        let repaint: Arc<std::sync::OnceLock<egui::Context>> = Arc::default();
         Self {
-            processed: Processed::new(budgets.images, repaint.clone()),
+            processed: Processed::new(budgets.images),
             sources: Arc::new(crate::source::SourceCache::new(budgets.sources as u64)),
             selected_key: None,
             visible_keys: Vec::new(),
             budgets,
-            repaint,
+            refresh: None,
+            repaint: Arc::default(),
             embedded: Default::default(),
             backend: None,
             visible: Vec::new(),
@@ -167,9 +158,6 @@ impl Thumbnails {
             document.file_key(&document.source_path(id)?),
             document,
         );
-        if key.file.revision.is_none() {
-            return Ok(None);
-        }
         let Some(native_key) = key.store_key_at(&document.source_path(id)?) else {
             return Ok(None);
         };
@@ -182,7 +170,7 @@ impl Thumbnails {
         let Some(gpu) = &self.processed.gpu else {
             return Ok(None);
         };
-        let targets = gpu.display.ready()?;
+        let targets = gpu.targets()?;
         // Selected and filmstrip outputs have independent mutable processing state.
         let preview = SelectedPreview {
             key: key.clone(),
@@ -349,23 +337,8 @@ impl Thumbnails {
         embedded.saturating_add(processed)
     }
 
-    pub fn new(
-        evaluation: evaluation::Context,
-        queue: Queue,
-        looks: Arc<Looks>,
-        display: Arc<super::display::Warmup>,
-        developments: source_loading::SourceLoader,
-    ) -> Self {
-        Self::with_gpu(
-            ThumbnailGpu {
-                evaluation,
-                queue,
-                looks,
-                display,
-            },
-            disk::DiskCache::default_location(),
-            developments,
-        )
+    pub fn new(renderer: Arc<PreviewRenderer>, developments: source_loading::SourceLoader) -> Self {
+        Self::with_gpu(renderer, disk::DiskCache::default_location(), developments)
     }
 
     #[cfg(all(test, feature = "ui-tests"))]
@@ -377,7 +350,7 @@ impl Thumbnails {
     #[cfg(test)]
     pub(super) fn without_disk_for_source(services: &super::source::Services) -> Self {
         Self::with_gpu(
-            ThumbnailGpu::from_source_services(services),
+            services.display.clone(),
             None,
             services.developments.clone(),
         )
@@ -408,14 +381,14 @@ impl Thumbnails {
         developments: source_loading::SourceLoader,
     ) -> Self {
         Self::with_gpu(
-            ThumbnailGpu::fixture(&device, &queue, &renderers),
+            thumbnail_renderer(&device, &queue, &renderers),
             disk,
             developments,
         )
     }
 
     fn with_gpu(
-        gpu: ThumbnailGpu,
+        gpu: Arc<PreviewRenderer>,
         disk: Option<disk::DiskCache>,
         developments: source_loading::SourceLoader,
     ) -> Self {
@@ -425,11 +398,7 @@ impl Thumbnails {
         state.set_limits(state.default_limits());
         state.embedded = embedded::EmbeddedPreviews::new();
         state.backend = Some(Arc::new(developments));
-        state.processed.services = Some(Services::Production(Worker::new(
-            gpu,
-            disk,
-            state.repaint.clone(),
-        )));
+        state.processed.services = Some(Services::Production(Worker::new(gpu, disk)));
         state
     }
 
@@ -489,9 +458,16 @@ impl Thumbnails {
 impl Editor {
     fn thumbnail_key(&self, source: &Source, path: &std::path::Path) -> ImageKey {
         let recipe = self.thumbnail_recipe(source.id);
+        let development = match &recipe {
+            Ok(Some(recipe)) => recipe.neutral.source_development.clone(),
+            _ => self.document.development_for(source, self.input()),
+        };
         ImageKey {
-            source: SourceKey::new(source, self.document.file_key(path))
-                .with_development(self.document.development_for(source, self.input())),
+            source: SourceKey {
+                id: source.id,
+                file: self.document.file_key(path),
+                development,
+            },
             recipe,
             target: self.preview_target(),
             field: self.correction().map().cloned().map(FieldKey),
@@ -947,6 +923,27 @@ fn start_next_embedded_preview(
 }
 
 impl Editor {
+    fn thumbnail_source_input(&self, key: &ImageKey) -> source_loading::Input {
+        let source = self
+            .document
+            .project
+            .source(key.source.id)
+            .expect("registered thumbnail source");
+        let input = match &key.recipe {
+            Ok(Some(recipe)) => recipe.neutral.input,
+            _ => self.input().interpretation(),
+        };
+        self.document.initialization.photo(
+            self.document
+                .source_path(source.id)
+                .expect("thumbnail locator"),
+            key.source.file.clone(),
+            input,
+            source.clone(),
+            key.source.development.clone(),
+        )
+    }
+
     fn request_thumbnail(
         &mut self,
         key: ImageKey,
@@ -954,10 +951,7 @@ impl Editor {
         priority: source_loading::Priority,
         cx: &UiContext<'_, Self>,
     ) {
-        let physical = self
-            .document
-            .source_input(key.source.id)
-            .expect("registered thumbnail input");
+        let physical = self.thumbnail_source_input(&key);
         let correction = self.correction();
         let sources = self.document.thumbnails.acquisition();
         let processed = &mut self.document.thumbnails.processed;
@@ -1091,16 +1085,21 @@ impl Editor {
                     .expect("thumbnail demand locator");
                 self.thumbnail_key(source, &path)
             });
-            let render = match self
-                .document
-                .thumbnails
-                .processed
-                .next(&key, visible, continuing, now)
-            {
+            let thumbnails = &mut self.document.thumbnails;
+            let render = match thumbnails.processed.demand(&key, visible) {
                 crate::thumbnails::Demand::Skip => continue,
-                crate::thumbnails::Demand::Wait => return,
                 crate::thumbnails::Demand::Request { render } => render,
             };
+            // Keep the accepted card while edits settle. Once the first replacement
+            // publishes, completion drains the rest without a delay per card.
+            if !continuing
+                && render
+                && thumbnails.processed.previous_product(&key).is_some()
+                && thumbnails.defer_refresh(&key, now)
+            {
+                return;
+            }
+            thumbnails.refresh = None;
             self.request_thumbnail(
                 key,
                 render,
@@ -1113,7 +1112,29 @@ impl Editor {
             );
             return;
         }
-        self.document.thumbnails.processed.clear_refresh();
+        self.document.thumbnails.refresh = None;
+    }
+}
+
+impl Thumbnails {
+    fn defer_refresh(&mut self, key: &ImageKey, now: std::time::Instant) -> bool {
+        let Some(repaint) = self.repaint.get() else {
+            return false;
+        };
+        if self
+            .refresh
+            .as_ref()
+            .is_none_or(|(waiting, _)| waiting != key)
+        {
+            self.refresh = Some((key.clone(), now + REFRESH_QUIET_PERIOD));
+        }
+        let (_, deadline) = self.refresh.as_ref().expect("waiting refresh");
+        let remaining = deadline.saturating_duration_since(now);
+        if remaining.is_zero() {
+            return false;
+        }
+        repaint.request_repaint_after(remaining);
+        true
     }
 }
 
@@ -1127,8 +1148,6 @@ mod allocation_tests;
 mod recipe_tests;
 #[cfg(test)]
 mod renderer_tests;
-#[cfg(test)]
-mod revision_tests;
 #[cfg(test)]
 mod selected_tests;
 #[cfg(test)]

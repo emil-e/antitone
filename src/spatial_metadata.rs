@@ -7,9 +7,7 @@ use crate::{
     scan_regions::{PictureGeometry, Quad},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
-
-pub use crate::source::FileRevision;
+use std::{collections::HashSet, path::PathBuf};
 
 mod geometry;
 mod sampling;
@@ -249,7 +247,7 @@ impl Region {
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub source: SourceId,
-    pub revision: FileRevision,
+    pub source_path: PathBuf,
     pub development: SourceDevelopment,
     /// Identity only when correction participated in measurement; grades are never dependencies.
     pub correction: Option<[u8; 32]>,
@@ -481,7 +479,7 @@ impl Metadata {
         result
     }
 
-    /// No file I/O here: callers capture fresh identities through the normal acquisition service.
+    /// Match captured source locators and preparation inputs without filesystem reads.
     /// One changed supporting input invalidates its group, not unrelated cached groups.
     pub fn matching(&self, project: &Project, inputs: &[Input]) -> Self {
         let mut ids = HashSet::new();

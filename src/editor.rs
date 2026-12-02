@@ -103,6 +103,7 @@ mod cache_preferences_tests;
 mod calibration;
 mod canvas;
 mod crop_editor;
+#[cfg(test)]
 pub(crate) mod display;
 mod export;
 mod filmstrip;
@@ -243,7 +244,7 @@ fn prepare_source_scheduled(
     let ready = developed.prepare_gpu(
         renderers.evaluation().clone(),
         renderers.looks().clone(),
-        &renderers.warmup(queue),
+        &renderers.renderer(queue),
         cancelled,
     )?;
     let source = ready.developed.clone();
@@ -306,16 +307,14 @@ impl Editor {
         let cache_limits = cache_limits::Hardware::current(Some(device)).defaults();
         let evaluation = crate::evaluation::Context::new(device, Default::default());
         let looks = Arc::new(crate::photographic::stages::look::Looks::new(device));
-        let display = display::Warmup::new(evaluation.clone(), queue.clone());
-        display.start();
-        let developments = source_loading::SourceLoader::with_gpu(device, queue);
-        let thumbnails = Thumbnails::new(
+        let display = crate::rendering::preview::PreviewRenderer::new(
             evaluation.clone(),
             queue.clone(),
             looks.clone(),
-            display.clone(),
-            developments.clone(),
         );
+        display.start_targets();
+        let developments = source_loading::SourceLoader::with_gpu(device, queue);
+        let thumbnails = Thumbnails::new(display.clone(), developments.clone());
         let scopes = Scopes::new(device);
         let device = device.clone();
         let queue = queue.clone();

@@ -1,26 +1,22 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
-#[cfg(test)]
-use crate::source::FileRevision;
 use crate::{
-    Error,
-    project::{Source, SourceDevelopment, SourceId},
+    project::{Source, SourceId},
     rendering::OutputTarget,
     rendering::preview::{
-        CameraCalculation, DisplayTexture,
+        CameraCalculation, DisplayTexture, PreviewRenderer,
         view::{DisplayFrame, PreparedRaster},
     },
     source::{self as source_loading, FileKey, SourceKey as NativeKey},
 };
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 pub(crate) mod disk;
 pub(crate) mod lru;
 mod worker;
 use lru::Cache;
-pub(crate) use worker::{Job, Outcome, Services, Stopped, ThumbnailGpu, Worker};
+pub(crate) use worker::{Job, Outcome, Services, Stopped, Worker};
 #[cfg(test)]
 pub(crate) use worker::{Submission, ThumbnailMetrics};
 const SOURCE_SIZE: u32 = Proxy::MAX_EDGE;
-pub(crate) const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
 
 pub(crate) struct Thumbnail {
     pub product: Arc<Product>,
@@ -51,24 +47,21 @@ impl Processed {
 
 pub(crate) enum Demand {
     Skip,
-    Wait,
     Request { render: bool },
 }
 
 pub(crate) struct Processed {
     pub(crate) cache: Cache<ImageKey, CachedProduct>,
     pub(crate) attempted_sources: Vec<SourceKey>,
-    pub(crate) gpu: Option<ThumbnailGpu>,
+    pub(crate) gpu: Option<Arc<PreviewRenderer>>,
     pub(crate) services: Option<Services>,
     pub(crate) generation: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) pending: Option<(u64, ImageKey)>,
-    refresh: Option<(ImageKey, std::time::Instant)>,
-    repaint: Arc<std::sync::OnceLock<egui::Context>>,
     pub(crate) work: ThumbnailWork,
 }
 
 impl Processed {
-    pub(crate) fn new(budget: usize, repaint: Arc<std::sync::OnceLock<egui::Context>>) -> Self {
+    pub(crate) fn new(budget: usize) -> Self {
         Self {
             cache: Cache::new(budget, |key: &ImageKey, value: &CachedProduct| {
                 key.retained_bytes()
@@ -95,8 +88,6 @@ impl Processed {
             services: None,
             generation: Arc::default(),
             pending: None,
-            refresh: None,
-            repaint,
             work: ThumbnailWork::default(),
         }
     }
@@ -105,7 +96,7 @@ impl Processed {
         Self {
             gpu: self.gpu.clone(),
             services: self.services.clone(),
-            ..Self::new(budget, self.repaint.clone())
+            ..Self::new(budget)
         }
     }
 
@@ -202,13 +193,7 @@ impl Processed {
         }
     }
 
-    pub(crate) fn next(
-        &mut self,
-        key: &ImageKey,
-        visible: bool,
-        continuing: bool,
-        now: std::time::Instant,
-    ) -> Demand {
+    pub(crate) fn demand(&self, key: &ImageKey, visible: bool) -> Demand {
         if self.cache.contains(key) {
             return Demand::Skip;
         }
@@ -216,21 +201,7 @@ impl Processed {
         if !render && self.attempted_sources.contains(&key.source) {
             return Demand::Skip;
         }
-        // Keep a compatible result while edits settle. After publishing the first
-        // new result, drain the queue without a quiet period per image.
-        if !continuing
-            && render
-            && self.previous_product(key).is_some()
-            && self.defer_refresh(key, now)
-        {
-            return Demand::Wait;
-        }
-        self.clear_refresh();
         Demand::Request { render }
-    }
-
-    pub(crate) fn clear_refresh(&mut self) {
-        self.refresh = None;
     }
 
     pub(crate) fn mark_unavailable(&mut self, wanted: &[ImageKey]) -> bool {
@@ -376,30 +347,6 @@ impl Processed {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub(crate) fn defer_refresh(&mut self, key: &ImageKey, now: std::time::Instant) -> bool {
-        let Some(repaint) = self.repaint.get() else {
-            return false;
-        };
-        if self
-            .refresh
-            .as_ref()
-            .is_none_or(|(waiting, _)| waiting != key)
-        {
-            self.refresh = Some((key.clone(), now + REFRESH_QUIET_PERIOD));
-        }
-        let remaining = self
-            .refresh
-            .as_ref()
-            .unwrap()
-            .1
-            .saturating_duration_since(now);
-        if remaining.is_zero() {
-            return false;
-        }
-        repaint.request_repaint_after(remaining);
-        true
-    }
-
     pub(crate) fn stopped(&mut self, ticket: u64, key: ImageKey) {
         self.services = None;
         if self
@@ -418,13 +365,13 @@ impl Processed {
 pub(crate) struct SourceKey {
     pub(crate) id: SourceId,
     pub(crate) file: FileKey,
-    pub(crate) source: SourceDevelopment,
     pub(crate) development: crate::development_metadata::Development,
 }
 
 impl SourceKey {
     pub(crate) fn store_key_at(&self, path: &std::path::Path) -> Option<NativeKey> {
-        NativeKey::from_revision(path, self.file.clone(), self.development.resolved().ok()?)
+        let development = self.development.resolved().ok()?;
+        Some(NativeKey::for_load(path, self.file.clone(), development))
     }
 
     pub(crate) fn store_key(&self) -> Option<NativeKey> {
@@ -449,7 +396,11 @@ impl SourceKey {
             development_mode: self.development.mode(),
             id: self.id,
             path: path.to_path_buf(),
-            development: self.development.resolved().unwrap_or(&self.source).clone(),
+            development: self
+                .development
+                .resolved()
+                .unwrap_or(self.development.registered())
+                .clone(),
             adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                 Default::default(),
             )),
@@ -457,17 +408,6 @@ impl SourceKey {
             orientation: Default::default(),
             crop: None,
         }
-    }
-
-    pub(crate) fn with_development(
-        mut self,
-        development: crate::development_metadata::Development,
-    ) -> Self {
-        if let Ok(resolved) = development.resolved() {
-            self.source = resolved.clone();
-        }
-        self.development = development;
-        self
     }
 
     pub(crate) fn new(source: &Source, file: FileKey) -> Self {
@@ -480,7 +420,6 @@ impl SourceKey {
         Self {
             id: source.id,
             file,
-            source: source.development.clone(),
             development,
         }
     }
@@ -574,7 +513,7 @@ impl ImageKey {
     pub(crate) fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.source.file.path.capacity()
-            + self.source.source.camera_model.capacity()
+            + self.source.development.registered().camera_model.capacity()
             + self
                 .field
                 .as_ref()
@@ -619,31 +558,6 @@ impl ImageKey {
 }
 
 pub(crate) use crate::scan::CameraPixels as Proxy;
-
-impl Proxy {
-    pub(crate) async fn image(
-        &self,
-        evaluation: crate::evaluation::Context,
-        looks: Arc<crate::photographic::stages::look::Looks>,
-        transform: &crate::photographic::stages::display_rendering::Target,
-        area: [u32; 4],
-    ) -> Result<Arc<CameraCalculation>, Error> {
-        let image = CameraCalculation::new_continuous_shared(
-            evaluation,
-            looks,
-            transform,
-            [self.width, self.height],
-            &self.pixels,
-            self.matrix,
-            Some(crate::acquisition::camera::SourceGeometry::new(
-                area,
-                [self.width, self.height],
-            )?),
-        )
-        .await?;
-        Ok(Arc::new(image))
-    }
-}
 
 pub(crate) type CachedProduct = Result<Arc<Product>, String>;
 

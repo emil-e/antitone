@@ -35,7 +35,7 @@ fn review_candidate_preserves_order_and_only_crops_captured_targets() {
         "a changed effective crop invalidates the proposal"
     );
 
-    let foreign_file = FileKey::unversioned(std::path::Path::new("foreign.ARW"));
+    let foreign_file = FileKey::from_locator(std::path::Path::new("foreign.ARW"));
     let development = &document.project.source(target).unwrap().development;
     let selected = SelectedPhoto {
         id: target,

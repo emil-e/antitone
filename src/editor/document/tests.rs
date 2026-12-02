@@ -712,7 +712,10 @@ fn correction_provenance_can_be_imported_and_removed_as_an_independent_photo() {
     reopened.import(std::slice::from_ref(&reference)).unwrap();
     let id = reopened.find_source(&reference).unwrap();
     assert_eq!(reopened.project.sources.len(), 2);
-    assert!(reopened.file_key(&reference).revision.is_some());
+    assert_eq!(
+        reopened.file_key(&reference),
+        crate::source::FileKey::new(&reference)
+    );
     assert!(
         reopened
             .spatial_inputs()

@@ -59,7 +59,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         sources.push(SourceRegions {
             input: Input {
                 source: id,
-                revision: FileRevision::read(&path).unwrap(),
+                source_path: path,
                 development,
                 correction: None,
             },
@@ -273,7 +273,7 @@ fn invalid_or_crossed_geometry_never_becomes_available_coverage() {
 }
 
 #[test]
-fn freshness_uses_sources_and_measurement_basis_not_grade_order_or_accepted_crop() {
+fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_crop() {
     let (_dir, mut project, metadata, mut inputs) = fixture();
     project.order.reverse();
     project
@@ -293,9 +293,7 @@ fn freshness_uses_sources_and_measurement_basis_not_grade_order_or_accepted_crop
     inputs[0].correction = Some([1; 32]);
     assert!(metadata.matching(&project, &inputs).groups.is_empty());
     inputs[0].correction = None;
-    let path = project.source(inputs[0].source).unwrap().path.clone();
-    std::fs::write(&path, b"replaced input with different length").unwrap();
-    inputs[0].revision = FileRevision::read(&path).unwrap();
+    inputs[0].source_path = inputs[0].source_path.with_file_name("other-source.raw");
     assert!(metadata.matching(&project, &inputs).groups.is_empty());
 }
 
