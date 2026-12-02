@@ -1,6 +1,6 @@
 [alias]
-app = "run --locked --release --features editor --bin antitone"
-build-app = "build --locked --release --features editor --bin antitone"
+app = "run --locked --release --package antitone-editor --bin antitone"
+build-app = "build --locked --release --package antitone-editor --bin antitone"
 xtask = "run --locked --package xtask --"
 
 [env]

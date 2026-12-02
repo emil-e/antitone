@@ -16,7 +16,13 @@ pub use settings::{
     MIN_COLOUR, MIN_SIZE, MTF_SIGMA,
 };
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod numerical_tests;
 
 pub const GRAIN_BASIS: [GrainBasis; 2] = [

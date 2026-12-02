@@ -1,12 +1,11 @@
 //! Bounded, colour-managed camera-preview data shared by display and source preparation.
 use image::{ImageDecoder, metadata::Orientation};
-#[cfg(any(feature = "editor", test))]
 use std::borrow::Cow;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) struct Preview {
+pub struct Preview {
     pub rgb: image::RgbImage,
     pub capture_flip: i32,
     color_space: ColorSpace,
@@ -60,7 +59,6 @@ impl Preview {
     }
 
     /// Display conversion is separate from metering, which preserves native-gamut luminance.
-    #[cfg(any(feature = "editor", test))]
     pub(crate) fn srgb(&self) -> Result<Cow<'_, image::RgbImage>, String> {
         match self.color_space {
             ColorSpace::Srgb => Ok(Cow::Borrowed(&self.rgb)),
@@ -86,8 +84,7 @@ impl Preview {
     }
 
     /// Put the display texture on source axes so project orientation replaces the capture pose.
-    #[cfg(feature = "editor")]
-    pub(crate) fn source_srgb(&self) -> Result<Cow<'_, image::RgbImage>, String> {
+    pub fn source_srgb(&self) -> Result<Cow<'_, image::RgbImage>, String> {
         let rgb = self.srgb()?;
         let capture = libraw_orientation(self.capture_flip)
             .ok_or("unsupported capture orientation for embedded preview")?;
@@ -102,7 +99,7 @@ impl Preview {
         Ok(Cow::Owned(image.into_rgb8()))
     }
 
-    pub(crate) fn retained_bytes(&self) -> u64 {
+    pub fn retained_bytes(&self) -> u64 {
         (std::mem::size_of::<Self>() + self.rgb.as_raw().capacity()) as u64
     }
 }

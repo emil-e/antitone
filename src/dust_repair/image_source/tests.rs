@@ -1,5 +1,6 @@
 use super::*;
 use crate::scan::DevelopedSource;
+mod healing;
 mod recovery;
 use crate::processing::InputSettings;
 use glam::{DMat3, DVec3};

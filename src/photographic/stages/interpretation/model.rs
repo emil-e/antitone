@@ -226,7 +226,7 @@ fn log_abs_expm1(a: f64) -> f64 {
     }
 }
 
-pub(crate) fn log_ratio(a: f64, b: f64) -> f64 {
+pub fn log_ratio(a: f64, b: f64) -> f64 {
     let relative = (a - b) / b;
     if relative.abs() < 0.5 {
         relative.ln_1p()

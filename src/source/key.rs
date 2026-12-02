@@ -25,7 +25,7 @@ impl SourceKey {
         Self::for_load(&locator, FileKey::new(&locator), source)
     }
 
-    pub(crate) fn for_load(path: &Path, file: FileKey, source: &SourceDevelopment) -> Self {
+    pub fn for_load(path: &Path, file: FileKey, source: &SourceDevelopment) -> Self {
         Self {
             locator: path.to_path_buf(),
             file,
@@ -38,7 +38,7 @@ impl SourceKey {
     }
 
     #[cfg(feature = "gpu")]
-    pub(crate) fn file(&self) -> &FileKey {
+    pub fn file(&self) -> &FileKey {
         &self.file
     }
 

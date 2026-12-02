@@ -5,17 +5,29 @@ use crate::acquisition::camera::SourceGeometry;
 use crate::evaluation::{self as e, BufferImage, Recorded, RecordedImage, Value};
 use crate::geometry::Composition;
 
-pub struct PreparedRaster {
+pub(crate) struct PreparedRaster {
     pub spec: SourceRequest,
     pub(crate) context: e::Context,
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fixture_display: Option<super::fixtures::FixtureDisplay>,
     pub(super) kernels: Arc<ViewKernels>,
     pub definition: Value,
     pub region: e::CellRegion,
     pub pixels: BufferImage,
     pub(super) pending: Mutex<Option<Recorded>>,
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(super) argument: Option<(SourceRequest, e::SuppliedImage)>,
 }
 
@@ -132,7 +144,13 @@ impl PreparedRaster {
     ) -> Result<Arc<Self>, Error> {
         let image = Arc::new(Self {
             context,
-            #[cfg(all(test, feature = "editor"))]
+            #[cfg(all(
+                test,
+                feature = "gpu",
+                feature = "raw",
+                feature = "project",
+                feature = "render"
+            ))]
             fixture_display: None,
             kernels,
             spec,
@@ -140,7 +158,13 @@ impl PreparedRaster {
             region,
             pixels: image.pixels,
             pending: Mutex::new(image.commands),
-            #[cfg(all(test, feature = "editor"))]
+            #[cfg(all(
+                test,
+                feature = "gpu",
+                feature = "raw",
+                feature = "project",
+                feature = "render"
+            ))]
             argument: None,
         });
         image.supplied()?;
@@ -185,7 +209,13 @@ impl PreparedRaster {
         self.pending.lock().unwrap()
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fn encode(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
         if let Some(commands) = self.recording().as_ref() {
             commands

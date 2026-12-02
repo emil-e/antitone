@@ -17,7 +17,7 @@ enum Preparation {
 
 /// The requested map remains known before its shared GPU preparation finishes.
 #[derive(Clone)]
-pub(crate) struct Resources {
+pub struct Resources {
     map: Option<Arc<crate::flat_field::FlatField>>,
     preparation: Preparation,
 }
@@ -41,10 +41,7 @@ impl From<Option<Arc<Correction>>> for Resources {
 }
 
 impl Resources {
-    pub(crate) fn prepare(
-        settings: Option<FlatFieldSettings>,
-        device: Option<wgpu::Device>,
-    ) -> Self {
+    pub fn prepare(settings: Option<FlatFieldSettings>, device: Option<wgpu::Device>) -> Self {
         let Some(settings) = settings else {
             return Self::default();
         };
@@ -85,7 +82,7 @@ impl Resources {
         }
     }
 
-    pub(crate) fn map(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
+    pub fn map(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
         self.map.as_ref()
     }
 
@@ -96,19 +93,19 @@ impl Resources {
         }
     }
 
-    pub(crate) fn prepared(&self) -> Option<&Arc<Correction>> {
+    pub fn prepared(&self) -> Option<&Arc<Correction>> {
         self.result()?.as_ref().ok()?.as_ref()
     }
 
-    pub(crate) fn error(&self) -> Option<&str> {
+    pub fn error(&self) -> Option<&str> {
         self.result()?.as_ref().err().map(String::as_str)
     }
 
-    pub(crate) fn pending(&self) -> bool {
+    pub fn pending(&self) -> bool {
         self.result().is_none()
     }
 
-    pub(crate) fn gpu(&self) -> Result<Option<Arc<GpuFlatField>>, Error> {
+    pub fn gpu(&self) -> Result<Option<Arc<GpuFlatField>>, Error> {
         match self.result() {
             Some(Ok(correction)) => Ok(correction.as_ref().map(|value| value.gpu.clone())),
             Some(Err(error)) => Err(Error::Gpu(error.clone())),
@@ -116,7 +113,12 @@ impl Resources {
         }
     }
 
-    pub(crate) async fn acquire(self) -> PreparedCorrection {
+    /// Drive shared preparation outside paint without exposing the GPU correction.
+    pub async fn wait_until_ready(self) -> Result<(), String> {
+        self.acquire().await.map(|_| ())
+    }
+
+    pub async fn acquire(self) -> PreparedCorrection {
         match self.preparation {
             Preparation::Ready(result) => result,
             Preparation::Pending(preparation) => preparation.await,
@@ -124,7 +126,7 @@ impl Resources {
     }
 }
 
-pub(crate) struct Correction {
+pub struct Correction {
     pub gpu: Arc<GpuFlatField>,
 }
 
@@ -145,3 +147,6 @@ impl Correction {
         })))
     }
 }
+
+#[cfg(test)]
+mod tests;

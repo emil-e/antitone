@@ -147,7 +147,13 @@ impl Operation for GrainOperation {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) fn is_field_key(key: &RetainedKey) -> bool {
     key.get::<(&'static str, Field)>()
         .is_some_and(|(name, _)| *name == "source-anchored grain field v1")

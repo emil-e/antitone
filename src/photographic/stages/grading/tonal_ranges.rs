@@ -4,7 +4,7 @@ use super::contrast;
 use crate::color::AP1_TO_XYZ;
 use glam::DVec3;
 
-pub(crate) const MAX_EV: f64 = 3.;
+pub const MAX_EV: f64 = 3.;
 pub(crate) const WIDTH: f64 = 5.;
 
 pub(crate) fn encoded_grey() -> f64 {

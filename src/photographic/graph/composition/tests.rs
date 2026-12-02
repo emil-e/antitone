@@ -1,16 +1,36 @@
 use super::*;
 use crate::evaluation;
 use crate::photographic::stages::interpretation::InspectionView;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::project::{Development, Project, Source, SourceDevelopment, SourceId};
 use glam::{DMat3, DVec3};
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod denoise_routes;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod reuse;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod routing;
 
 #[derive(Clone, Debug, PartialEq, Hash)]
@@ -106,7 +126,12 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn a_roll_prefix_does_not_admit_or_author_later_layers() {
     use crate::adjustment_layers::{
@@ -246,6 +271,50 @@ fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
 }
 
 #[test]
+fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction() {
+    let (device, _, _) = crate::photographic::test_support::render_context();
+    let (mut project, id) = project(crate::processing::InputSettings::default());
+    let codes = evaluation::source(Arc::new(CameraCodes));
+    let matrix = |project: &mut Project, gain: f64| {
+        project.source_mut(id).unwrap().development.camera_to_ap1 =
+            (DMat3::IDENTITY * gain).to_cols_array_2d();
+    };
+    let correction = |project: &mut Project, gain| {
+        let map = Arc::new(
+            crate::flat_field::FlatField::from_nodes(
+                [0, 0, 3, 1],
+                [2, 2],
+                vec![DVec3::splat(gain); 4],
+            )
+            .unwrap(),
+        );
+        let field = Arc::new(GpuFlatField::new(&device, map.clone()).unwrap());
+        project.set_flat_field(Some(crate::project::FlatFieldSettings::new(
+            "reference.dng",
+            map,
+        )));
+        Some(field)
+    };
+
+    matrix(&mut project, 1e15);
+    let small = correction(&mut project, 1.);
+    assert!(original_camera(codes.clone(), small, &project.image_recipe(id).unwrap()).is_ok());
+
+    let large = correction(&mut project, 1e30);
+    assert!(matches!(
+        original_camera(
+            codes.clone(),
+            large.clone(),
+            &project.image_recipe(id).unwrap()
+        ),
+        Err(Error::Gpu(_))
+    ));
+
+    matrix(&mut project, 1.);
+    assert!(original_camera(codes, large, &project.image_recipe(id).unwrap()).is_ok());
+}
+
+#[test]
 fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let recipe = recipe();
@@ -330,7 +399,12 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
     )
     .unwrap();
     assert!(grading.roll(positive.clone()).is_ok());
-    #[cfg(feature = "editor")]
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     {
         let spec = crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(
             recipe.clone(),
@@ -351,7 +425,12 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
     );
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_physical_views() {
     use crate::adjustment_layers::AdjustmentLayerSettings;
@@ -463,7 +542,12 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     );
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     use crate::{
@@ -614,7 +698,12 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn filtered_recipe_keeps_the_photographs_mask_extent_instead_of_redefining_it_from_demand() {
     use crate::adjustment_layers::{

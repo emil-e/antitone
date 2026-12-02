@@ -1,10 +1,9 @@
 //! Declared neutral camera data with a quantized, independently ACES-rendered exposure reference.
 use crate::fixture_path::FixturePath;
 
-#[cfg(feature = "ocio-reference")]
 pub fn neutral_dng(exposure: f64) -> FixturePath {
     use crate::{ocio::CpuRenderer, rendering::OutputTarget};
-    let base = crate::raw::fixture::bayer_dng_with_rgb([6000; 3]);
+    let base = crate::raw_fixture::bayer_dng_with_rgb([6000; 3]);
     let scene = glam::DVec3::splat(6000. / 65535. * exposure.exp2());
     let rendered = CpuRenderer::new(OutputTarget::Srgb)
         .unwrap()
@@ -29,7 +28,8 @@ pub fn neutral_dng(exposure: f64) -> FixturePath {
     crate::preview_fixture::append(base.path(), [32, 32], &jpeg, false, Some(2))
 }
 
-#[cfg(feature = "ocio-reference")]
+// Only the core export/repair tests need the defective variant.
+#[allow(dead_code)]
 pub fn neutral_dng_with_defect(exposure: f64) -> FixturePath {
     let file = neutral_dng(exposure);
     let mut bytes = std::fs::read(file.path()).unwrap();

@@ -35,6 +35,7 @@ mod source_scale;
 mod stage_acquisition;
 mod stage_pitch;
 mod stage_support;
+mod thumbnail_allocations;
 mod underlay;
 
 async fn context() -> (
@@ -69,7 +70,7 @@ async fn test_device() -> (wgpu::Device, crate::gpu::submission::Queue) {
     crate::gpu::submission::request_device(
         &adapter,
         &wgpu::DeviceDescriptor {
-            required_limits: crate::platform::device_limits(adapter.limits()),
+            required_limits: crate::gpu::photographic_limits(adapter.limits()),
             ..Default::default()
         },
     )

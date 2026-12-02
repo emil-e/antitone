@@ -60,17 +60,19 @@ Run `python3 scripts/check-format.py` before handoff. It checks authored sources
 
 ### Feature-specific checks
 
-Find relevant tests through the [topic/module map](README.md#module-map) and the owning code. `editor` checks the production application; `ocio-reference` enables the native OCIO dev-dependency for comparisons and test diagnostics. Run `cargo test --locked -p antitone-ocio-tools` for the standalone tools. Native/GPU/editor checks need the corresponding [prerequisites](build-and-run.md). [Authored RAW fixtures](../tests/fixtures/raw/README.md) exercise declared sensor data without private photographs.
+Find relevant tests through the [topic/module map](README.md#module-map) and the owning code. `antitone-editor` checks the production application; `ocio-reference` enables the native OCIO dev-dependency for comparisons and test diagnostics. Run `cargo test --locked -p antitone-ocio-tools` for the standalone tools. Native/GPU/editor checks need the corresponding [prerequisites](build-and-run.md). [Authored RAW fixtures](../tests/fixtures/raw/README.md) exercise declared sensor data without private photographs.
 
 Justify numerical expectations independently; test exact supplied-sample serialization separately. Verify capture/routing, persistence, physical lifetimes and user interaction at their own boundaries. Unit or offscreen evidence must not be reported as photographic, native-window or physical-input acceptance.
 
 #### Headless preview rendering
 
-Build the library and run the [preview](../src/rendering/preview/view/headless_tests.rs) and [thumbnail worker](../src/thumbnails/tests.rs) checks on a GPU with the native RAW dependencies installed. They exercise frame submission and readback, cold RAW proxy acquisition, and both resident-camera and graded thumbnails without the desktop stack:
+The core [preview checks](../src/rendering/preview/view/headless_tests.rs) exercise RAW acquisition, frame submission and pixel readback without desktop dependencies. The [editor thumbnail worker check](../crates/editor/src/thumbnails/tests.rs) builds the normal editor package and exercises resident-camera and graded thumbnails without opening a window. Both need a GPU and native RAW dependencies.
 
 ```sh
-cargo build --locked --no-default-features --features gpu,render,raw,project --lib
-cargo test --locked --no-default-features --features gpu,render,raw,project --lib without_a_painter
+cargo test --locked -p antitone --no-default-features --features gpu,render,raw,project \
+  --lib without_a_painter
+cargo test --locked -p antitone-editor --lib \
+  authored_raw_produces_resident_and_graded_thumbnails_without_a_painter
 ```
 
 #### Export checks
@@ -95,13 +97,13 @@ Use [shared presentation](editor.md#build-ui-from-shared-presentation) and check
 
 #### Framework UI regressions
 
-Run affected `ui-tests` cases in both debug and release. The [harness](../src/editor/kittest_tests.rs) uses production UI and real GPU resources offscreen. Missing hardware is a verification failure/limit, never a reason to silently skip or pass. Device-dependent suites run locally before delivery because hosted CI cannot gate them.
+Run affected [kittest cases](../crates/editor/src/editor/kittest_tests.rs) with `cargo test --locked --package antitone-editor --lib editor::kittest_tests` in both debug and release (add `--release`). The harness uses production UI and real GPU resources offscreen. Missing hardware is a verification failure/limit, never a reason to silently skip or pass. Device-dependent suites run locally before delivery because hosted CI cannot gate them.
 
 Regenerate and inspect [guide screenshots](../assets/docs/README.md) for user-visible UI changes and [branding assets](../assets/branding/README.md) when their sources change. Offscreen captures do not verify native presentation or physical monitor appearance.
 
 ### Explicit native-host checks
 
-The [native host](../tests/native_host.rs), [executor](../tests/native_executor.rs), [menus](../tests/native_menus.rs) and [termination](../tests/native_termination.rs) executables exercise real platform boundaries. Window launches require explicit `--run`, an unlocked desktop and authorization for application automation. Select the relevant scenario from the executable's usage/source; ordinary invocation does not launch it.
+The [native host](../crates/editor/tests/native_host.rs), [executor](../crates/editor/tests/native_executor.rs), [menus](../crates/editor/tests/native_menus.rs) and [termination](../crates/editor/tests/native_termination.rs) executables exercise real platform boundaries. Window launches require explicit `--run`, an unlocked desktop and authorization for application automation. Select the relevant scenario from the executable's usage/source; ordinary invocation does not launch it.
 
 Require actual paints/completion and failure on premature closure or timeout. Fullscreen, focus, chooser, native input, accessibility and relaunch behavior need their corresponding real-use checks; kittest metadata is not a substitute.
 

@@ -13,7 +13,7 @@ use crate::{
 };
 use std::sync::{Arc, OnceLock};
 
-pub(crate) struct PreparedSource {
+pub struct PreparedSource {
     pub source: Arc<DevelopedSource>,
     pub reference: Option<ReferenceExposure>,
     pub proxy: Option<Arc<CameraPixels>>,
@@ -55,7 +55,7 @@ pub(crate) async fn acquire(
     .map_err(|_| Error::UnusableSample("source preparation panicked"))?
 }
 
-pub(crate) fn native(
+pub fn native(
     store: Option<&Arc<CameraPixels>>,
     reference: &OnceLock<ReferenceExposure>,
     input: impl Into<InputInterpretation>,
@@ -116,8 +116,7 @@ pub(crate) fn proxy(
 }
 
 /// Resolve starting exposure only if the Digital capture has not already supplied it.
-#[cfg(any(feature = "editor", test))]
-pub(crate) fn native_recipe(
+pub fn native_recipe(
     source: &Arc<DevelopedSource>,
     available: Option<&ReferenceExposure>,
     recipe: &crate::image_recipe::ImageRecipe,
@@ -134,7 +133,7 @@ pub(crate) fn native_recipe(
 }
 
 /// Bind an available preparation fact only when the capture does not already specify it.
-pub(crate) fn ready_image(
+pub fn ready_image(
     recipe: &Arc<crate::image_recipe::ImageRecipe>,
     reference: &OnceLock<ReferenceExposure>,
 ) -> Arc<crate::image_recipe::ImageRecipe> {
@@ -162,7 +161,7 @@ fn image_reference(
         .cloned()
 }
 
-pub(crate) fn proxy_image(
+pub fn proxy_image(
     recipe: &Arc<crate::image_recipe::ImageRecipe>,
     reference: &OnceLock<ReferenceExposure>,
     pixels: &Arc<CameraPixels>,

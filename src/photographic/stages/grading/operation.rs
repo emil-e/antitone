@@ -112,8 +112,13 @@ impl Grading {
 
     /// Evaluate the same effective layer weights used by photographic grading, even for an
     /// identity-valued layer omitted from the active grade traversal.
-    #[cfg(feature = "editor")]
-    pub(crate) fn weight_image(
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
+    pub fn weight_image(
         input: crate::evaluation::Value,
         mut layer: AdjustmentLayer,
     ) -> Result<crate::evaluation::Value, Error> {
@@ -144,7 +149,7 @@ impl Grading {
     }
 
     #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-    pub(crate) fn byte_len_for(layers: &AdjustmentLayerSnapshot) -> u64 {
+    pub fn byte_len_for(layers: &AdjustmentLayerSnapshot) -> u64 {
         let active = layers
             .layers()
             .iter()

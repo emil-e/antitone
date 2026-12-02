@@ -3,14 +3,14 @@ use crate::cancellation::Cancellation;
 
 /// Dropping the wait signals cooperative cancellation; a running job keeps its
 /// captured inputs and must stop at its own safe checkpoints.
-pub(crate) async fn run<T, F>(job: F) -> std::thread::Result<T>
+pub async fn run<T, F>(job: F) -> std::thread::Result<T>
 where
     T: Send + 'static,
     F: FnOnce(Cancellation) -> T + Send + 'static,
 {
     let cancelled = Cancellation::default();
     let _retire = cancelled.cancel_on_drop();
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(test)]
     if let Some(pause) = testing::current() {
         pause.wait().await;
     }
@@ -21,8 +21,7 @@ where
 }
 
 /// Run a captured calculation, acknowledging explicit cancellation after worker cleanup.
-#[cfg(feature = "editor")]
-pub(crate) async fn compute<T: Send + 'static>(
+pub async fn compute<T: Send + 'static>(
     cancelled: &Cancellation,
     job: impl FnOnce() -> Result<T, crate::Error> + Send + 'static,
 ) -> Result<Option<T>, crate::Error> {
@@ -42,68 +41,11 @@ pub(crate) async fn compute<T: Send + 'static>(
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
-pub(crate) mod testing {
-    use std::{
-        cell::RefCell,
-        marker::PhantomData,
-        rc::Rc,
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        },
-    };
+#[cfg(test)]
+#[path = "../tests/support/background_pause.rs"]
+pub(crate) mod testing;
 
-    thread_local! {
-        static PAUSE: RefCell<Option<Arc<Pause>>> = const { RefCell::new(None) };
-    }
-
-    pub(super) struct Pause {
-        released: AtomicBool,
-        changed: event_listener::Event,
-    }
-
-    impl Pause {
-        pub(super) async fn wait(&self) {
-            let changed = self.changed.listen();
-            if !self.released.load(Ordering::Acquire) {
-                changed.await;
-            }
-        }
-    }
-
-    pub(super) fn current() -> Option<Arc<Pause>> {
-        PAUSE.with(|slot| slot.borrow().clone())
-    }
-
-    pub(crate) struct PausedWork(Arc<Pause>, PhantomData<Rc<()>>);
-
-    /// Defer dispatch from this test thread. Release wakes all queued jobs concurrently.
-    pub(crate) fn pause() -> PausedWork {
-        let pause = Arc::new(Pause {
-            released: AtomicBool::new(false),
-            changed: event_listener::Event::new(),
-        });
-        PAUSE.with(|slot| {
-            assert!(
-                slot.borrow().is_none(),
-                "background work is already paused in this test"
-            );
-            *slot.borrow_mut() = Some(pause.clone());
-        });
-        PausedWork(pause, PhantomData)
-    }
-
-    impl Drop for PausedWork {
-        fn drop(&mut self) {
-            PAUSE.with(|slot| *slot.borrow_mut() = None);
-            self.0.released.store(true, Ordering::Release);
-            self.0.changed.notify(usize::MAX);
-        }
-    }
-}
-
-#[cfg(all(test, feature = "editor"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::{sync::mpsc, time::Duration};

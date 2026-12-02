@@ -11,7 +11,7 @@ mod scene;
 mod shape;
 mod workers;
 
-pub(crate) use workers::SpatialWorkers;
+pub use workers::SpatialWorkers;
 
 /// One bounded, immutable camera-RGB capture. Native developments and UI state are not retained.
 pub struct FrameInput {
@@ -53,7 +53,7 @@ pub fn prepare_spatial(
 }
 
 impl SpatialWorkers {
-    pub(crate) fn prepare(
+    pub fn prepare(
         &self,
         mut frames: Vec<FrameInput>,
         development: Development,

@@ -236,7 +236,13 @@ fn rectangular_reads(mut reads: Vec<CellRegion>) -> Option<CellRegion> {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod function_tests {
     use super::*;
 

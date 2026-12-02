@@ -2,7 +2,13 @@
 use super::*;
 use std::sync::OnceLock;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 /// An execution's input leases are independent of optional retention. Related

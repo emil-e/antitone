@@ -1,0 +1,88 @@
+[package]
+name = "antitone-editor"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+
+
+[dependencies]
+antitone = { path = "../..", default-features = false, features = ["gpu", "raw", "project", "render", "dng-sdk", "export", "logging"] }
+blake3.workspace = true
+glam.workspace = true
+log.workspace = true
+tempfile.workspace = true
+clap = { version = "=4.6.7", features = ["derive"] }
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "metal", "dx12", "vulkan", "glsl", "wgsl"] }
+pollster = { version = "=1.0.1" }
+bytemuck = { version = "=1.25.2", features = ["derive"] }
+egui = { version = "=0.36.2" }
+egui-winit = { version = "=0.36.2", default-features = false, features = ["clipboard"] }
+egui-wgpu = { version = "=0.36.2", default-features = false }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
+half = { version = "=2.7.1" }
+libc = { version = "=0.2.190" }
+rfd = { version = "=0.17.2", default-features = false }
+serde = { version = "=1.0.229", features = ["derive", "rc"] }
+serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
+base64 = { version = "=0.22.1" }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+async-executor = { version = "=1.13.1" }
+event-listener = { version = "=5.4.0" }
+futures-lite = { version = "=2.6.1" }
+futures-channel = { version = "=0.3.32", default-features = false, features = ["std"] }
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+blocking = { version = "=1.6.1" }
+ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "load-dynamic"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "=0.21.2", default-features = false }
+objc2 = { version = "=0.6.5" }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSMenu", "NSMenuItem", "NSEvent", "NSGraphicsContext"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSArray", "NSDate", "NSObject", "NSObjCRuntime", "NSString", "NSRunLoop"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFString"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGColorSpace"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "CAMetalLayer", "objc2-core-graphics"] }
+
+[target.'cfg(windows)'.dependencies]
+async-io = { version = "=2.6.0" }
+wgpu = { version = "=30.0.1", default-features = false, features = ["counters"] }
+muda = { version = "=0.21.2", default-features = false }
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+exr = "=1.74.2"
+tiff = "=0.11.3"
+egui_kittest = { version = "=0.36.2", default-features = false, features = ["wgpu"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+antitone-ocio-reference = { workspace = true, features = ["native"] }
+objc2-metal = { version = "=0.3.2", default-features = false, features = ["std", "MTLDevice"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "=3.0.12"
+
+[[bin]]
+name = "antitone"
+path = "src/bin/antitone.rs"
+
+[[bin]]
+name = "antitone-presentation-probe"
+path = "src/bin/presentation_probe.rs"
+
+[[test]]
+name = "native_host"
+harness = false
+
+[[test]]
+name = "native_executor"
+harness = false
+
+[[test]]
+name = "native_menus"
+harness = false
+
+[[test]]
+name = "native_termination"
+harness = false

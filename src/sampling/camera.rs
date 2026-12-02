@@ -56,39 +56,3 @@ fn require_positive(mean: DVec3) -> Result<DVec3, Error> {
     }
     Ok(mean)
 }
-
-#[cfg(all(test, feature = "editor"))]
-pub(crate) fn white_balance(
-    source: &DevelopedSource,
-    correction: Option<&FlatField>,
-    coverage: Coverage,
-    upstream: &crate::adjustment_layers::AdjustmentLayerPipeline,
-    layer: Option<crate::adjustment_layers::AdjustmentLayer>,
-) -> Result<crate::color::Balance, Error> {
-    let pixels = coverage
-        .pixels(source.area())?
-        .map(|(point @ [x, y], area)| {
-            let camera = sample_camera_light(source, correction, point)?;
-            let result = upstream.apply(camera, point)?;
-            let weight = match layer {
-                Some(layer) => layer.weight(crate::geometry::SourcePoint([
-                    f64::from(x) + 0.5,
-                    f64::from(y) + 0.5,
-                ]))?,
-                None => 1.,
-            };
-            let exposure = layer.map_or(0., |layer| layer.photo.exposure) * weight;
-            Ok((
-                result.rgb * crate::processing::exposure_multiplier(exposure)?,
-                area,
-                weight,
-            ))
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    match layer {
-        Some(_) => super::adjustment_layer_white_balance(&pixels),
-        None => crate::color::neutral_wb(super::weighted_mean_iter(
-            pixels.into_iter().map(|(rgb, area, _)| Ok((rgb, area))),
-        )?),
-    }
-}

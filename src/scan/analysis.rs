@@ -2,6 +2,6 @@
 
 use super::*;
 mod input;
-pub(crate) use input::AnalysisInput;
+pub use input::AnalysisInput;
 #[cfg(test)]
-pub(crate) use input::AnalysisWindow;
+pub use input::AnalysisWindow;

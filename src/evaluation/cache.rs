@@ -102,7 +102,12 @@ impl Allowance {
         self.0.limit.load(Ordering::Acquire)
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(super) fn set_limit(&self, limit: u64) {
         self.0.limit.store(limit, Ordering::Release);
     }

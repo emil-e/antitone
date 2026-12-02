@@ -15,14 +15,14 @@ mod tests;
 
 const BUDGET: evaluation::Tiling = evaluation::Tiling { tile: [1, 8192] };
 
-pub(crate) struct PreviewSamples {
+pub struct PreviewSamples {
     pub size: [usize; 2],
     pub lo: [u32; 2],
     pub hi: [u32; 2],
     pub camera: Vec<DVec3>,
 }
 
-pub(crate) struct CameraSampler<'a> {
+pub struct CameraSampler<'a> {
     input: Arc<AnalysisInput>,
     context: &'a evaluation::Context,
     queue: &'a crate::gpu::submission::Queue,
@@ -76,7 +76,7 @@ impl<'a> CameraSampler<'a> {
         Self::captured(context, gpu, input, field)
     }
 
-    pub(crate) fn captured(
+    pub fn captured(
         context: &'a evaluation::Context,
         gpu: &'a crate::gpu::submission::Queue,
         input: Arc<AnalysisInput>,
@@ -114,7 +114,7 @@ impl<'a> CameraSampler<'a> {
         crate::photographic::graph::camera_samples(codes, self.field.clone(), &positions)
     }
 
-    pub(crate) fn sample(
+    pub fn sample(
         &self,
         area: crate::geometry::SourceRegion,
         budget: usize,
@@ -144,7 +144,7 @@ impl<'a> CameraSampler<'a> {
             }))
     }
 
-    pub(crate) fn preview_centres(
+    pub fn preview_centres(
         &self,
         area: crate::geometry::SourceRegion,
         cancelled: &mut impl FnMut() -> bool,

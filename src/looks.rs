@@ -40,7 +40,7 @@ pub const MAX_IMPORT_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_NODE_BYTES: usize =
     MAX_GRID_SIZE as usize * MAX_GRID_SIZE as usize * MAX_GRID_SIZE as usize * 12;
 
-pub(crate) fn failure(message: impl std::fmt::Display) -> Error {
+pub fn failure(message: impl std::fmt::Display) -> Error {
     Error::Rendering(format!("Creative look: {message}"))
 }
 
@@ -337,11 +337,11 @@ impl LookAsset {
         feature = "raw",
         feature = "project"
     ))]
-    pub(crate) fn allocation(&self) -> *const () {
+    pub fn allocation(&self) -> *const () {
         self.lut.nodes().as_ptr().cast()
     }
     #[cfg(feature = "gpu")]
-    pub(crate) fn gpu_bytes(&self) -> u64 {
+    pub fn gpu_bytes(&self) -> u64 {
         (self.lut.nodes().len() * 16) as u64
     }
     #[cfg(feature = "project")]

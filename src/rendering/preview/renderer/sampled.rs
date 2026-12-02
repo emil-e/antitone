@@ -18,7 +18,63 @@ pub(crate) enum SampledPreview<'a> {
 }
 
 impl PreviewRenderer {
-    pub(crate) fn resident_proxy(
+    pub fn render_camera_proxy(
+        &self,
+        proxy: &CameraProxy,
+        recipe: Arc<ImageRecipe>,
+        target: OutputTarget,
+        field: Option<Arc<GpuFlatField>>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Arc<DisplayFrame>, Error> {
+        self.sampled(
+            SampledPreview::Proxy(proxy),
+            recipe,
+            target,
+            field,
+            cancelled,
+        )
+    }
+
+    pub fn render_retained_proxy(
+        &self,
+        frame: &DisplayFrame,
+        recipe: Arc<ImageRecipe>,
+        target: OutputTarget,
+        field: Option<Arc<GpuFlatField>>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Arc<DisplayFrame>, Error> {
+        let raster = frame
+            .product()
+            .ok_or(Error::InvalidParameter("no retained camera preview"))?;
+        self.sampled(
+            SampledPreview::Retained(raster),
+            recipe,
+            target,
+            field,
+            cancelled,
+        )
+    }
+
+    /// Complete a background product without involving a desktop paint pass.
+    pub fn finish_frame(
+        &self,
+        frame: &Arc<DisplayFrame>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, Error> {
+        let device = self.evaluation.device();
+        frame.ensure_submitted(device, &self.queue, &|| {});
+        while frame.in_flight() {
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|error| Error::Gpu(error.to_string()))?;
+            if cancelled() {
+                return Ok(false);
+            }
+        }
+        Ok(!cancelled())
+    }
+
+    pub fn resident_proxy(
         &self,
         proxy: &CameraPixels,
         area: [u32; 4],

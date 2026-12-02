@@ -4,7 +4,7 @@ The [build and run](build-and-run.md) guide owns prerequisites and commands. Loc
 
 ## Build ownership
 
-Cargo builds Rust and selects native dependencies. The root `build.rs` builds the LibRaw bridge; the [`antitone-dng-sdk` package](../crates/dng-sdk/Cargo.toml) builds its own bridge and invokes CMake/Ninja for the vendored Adobe SDK. Antitone’s `dng-sdk` feature enables the adapter and is part of `editor`. Core-only Cargo commands need no native libraries or desktop stack.
+Cargo builds Rust and selects native dependencies. The core `build.rs` builds the LibRaw bridge; the [`antitone-dng-sdk` package](../crates/dng-sdk/Cargo.toml) builds its own bridge and invokes CMake/Ninja for the vendored Adobe SDK. The [editor package](../crates/editor/Cargo.toml) enables both acquisition backends and owns the executable's OpenMP runtime lookup and Windows icon. The numerical core builds without native libraries or the desktop stack.
 
 LibRaw/RawSpeed/pugixml/OpenMP and the [OCIO reference](../crates/ocio-reference/Cargo.toml) use the maintained native setup scripts. Only tests and [authoring/diagnostic tools](../scripts/ocio-tools/Cargo.toml) link OCIO. RawSpeed and its embedded camera database have no runtime resource lookup; Cargo compiles the small C++20 unpack adapter against the installed headers. Their archives are pinned and SHA-256 checked before extraction/building. The SDK is already source in the checkout, with provenance and per-file checksums; its native library is assembled from source libraries rather than an Adobe validator executable's object cache.
 
@@ -55,10 +55,10 @@ CI covers the hardware-independent subset only. The split of responsibility:
 | Windows formatting, clippy, numerical-core, authored RAW and direct-SDK tests | Windows `lint-and-tests` job, hosted |
 | Windows editor build and portable ZIP artifact | Windows `package` job, hosted |
 | Lightroom Lua SDK mocks using an open-source Lua 5.1 runtime | Linux `lua` job in the Lightroom workflow, hosted |
-| Other editor library tests, kittest `ui-tests`, GPU suites | Agent/local machine before integration — these need a Metal device on macOS or a Vulkan device on Windows, outside the hardware-independent hosted jobs |
+| Other editor library tests, offscreen kittest, GPU suites | Agent/local machine before integration — these need a Metal device on macOS or a Vulkan device on Windows, outside the hardware-independent hosted jobs |
 | Photographic, physical-input, native-window acceptance | Unchanged: manual/local exercise, never CI |
 
-The all-features clippy compiles the reference and `ui-tests` configurations without running them, so that test-harness code stays buildable in CI even though only a local run can execute it.
+Clippy compiles the core's reference checks and the editor's test targets without running them.
 
 A green PR therefore does not authorize merging on its own: the device-dependent suites in [development checks](development.md) still need to run in an agent session or on the developer's machine before integration, until a labeled self-hosted runner joins CI. Do not respond to missing hosted coverage by making those tests skip or silently pass in the workflow.
 
@@ -68,7 +68,7 @@ The editor checks and package jobs use [sccache](../.github/actions/compiler-cac
 
 ## Releasing a tag
 
-Pushing a `v*` tag publishes both platforms: [release.yml](../.github/workflows/release.yml) first validates that the tag matches the crate version in `Cargo.toml`, then builds macOS ARM64 and Windows x64 in separate jobs. macOS runs native setup, direct-SDK adapter tests, `cargo xtask package` and relocated-package verification; Windows reuses the [Windows workflow](../.github/workflows/windows.yml), including its tests and package smoke checks.
+Pushing a `v*` tag publishes both platforms: [release.yml](../.github/workflows/release.yml) first validates that the tag matches the version in `crates/editor/Cargo.toml`, then builds macOS ARM64 and Windows x64 in separate jobs. macOS runs native setup, direct-SDK adapter tests, `cargo xtask package` and relocated-package verification; Windows reuses the [Windows workflow](../.github/workflows/windows.yml), including its tests and package smoke checks.
 
 Only after both jobs succeed does [release assembly](../scripts/prepare-release.py) verify the downloaded ZIPs against each platform's SHA-256 manifest and check their integrity. It appends the tag to the published application and Lightroom ZIP filenames (for example, `Antitone-macos-arm64-v0.2.0.zip`) and writes a combined `SHA256SUMS` with those names.
 

@@ -6,7 +6,13 @@ use super::*;
 mod library;
 mod linkage;
 mod parsed;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(super) use parsed::testing as library_testing;
 pub(super) use parsed::{Libraries, Library};
 

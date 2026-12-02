@@ -22,7 +22,7 @@ static NO_LUTS: LutChain = LutChain {
 };
 
 #[derive(Clone, PartialEq)]
-pub(crate) enum PhotographRequest {
+pub enum PhotographRequest {
     Recipe(Arc<ImageRecipe>),
 
     Inspection(InspectionView),
@@ -62,8 +62,15 @@ impl PhotographRequest {
         }
     }
 
-    #[cfg(all(test, feature = "ui-tests"))]
-    pub fn look_id(&self) -> Option<crate::looks::LookId> {
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render",
+        feature = "ocio-reference"
+    ))]
+    pub(crate) fn look_id(&self) -> Option<crate::looks::LookId> {
         self.luts().id()
     }
 }
@@ -175,7 +182,7 @@ impl PhotographRequest {
     }
 
     #[cfg(test)]
-    pub fn source_request(
+    pub(crate) fn source_request(
         &self,
         frame: crate::frame_raster::FrameRaster,
     ) -> Result<SourceRequest, Error> {
@@ -191,7 +198,7 @@ impl PhotographRequest {
         }
     }
 
-    pub fn input_transform(
+    pub(crate) fn input_transform(
         &self,
     ) -> Result<crate::photographic::stages::interpretation::InputTransform, Error> {
         match self {
@@ -284,7 +291,7 @@ impl PhotographRequest {
         )
     }
 
-    pub fn sampled_view(
+    pub(crate) fn sampled_view(
         &self,
         limits: &wgpu::Limits,
         source: &ProcessingSource,
@@ -296,7 +303,7 @@ impl PhotographRequest {
         Ok((processed, spec.with_plan(plan)))
     }
 
-    pub fn retained_view(
+    pub(crate) fn retained_view(
         &self,
         limits: &wgpu::Limits,
         baseline: &Value,
@@ -308,7 +315,7 @@ impl PhotographRequest {
         Ok((processed, request.clone().with_plan(plan)))
     }
 
-    pub fn sampled_prefix(
+    pub(crate) fn sampled_prefix(
         &self,
         source: &ProcessingSource,
         field: Option<Arc<GpuFlatField>>,
@@ -362,7 +369,7 @@ impl PhotographRequest {
         crate::reconstruction::reconstruct(root, output)
     }
 
-    pub fn retained_prefix(
+    pub(crate) fn retained_prefix(
         &self,
         source: &Value,
         field: Option<Arc<GpuFlatField>>,
@@ -381,7 +388,7 @@ impl PhotographRequest {
         Self::sampled_domain(root, spec)
     }
 
-    pub fn require_proxy(&self, proxy: &crate::scan::CameraProxy) -> Result<(), Error> {
+    pub(crate) fn require_proxy(&self, proxy: &crate::scan::CameraProxy) -> Result<(), Error> {
         if !self.input_transform()?.matches_proxy(proxy)? {
             return Err(Error::Gpu(
                 "camera proxy does not match thumbnail source raster".into(),
@@ -436,7 +443,7 @@ impl PhotographRequest {
         Ok((root, plan))
     }
 
-    pub fn filtered(
+    pub(crate) fn filtered(
         &self,
         limits: &wgpu::Limits,
         spec: &SourceRequest,
@@ -467,7 +474,7 @@ impl PhotographRequest {
     }
 
     #[cfg(test)]
-    pub fn processing(&self, limits: &wgpu::Limits) -> Result<AuthoredPhotograph, Error> {
+    pub(crate) fn processing(&self, limits: &wgpu::Limits) -> Result<AuthoredPhotograph, Error> {
         let input = match self {
             Self::Recipe(recipe) => AuthoredPhotograph::from_recipe(limits, recipe)?,
             Self::Inspection(view) => AuthoredPhotograph::from(view.parameters()?),

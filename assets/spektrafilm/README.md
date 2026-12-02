@@ -77,7 +77,7 @@ Generation requires a clean pinned upstream checkout and writes only a fresh can
 Inspect the candidate and stage runtime `*.z`, `index.rs`, `selection.json` and `provenance.json` here, with `conformance.json` in [test fixtures](../../tests/fixtures/spektrafilm/). Then run the native/component GPU conformance tests before committing the components and fixtures together:
 
 ```sh
-cargo test --locked --release --features ui-tests --lib looks::spektrafilm
+cargo test --locked --release -p antitone --features gpu,project,ocio-reference --lib looks::spektrafilm
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 

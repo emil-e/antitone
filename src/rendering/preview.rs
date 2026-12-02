@@ -1,7 +1,6 @@
 //! GPU resources for preview calculations, frames, and target-linear textures.
 
 use crate::Error;
-#[cfg(feature = "ui")]
 use crate::geometry::TextureMapping;
 use crate::gpu::allocation::DeviceAllocationExt;
 use crate::rendering::OutputTarget;
@@ -10,19 +9,37 @@ mod calculation;
 #[cfg(all(feature = "raw", feature = "project"))]
 mod renderer;
 #[cfg(all(feature = "raw", feature = "project"))]
-pub(crate) use renderer::{PreviewRenderer, SampledPreview};
-#[cfg(feature = "ui")]
+pub use crate::refinement::ViewRequest as OriginalViewRequest;
+#[cfg(all(feature = "raw", feature = "project"))]
+pub use renderer::PreviewRenderer;
 mod presentation;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "raw", feature = "project"))]
 mod proxy;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub(crate) mod view;
+#[cfg(all(feature = "raw", feature = "project"))]
+pub use crate::photographic::graph::request::PhotographRequest;
 pub use calculation::CameraCalculation;
-#[cfg(feature = "ui")]
 pub use presentation::{Draw, Presentation};
-#[cfg(feature = "editor")]
-pub(crate) use proxy::GpuProxy;
-#[cfg(all(test, any(feature = "ui", all(feature = "raw", feature = "project"))))]
+#[cfg(all(feature = "raw", feature = "project"))]
+pub use proxy::{GpuProxy, PreparedProxyFrame, ProxyFrameWork};
+#[cfg(all(feature = "raw", feature = "project"))]
+pub use view::{
+    DisplayFrame, FrameDraw, NativePreview, PaintedFrame, PreparedView, ViewImages, ViewKernels,
+    ViewProduction, ViewWork,
+};
+#[cfg(all(
+    test,
+    any(
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ),
+        all(feature = "raw", feature = "project")
+    )
+))]
 mod film_tests;
 #[cfg(test)]
 pub(crate) mod readback;
@@ -32,12 +49,17 @@ pub struct DisplayTexture {
     device_limits: wgpu::Limits,
     pub linear: wgpu::Texture,
     target: OutputTarget,
-    #[cfg(feature = "ui")]
     bindings: std::sync::Mutex<presentation::Bindings>,
 }
 
 impl DisplayTexture {
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fn device_limits(&self) -> &wgpu::Limits {
         &self.device_limits
     }
@@ -82,7 +104,6 @@ impl DisplayTexture {
             device_limits: device.limits(),
             linear,
             target,
-            #[cfg(feature = "ui")]
             bindings: Default::default(),
         })
     }
@@ -95,8 +116,7 @@ impl DisplayTexture {
         self.target
     }
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn draw(
+    pub fn draw(
         &self,
         presentation: &Presentation,
         mapping: TextureMapping,
@@ -107,7 +127,7 @@ impl DisplayTexture {
             .prepare(presentation, &self.linear, self.target(), mapping)
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "raw", feature = "project"))]
     pub(crate) fn retained_mapping(&self) -> TextureMapping {
         self.bindings.lock().unwrap().retained_mapping()
     }

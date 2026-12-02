@@ -46,7 +46,8 @@ The maintained CPU-only `composed_native_overlap_throughput_and_foreground_laten
 ```sh
 ANTITONE_RAW_SAMPLES=/absolute/samples ANTITONE_LOG=debug \
 ANTITONE_LOG_DIR="$PWD/.cache/logs" cargo test --locked --offline --release \
-  --features editor --lib composed_native_overlap -- --ignored --nocapture
+  -p antitone --features gpu,raw,project,render,logging \
+  --lib composed_native_overlap -- --ignored --nocapture
 ```
 
 When high-end hardware is unavailable, report conditional projections rather than measured speedups. A simple model separates unaccelerated decode/host/queue time from scalable processing time: `T_projected = T_unaccelerated + T_scalable / r`, where `r` is an explicitly assumed stage-speed ratio, not the ratio of advertised core counts. Matched local thread trials can constrain that assumption but do not validate another chip's memory bandwidth, scheduling, thermals, GPU feeding or mixed-load responsiveness. Keep hardware scaling acceptance open until those observations exist.
@@ -55,24 +56,24 @@ When high-end hardware is unavailable, report conditional projections rather tha
 
 Separate worktrees can use existing compatible dependencies without a second bootstrap. Set `LIBRAW_SOURCE` to the LibRaw source/build directory containing its static library: `lib/libraw_r.a` on macOS or `lib/libraw_static.lib` on Windows. Tests with `ocio-reference` and reference tools accept `OCIO_PREFIX` pointing to an installed macOS prefix containing `include/` and `lib/`. Use `cargo test` or `cargo run` for the Rust targets so Cargo supplies the reference library to the loader. Use absolute paths. These are build/probe overrides; `setup-native.sh` still builds the pinned checkout-local dependencies.
 
-Normal setup applies the same [pinned DHT correction and regression checks](../native/libraw/README.md) on both platforms, using Git and verifying the complete source file against [known hashes](../native/libraw/dht-hashes.txt). If a change to either RAW developer affects cached camera pixels or framing, bump the [disk thumbnail cache revision](../src/thumbnails/disk.rs). LibRaw build directories include the correction hash and RawSpeed-enabled variant. RawSpeed/pugixml and LLVM OpenMP have separate [source](../native/rawspeed/pins.txt) and [runtime](../native/openmp/pins.txt) pins. Re-run native setup after pin or adapter changes, and reuse only matching builds.
+Normal setup applies the same [pinned DHT correction and regression checks](../native/libraw/README.md) on both platforms, using Git and verifying the complete source file against [known hashes](../native/libraw/dht-hashes.txt). If a change to either RAW developer affects cached camera pixels or framing, bump the [disk thumbnail cache revision](../crates/editor/src/thumbnails/disk.rs). LibRaw build directories include the correction hash and RawSpeed-enabled variant. RawSpeed/pugixml and LLVM OpenMP have separate [source](../native/rawspeed/pins.txt) and [runtime](../native/openmp/pins.txt) pins. Re-run native setup after pin or adapter changes, and reuse only matching builds.
 
 RawSpeed's installed headers/libraries and OpenMP remain at their checkout-local prefixes, even with `LIBRAW_SOURCE`. Matching ignored native-cache links can share these dependencies. macOS uses `openmp-<version>-install`; Windows uses `openmp-<version>-windows-x64-install`, with Cargo staging its DLL beside build/test executables. Do not substitute a system/Homebrew or Visual Studio OpenMP runtime: the RAW components need the same LLVM runtime for scoped thread budgets. Little CMS is built statically through Cargo; `LCMS2_LIB_DIR` is not a supported override. Different native versions/settings require compatibility and numerical validation, not just a successful link.
 
 ## Repeated editor switching and busy input
 
-[`editor_switching_observation.rs`](../native/editor_switching_observation.rs) exercises production source-card input, backend/thumbnail workers and offscreen GPU callbacks. It keeps two 8704×6144 sources (`DSC04378.ARW`, `DSC04393.ARW`) under 1100 MiB CPU/16 MiB GPU optional limits, with fresh temporary thumbnails. Two rapid pending replacements precede 17 accepted physical views. Native/backend workers drain before observation ends. It does not launch a window, edit samples or persist preferences.
+[`editor_switching_observation.rs`](../native/editor_switching_observation.rs) exercises production source-card input, backend/thumbnail workers and offscreen GPU callbacks. It keeps two 8704×6144 sources (`DSC04378.ARW`, `DSC04393.ARW`) under 1100 MiB CPU/16 MiB GPU optional limits, with fresh temporary thumbnails. Two rapid pending replacements precede 17 accepted physical views. The diagnostic drains thumbnail continuations and waits for submitted GPU work before the final resource sample. It does not launch a window, edit samples or persist preferences.
 
 ```sh
 ANTITONE_SWITCH_SAMPLES=/absolute/path/to/samples \
-  cargo test --locked --offline --release --features editor --lib \
+  cargo test --locked --offline --release -p antitone-editor --lib \
   editor::thumbnails::switch_observation::retained_source_switching_and_busy_input \
   -- --ignored --exact --nocapture
 ```
 
 The [measurement helper](../native/cache_observation.rs) samples process footprint, resident memory and native GPU allocations. Native calls are noninterruptible, and sampled peaks are not exact maxima. Production cache admission uses [fixed preferences](editor.md#responsiveness-and-optional-caches).
 
-The exercise observes native development counts, Ready delivery and accepted physical-view readiness separately, including source replacement while loading. A retained native hit does not imply cached physical AP1 or original comparison output. Offscreen/single-pass measurements do not establish physical display latency or default-budget whole-roll residency.
+The exercise counts source-provider requests after cache lookup and checks retained physical source identity across accepted visits. It reports Ready delivery and physical-view readiness separately. An unchanged retained source does not imply cached physical AP1 or original comparison output. Offscreen/single-pass measurements do not establish physical display latency or default-budget whole-roll residency.
 
 ## Runtime and acceptance limits
 

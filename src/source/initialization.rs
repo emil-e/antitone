@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// Recorded source initialization outlives pixel retention and is shared by captured consumers.
 #[derive(Default)]
-pub(crate) struct Initialization {
+pub struct Initialization {
     pub exposures: exposure_metadata::Store,
     pub developments: development_metadata::Store,
 }
@@ -41,7 +41,7 @@ impl Initialization {
         Ok(self.photo(path, file, project.input, record, development))
     }
 
-    pub(crate) fn photo(
+    pub fn photo(
         &self,
         path: PathBuf,
         file: FileKey,

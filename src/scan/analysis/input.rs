@@ -3,7 +3,7 @@ use crate::geometry::SourceRaster;
 
 /// Bounded original camera sites shared by statistical and spatial analysis.
 /// Camera codes remain uncorrected; positions follow the full active-source grid.
-pub(crate) struct AnalysisInput {
+pub struct AnalysisInput {
     grid: SourceRaster,
     pixels: Box<[[f32; 3]]>,
 }
@@ -12,7 +12,7 @@ pub(crate) const ANALYSIS_LONG_EDGE: u32 = 1024;
 
 /// A regular, integer-strided view into the captured source grid; no resampled pixels.
 #[derive(Clone, Copy)]
-pub(crate) struct AnalysisWindow {
+pub struct AnalysisWindow {
     origin: [u32; 2],
     stride: u32,
     size: [u32; 2],
@@ -32,15 +32,6 @@ impl AnalysisWindow {
 }
 
 impl AnalysisInput {
-    #[cfg(test)]
-    pub(crate) fn authored(grid: SourceRaster, pixels: Vec<[f32; 3]>) -> Self {
-        assert_eq!(pixels.len(), (grid.size()[0] * grid.size()[1]) as usize);
-        Self {
-            grid,
-            pixels: pixels.into_boxed_slice(),
-        }
-    }
-
     pub(crate) fn capture(
         source: &DevelopedSource,
         mut cancelled: impl FnMut() -> bool,
@@ -67,11 +58,11 @@ impl AnalysisInput {
         }))
     }
 
-    pub(crate) fn area(&self) -> Rect {
+    pub fn area(&self) -> Rect {
         self.grid.region()
     }
 
-    pub(crate) fn size(&self) -> [u32; 2] {
+    pub fn size(&self) -> [u32; 2] {
         self.grid.size()
     }
 
@@ -80,7 +71,7 @@ impl AnalysisInput {
         self.grid.source_pixel([index as u32 % w, index as u32 / w])
     }
 
-    pub(crate) fn pixel(&self, index: usize) -> Result<[f32; 4]> {
+    pub fn pixel(&self, index: usize) -> Result<[f32; 4]> {
         let p = self.pixels.get(index).ok_or(Error::InvalidParameter(
             "camera sample is outside captured source grid",
         ))?;
@@ -88,7 +79,7 @@ impl AnalysisInput {
     }
 
     /// Explicit owned payload; excludes Arc/allocator bookkeeping and process/driver memory.
-    pub(crate) fn retained_bytes(&self) -> u64 {
+    pub fn retained_bytes(&self) -> u64 {
         (size_of::<Self>() + std::mem::size_of_val(&*self.pixels)) as u64
     }
 

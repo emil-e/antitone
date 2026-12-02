@@ -18,7 +18,7 @@ fn absolute(path: &Path) -> Result<PathBuf> {
     })
 }
 
-pub(crate) fn open_source(path: &Path, wb: Option<[f64; 4]>) -> Result<(Source, RawFile)> {
+pub fn open_source(path: &Path, wb: Option<[f64; 4]>) -> Result<(Source, RawFile)> {
     let path = absolute(path)?;
     let started = std::time::Instant::now();
     let (raw, development) = SourceDevelopment::read_header(&path, wb)

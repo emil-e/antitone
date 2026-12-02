@@ -6,7 +6,13 @@ use crate::gpu::allocation::DeviceAllocationExt;
 
 type UnitResult = Result<Arc<ImageValue>, Error>;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 pub(super) struct Target<'a> {
@@ -209,7 +215,13 @@ fn run(
         let UnitWork::Gpu(work) = unit.work else {
             unreachable!()
         };
-        #[cfg(all(test, feature = "editor"))]
+        #[cfg(all(
+            test,
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ))]
         crate::evaluation::test_support::evaluation_buffer_created(target.layout.bytes());
         let output = match worker
             .context

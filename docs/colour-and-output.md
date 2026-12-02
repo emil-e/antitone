@@ -65,7 +65,7 @@ Selected/all-filmstrip exports run sequentially from captured recipes and source
 ## Working on this area
 
 - [Display rendering](../src/photographic/stages/display_rendering.rs) and [native transform definition](../crates/ocio-reference/native/rendering_transform.h): pinned ACES and the independent OCIO reference. [Encoding](../src/rendering.rs) handles output transfer and quantization.
-- [Window presentation](../src/platform/presentation.rs) owns the surface and final conversion. The [shared host](../src/platform/host.rs) draws the composite; [macOS](../src/platform/macos.rs) and [Windows](../src/platform/windows.rs) choose the output.
+- [Window presentation](../crates/editor/src/platform/presentation.rs) owns the surface and final conversion. The [shared host](../crates/editor/src/platform/host.rs) draws the composite; [macOS](../crates/editor/src/platform/macos.rs) and [Windows](../crates/editor/src/platform/windows.rs) choose the output.
 - [Export](../src/export.rs) and [profiles](../src/profiles.rs): file encoding, colour tagging and destination safety.
 - [Rendering tests](../tests/rendering.rs), [export tests](../tests/export.rs) and [geometry exports](../tests/geometry_export.rs): reference agreement and numerical reopening.
 

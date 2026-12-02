@@ -246,7 +246,13 @@ pub struct Executor {
     pub timestamps: Option<(wgpu::QuerySet, u32)>,
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub struct ResultImage {
     pub pixels: wgpu::Buffer,
     pub counts: WorkCounts,
@@ -260,7 +266,13 @@ impl Default for Executor {
 }
 
 impl Executor {
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub fn with_programs(programs: Arc<Programs>) -> Self {
         Self::with_retention(programs, Default::default())
     }
@@ -563,7 +575,13 @@ impl Executor {
         Ok(())
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub fn run(
         &mut self,
         device: &wgpu::Device,
@@ -1184,7 +1202,13 @@ impl Executor {
                     }
 
                     stats.buffers_allocated(1);
-                    #[cfg(all(test, feature = "editor"))]
+                    #[cfg(all(
+                        test,
+                        feature = "gpu",
+                        feature = "raw",
+                        feature = "project",
+                        feature = "render"
+                    ))]
                     crate::evaluation::test_support::evaluation_buffer_created(bytes);
                     Allocation::Buffer {
                         buffer: if mode != Materialization::Worker
@@ -1240,7 +1264,13 @@ impl Executor {
                     };
                     if !value.ready() {
                         stats.buffers_allocated(1);
-                        #[cfg(all(test, feature = "editor"))]
+                        #[cfg(all(
+                            test,
+                            feature = "gpu",
+                            feature = "raw",
+                            feature = "project",
+                            feature = "render"
+                        ))]
                         crate::evaluation::test_support::evaluation_buffer_created(layout.bytes());
                     }
                     self.retained.push(value.clone());
@@ -1294,7 +1324,13 @@ pub(crate) struct Recorded {
 }
 
 impl Recorded {
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fn scheduled_bytes(&self) -> u64 {
         self.plan.scheduled_bytes()
     }
@@ -1494,7 +1530,13 @@ impl Recorded {
             .find(|value| &value.key == key)
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fn cached_image_for_operation(
         &self,
         mut matches: impl FnMut(&RetainedKey) -> bool,
@@ -1514,7 +1556,13 @@ impl Recorded {
         self.executor.submitted();
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fn image_inputs(&self) -> impl Iterator<Item = &Arc<ImageValue>> {
         self.executor
             .used_images

@@ -25,8 +25,16 @@ impl OutputTarget {
         Self::Rec2020_4000,
     ];
 
-    #[cfg(any(feature = "ui", all(feature = "gpu", feature = "render")))]
-    pub(crate) const ALL: [Self; 6] = [
+    #[cfg(any(
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ),
+        all(feature = "gpu", feature = "render")
+    ))]
+    pub const ALL: [Self; 6] = [
         Self::Srgb,
         Self::DisplayP3,
         Self::Rec2020_500,
@@ -132,7 +140,7 @@ impl Balance {
             ))
     }
 
-    pub(crate) fn validate_roll_wb(self) -> Result<Self, Error> {
+    pub fn validate_roll_wb(self) -> Result<Self, Error> {
         self.within(ROLL_WB_LIMIT)
             .then_some(self)
             .ok_or(Error::InvalidParameter(
@@ -173,8 +181,7 @@ pub fn neutral_wb(mean: DVec3) -> Result<Balance, Error> {
         .map_err(|_| Error::UnusableSample("WB correction is outside the control range"))
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn neutral_roll_wb(mean: DVec3) -> Result<Balance, Error> {
+pub fn neutral_roll_wb(mean: DVec3) -> Result<Balance, Error> {
     neutral_balance(mean)?
         .validate_roll_wb()
         .map_err(|_| Error::UnusableSample("WB correction is outside the Roll WB range"))

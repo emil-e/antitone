@@ -67,6 +67,41 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
 }
 
 #[test]
+fn prepared_export_needs_display_targets_only_for_display_output() {
+    use crate::rendering::preview::PreviewRenderer;
+
+    let (_, queue, resources) = super::super::tests::context();
+    let renderer = PreviewRenderer::new(
+        resources.evaluation().clone(),
+        queue,
+        resources.looks().clone(),
+    );
+    let failure = Error::Gpu("controlled display initialization failure".into());
+    let renderer = renderer.with_target_failure(failure.clone());
+    let tiff = Plan::new(
+        RenderTarget::Display(OutputTarget::Srgb),
+        export::FileFormat::Tiff,
+    )
+    .unwrap();
+    assert_eq!(PreparedExport::new(&renderer, tiff).err(), Some(failure));
+
+    let file = crate::raw::fixture::bayer_dng();
+    let source = DevelopedSource::open(file.path(), None).unwrap();
+    let (project, id) = fixture(&source);
+    let recipe = project.image_recipe(id).unwrap();
+    let plan = Format::Exr(ExrPrecision::Full).plan();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("scene.exr");
+    PreparedExport::new(&renderer, plan)
+        .unwrap()
+        .write(&source, None, &recipe, (&path, Overwrite::Refuse), &|| {
+            false
+        })
+        .unwrap();
+    exr::prelude::read_first_flat_layer_from_file(&path).unwrap();
+}
+
+#[test]
 fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     let (device, queue, renderer) = super::super::tests::context();
     let file = crate::raw::fixture::bayer_dng();
@@ -173,6 +208,43 @@ fn repair_demand(
     .unwrap();
     root.regions_for(&repair, region, Tiling { tile: [512, 128] })
         .unwrap()
+}
+
+#[test]
+fn film_mtf_requests_a_failed_repair_outside_the_crop() {
+    let (device, _, _) = super::super::tests::context();
+    let scan = DevelopedSource::open(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/roll-0.dng"),
+        None,
+    )
+    .unwrap();
+    let area = scan.area();
+    let (mut project, id) = fixture(&scan);
+    let source = project.source_mut(id).unwrap();
+    source
+        .repairs
+        .insert(
+            SupportMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap(),
+            RepairOrigin::Manual,
+            [30, 0],
+        )
+        .unwrap();
+    source.crop = Some(crate::crop::Crop {
+        center: [f64::from(area.x) + 25., f64::from(area.y) + 32.],
+        size: [32, 32],
+        angle: 0.,
+    });
+    let mut recipe = project.image_recipe(id).unwrap();
+    assert!(repair_demand(&scan, &recipe, &device, 0).is_empty());
+    use crate::photographic::stages::grain::{GrainSettings, MAX_SIZE};
+    recipe.grain = GrainSettings {
+        enabled: true,
+        amount: 0.,
+        size: MAX_SIZE,
+        image_sigma: MAX_SIZE,
+        ..Default::default()
+    };
+    assert!(!repair_demand(&scan, &recipe, &device, 0).is_empty());
 }
 
 #[test]

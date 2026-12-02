@@ -9,12 +9,12 @@ use std::{path::Path, sync::Arc};
 
 type Result<T> = std::result::Result<T, Error>;
 
-#[cfg(feature = "editor")]
+#[cfg(feature = "project")]
 mod analysis;
-#[cfg(feature = "editor")]
-pub(crate) use analysis::AnalysisInput;
-#[cfg(all(feature = "editor", test))]
-pub(crate) use analysis::AnalysisWindow;
+#[cfg(feature = "project")]
+pub use analysis::AnalysisInput;
+#[cfg(all(feature = "project", test))]
+pub use analysis::AnalysisWindow;
 mod identity;
 pub use identity::CameraIdentity;
 mod image_source;
@@ -238,7 +238,39 @@ pub struct CameraPixels {
 impl CameraPixels {
     pub const MAX_EDGE: u32 = 256;
     #[cfg(all(feature = "gpu", feature = "render", feature = "project"))]
-    pub(crate) const SAMPLING_VERSION: u32 = 1;
+    pub const SAMPLING_VERSION: u32 = 1;
+
+    /// Restore camera samples from a disposable cache that already verified the capture identity.
+    pub fn from_cached(
+        [width, height]: [u32; 2],
+        pixels: Vec<[f32; 4]>,
+        matrix: DMat3,
+    ) -> Result<Self> {
+        if width == 0
+            || height == 0
+            || width > Self::MAX_EDGE
+            || height > Self::MAX_EDGE
+            || pixels.len() != (width * height) as usize
+            || !matrix.is_finite()
+            || pixels
+                .iter()
+                .flatten()
+                .any(|value| !(0. ..=crate::processing::MAX_CAMERA_SOURCE_CODE).contains(value))
+        {
+            return Err(Error::InvalidParameter("invalid cached camera proxy"));
+        }
+        Ok(Self {
+            identity: None,
+            width,
+            height,
+            pixels: Arc::new(pixels),
+            matrix,
+        })
+    }
+
+    pub fn pixels(&self) -> &[[f32; 4]] {
+        &self.pixels
+    }
 
     pub fn from_source(source: &DevelopedSource) -> Result<Self> {
         Self::sample(source, Self::MAX_EDGE)

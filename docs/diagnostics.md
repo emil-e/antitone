@@ -48,7 +48,7 @@ Framework tool tests render Crop/Dmin/WB and flat-field support at normal/narrow
 For authored reference/area transitions, corrected picks, both targets/thumbnails, Enabled/Clear and Save/Open:
 
 ```sh
-cargo test --locked --offline --features ui-tests --lib \
+cargo test --locked --offline -p antitone-editor --lib \
   editor::kittest_tests::correction
 cargo test --locked --offline --release --all-features --test flat_field_export \
   -- --ignored --nocapture
@@ -64,7 +64,7 @@ An optional regression checks opening recovery and holder-tail exclusion on one 
 
 ```sh
 ANTITONE_SAMPLES=/absolute/samples cargo test --locked --offline --release \
-  --features editor --lib real_ambiguous_first_frame_uses_roll_opening_instead_of_holder \
+  -p antitone-editor --lib real_ambiguous_first_frame_uses_roll_opening_instead_of_holder \
   -- --ignored --nocapture
 ```
 
@@ -74,7 +74,7 @@ A unity-WB project can compare the current Negative analysis against the former 
 
 ```sh
 ANTITONE_UNITY_WB_PROJECT=/absolute/roll.antitone cargo test --locked --offline --release \
-  --features editor --test unity_wb_roll_compare \
+  -p antitone-editor --test unity_wb_roll_compare \
   -- --ignored --nocapture
 ```
 
@@ -96,7 +96,7 @@ Compare the current provider with that frozen baseline across the retained corpu
 ANTITONE_REGION_EVIDENCE=/absolute/retained-evidence \
 ANTITONE_REGION_OUTPUT="$PWD/.cache/holder-comparison" \
 ANTITONE_REGION_IMAGES=DSC04331,DSC01635 \
-  cargo test --locked --offline --release --features editor --lib \
+  cargo test --locked --offline --release -p antitone --features raw,project --lib \
   compare_shared_holder_with_frozen_local_baseline \
   -- --ignored --nocapture
 ```
@@ -108,7 +108,7 @@ For one explicitly named complete retained roll, the Editor worker regression pe
 ```sh
 ANTITONE_REGION_EVIDENCE=/absolute/retained-evidence \
 ANTITONE_RAW_ROOT=/absolute/read-only-samples ANTITONE_REGION_ROLL=roll-name \
-  cargo test --locked --offline --features editor --lib \
+  cargo test --locked --offline -p antitone-editor --lib \
   complete_private_roll_prepares_reviews_analyzes_and_round_trips \
   -- --ignored --nocapture
 ```
@@ -136,7 +136,7 @@ ANTITONE_CROP_OUTPUT="$PWD/.cache/crop-quality-FRESH" \
   report_marked_crop_quality -- --ignored --nocapture
 ```
 
-For prediction-free native windows, use the same manifest and fresh output, add `ANTITONE_RAW_ROOT=/absolute/read-only-samples`, select `--features editor` and replace the test name with `capture_original_crop_windows`. Each case needs independently chosen windows; capture is bounded to three explicit sources and twelve windows per source, each at most 256×256. The lossless `.rgb16` files contain little-endian original camera RGB16 in source orientation; PNGs are 4× nearest-neighbour viewing aids with only the sRGB transfer applied — no colour matrix, inversion, correction, repairs or grade.
+For prediction-free native windows, use the same manifest and fresh output, add `ANTITONE_RAW_ROOT=/absolute/read-only-samples`, select `--features gpu,raw,project,render` and replace the test name with `capture_original_crop_windows`. Each case needs independently chosen windows; capture is bounded to three explicit sources and twelve windows per source, each at most 256×256. The lossless `.rgb16` files contain little-endian original camera RGB16 in source orientation; PNGs are 4× nearest-neighbour viewing aids with only the sRGB transfer applied — no colour matrix, inversion, correction, repairs or grade.
 
 ### Private all-roll contacts
 
@@ -160,19 +160,19 @@ Group scans deliberately; frame counts do not establish physical roll identity. 
 ```sh
 ANTITONE_ROLL_CASES=/absolute/cases.json \
 ANTITONE_ROLL_OUTPUT="$PWD/.cache/roll-check/FRESH_OUTPUT" \
-cargo test --locked --offline --release --features editor --lib diagnose_sample_rolls \
+cargo test --locked --offline --release -p antitone-editor --lib diagnose_sample_rolls \
   -- --ignored --nocapture
 .cache/roll-check/image-contacts sheet .cache/roll-check/positive-contact.png \
   .cache/roll-check/FRESH_OUTPUT/roll-name/*.tif
 ```
 
-This drives real import/correction with a shared sampling area, bypassing per-photo review preparation; its approximate contacts do not establish acceptance of the interactive review. [Implementation](../src/editor/analysis/diagnostics.rs) owns report fields.
+This drives real import/correction with a shared sampling area, bypassing per-photo review preparation; its approximate contacts do not establish acceptance of the interactive review. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
 
 ## Responsive image scopes
 
 ```sh
-cargo test --locked --offline --features ui-tests --lib kittest_tests::workflow::scope_
-cargo test --locked --offline --features ui-tests --lib kittest_tests::workflow::compact_scope_
+cargo test --locked --offline -p antitone-editor --lib kittest_tests::workflow::scope_
+cargo test --locked --offline -p antitone-editor --lib kittest_tests::workflow::compact_scope_
 ```
 
 The [scope](scopes.md) checks cover selector and settings keyboard access, normal and narrow layouts at 1×/2×, collapsed scheduling, zoom buttons and wheel routing, and completed GPU reductions in both targets. Set `ANTITONE_UI_CAPTURE` to save offscreen captures.
@@ -183,11 +183,11 @@ Capture a [debug session](#collecting-a-session-log) to inspect import/developme
 
 ### Dust interaction latency
 
-The [offscreen Dust diagnostic](../src/editor/kittest_tests/dust/latency.rs) releases twelve pointer clicks using the default brush, real donor search and the complete working-view path:
+The [offscreen Dust diagnostic](../crates/editor/src/editor/kittest_tests/dust/latency.rs) releases twelve pointer clicks using the default brush, real donor search and the complete working-view path:
 
 ```sh
 ANTITONE_DUST_RAW=/absolute/read-only-photo.ARW \
-  cargo test --locked --offline --release --features ui-tests --lib \
+  cargo test --locked --offline --release -p antitone-editor --lib \
   profile_dust_pointer_to_gpu_display -- --ignored --nocapture
 ```
 
@@ -197,13 +197,13 @@ It reports donor acceptance and matching-frame GPU completion, including harness
 
 ### Separating input, queue work and presentation
 
-Enable hosted [latency tracing](../src/platform/latency.rs) when kernel timings cannot explain an interaction:
+Enable hosted [latency tracing](../crates/editor/src/platform/latency.rs) when kernel timings cannot explain an interaction:
 
 ```sh
 ANTITONE_LATENCY_TRACE=1 ANTITONE_LOG_DIR="$PWD/.cache/logs" cargo app
 # Requires an explicitly authorized, unoccluded desktop window:
 ANTITONE_LATENCY_TRACE=1 ANTITONE_LOG_DIR="$PWD/.cache/logs" \
-  cargo test --locked --offline --features editor --test native_host -- --run editor
+  cargo test --locked --offline -p antitone-editor --test native_host -- --run editor
 ```
 
 Match `latency_frame`/`latency_completion` session events by their `id` field. Timestamps separate drawable acquisition, UI handling, encoding, submission and the present call; input starts at delivery to winit, not the physical gesture. Completion callbacks attach under the shared submission gate; callback observation includes polling/thread scheduling and is not a hardware GPU timestamp. `gpu_resource_bytes` reports Metal's native allocation size on macOS and wgpu's live Vulkan buffer/texture allocations on Windows, including deferred destruction but excluding unused allocator reservation. Neither measures all driver/process memory or resident VRAM; sampled peaks are not exhaustive. Cache defaults use physical local-heap capacity on discrete Windows GPUs, not these live counters or a dynamic driver budget. Measure same-PID RSS separately; on Apple Silicon these views overlap and must not be added.
@@ -216,16 +216,16 @@ Adjustment layers use complete-stack editor admission. These diagnostics isolate
 
 ```sh
 ANTITONE_ADJUSTMENT_LAYER_PERF_QUICK=1 cargo test --locked --offline --release \
-  --features editor --lib photographic::gpu_tests::adjustment_layer_performance -- --ignored --nocapture
+  -p antitone --features gpu,raw,project,render --lib photographic::gpu_tests::adjustment_layer_performance -- --ignored --nocapture
 ANTITONE_RAW_SAMPLES=/absolute/samples cargo test --locked --offline --release \
-  --features editor --lib real_raw_adjustment_layer_preview_tiles_and_refinement \
+  -p antitone --features gpu,raw,project,render,ocio-reference --lib real_raw_adjustment_layer_preview_tiles_and_refinement \
   -- --ignored --nocapture
 ```
 
 For a bounded layer-stack ownership observation on the production working view:
 
 ```sh
-cargo test --locked --offline --release --features editor --lib \
+cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib \
   physical_view_adjustment_layer_resources -- --ignored --nocapture
 ```
 
@@ -235,27 +235,18 @@ Original-sample processing shares the editor's f32 inversion for integer and con
 
 ## Equivalent ACES execution
 
-The [execution comparison](../src/gpu_aces_execution_tests.rs) uses an independent fragment shell with the original constant array as the oracle for production's read-only-buffer layout, keeping pinned ACES functions, decimal constants and tables unchanged; the reference does not use the [production adapter](../src/photographic/stages/display_rendering/aces.rs):
-
-```sh
-cargo test --locked --offline --features editor --lib \
-  equivalent_aces_execution -- --nocapture
-ANTITONE_SCREEN_PERF_SIZE=4k cargo test --locked --offline --release \
-  --features editor --lib aces_execution_cost -- --ignored --nocapture
-```
-
-Require complete-raster bit agreement with the original shader plus the existing CPU gate for dense signed/HDR hue/exposure cases in both targets. Compute shells are independent execution references, not a second production renderer; timings exclude compilation, upload, readback, scopes and presentation.
+The [historical execution comparison](../src/gpu_aces_execution_tests.rs) contains independent fragment and compute shells for the pinned ACES constants but is not registered as a Cargo test. Use the maintained [GPU colour checks](#stable-float32-view-grading) for scene and display agreement.
 
 ## Physical-view editor prototype
 
 [Editor ownership](editor.md#a-stable-working-view-while-grading) explains the normal view and purpose-bound original comparison/tools. Composed tests exercise controls, source/positive switching, navigation with acquisition blocked, idle stability, shared viewer/scopes and zero optional retention:
 
 ```sh
-cargo test --locked --offline --features ui-tests --lib physical_view_ \
+cargo test --locked --offline -p antitone-editor --lib physical_view_ \
   -- --nocapture
 ANTITONE_SCREEN_RAW=1 ANTITONE_RAW_SAMPLES=/absolute/samples \
   ANTITONE_SCREEN_PERF_SIZE=4k ANTITONE_SCREEN_CORRECTED=1 \
-  cargo test --locked --offline --release --features editor --lib \
+  cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib \
   physical_view_underlay_gpu_cost_and_retirement -- --ignored --nocapture
 ```
 
@@ -263,9 +254,9 @@ The production diagnostic covers initial detail/whole-composition acquisition, i
 
 The authored acquisition/grade/regional [resource exercise](development.md#specialist-diagnostics) accepts `ANTITONE_GENERATED_CACHE_BYTES` to set optional payload retention at context creation; use `0` to measure regeneration. `ANTITONE_RESOURCE_OUTPUT` saves f32 physical/regional captures for pixel comparisons. Compare resource snapshots as well as repeated phase timings; the cache budget excludes required working storage and output images.
 
-Run `cargo test --locked --offline --release --features editor --lib neutral_image_retention_resources -- --ignored --nocapture` alone to compare completed neutral-image retention against regeneration under the same controls. It releases caller-owned source leases between requests, verifies exact pixels, and reports lookup/reacquisition time, retained payload, actual GPU allocation and buffer creation. Clearing the cache must return optional ownership while independently held pixels remain valid; lookup timing excludes downstream grading and presentation.
+Run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib neutral_image_retention_resources -- --ignored --nocapture` alone to compare completed neutral-image retention against regeneration under the same controls. It releases caller-owned source leases between requests, verifies exact pixels, and reports lookup/reacquisition time, retained payload, actual GPU allocation and buffer creation. Clearing the cache must return optional ownership while independently held pixels remain valid; lookup timing excludes downstream grading and presentation.
 
-For a matched 1536² resident-camera comparison, run `cargo test --locked --offline --release --features editor --lib resident_camera_execution_resources -- --ignored --nocapture` alone. It alternates separately materialized photographic/effect boundaries and whole-composition recording, checks exact AP1 output and reports per-iteration host/completion time, encoded-boundary GPU allocation, evaluation-buffer constructors and retirement. First evaluations include exercised-driver-cache compilation/setup; they are not genuine cold-compilation measurements.
+For a matched 1536² resident-camera comparison, run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib resident_camera_execution_resources -- --ignored --nocapture` alone. It alternates separately materialized photographic/effect boundaries and whole-composition recording, checks exact AP1 output and reports per-iteration host/completion time, encoded-boundary GPU allocation, evaluation-buffer constructors and retirement. First evaluations include exercised-driver-cache compilation/setup; they are not genuine cold-compilation measurements.
 
 For scale, the tested Sony/M5 Pro native-width workload (8640-wide originals) measures acquisition around 0.65 s uncorrected / 3.9 s corrected per view-sized replacement, fixed-view Global edits around 2–11 ms depending on display size, and composition checkpoints peaking around 280–950 MiB native resources that retire to ~2 MiB after completion. Re-measure after relevant changes.
 
@@ -276,7 +267,7 @@ For scale, the tested Sony/M5 Pro native-width workload (8640-wide originals) me
 The [working-view tests](../src/rendering/preview/view/tests/colour.rs) exercise the actual `DisplayFrame` lifecycle and shared colour operators:
 
 ```sh
-cargo test --locked --offline --features editor --lib rendering::preview::view::tests::colour \
+cargo test --locked --offline -p antitone --features gpu,raw,project,render --lib rendering::preview::view::tests::colour \
   -- --nocapture
 ```
 
@@ -332,7 +323,7 @@ On macOS, the private X-Trans exercise checks import, unity/as-shot WB, Save/Ope
 
 ```sh
 ANTITONE_XTRANS_SAMPLES="/absolute/first.RAF:/absolute/second.RAF" \
-  cargo test --locked --offline --features editor --lib \
+  cargo test --locked --offline -p antitone-editor --lib \
   raf_import_reopen_view_and_bounded_exports -- --ignored --nocapture
 ```
 
@@ -362,9 +353,10 @@ The OCIO probe exercises upstream-generated AP1 rendering inputs and LUTs. The s
 For corrected affine reconstruction against scalar coverage:
 
 ```sh
-cargo test --locked --offline --features editor,ocio-reference --lib \
-  --test scopes --test viewer --test geometry_export
-cargo test --locked --offline --release --features editor,ocio-reference --lib \
+cargo test --locked --offline -p antitone-editor --test scopes --test viewer
+cargo test --locked --offline -p antitone --features gpu,raw,project,render,export,ocio-reference \
+  --test geometry_export
+cargo test --locked --offline --release -p antitone --features gpu,raw,project,render,ocio-reference --lib \
   corrected_affine_refinement_matches_scalar_coverage -- --ignored --nocapture
 ```
 
@@ -415,7 +407,7 @@ The opt-in full-size resource exercise retains production physical detail/underl
 
 ```sh
 ANTITONE_RAW_SAMPLES=/absolute/samples \
-  cargo test --locked --offline --release --features editor --lib \
+  cargo test --locked --offline --release -p antitone --features gpu,raw,project,render,export --lib \
   full_size_export_resources_with_retained_working_view \
   -- --ignored --nocapture
 ```
@@ -449,7 +441,7 @@ These measurements describe the *preceding* coverage/cache/pair exporter, not th
 For repeated authored GPU-output measurements without private RAWs:
 
 ```sh
-ANTITONE_NATIVE_GPU_ONLY=1 cargo test --locked --offline --release --features editor \
+ANTITONE_NATIVE_GPU_ONLY=1 cargo test --locked --offline --release -p antitone --features gpu,raw,project,render,export \
   --lib gpu_export::native_resources::native_output_resources -- --ignored --exact --nocapture
 ```
 
@@ -463,7 +455,7 @@ If other GPU consumers are not known to be idle, timings are indicative rather t
 
 ### Preflight and independent reopening
 
-For read-only preflight diagnosis without RAW loading or export, run `cargo test --locked --offline --release --features editor --lib resource_preflight_only -- --ignored --nocapture`. The [monitor](../native/cache_observation.rs) reports its current start conditions. Low reported free memory alone is not a pressure alarm; macOS can reclaim cached pages.
+For read-only preflight diagnosis without RAW loading or export, run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib resource_preflight_only -- --ignored --nocapture`. The [monitor](../native/cache_observation.rs) reports its current start conditions. Low reported free memory alone is not a pressure alarm; macOS can reclaim cached pages.
 
 ImageIO provides independent TIFF reopening:
 
@@ -479,9 +471,9 @@ This compiles [the native checker](../native/tiff_reference.mm), creates all pro
 
 ```sh
 ./scripts/probe-presentation-reference.sh
-cargo run --locked --offline --features ui --bin antitone-presentation-probe
-cargo run --locked --offline --features ui --bin antitone-presentation-probe -- --submission-stress
-cargo run --locked --offline --features ui --bin antitone-presentation-probe -- --interactive
+cargo run --locked --offline -p antitone-editor --bin antitone-presentation-probe
+cargo run --locked --offline -p antitone-editor --bin antitone-presentation-probe -- --submission-stress
+cargo run --locked --offline -p antitone-editor --bin antitone-presentation-probe -- --interactive
 ```
 
 Submission stress brings its own window forward and checks repeated native resizing, background completion and presented frames through the shared gate; zero submitted frames fails. Native application automation/window exercises require explicit authorization. Layer/encoding/readback agreement does not establish physical monitor matching, transitions, macOS 14 or broader devices; keep those limits distinct from the tested [output boundary](colour-and-output.md).

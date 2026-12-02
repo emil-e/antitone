@@ -26,7 +26,7 @@ pub struct SourceRecipe {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageRecipe {
     pub neutral: SourceRecipe,
-    pub(crate) denoise: Option<crate::photographic::stages::denoise::DenoiseSettings>,
+    pub denoise: Option<crate::photographic::stages::denoise::DenoiseSettings>,
     pub roll: RollSettings,
     pub grade: AdjustmentLayerSnapshot,
     pub composition: Composition,
@@ -114,7 +114,7 @@ impl Project {
         self.image_recipe_with_reference(self.source(id)?, reference)
     }
 
-    pub(crate) fn image_recipe_with_reference(
+    pub fn image_recipe_with_reference(
         &self,
         source: &Source,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
@@ -130,7 +130,7 @@ impl Project {
         self.image_recipe_with_source(source, development, reference)
     }
 
-    pub(crate) fn image_recipe_with_source(
+    pub fn image_recipe_with_source(
         &self,
         source: &Source,
         development: crate::development_metadata::Development,

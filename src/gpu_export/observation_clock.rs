@@ -10,7 +10,7 @@ pub(crate) fn timebase() -> Option<Arc<Timebase>> {
     CLOCK.with(|clock| clock.borrow().clone())
 }
 
-#[cfg(feature = "editor")]
+#[cfg(feature = "export")]
 pub(super) fn with_clock<T>(clock: Option<Arc<Timebase>>, run: impl FnOnce() -> T) -> T {
     CLOCK.with(|active| {
         assert!(active.borrow().is_none());
@@ -28,5 +28,5 @@ pub(super) fn with_clock<T>(clock: Option<Arc<Timebase>>, run: impl FnOnce() -> 
     run()
 }
 
-#[cfg(feature = "editor")]
+#[cfg(feature = "export")]
 mod tests;

@@ -193,12 +193,12 @@ impl Development {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) fn source_preview(&self) -> Option<crate::raw::SourcePreview> {
+    pub fn source_preview(&self) -> Option<crate::raw::SourcePreview> {
         self.preview.get().copied()
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) fn observe_preview(&self, preview: crate::raw::SourcePreview) {
+    pub fn observe_preview(&self, preview: crate::raw::SourcePreview) {
         let _ = self.preview.set(preview);
     }
 
@@ -282,7 +282,7 @@ impl From<SourceDevelopment> for Development {
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
 #[derive(Default)]
-pub(crate) struct Store {
+pub struct Store {
     values: std::sync::Mutex<Vec<Development>>,
 }
 

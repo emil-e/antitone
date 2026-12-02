@@ -19,7 +19,13 @@ pub use nodes::{pointwise, source};
 
 #[cfg(test)]
 mod scratch_tests;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 /// An identified calculation and its requested coverage, not a pixel allocation.

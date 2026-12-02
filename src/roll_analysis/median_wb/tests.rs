@@ -86,7 +86,12 @@ fn a_strong_vote_is_not_clamped_until_after_pooling() {
     assert_eq!(wb.warmth, -1.);
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
     let first = vec![cast(-0.4, 0.2, 1e-12); 300];

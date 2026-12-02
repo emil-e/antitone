@@ -263,7 +263,13 @@ impl Plan {
         })
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub fn new(root: impl Into<value::Value>, region: Rect, tiling: Tiling) -> Result<Self, Error> {
         Self::with_policy(root, region, tiling, Policy::Materialized)
     }

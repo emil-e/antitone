@@ -57,9 +57,7 @@ impl RenderFixture {
         let drt = Arc::new(drt::Targets::new(&device, queue).await?);
         let previews = [OutputTarget::Srgb, OutputTarget::DisplayP3].map(|t| drt.get(t));
         prewarm::output(&evaluation, &previews)?;
-        #[cfg(feature = "editor")]
         prewarm::filtered_view(&evaluation, &previews)?;
-        #[cfg(feature = "ui")]
         prewarm::resident_camera(&evaluation, &previews)?;
 
         Ok(Arc::new(Self {

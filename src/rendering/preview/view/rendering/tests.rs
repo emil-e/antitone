@@ -128,7 +128,13 @@ fn view_records_from_a_transient_native_source() {
     }
 }
 
-#[cfg(feature = "ui-tests")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render",
+    feature = "ocio-reference"
+))]
 #[test]
 fn source_reuse_observation_rejects_independently_recomputed_equal_pixels() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();

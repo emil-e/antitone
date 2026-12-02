@@ -32,9 +32,9 @@ From the checkout root:
 
 ```sh
 python3 scripts/test-lightroom-plugin.py
-cargo test --locked --features editor --bin antitone
-cargo test --locked --features ui-tests --lib lightroom
-cargo test --locked --features ui-tests --lib external_edit
+cargo test --locked -p antitone-editor --bin antitone
+cargo test --locked -p antitone-editor --lib lightroom
+cargo test --locked -p antitone-editor --lib external_edit
 cargo xtask package
 cargo xtask verify-package
 ```

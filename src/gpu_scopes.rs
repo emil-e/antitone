@@ -6,11 +6,9 @@ use crate::geometry::TextureMapping;
 use crate::gpu::submission::Queue;
 use crate::looks::{LookId, LutChain};
 use crate::photographic::parameters::ProcessingParameters;
-#[cfg(test)]
-use crate::photographic::test_inputs::AuthoredPhotograph;
-#[cfg(all(feature = "raw", feature = "project"))]
-use crate::rendering::preview::view::DisplayFrame;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture};
+#[cfg(all(feature = "raw", feature = "project"))]
+use crate::rendering::preview::{DisplayFrame, PaintedFrame};
 use crate::scopes::BINS;
 use crate::scopes::Basis;
 use crate::scopes::PLANE_LEN;
@@ -476,18 +474,6 @@ impl GpuScopes {
         self.status_calculation(image, (&root, &Default::default()), frame, settings)
     }
 
-    #[cfg(test)]
-    pub(crate) fn status_processing(
-        &self,
-        image: &Arc<CameraCalculation>,
-        input: &AuthoredPhotograph,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Option<Result<(), String>> {
-        let root = image.legacy_calculation(input).ok()?;
-        self.status_calculation(image, (&root, input.luts()), frame, settings)
-    }
-
     pub fn status_calculation(
         &self,
         image: &Arc<CameraCalculation>,
@@ -548,14 +534,15 @@ enum ScopeSource {
     },
 }
 
-pub(crate) struct ScopeRequest {
+/// One reduction and plot request, independent of the desktop callback that drives it.
+pub struct ScopeRequest {
     source: ScopeSource,
     frame: FrameRaster,
     settings: Settings,
 }
 
 impl ScopeRequest {
-    pub(crate) fn camera(
+    pub fn camera(
         image: Arc<CameraCalculation>,
         (root, luts): (Value, LutChain),
         frame: FrameRaster,
@@ -589,16 +576,82 @@ impl ScopeRequest {
     }
 }
 
-pub(crate) struct ScopeDraw {
+/// The bounded raster of the actual canvas binding, for both status and drawing.
+#[cfg(all(feature = "raw", feature = "project"))]
+pub struct ScopeImage {
+    pub(crate) view: Arc<DisplayFrame>,
+    pub(crate) frame: FrameRaster,
+    pub(crate) mapping: TextureMapping,
+}
+
+#[cfg(all(feature = "raw", feature = "project"))]
+impl ScopeImage {
+    pub fn from_paint(painted: &PaintedFrame) -> Self {
+        let mut frame = painted.view().frame();
+        let size = painted.size();
+        let scale = (f64::from(size[0].max(size[1])) / 1024.).max(1.);
+        frame.output = size.map(|v| (f64::from(v) / scale).ceil().max(1.) as u32);
+        Self {
+            view: painted.view().clone(),
+            frame,
+            mapping: painted.mapping(),
+        }
+    }
+
+    /// The original display binding; the scope raster can be smaller than its canvas.
+    pub fn view(&self) -> &Arc<DisplayFrame> {
+        &self.view
+    }
+
+    pub fn mapping(&self) -> TextureMapping {
+        self.mapping
+    }
+
+    pub fn target(&self) -> crate::rendering::OutputTarget {
+        self.view.target()
+    }
+
+    pub fn frame(&self) -> FrameRaster {
+        self.frame
+    }
+
+    pub fn request(&self, mut settings: Settings, queue: Queue) -> ScopeRequest {
+        settings.target = self.target();
+        ScopeRequest::display_frame(self.view.clone(), self.frame, self.mapping, settings, queue)
+    }
+
+    pub fn status(&self, gpu: &GpuScopes, mut settings: Settings) -> Option<Result<(), String>> {
+        settings.target = self.target();
+        gpu.status_mapped_rendered(&self.view, self.frame, self.mapping, settings)
+    }
+}
+
+/// The compatible trace (if any) and whether its execution still needs polling.
+pub struct ScopeDraw {
     pub(crate) group: Option<wgpu::BindGroup>,
     pub(crate) poll_again: bool,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl ScopeDraw {
+    pub fn poll_again(&self) -> bool {
+        self.poll_again
+    }
+
+    pub fn paint(&self, pass: &mut wgpu::RenderPass<'static>) {
+        if let Some(group) = &self.group {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
 }
 
 impl GpuScopes {
     /// Record the current reduction if possible and select a compatible trace.
     /// The wake callback only signals its caller; GPU callbacks may invoke it under
     /// the queue lock. Callers with work still in flight arrange another poll.
-    pub(crate) fn prepare(
+    pub fn prepare(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
@@ -706,7 +759,11 @@ impl GpuScopes {
                 true
             }
         });
-        ScopeDraw { group, poll_again }
+        ScopeDraw {
+            group,
+            poll_again,
+            pipeline: self.display.clone(),
+        }
     }
 }
 

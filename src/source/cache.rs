@@ -454,16 +454,6 @@ impl SourceCache {
         drop(removed);
     }
 
-    #[cfg(all(test, feature = "editor"))]
-    pub(crate) fn proxy_count(&self) -> usize {
-        let state = self.state.lock().unwrap();
-        state
-            .entries
-            .iter()
-            .filter(|entry| entry.resource.kind() == Kind::Proxy && entry.resource.live())
-            .count()
-    }
-
     pub fn can_retain(&self, extra: u64) -> bool {
         let state = self.state.lock().unwrap();
         state
@@ -484,7 +474,7 @@ impl SourceCache {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
 mod tests;
 
 #[cfg(test)]

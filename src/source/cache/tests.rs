@@ -194,32 +194,25 @@ fn concurrent_document_cache_misses_join_native_work_and_one_waiter_can_leave() 
     let loader = scheduler.clone();
     let first_cache = Arc::new(SourceCache::new(0));
     let second_cache = Arc::new(SourceCache::new(0));
-    let first_loader = loader.clone();
-    let executor = async_executor::Executor::new();
-    futures_lite::future::block_on(executor.run(async {
-        let first_key = key.clone();
-        let first = executor.spawn(async move {
-            load(
-                &first_cache,
-                Arc::new(first_loader.clone()),
-                first_key,
-                source_loading::Priority::Foreground,
-            )
-            .await
-        });
+    futures_lite::future::block_on(async {
+        let mut first = Box::pin(load(
+            &first_cache,
+            Arc::new(loader.clone()),
+            key.clone(),
+            source_loading::Priority::Foreground,
+        ));
+        assert!(futures_lite::future::poll_once(&mut first).await.is_none());
         blocking::unblock(move || starts.recv_timeout(Duration::from_secs(5)).unwrap()).await;
-        let second = executor.spawn(async move {
-            load(
-                &second_cache,
-                Arc::new(loader.clone()),
-                key,
-                source_loading::Priority::Foreground,
-            )
-            .await
-        });
+        let mut second = Box::pin(load(
+            &second_cache,
+            Arc::new(loader),
+            key,
+            source_loading::Priority::Foreground,
+        ));
         let deadline = Instant::now() + Duration::from_secs(5);
         while scheduler.waiter_count() != 2 {
             assert!(Instant::now() < deadline, "matching requests did not join");
+            assert!(futures_lite::future::poll_once(&mut second).await.is_none());
             futures_lite::future::yield_now().await;
         }
         drop(first);
@@ -234,7 +227,7 @@ fn concurrent_document_cache_misses_join_native_work_and_one_waiter_can_leave() 
         let lease = second.await.unwrap();
         assert_eq!(developments.load(Ordering::Relaxed), 1);
         assert!(lease.camera_image().is_ok());
-    }));
+    });
 }
 
 #[test]

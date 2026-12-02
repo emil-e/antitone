@@ -1,54 +1,5 @@
 use super::*;
 
-/// Retain the navigation composite independently of whichever image can cover the viewport now.
-#[cfg(feature = "editor")]
-#[derive(Default)]
-pub(crate) struct Navigation {
-    previous: Option<Arc<DisplayFrame>>,
-}
-
-#[cfg(feature = "editor")]
-impl Navigation {
-    pub(crate) fn present(
-        &mut self,
-        device: &wgpu::Device,
-        detail: &Arc<DisplayFrame>,
-        underlay: Option<&Arc<DisplayFrame>>,
-        frame: FrameRaster,
-    ) -> Result<Arc<DisplayFrame>, Error> {
-        let candidate = match underlay {
-            Some(underlay) => DisplayFrame::composite(
-                device,
-                detail.clone(),
-                underlay.clone(),
-                frame,
-                self.previous.as_ref(),
-            )?,
-            None => detail.clone(),
-        };
-        if candidate.composite.is_some() {
-            self.previous = Some(candidate.clone());
-        } else if !self.previous.as_ref().is_some_and(|old| old.in_flight()) {
-            self.previous = None;
-        }
-
-        let covers = |view: &DisplayFrame| {
-            let raster = view.spec.frame();
-            raster.composition == frame.composition
-                && (0..2)
-                    .all(|i| raster.min.0[i] <= frame.min.0[i] && raster.max.0[i] >= frame.max.0[i])
-        };
-        // Drawing a held viewport after a pan can expose pixels beyond its texture. Use the
-        // coherent whole-image underlay until the latest viewport can have its own composite.
-        if !covers(&candidate)
-            && let Some(underlay) = underlay.filter(|underlay| covers(underlay))
-        {
-            return Ok(underlay.clone());
-        }
-        Ok(candidate)
-    }
-}
-
 pub(super) struct Composite {
     detail: Arc<DisplayFrame>,
     underlay: Arc<DisplayFrame>,
@@ -56,6 +7,10 @@ pub(super) struct Composite {
 }
 
 impl DisplayFrame {
+    pub fn is_composite(&self) -> bool {
+        self.composite.is_some()
+    }
+
     pub fn composite(
         device: &wgpu::Device,
         detail: Arc<Self>,

@@ -1,10 +1,10 @@
 //! Ordered, preparation-local execution for independent photo work.
 use rayon::prelude::*;
 
-pub(crate) struct SpatialWorkers(Option<rayon::ThreadPool>);
+pub struct SpatialWorkers(Option<rayon::ThreadPool>);
 
 impl SpatialWorkers {
-    pub(crate) fn new(photos: usize) -> Self {
+    pub fn new(photos: usize) -> Self {
         let limit = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2).min(4));
         Self::with_limit(photos.min(limit))
     }
@@ -28,7 +28,7 @@ impl SpatialWorkers {
         Self(pool)
     }
 
-    pub(crate) fn map<I, T, U, E>(
+    pub fn map<I, T, U, E>(
         &self,
         items: I,
         task: impl Fn(T) -> Result<U, E> + Sync + Send,

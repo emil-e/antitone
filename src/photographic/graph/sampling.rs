@@ -293,7 +293,12 @@ mod tests {
         assert!(small.plan.output().output[0] > 512);
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     #[test]
     fn supplied_native_grids_preserve_the_footprint_and_satisfy_processing_quality() {
         let frame = frame(600, [20, 10]);

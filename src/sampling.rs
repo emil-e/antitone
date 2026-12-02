@@ -163,7 +163,7 @@ pub fn adjustment_layer_white_balance(pixels: &[(DVec3, f64, f64)]) -> Result<Ba
 
 /// Fit balance against a supplied forward-model residual. The absolute residual floor accounts
 /// for quantization in that model, independently of the Jacobian's relative conditioning.
-pub(crate) fn fit_white_balance_model(
+pub fn fit_white_balance_model(
     residual: impl Fn(DVec2) -> Result<DVec2, Error>,
     initial: Balance,
     residual_floor: f64,

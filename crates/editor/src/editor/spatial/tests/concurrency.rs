@@ -1,0 +1,146 @@
+use super::*;
+use crate::editor::source::provider_fixture::HeldSource;
+use crate::source::Priority;
+
+fn held_preparation() -> (Editor, HeldSources, tempfile::TempDir) {
+    let files = tempfile::tempdir().unwrap();
+    let fixture_root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .join("tests/fixtures/raw");
+    let paths: Vec<_> = (0..4)
+        .map(|index| {
+            let path = files.path().join(format!("source-{index}.dng"));
+            std::fs::copy(fixture_root.join(format!("roll-{}.dng", index % 2)), &path).unwrap();
+            path
+        })
+        .collect();
+    let editor = authored_fixture(&[]);
+    let mut editor = crate::editor::tests::complete_document_operation(editor, LIMIT, |e, cx| {
+        e.add_raws(paths, cx)
+    });
+    assert!(
+        editor.document.visit.canvas.ready.is_some(),
+        "{}",
+        editor.status
+    );
+    editor.document.cache.set_budget(0);
+    editor.replace_photo_scope(editor.document.visit.current_source);
+    let requests = AtomicUsize::new(0);
+    let backend = ProviderFixture::observing(
+        source_loading::SourceLoader::new().provider(None),
+        move |key, _| {
+            assert!(
+                requests.fetch_add(1, Ordering::SeqCst) < 2,
+                "unexpected third acquisition: {:?}",
+                key.path()
+            );
+        },
+    );
+    let (provider, control) = ProviderFixture::holding_after_acquisition(backend, |_, _| true);
+    editor.source_services.as_mut().unwrap().sources = provider;
+    (editor, control, files)
+}
+
+fn await_two_sources(
+    app: &mut TestApplication<'_, Editor>,
+    holds: &HeldSources,
+) -> [HeldSource; 2] {
+    let a = holds.wait_in(app, LIMIT);
+    let b = holds.wait_in(app, LIMIT);
+    let mut requests = [a, b];
+    requests.sort_by(|a, b| a.key.path().cmp(b.key.path()));
+    for (request, name) in requests.iter().zip(["source-0.dng", "source-1.dng"]) {
+        assert!(
+            request.key.path().ends_with(name),
+            "unexpected path: {:?}",
+            request.key.path()
+        );
+        assert_eq!(request.priority, Priority::Foreground);
+    }
+    assert!(
+        holds.take().is_none(),
+        "preparation may only overlap two sources"
+    );
+    requests
+}
+
+fn assert_no_regions(
+    app: &mut TestApplication<'_, Editor>,
+    waiter: impl Future<Output = Option<Arc<Metadata>>>,
+) {
+    let mut waiter = std::pin::pin!(waiter);
+    let deadline = Instant::now() + LIMIT;
+    loop {
+        app.pump();
+        if let Some(regions) =
+            futures_lite::future::block_on(futures_lite::future::poll_once(&mut waiter))
+        {
+            assert!(regions.is_none());
+            return;
+        }
+        assert!(Instant::now() < deadline, "region waiter was not retired");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn cancelling_two_acquired_sources_withholds_regions_and_camera_evidence() {
+    let (editor, holds, _files) = held_preparation();
+    let accepted = editor.document.state.project.clone();
+    with_application(editor, |app| {
+        // Request the real document producer without requiring a selected-source lease.
+        let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
+        let [first, sibling] = await_two_sources(app, &holds);
+        app.update(Editor::cancel_spatial);
+        assert_no_regions(app, waiter);
+        let (entered, done) = mpsc::channel();
+        let unrelated = app
+            .access()
+            .spawn(move |_| async move {
+                crate::background::run(move |_| entered.send(()).unwrap())
+                    .await
+                    .unwrap();
+            })
+            .unwrap();
+        app.run_until(LIMIT, |_| done.try_recv().is_ok());
+        assert!(first.is_retired() && sibling.is_retired());
+        assert!(!first.resume() && !sibling.resume());
+        assert!(holds.take().is_none());
+        app.pump();
+        app.read(|e| {
+            assert_eq!(e.document.state.project, accepted);
+            assert!(e.document.spatial.ready().groups.is_empty());
+            assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
+            assert!(e.document.spatial_preparing.is_none());
+        });
+        drop(unrelated);
+    });
+}
+
+#[test]
+fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publishing() {
+    let (editor, holds, _files) = held_preparation();
+    let accepted = editor.document.state.project.clone();
+    with_application(editor, |app| {
+        let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
+        let [first, sibling] = await_two_sources(app, &holds);
+        assert!(first.complete(Err(crate::Error::Project(
+            "authored acquisition failure".into()
+        ))));
+        app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
+        assert_no_regions(app, waiter);
+        app.read(|e| {
+            assert!(
+                e.status.contains("authored acquisition failure"),
+                "{}",
+                e.status
+            );
+            assert_eq!(e.document.state.project, accepted);
+            assert!(e.document.spatial.ready().groups.is_empty());
+            assert_eq!(e.document.sampling_inputs.retained_bytes(), 0);
+        });
+        assert!(sibling.is_retired());
+        assert!(!sibling.resume());
+        assert!(holds.take().is_none());
+        app.pump();
+    });
+}

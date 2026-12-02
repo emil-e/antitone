@@ -56,7 +56,7 @@ impl FileFormat {
         }
     }
 
-    pub(crate) fn supports_target(self, target: RenderTarget) -> bool {
+    pub fn supports_target(self, target: RenderTarget) -> bool {
         match self {
             Self::Tiff => matches!(target, RenderTarget::Display(_)),
             Self::Jpeg(_) => matches!(target, RenderTarget::Display(display) if !display.is_hdr()),

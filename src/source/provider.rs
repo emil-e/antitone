@@ -14,7 +14,7 @@ struct CachedProvider {
 }
 
 impl super::SourceLoader {
-    pub(crate) fn provider(&self, cache: Option<Arc<SourceCache>>) -> Arc<dyn SourceProvider> {
+    pub fn provider(&self, cache: Option<Arc<SourceCache>>) -> Arc<dyn SourceProvider> {
         let backend: Arc<dyn SourceProvider> = Arc::new(self.clone());
         match cache {
             Some(cache) => cache.provider(backend),
@@ -25,10 +25,7 @@ impl super::SourceLoader {
 
 impl SourceCache {
     /// Bind acquisition to the retention owner. Physical jobs receive only captured inputs.
-    pub(crate) fn provider(
-        self: &Arc<Self>,
-        backend: Arc<dyn SourceProvider>,
-    ) -> Arc<dyn SourceProvider> {
+    pub fn provider(self: &Arc<Self>, backend: Arc<dyn SourceProvider>) -> Arc<dyn SourceProvider> {
         Arc::new(CachedProvider {
             cache: self.clone(),
             backend,

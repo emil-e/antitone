@@ -75,7 +75,7 @@ def assemble(macos: Path, windows: Path, output: Path, *, tag: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", required=True)
-    parser.add_argument("--manifest", type=Path, default=Path("Cargo.toml"))
+    parser.add_argument("--manifest", type=Path, default=Path("crates/editor/Cargo.toml"))
     parser.add_argument("--check-tag", action="store_true")
     parser.add_argument("--macos", type=Path)
     parser.add_argument("--windows", type=Path)

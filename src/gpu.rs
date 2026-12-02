@@ -19,6 +19,19 @@ pub fn instance() -> wgpu::Instance {
     })
 }
 
+/// Raise the default GPU limits for Bayer reconstruction and full-source photographic views.
+pub fn photographic_limits(supported: wgpu::Limits) -> wgpu::Limits {
+    wgpu::Limits {
+        max_storage_buffers_per_shader_stage: supported
+            .max_storage_buffers_per_shader_stage
+            .min(10),
+        max_storage_buffer_binding_size: supported.max_storage_buffer_binding_size,
+        max_buffer_size: supported.max_buffer_size,
+        max_texture_dimension_2d: supported.max_texture_dimension_2d,
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn test_device() -> (wgpu::Device, submission::Queue) {
     pollster::block_on(async {
@@ -45,7 +58,19 @@ fn main(@builtin(vertex_index) i: u32) -> Vertex {
     return Vertex(vec4f(p, 0., 1.), vec2f(p.x * .5 + .5, .5 - p.y * .5));
 }"#;
 
-#[cfg(all(feature = "render", any(feature = "ui", test)))]
+#[cfg(all(
+    feature = "render",
+    any(
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ),
+        all(feature = "raw", feature = "project"),
+        test
+    )
+))]
 pub(crate) fn fullscreen_pipeline(
     device: &wgpu::Device,
     vertex: &wgpu::ShaderModule,
@@ -99,3 +124,46 @@ pub use crate::photographic::stages::{grading, interpretation};
 #[cfg(feature = "render")]
 pub use crate::photographic::stages::display_rendering as drt;
 pub use crate::photographic::stages::look as lut3d;
+
+#[cfg(test)]
+mod limits_tests {
+    #[test]
+    fn bayer_binding_capacity_never_exceeds_supported_limits() {
+        for supported in [8, 9, 10, 31] {
+            let limits = wgpu::Limits {
+                max_storage_buffers_per_shader_stage: supported,
+                ..Default::default()
+            };
+            assert_eq!(
+                super::photographic_limits(limits).max_storage_buffers_per_shader_stage,
+                supported.min(10)
+            );
+        }
+    }
+
+    #[test]
+    fn device_limits_raise_supported_view_and_bayer_capacities() {
+        for (binding, buffer) in [
+            (128 << 20, 256 << 20),
+            (1 << 30, 1 << 30),
+            ((1 << 32) - 4, (1 << 32) - 1),
+        ] {
+            let supported = wgpu::Limits {
+                max_storage_buffer_binding_size: binding,
+                max_buffer_size: buffer,
+                max_texture_dimension_2d: 32768,
+                ..Default::default()
+            };
+            let expected = wgpu::Limits {
+                max_storage_buffers_per_shader_stage: supported
+                    .max_storage_buffers_per_shader_stage
+                    .min(10),
+                max_storage_buffer_binding_size: binding,
+                max_buffer_size: buffer,
+                max_texture_dimension_2d: 32768,
+                ..Default::default()
+            };
+            assert_eq!(super::photographic_limits(supported), expected);
+        }
+    }
+}

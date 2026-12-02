@@ -14,6 +14,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Debug)]
 enum Definition {
     Photo(Arc<Photograph>),
@@ -30,7 +33,7 @@ pub(crate) struct Photograph {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Input {
+pub struct Input {
     path: PathBuf,
     file: FileKey,
     input: InputInterpretation,
@@ -38,37 +41,25 @@ pub(crate) struct Input {
     definition: Definition,
 }
 
-pub(crate) struct Acquired {
-    pub prepared: PreparedSource,
-    pub record: Source,
-    pub file: FileKey,
-    #[cfg(all(test, feature = "editor"))]
+pub struct Acquired {
+    pub(crate) prepared: PreparedSource,
+    pub(crate) record: Source,
+    pub(crate) file: FileKey,
+    #[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
     capture_observer: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Original camera sites and the development that supplied them; no full-image lease is retained.
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 #[derive(Clone)]
-pub(crate) struct CameraSamples {
+pub struct CameraSamples {
     key: SourceKey,
     development: crate::project::SourceDevelopment,
     pixels: Arc<crate::scan::AnalysisInput>,
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 impl CameraSamples {
-    #[cfg(test)]
-    pub fn authored(
-        key: SourceKey,
-        development: crate::project::SourceDevelopment,
-        pixels: Arc<crate::scan::AnalysisInput>,
-    ) -> Self {
-        Self {
-            key,
-            development,
-            pixels,
-        }
-    }
     pub fn key(&self) -> &SourceKey {
         &self.key
     }
@@ -83,8 +74,16 @@ impl CameraSamples {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 impl Acquired {
+    pub fn developed(&self) -> &Arc<crate::scan::DevelopedSource> {
+        &self.prepared.source
+    }
+
+    pub fn into_parts(self) -> (PreparedSource, Source, FileKey) {
+        (self.prepared, self.record, self.file)
+    }
+
     pub async fn camera_samples(
         self,
         cancelled: &crate::cancellation::Cancellation,
@@ -114,7 +113,7 @@ impl Acquired {
 }
 
 impl Input {
-    pub fn photo(
+    pub(super) fn photo(
         path: PathBuf,
         file: FileKey,
         input: impl Into<InputInterpretation>,
@@ -169,10 +168,6 @@ impl Input {
 
     pub fn path(&self) -> &Path {
         &self.path
-    }
-    #[cfg(test)]
-    pub fn input(&self) -> InputInterpretation {
-        self.input
     }
     pub fn reference_exposure(&self) -> Arc<OnceLock<ReferenceExposure>> {
         self.reference.clone()
@@ -281,12 +276,12 @@ impl Input {
             prepared,
             record,
             file,
-            #[cfg(all(test, feature = "editor"))]
+            #[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
             capture_observer: provider.camera_capture_observer(),
         })
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
     pub async fn camera_samples(
         &self,
         provider: &dyn SourceProvider,

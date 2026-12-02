@@ -1,6 +1,5 @@
 //! One submission lane per device, shared by the host and workers.
 
-#[cfg(any(feature = "ui", test))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -15,18 +14,18 @@ pub async fn request_device(
     let (device, queue) = adapter.request_device(descriptor).await?;
     let lane = Lane {
         queue,
-        #[cfg(feature = "ui")]
         device: device.clone(),
         exclusive: Mutex::new(()),
-        #[cfg(any(feature = "ui", test))]
         pending: Arc::default(),
     };
-    let queue = Queue(
-        Arc::new(lane),
-        #[cfg(test)]
-        Some(Arc::default()),
-    );
-    Ok((device, queue))
+    Ok((
+        device,
+        Queue(
+            Arc::new(lane),
+            #[cfg(test)]
+            Some(Arc::default()),
+        ),
+    ))
 }
 
 /// Clones share submission authority. Encoding, uploads and polling remain outside the lock.
@@ -36,10 +35,8 @@ pub struct Queue(Arc<Lane>, #[cfg(test)] Option<Arc<Observers>>);
 
 struct Lane {
     queue: wgpu::Queue,
-    #[cfg(feature = "ui")]
     device: wgpu::Device,
     exclusive: Mutex<()>,
-    #[cfg(any(feature = "ui", test))]
     pending: Arc<AtomicUsize>,
 }
 
@@ -51,10 +48,8 @@ struct Observers {
 }
 
 /// Keeps the host polling through asynchronous readback, including after queue completion.
-#[cfg(any(feature = "ui", test))]
-pub(crate) struct PendingWork(Arc<AtomicUsize>);
+pub struct PendingWork(Arc<AtomicUsize>);
 
-#[cfg(any(feature = "ui", test))]
 impl Drop for PendingWork {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Release);
@@ -89,12 +84,10 @@ impl Queue {
             observe(&observers.encoded);
         }
         let index = self.exclusive(|| {
-            #[cfg(any(feature = "ui", test))]
             let pending = self.track();
             let index = self.0.queue.submit(commands);
             self.0.queue.on_submitted_work_done(move || {
                 completion();
-                #[cfg(any(feature = "ui", test))]
                 drop(pending);
             });
             index
@@ -104,6 +97,13 @@ impl Queue {
             observe(&observers.submitted);
         }
         index
+    }
+
+    /// Borrow the native handle for an upload/encoding library that requires wgpu's queue type.
+    /// The callback may write uploads or encode commands. It must not retain this handle or
+    /// submit work; submit returned command buffers through this lane instead.
+    pub fn with_upload_queue<R>(&self, upload: impl FnOnce(&wgpu::Queue) -> R) -> R {
+        upload(&self.0.queue)
     }
 
     pub fn write_buffer(&self, buffer: &wgpu::Buffer, offset: u64, data: &[u8]) {
@@ -124,53 +124,20 @@ impl Queue {
         self.0.queue.get_timestamp_period()
     }
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn configure(
-        &self,
-        surface: &wgpu::Surface<'_>,
-        config: &wgpu::SurfaceConfiguration,
-    ) {
+    pub fn configure(&self, surface: &wgpu::Surface<'_>, config: &wgpu::SurfaceConfiguration) {
         self.exclusive(|| surface.configure(&self.0.device, config));
     }
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn present(&self, frame: wgpu::SurfaceTexture) {
+    pub fn present(&self, frame: wgpu::SurfaceTexture) {
         self.0.queue.present(frame);
     }
 
-    #[cfg(feature = "ui")]
-    pub fn update_egui_texture(
-        &self,
-        renderer: &mut egui_wgpu::Renderer,
-        device: &wgpu::Device,
-        id: egui::TextureId,
-        delta: &egui::epaint::ImageDelta,
-    ) {
-        renderer.update_texture(device, &self.0.queue, id, delta);
-    }
-
-    // egui's callback ABI receives the raw queue. Antitone callbacks ignore it and
-    // use their captured handle for any work they submit independently of the frame.
-    #[cfg(feature = "ui")]
-    pub fn update_egui_buffers(
-        &self,
-        renderer: &mut egui_wgpu::Renderer,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        jobs: &[egui::ClippedPrimitive],
-        screen: &egui_wgpu::ScreenDescriptor,
-    ) -> Vec<wgpu::CommandBuffer> {
-        renderer.update_buffers(device, &self.0.queue, encoder, jobs, screen)
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    pub(crate) fn track(&self) -> PendingWork {
+    pub fn track(&self) -> PendingWork {
         self.0.pending.fetch_add(1, Ordering::Relaxed);
         PendingWork(self.0.pending.clone())
     }
 
-    #[cfg(any(feature = "ui", test))]
-    pub(crate) fn pending(&self) -> bool {
+    pub fn pending(&self) -> bool {
         self.0.pending.load(Ordering::Acquire) != 0
     }
 

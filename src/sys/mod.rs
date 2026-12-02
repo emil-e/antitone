@@ -14,33 +14,33 @@ use self::windows as imp;
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 compile_error!("sys support is implemented for macOS, Windows and Linux");
 
-#[cfg(all(feature = "gpu", any(test, feature = "ui")))]
-pub(crate) use imp::allocated_resource_bytes;
+#[cfg(all(feature = "gpu", any(test, feature = "gpu")))]
+pub use imp::allocated_resource_bytes;
 #[cfg(feature = "project")]
-pub(crate) use imp::cache_dir;
+pub use imp::cache_dir;
 #[cfg(feature = "export")]
 pub(crate) use imp::exclusive_rename;
-#[cfg(all(windows, feature = "ui"))]
-pub(crate) use imp::local_appdata;
+#[cfg(all(windows, feature = "gpu"))]
+pub use imp::local_appdata;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) use imp::physical_memory;
-#[cfg(feature = "editor")]
-pub(crate) use imp::same_file;
-#[cfg(feature = "editor")]
-pub(crate) use imp::{GpuMemory, config_dir, gpu_memory};
+pub use imp::physical_memory;
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub use imp::same_file;
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub use imp::{GpuMemory, config_dir, gpu_memory};
 #[cfg(feature = "raw")]
-pub(crate) use imp::{MemoryPressure, memory_pressure};
+pub use imp::{MemoryPressure, memory_pressure};
 #[cfg(feature = "gpu")]
 pub(crate) use imp::{backend_options, backends};
 
 #[cfg(feature = "raw")]
-pub(crate) struct MemoryPressureWatch {
+pub struct MemoryPressureWatch {
     _alive: std::sync::Arc<()>,
 }
 
 #[cfg(feature = "raw")]
 impl MemoryPressureWatch {
-    pub(crate) fn observe(notify: impl Fn(MemoryPressure) + Send + 'static) -> Self {
+    pub fn observe(notify: impl Fn(MemoryPressure) + Send + 'static) -> Self {
         let alive = std::sync::Arc::new(());
         let weak = std::sync::Arc::downgrade(&alive);
         let mut previous = memory_pressure();
