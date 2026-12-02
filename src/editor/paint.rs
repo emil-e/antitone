@@ -1,4 +1,4 @@
-//! Connect GPU preview resources to the desktop paint callbacks.
+//! Connect GPU previews and scopes to the desktop paint callbacks.
 
 use crate::geometry::TextureMapping;
 #[cfg(feature = "editor")]
@@ -8,6 +8,10 @@ use crate::rendering::preview::view::DisplayFrame;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture, Draw, Presentation};
 use crate::{Error, evaluation::Value, looks::LutChain};
 use std::sync::Arc;
+
+#[path = "paint/scope.rs"]
+mod scope;
+pub use scope::ScopePaint;
 
 pub struct ImagePaint {
     draw: Draw,

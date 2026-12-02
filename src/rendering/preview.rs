@@ -18,7 +18,7 @@ pub use calculation::CameraCalculation;
 pub use presentation::{Draw, Presentation};
 #[cfg(feature = "editor")]
 pub(crate) use proxy::GpuProxy;
-#[cfg(all(test, feature = "ui"))]
+#[cfg(all(test, any(feature = "ui", all(feature = "raw", feature = "project"))))]
 mod film_tests;
 #[cfg(test)]
 pub(crate) mod readback;

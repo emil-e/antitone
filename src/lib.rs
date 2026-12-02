@@ -64,6 +64,10 @@ pub mod lens;
 pub mod logging;
 #[cfg(any(feature = "project", feature = "gpu"))]
 pub mod looks;
+// The paint adapters are also used by UI-only consumers without the full editor.
+#[cfg(all(feature = "ui", feature = "render"))]
+#[path = "editor/paint.rs"]
+pub mod paint;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub(crate) mod photo_preparation;
 pub mod photographic;
@@ -71,9 +75,6 @@ pub mod photographic;
 pub use photographic::stages::{grain, halation, image_mtf};
 #[cfg(feature = "ui")]
 pub mod platform;
-#[cfg(all(feature = "ui", feature = "render"))]
-#[path = "editor/presentation/mod.rs"]
-pub mod presentation;
 pub mod processing;
 pub mod processing_support;
 #[cfg(feature = "render")]
@@ -116,7 +117,11 @@ pub mod viewport;
 #[path = "../tests/support/working_precision.rs"]
 mod working_precision;
 
-#[cfg(all(feature = "ui", feature = "render"))]
+#[cfg(all(
+    feature = "gpu",
+    feature = "render",
+    any(feature = "ui", all(feature = "raw", feature = "project"))
+))]
 pub mod gpu_scopes;
 #[cfg(feature = "gpu")]
 mod reconstruction;

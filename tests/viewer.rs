@@ -338,7 +338,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             let rendered = DisplayTexture::new(&device, 4, 2, target).await.unwrap();
             assert_eq!(rendered.size(), [4, 2]);
             assert!(
-                antitone::presentation::ImagePaint::finished_texture(
+                antitone::paint::ImagePaint::finished_texture(
                     &presentation,
                     &rendered,
                     [0., 0., 1., 1.],

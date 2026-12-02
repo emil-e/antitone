@@ -1,5 +1,6 @@
 use super::*;
 use crate::adjustment_layers::AdjustmentLayerSettings;
+use crate::gpu_scopes::{GpuScopes, ScopeRequest};
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -262,7 +263,6 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
         let gate = queue.clone();
-        let context = egui::Context::default();
         for corrected in [false, true] {
             let scan = scan();
             let field = corrected.then(|| {
@@ -432,26 +432,29 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             partial.ensure_submitted(&device, &queue, &|| {});
             let actual = image(&device, &queue, &partial.image);
             assert_eq!(actual.last().unwrap()[3], 0.);
-            let gpu = Arc::new(crate::gpu_scopes::GpuScopes::new(&device).await.unwrap());
+            let gpu = GpuScopes::new(&device).await.unwrap();
             let settings = crate::scopes::Settings {
                 target: OutputTarget::Srgb,
                 ..Default::default()
             };
-            let paint = crate::gpu_scopes::ScopePaint::rendered(
-                gpu.clone(),
+            let mapping = TextureMapping::IDENTITY;
+            let request = ScopeRequest::display_frame(
                 partial.clone(),
                 frame,
+                mapping,
                 settings,
                 gate.clone(),
-                context.clone(),
             );
             let mut encoder = device.create_command_encoder(&Default::default());
-            paint.prepare_frame(&device, &mut encoder);
+            gpu.prepare(&device, &mut encoder, &request, &|| {});
             queue.submit([encoder.finish()]);
             let totals = crate::gpu_scopes::testing::read_words(&device, &gate, &gpu.totals);
             let (expected_bins, expected_columns, expected_counts) =
                 crate::scopes::reference(frame.output, &actual, settings).unwrap();
-            assert_eq!(gpu.status_rendered(&partial, frame, settings), Some(Ok(())));
+            assert_eq!(
+                gpu.status_mapped_rendered(&partial, frame, mapping, settings),
+                Some(Ok(()))
+            );
             assert_eq!(expected_counts.valid, frame.output[0] * frame.output[1] - 1);
             assert_eq!(&totals[1..], &expected_columns);
             let bins: Vec<u32> = read(&device, &queue, &gpu.bins)

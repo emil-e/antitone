@@ -24,12 +24,12 @@ Small coloured boxes mark full-scale RGB/CMY colours; magnification can move the
 
 ## Keep feedback coherent
 
-Only one reduction is outstanding. Completion requests a repaint so scopes can measure the latest view. Bins and density totals stay on the GPU. Current results require an exact image and mapping match; older traces may hold across grade or navigation changes for the same source, composition and plot settings. Hiding scopes retires the trace without queueing more work.
+Only one reduction is outstanding. GPU completion signals the paint adapter, which requests a repaint so scopes can measure the latest view. Bins and density totals stay on the GPU. Current results require an exact image and mapping match; older traces may hold across grade or navigation changes for the same source, composition and plot settings. Hiding scopes retires the trace without queueing more work.
 
 The Scopes disclosure collapses the plot and suspends its work. The header switches between the vectorscope and waveform; the waveform's settings choose RGB or luma. Visibility and plot size are application preferences; plot selection, waveform mode and zoom are transient.
 
 ## Working on this area
 
-[Scopes](../src/scopes.rs) owns target-native measurement and plot conventions; [GPU scopes](../src/gpu_scopes.rs) owns reduction and completion; [editor scopes](../src/editor/scopes.rs) owns availability, scheduling and drawing.
+[Scopes](../src/scopes.rs) owns target-native measurement and plot conventions; [GPU scopes](../src/gpu_scopes.rs) owns reduction, trace reuse and completion. The [desktop paint adapter](../src/editor/paint/scope.rs) turns GPU signals into repaint requests. The [editor panel](../src/editor/scopes.rs) chooses the visible raster and lays out the plot and controls.
 
-Use [measurement/GPU tests](../tests/scopes.rs) and [final-frame geometry tests](../tests/scopes/geometry.rs) for their respective boundaries, and [authored scope widget checks](diagnostics.md#responsive-image-scopes) for composed controls.
+Use [measurement/GPU tests](../tests/scopes.rs), [headless reduction tests](../src/gpu_scopes/tests.rs) and [final-frame geometry tests](../tests/scopes/geometry.rs) for their respective boundaries, and [authored scope widget checks](diagnostics.md#responsive-image-scopes) for composed controls.

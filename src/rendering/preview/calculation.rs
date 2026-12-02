@@ -315,7 +315,6 @@ impl CameraCalculation {
         )
     }
 
-    #[cfg(feature = "ui")]
     pub(crate) fn prepared_definition(&self) -> Option<Value> {
         self.last_calculation.lock().unwrap().clone()
     }

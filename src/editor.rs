@@ -12,12 +12,12 @@ use crate::geometry::PhotoOrientation;
 use crate::geometry::RollOrientation;
 #[cfg(test)]
 use crate::gpu_export::authored::Format as OutputFormat;
+use crate::paint::ImagePaint;
 use crate::photographic::stages::{
     grain::{self, GrainPreset, GrainSettings},
     halation,
 };
 use crate::platform::host;
-use crate::presentation::ImagePaint;
 use crate::processing::Calibration;
 use crate::processing::InputSettings;
 use crate::processing::RollSettings;

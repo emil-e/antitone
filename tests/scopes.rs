@@ -7,7 +7,8 @@ mod render_fixture;
 use antitone::{
     frame_raster::FrameRaster,
     geometry::{Composition, SourceRegion},
-    gpu_scopes::{GpuScopes, ScopePaint},
+    gpu_scopes::GpuScopes,
+    paint::ScopePaint,
     photographic::parameters::ProcessingParameters,
     rendering::OutputTarget,
     rendering::preview::CameraCalculation,

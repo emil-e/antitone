@@ -3,7 +3,8 @@ use super::*;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
     frame_raster::FrameRaster,
-    gpu_scopes::{GpuScopes, ScopePaint},
+    gpu_scopes::GpuScopes,
+    paint::ScopePaint,
     scopes::{Basis, Plot, Settings, references},
 };
 
