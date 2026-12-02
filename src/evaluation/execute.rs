@@ -1522,7 +1522,7 @@ impl Recorded {
             .chain(self.executor.retained.iter().map(|value| value.image()))
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(crate) fn allocations(&self, allocations: &mut Allocations) {
         for value in self.executor.pool.iter().flatten() {
             match value {

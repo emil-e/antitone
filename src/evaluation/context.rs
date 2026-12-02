@@ -33,16 +33,16 @@ pub struct Region {
 
 #[cfg(all(test, feature = "editor"))]
 mod batch;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 mod batch_units;
 mod materialize;
 #[cfg(all(feature = "render", any(feature = "raw", feature = "ui")))]
 mod source_residency;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) use source_residency::EvaluationRun;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 mod prepared;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) use prepared::{ImageDelivery, PendingImages, RecordedImage};
 
 #[derive(Clone)]

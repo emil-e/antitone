@@ -274,7 +274,7 @@ impl CameraCalculation {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "editor"))]
     pub(crate) fn processed_prefix(
         &self,
         recipe: &crate::image_recipe::ImageRecipe,
@@ -315,6 +315,7 @@ impl CameraCalculation {
         )
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn prepared_definition(&self) -> Option<Value> {
         self.last_calculation.lock().unwrap().clone()
     }

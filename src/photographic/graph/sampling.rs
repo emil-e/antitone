@@ -127,7 +127,7 @@ impl ViewSampling {
         })
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(test, feature = "render", feature = "raw", feature = "project"))]
     pub fn with_native_grid(
         mut self,
         grid: Option<FrameRaster>,
@@ -163,7 +163,7 @@ impl ViewSampling {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(super) fn processing_plan(
     source: &super::view_source::SourceRequest,
     pitch: Option<f64>,

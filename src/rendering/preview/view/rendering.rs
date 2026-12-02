@@ -5,7 +5,7 @@ use crate::{
     image_recipe::quality::PreviewQuality,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "editor"))]
 mod tests;
 
 pub(crate) struct Intent<'a> {

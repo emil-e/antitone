@@ -1,21 +1,24 @@
 //! GPU resources for preview calculations, frames, and target-linear textures.
 
 use crate::Error;
+#[cfg(feature = "ui")]
 use crate::geometry::TextureMapping;
 use crate::gpu::allocation::DeviceAllocationExt;
 use crate::rendering::OutputTarget;
 
 mod calculation;
+#[cfg(feature = "ui")]
 mod presentation;
 #[cfg(feature = "editor")]
 mod proxy;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "raw", feature = "project"))]
 pub(crate) mod view;
 pub use calculation::CameraCalculation;
+#[cfg(feature = "ui")]
 pub use presentation::{Draw, Presentation};
 #[cfg(feature = "editor")]
 pub(crate) use proxy::GpuProxy;
-#[cfg(test)]
+#[cfg(all(test, feature = "ui"))]
 mod film_tests;
 #[cfg(test)]
 pub(crate) mod readback;
@@ -25,6 +28,7 @@ pub struct DisplayTexture {
     device_limits: wgpu::Limits,
     pub linear: wgpu::Texture,
     target: OutputTarget,
+    #[cfg(feature = "ui")]
     bindings: std::sync::Mutex<presentation::Bindings>,
 }
 
@@ -74,6 +78,7 @@ impl DisplayTexture {
             device_limits: device.limits(),
             linear,
             target,
+            #[cfg(feature = "ui")]
             bindings: Default::default(),
         })
     }
@@ -82,6 +87,11 @@ impl DisplayTexture {
         [self.linear.width(), self.linear.height()]
     }
 
+    pub fn target(&self) -> OutputTarget {
+        self.target
+    }
+
+    #[cfg(feature = "ui")]
     pub(crate) fn draw(
         &self,
         presentation: &Presentation,
@@ -90,7 +100,7 @@ impl DisplayTexture {
         self.bindings
             .lock()
             .unwrap()
-            .prepare(presentation, &self.linear, self.target, mapping)
+            .prepare(presentation, &self.linear, self.target(), mapping)
     }
 
     #[cfg(feature = "editor")]

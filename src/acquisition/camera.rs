@@ -8,7 +8,7 @@ pub(crate) use coordinates::Mapping;
 use glam::DMat3;
 use wgpu::util::DeviceExt;
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod identity;
 #[cfg(all(feature = "raw", feature = "render"))]
 mod native;

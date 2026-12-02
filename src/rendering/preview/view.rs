@@ -2,15 +2,15 @@
 
 use crate::Error;
 use crate::acquisition::camera::ProcessingSource;
-#[cfg(test)]
+#[cfg(all(test, feature = "editor"))]
 use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
-#[cfg(test)]
+#[cfg(all(test, feature = "editor"))]
 use crate::photographic::stages::grain::GrainSettings;
-#[cfg(test)]
+#[cfg(all(test, feature = "editor"))]
 use crate::photographic::test_inputs::AuthoredPhotograph;
-#[cfg(test)]
+#[cfg(all(test, feature = "editor"))]
 use crate::scan::DevelopedSource;
 use crate::{
     frame_raster::FrameRaster, geometry::TextureMapping, rendering::OutputTarget,
@@ -20,13 +20,13 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "editor"))]
 use wgpu::util::DeviceExt;
 
 mod composite;
 #[cfg(feature = "editor")]
 pub(crate) use composite::Navigation;
-#[cfg(test)]
+#[cfg(all(test, feature = "editor"))]
 mod fixtures;
 mod raster;
 pub(crate) mod rendering;
@@ -78,14 +78,14 @@ pub struct DisplayFrame {
 }
 
 impl DisplayFrame {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "editor"))]
     pub fn has_correction(&self, field: Option<&Arc<GpuFlatField>>) -> bool {
         self.product.as_ref().is_some_and(|graded| {
             crate::photographic::graph::authoring::has_correction(&graded.definition, field)
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "editor"))]
     pub fn processing(&self) -> AuthoredPhotograph {
         self.capture
             .processing(self.image.device_limits())
@@ -121,7 +121,7 @@ impl DisplayFrame {
             })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "editor"))]
     pub fn new(
         device: &wgpu::Device,
         source: Arc<PreparedRaster>,
@@ -142,7 +142,7 @@ impl DisplayFrame {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "editor"))]
     pub fn inspection(
         device: &wgpu::Device,
         source: Arc<PreparedRaster>,
@@ -195,7 +195,7 @@ impl DisplayFrame {
         Self::from_image(device, image, capture, transform.output_target())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "editor"))]
     fn prepare(
         device: &wgpu::Device,
         source: Arc<PreparedRaster>,
@@ -286,7 +286,7 @@ impl DisplayFrame {
         self.spec == *spec && self.target == target && self.capture == *capture
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "editor"))]
     pub fn matches(
         &self,
         spec: &SourceRequest,
@@ -457,4 +457,6 @@ impl DisplayFrame {
 }
 
 #[cfg(test)]
+mod headless_tests;
+#[cfg(all(test, feature = "editor"))]
 mod tests;

@@ -2,7 +2,7 @@
 use super::*;
 use crate::gpu::allocation::DeviceAllocationExt;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "editor"))]
 mod tests;
 
 pub(in crate::evaluation) struct Preparation {
@@ -107,7 +107,7 @@ impl Preparation {
                     .prepare(context.device(), plan)?
                     .with_request(root, region);
                 let pixels = BufferImage::recorded(root, region, output_buffer(context, region)?)?;
-                #[cfg(test)]
+                #[cfg(all(test, feature = "editor"))]
                 if let BufferImage::Produced(image) = &pixels {
                     image.image.observe_inputs(commands.image_inputs());
                 }

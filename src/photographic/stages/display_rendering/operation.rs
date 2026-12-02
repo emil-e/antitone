@@ -49,10 +49,7 @@ pub struct Target {
 }
 
 impl Target {
-    #[cfg(any(
-        feature = "ui",
-        all(feature = "project", feature = "raw", feature = "export")
-    ))]
+    #[cfg(any(feature = "ui", all(feature = "project", feature = "raw")))]
     pub(crate) fn output_target(&self) -> OutputTarget {
         self.target
     }

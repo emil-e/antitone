@@ -158,7 +158,7 @@ impl InputTransform {
         crate::photographic::parameters::input_parameters(self.input, self.matrix)
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "raw", feature = "project", feature = "render"))]
     pub(crate) fn matches_developed(
         &self,
         source: &crate::scan::DevelopedSource,

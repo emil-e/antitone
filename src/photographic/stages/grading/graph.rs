@@ -17,7 +17,7 @@ fn grading_context(
 
 impl Grading {
     /// Conservative charge for grading arguments retained by a calculation, including shared parents.
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(crate) fn captured_bytes(image: &Value) -> u64 {
         let mut bytes = 0;
         for node in image.ancestors() {
