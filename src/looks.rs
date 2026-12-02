@@ -331,7 +331,12 @@ impl LookAsset {
     pub fn numeric_bytes(&self) -> usize {
         self.lut.byte_len()
     }
-    #[cfg(feature = "editor")]
+    #[cfg(all(
+        feature = "gpu",
+        feature = "render",
+        feature = "raw",
+        feature = "project"
+    ))]
     pub(crate) fn allocation(&self) -> *const () {
         self.lut.nodes().as_ptr().cast()
     }

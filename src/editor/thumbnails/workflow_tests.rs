@@ -95,9 +95,9 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
     let editor = editor(document, disk.path(), scheduler.clone());
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, vec![first]));
-        assert!(app.read(|editor| editor.document.thumbnails.processed.work.pending()));
+        assert!(app.read(|editor| editor.document.thumbnails.work.pending()));
         app.run_until(Duration::from_secs(30), |editor| {
-            !editor.document.thumbnails.processed.work.pending()
+            !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
             assert_eq!(
@@ -163,7 +163,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
         });
         app.run_until(Duration::from_secs(30), |editor| {
             let processed = &editor.document.thumbnails.processed;
-            !processed.work.pending() && processed.attempted_sources.len() == 3
+            !editor.document.thumbnails.work.pending() && processed.attempted_sources.len() == 3
         });
         app.enter(|editor, access| {
             let (demand, images) = pass(editor, [third, first]);
@@ -176,7 +176,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
             assert!(Arc::ptr_eq(&old_first, &new_first));
             assert!(Arc::ptr_eq(&old_third, &new_third));
             demand.publish_demand(editor, &context, access);
-            assert!(!editor.document.thumbnails.processed.work.pending());
+            assert!(!editor.document.thumbnails.work.pending());
 
             ThumbnailProvider::default().publish_demand(editor, &context, access);
             assert!(
@@ -276,13 +276,13 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
         app.enter(|editor, access| {
             editor.set_gamma(0.75);
             editor.schedule_thumbnail(access, now, false);
-            assert!(!editor.document.thumbnails.processed.work.pending());
+            assert!(!editor.document.thumbnails.work.pending());
 
             // A different control produces another key and supersedes the waiting recipe.
             editor.document.state.project.roll.exposure = 0.5;
             editor.schedule_thumbnail(access, changed_again, false);
             editor.schedule_thumbnail(access, first_deadline, false);
-            assert!(!editor.document.thumbnails.processed.work.pending());
+            assert!(!editor.document.thumbnails.work.pending());
             assert_eq!(ready_count(editor), 0);
             for id in &visible {
                 let source = editor.document.state.project.source(*id).unwrap();
@@ -299,7 +299,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
             }
 
             editor.schedule_thumbnail(access, changed_again + REFRESH_QUIET_PERIOD, false);
-            assert!(editor.document.thumbnails.processed.work.pending());
+            assert!(editor.document.thumbnails.work.pending());
         });
 
         // Completion can drive the rest of the roll without more paints or quiet periods.
@@ -341,13 +341,13 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
                 };
             for _ in 0..4 {
                 frame(app, vec![]);
-                if app.read(|editor| editor.document.thumbnails.processed.work.pending()) {
+                if app.read(|editor| editor.document.thumbnails.work.pending()) {
                     break;
                 }
             }
-            assert!(app.read(|editor| editor.document.thumbnails.processed.work.pending()));
+            assert!(app.read(|editor| editor.document.thumbnails.work.pending()));
             app.run_until(Duration::from_secs(30), |editor| {
-                !editor.document.thumbnails.processed.work.pending()
+                !editor.document.thumbnails.work.pending()
                     && !editor.document.thumbnails.embedded.pending()
             });
             app.read(|editor| {
@@ -421,7 +421,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
         let submission = requests.recv_timeout(Duration::from_secs(5)).unwrap();
         drop(submission);
         app.run_until(Duration::from_secs(5), |editor| {
-            !editor.document.thumbnails.processed.work.pending()
+            !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
             assert!(editor.document.thumbnails.processed.services.is_none());
@@ -461,7 +461,7 @@ fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_lat
                             .is_err_and(|error| error.contains("worker stopped")))
             );
             assert!(editor.document.thumbnails.processed.pending.is_none());
-            assert!(!editor.document.thumbnails.processed.work.pending());
+            assert!(!editor.document.thumbnails.work.pending());
         });
         assert!(
             requests.try_recv().is_err(),
@@ -480,7 +480,7 @@ fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_pain
     with_application(editor, |app| {
         app.enter(|editor, access| begin(editor, access, Vec::new()));
         app.run_until(Duration::from_secs(30), |editor| {
-            !editor.document.thumbnails.processed.work.pending()
+            !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
             assert_eq!(
@@ -534,10 +534,10 @@ fn retiring_visible_gpu_demand_keeps_document_cpu_completion_and_disk_publicatio
             ThumbnailProvider::default().publish_demand(editor, &egui::Context::default(), access);
             editor.document.thumbnails.processed.cancel();
         });
-        assert!(app.read(|editor| editor.document.thumbnails.processed.work.pending()));
+        assert!(app.read(|editor| editor.document.thumbnails.work.pending()));
         release.send(()).unwrap();
         app.run_until(Duration::from_secs(30), |editor| {
-            !editor.document.thumbnails.processed.work.pending()
+            !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
             let key = tests::key(&editor.document, first);
@@ -602,7 +602,7 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
         assert_eq!(calls.load(Ordering::Relaxed), 1);
         release.send(()).unwrap();
         app.run_until(Duration::from_secs(30), |editor| {
-            !editor.document.thumbnails.processed.work.pending()
+            !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
             let current = tests::key(&editor.document, editor.document.state.project.order[0]);

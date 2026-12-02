@@ -20,7 +20,7 @@ pub(crate) struct PreparedSource {
 }
 
 /// Acquire physical inputs before resolving the captured photo's exposure.
-#[cfg(feature = "editor")]
+#[cfg(feature = "gpu")]
 pub(crate) async fn acquire(
     provider: &dyn crate::source::SourceProvider,
     key: crate::source::SourceKey,

@@ -237,7 +237,7 @@ pub struct CameraPixels {
 
 impl CameraPixels {
     pub const MAX_EDGE: u32 = 256;
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "render", feature = "project"))]
     pub(crate) const SAMPLING_VERSION: u32 = 1;
 
     pub fn from_source(source: &DevelopedSource) -> Result<Self> {

@@ -245,7 +245,7 @@ impl SourceCache {
         }
     }
 
-    #[cfg(all(feature = "editor", test))]
+    #[cfg(all(feature = "gpu", test))]
     pub(crate) async fn preview(
         &self,
         loader: &super::PreviewLoader,

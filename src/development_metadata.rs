@@ -82,9 +82,9 @@ pub(crate) fn require_geometry(
 pub struct Development {
     definition: Definition,
     value: Arc<OnceLock<SourceDevelopment>>,
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     preview: Arc<OnceLock<crate::raw::SourcePreview>>,
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     resolving: Arc<std::sync::Mutex<Option<Resolution>>>,
 }
 
@@ -96,7 +96,7 @@ struct Definition {
     mode: DevelopmentMode,
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw"))]
 type Resolution = futures_util::future::Shared<
     futures_util::future::BoxFuture<'static, Result<SourceDevelopment, Error>>,
 >;
@@ -161,9 +161,9 @@ impl Development {
                 mode,
             },
             value,
-            #[cfg(feature = "editor")]
+            #[cfg(all(feature = "gpu", feature = "raw"))]
             preview: Arc::default(),
-            #[cfg(feature = "editor")]
+            #[cfg(all(feature = "gpu", feature = "raw"))]
             resolving: Arc::default(),
         }
     }
@@ -184,7 +184,7 @@ impl Development {
         self.definition.registered.active_area
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     pub(crate) async fn acquire(&self) -> Result<SourceDevelopment, Error> {
         if let Some(value) = self.value.get() {
             return Ok(value.clone());
@@ -192,17 +192,17 @@ impl Development {
         self.resolve_header().await
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     pub(crate) fn source_preview(&self) -> Option<crate::raw::SourcePreview> {
         self.preview.get().copied()
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     pub(crate) fn observe_preview(&self, preview: crate::raw::SourcePreview) {
         let _ = self.preview.set(preview);
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     pub(crate) async fn acquire_preview(&self) -> Result<(), Error> {
         if self.preview.get().is_none() {
             self.resolve_header().await?;
@@ -210,7 +210,7 @@ impl Development {
         Ok(())
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     async fn resolve_header(&self) -> Result<SourceDevelopment, Error> {
         use futures_util::FutureExt;
         let resolution = {
@@ -280,13 +280,13 @@ impl From<SourceDevelopment> for Development {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw"))]
 #[derive(Default)]
 pub(crate) struct Store {
     values: std::sync::Mutex<Vec<Development>>,
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw"))]
 impl Store {
     pub fn restored(
         metadata: &Metadata,

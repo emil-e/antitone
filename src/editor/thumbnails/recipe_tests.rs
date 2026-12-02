@@ -467,7 +467,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
             let key = app.read(|editor| tests::key(&editor.document, id));
             app.run_until(Duration::from_secs(10), |editor| {
                 editor.document.thumbnails.processed.cache.contains(&key)
-                    && !editor.document.thumbnails.processed.work.pending()
+                    && !editor.document.thumbnails.work.pending()
             });
             app.read(|editor| {
                 assert_eq!(
@@ -748,7 +748,7 @@ fn assert_document_cards_finish(show_selected: bool) {
                 3
             );
             assert!(
-                !editor.document.thumbnails.processed.work.pending(),
+                !editor.document.thumbnails.work.pending(),
                 "completed eager cards must not loop back into preparation"
             );
         });

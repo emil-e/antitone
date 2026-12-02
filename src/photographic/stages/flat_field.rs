@@ -10,7 +10,7 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 pub(crate) mod operation;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod resources;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;

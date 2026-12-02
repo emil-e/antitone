@@ -27,7 +27,7 @@ pub(crate) fn memory_pressure() -> MemoryPressure {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) fn physical_memory() -> u64 {
     memory_status().map_or(0, |status| status.ullTotalPhys)
 }

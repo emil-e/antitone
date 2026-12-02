@@ -13,8 +13,10 @@ pub(crate) mod disk;
 pub(crate) mod lru;
 mod worker;
 use lru::Cache;
-pub(crate) use worker::{Job, Outcome, Services, Stopped, Worker};
-#[cfg(test)]
+#[cfg(feature = "editor")]
+pub(crate) use worker::Worker;
+pub(crate) use worker::{Job, Outcome, Services, Stopped};
+#[cfg(all(test, feature = "editor"))]
 pub(crate) use worker::{Submission, ThumbnailMetrics};
 const SOURCE_SIZE: u32 = Proxy::MAX_EDGE;
 
@@ -57,7 +59,6 @@ pub(crate) struct Processed {
     pub(crate) services: Option<Services>,
     pub(crate) generation: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) pending: Option<(u64, ImageKey)>,
-    pub(crate) work: ThumbnailWork,
 }
 
 impl Processed {
@@ -88,7 +89,6 @@ impl Processed {
             services: None,
             generation: Arc::default(),
             pending: None,
-            work: ThumbnailWork::default(),
         }
     }
 
@@ -150,26 +150,6 @@ impl Processed {
                 retire,
             },
         ))
-    }
-
-    pub(crate) fn track(&mut self, dispatch: Dispatch, task: async_executor::Task<()>) {
-        self.work.tasks.push(Pending {
-            id: dispatch.id,
-            _task: task,
-            _retire: dispatch.retire,
-        });
-    }
-
-    pub(crate) fn take_work(&mut self, id: &Ticket) -> Option<Pending> {
-        if !Arc::ptr_eq(&id.generation, &self.generation) {
-            return None;
-        }
-        let index = self
-            .work
-            .tasks
-            .iter()
-            .position(|pending| pending.id.ticket == id.ticket)?;
-        Some(self.work.tasks.swap_remove(index))
     }
 
     pub(crate) fn has_pending(&self) -> bool {
@@ -584,33 +564,23 @@ pub(crate) fn shared_look_bytes(
     bytes
 }
 
-/// Document-owned continuations include CPU/disk work whose GPU ticket has retired.
-#[derive(Default)]
-pub(crate) struct ThumbnailWork {
-    pub(crate) tasks: Vec<Pending>,
-}
-
 #[derive(Clone)]
 pub(crate) struct Ticket {
     pub(crate) ticket: u64,
     generation: Arc<std::sync::atomic::AtomicU64>,
 }
 
+impl PartialEq for Ticket {
+    fn eq(&self, other: &Self) -> bool {
+        self.ticket == other.ticket && Arc::ptr_eq(&self.generation, &other.generation)
+    }
+}
+
 pub(crate) struct Dispatch {
     pub(crate) id: Ticket,
     pub(crate) key: ImageKey,
-    retire: crate::cancellation::CancelOnDrop,
+    pub(crate) retire: crate::cancellation::CancelOnDrop,
 }
 
-pub(crate) struct Pending {
-    id: Ticket,
-    _task: async_executor::Task<()>,
-    _retire: crate::cancellation::CancelOnDrop,
-}
-
-impl ThumbnailWork {
-    #[cfg(test)]
-    pub(crate) fn pending(&self) -> bool {
-        !self.tasks.is_empty()
-    }
-}
+#[cfg(test)]
+mod tests;

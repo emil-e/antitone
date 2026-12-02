@@ -66,17 +66,17 @@ impl Metadata {
     }
 }
 
-#[cfg(all(feature = "raw", any(feature = "editor", test)))]
+#[cfg(all(feature = "raw", any(feature = "gpu", test)))]
 type Slot = std::sync::Arc<std::sync::OnceLock<ReferenceExposure>>;
 
 /// Document-owned baseline initialization, independent of optional pixel retention.
-#[cfg(all(feature = "raw", any(feature = "editor", test)))]
+#[cfg(all(feature = "raw", any(feature = "gpu", test)))]
 #[derive(Default)]
 pub(crate) struct Store {
     values: std::sync::Mutex<Vec<(SourceId, std::path::PathBuf, Slot)>>,
 }
 
-#[cfg(all(feature = "raw", any(feature = "editor", test)))]
+#[cfg(all(feature = "raw", any(feature = "gpu", test)))]
 impl Store {
     pub fn restored(
         metadata: &Metadata,

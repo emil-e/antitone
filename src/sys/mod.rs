@@ -22,7 +22,7 @@ pub(crate) use imp::cache_dir;
 pub(crate) use imp::exclusive_rename;
 #[cfg(all(windows, feature = "ui"))]
 pub(crate) use imp::local_appdata;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) use imp::physical_memory;
 #[cfg(feature = "editor")]
 pub(crate) use imp::same_file;
