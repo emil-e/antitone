@@ -28,15 +28,7 @@ pub(super) fn check_donor(
         return Err("camera_clipped_donor");
     }
     let light = light::ExteriorLight::new(capture, roles);
-    let (_, sides) = eligible_with(
-        scene,
-        capture,
-        roles,
-        &frame,
-        Some(template),
-        &light,
-        Mode::Joint,
-    )?;
+    let sides = eligible_with(scene, capture, roles, &frame, Some(template), &light)?;
     if !sides.iter().all(Side::measured) {
         return Err("not_four_current_measurements");
     }
@@ -56,10 +48,6 @@ fn remap_reference(reference: &mut Reference, peers: &[usize]) {
     remap(&mut reference.eligible, peers);
     remap(&mut reference.donors, peers);
     remap(&mut reference.rejected, peers);
-    if let Some(shape) = &mut reference.shape {
-        remap(&mut shape.donors, peers);
-        remap(&mut shape.rejected, peers);
-    }
 }
 
 #[cfg(test)]
@@ -104,7 +92,6 @@ fn fit_impl(
             reference: Reference {
                 ratio: None,
                 interval: None,
-                shape: None,
                 eligible: vec![],
                 donors: vec![],
                 rejected: vec![],

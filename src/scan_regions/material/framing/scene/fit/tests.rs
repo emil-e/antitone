@@ -1,4 +1,4 @@
-//! Geometry, donor admission and sampling support shared by the research detector.
+//! Geometry, donor admission and sampling support for roll framing.
 use super::*;
 
 pub(super) fn line(bound: f64, strong: bool) -> Line {
@@ -63,23 +63,6 @@ pub(super) fn fixture(
         }),
     };
     (capture, evidence, scene)
-}
-
-pub(super) fn shape_reference(ratio: Option<f64>) -> Reference {
-    Reference {
-        ratio,
-        interval: ratio.map(|ratio| [ratio * 0.998, ratio * 1.002]),
-        eligible: vec![100, 101, 102],
-        donors: vec![100, 101, 102],
-        rejected: vec![],
-        error: None,
-        shape: ratio.map(|ratio| super::super::super::shape::Shape {
-            ratio,
-            interval: [ratio * 0.998, ratio * 1.002],
-            donors: vec![100, 101, 102],
-            rejected: vec![],
-        }),
-    }
 }
 
 fn frame(size: [u32; 2], sides: [Option<f64>; 4]) -> PictureGeometry {

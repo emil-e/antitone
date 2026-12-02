@@ -1,10 +1,10 @@
 use super::super::tests::fixture;
-use super::tests::{geometry, run, template};
+use super::tests::{geometry, template};
 use super::*;
 
 #[test]
-fn retained_crop_is_the_actual_holder_restricted_crop_that_was_validated() {
-    let (capture, evidence, mut scene) = fixture([64, 48], [8., 56., 6., 42.], None, true);
+fn available_picture_qualification_excludes_an_outer_holder_but_not_interior_nonfilm() {
+    let (capture, _, mut scene) = fixture([64, 48], [8., 56., 6., 42.], None, true);
     for y in 12..36 {
         for x in 0..12 {
             scene.holder[y * 64 + x] = true;
@@ -18,25 +18,26 @@ fn retained_crop_is_the_actual_holder_restricted_crop_that_was_validated() {
     let roles = scene.roles(&capture);
     let original = auto_crop::propose(capture.area, &baseline).unwrap();
     assert!(nonfilm_fraction(&capture, &roles, original) > 0.02);
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &baseline,
-        template(capture.size, [8., 56., 6., 42.]),
-        4. / 3.,
-    );
-    let proposal = result.proposal.unwrap();
-    assert!(nonfilm_fraction(&capture, &roles, proposal.crop) <= 0.02);
-    assert!(
-        proposal.crop.center[0] - f64::from(proposal.crop.size[0]) / 2.
-            >= f64::from(capture.area.x) + 120.
-    );
+    let frame = baseline.picture_geometry.unwrap();
+    let light = light::ExteriorLight::new(&capture, &roles);
+    assert!(eligible_with(&scene, &capture, &roles, &frame, None, &light).is_ok());
+
+    for y in 18..30 {
+        for x in 24..40 {
+            scene.holder[y * 64 + x] = true;
+        }
+    }
+    let roles = scene.roles(&capture);
+    let light = light::ExteriorLight::new(&capture, &roles);
+    assert!(matches!(
+        eligible_with(&scene, &capture, &roles, &frame, None, &light),
+        Err("visible_nonfilm")
+    ));
 }
 
 #[test]
 fn native_flags_do_not_turn_a_known_holder_limit_into_a_measured_picture_side() {
-    let (capture, evidence, mut scene) = fixture([64, 48], [8., 56., 6., 42.], None, true);
+    let (capture, _, mut scene) = fixture([64, 48], [8., 56., 6., 42.], None, true);
     for y in 0..48 {
         for x in 0..8 {
             scene.holder[y * 64 + x] = true;
@@ -47,17 +48,8 @@ fn native_flags_do_not_turn_a_known_holder_limit_into_a_measured_picture_side() 
         picture_observed: [true; 4],
         ..Areas::default()
     };
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &baseline,
-        template(capture.size, [8., 56., 6., 42.]),
-        4. / 3.,
-    );
-    let proposal = result.proposal.unwrap();
-    assert!(!proposal.measured[0]);
-    assert!(proposal.inferred[0]);
+    let observed = observe_native(&scene, &capture, &scene.roles(&capture), &baseline).unwrap();
+    assert_eq!(observed.sides, [None, Some(56.), Some(6.), Some(42.)]);
 }
 
 #[test]
@@ -80,12 +72,10 @@ fn far_median_gap_cannot_hide_near_fragments_that_actually_explain_the_outer_str
     assert_eq!(side.neighbor.as_ref().unwrap().gap, 4.);
     assert!(side.neighbor_required);
     let light = light::ExteriorLight::new(&capture, &roles);
-    for mode in [Mode::Material, Mode::Joint] {
-        assert!(matches!(
-            eligible_with(&scene, &capture, &roles, &frame, Some(&prior), &light, mode),
-            Err("incompatible_neighbor_axes")
-        ));
-    }
+    assert!(matches!(
+        eligible_with(&scene, &capture, &roles, &frame, Some(&prior), &light),
+        Err("incompatible_neighbor_axes")
+    ));
 }
 
 #[test]
@@ -124,58 +114,10 @@ fn physical_extent_mapping_uses_source_units_with_unequal_raster_scales_and_orig
 }
 
 #[test]
-fn near_duplicate_runner_up_cannot_hide_a_different_near_tied_frame() {
-    let a = [Some(10.), Some(750.), Some(10.), Some(500.)];
-    let near = [Some(11.), Some(751.), Some(10.), Some(500.)];
-    let distinct = [Some(15.), Some(755.), Some(10.), Some(500.)];
-    assert!(distinct_competitor(
-        4,
-        1.,
-        a,
-        &[(4, 1., a), (4, 0.99, near), (4, 0.95, distinct)]
-    ));
-    assert!(!distinct_competitor(
-        4,
-        1.,
-        a,
-        &[(4, 1., a), (4, 0.99, near), (3, 0.95, distinct)]
-    ));
-}
-
-#[test]
-fn ordered_ratio_below_one_remains_a_valid_detected_physical_shape() {
-    let (capture, evidence, scene) = fixture([64, 64], [20., 44., 8., 56.], None, true);
-    let baseline = Areas {
-        picture_geometry: Some(geometry(capture.size, [20., 44., 8., 56.])),
-        picture_observed: [true; 4],
-        ..Areas::default()
-    };
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &baseline,
-        template(capture.size, [20., 44., 8., 56.]),
-        0.5,
-    );
-    let proposal = result.proposal.unwrap();
-    assert_eq!(proposal.measured, [true; 4]);
-    assert!((physical_ratio(&proposal.physical, capture.area).unwrap() - 0.5).abs() < 1e-9);
-}
-
-#[test]
-fn a_roll_template_without_observed_picture_transitions_does_not_hallucinate_a_frame() {
-    let (mut capture, evidence, scene) = fixture([64, 48], [8., 56., 6., 42.], None, false);
-    capture.rgb.fill([20000.; 3]);
-    let result = run(
-        &capture,
-        &evidence,
-        &scene,
-        &Areas::default(),
-        template(capture.size, [8., 56., 6., 42.]),
-        4. / 3.,
-    );
-    assert!(result.proposal.is_none());
+fn portrait_frame_ratio_keeps_width_over_height() {
+    let frame = geometry([64, 64], [20., 44., 8., 56.]);
+    let ratio = physical_ratio(&frame, [11, 17, 640, 640].into()).unwrap();
+    assert!((ratio - 0.5).abs() < 1e-9);
 }
 
 #[test]
@@ -231,4 +173,64 @@ fn exterior_reference_stops_at_unknown_material_even_when_base_reappears_farther
             .iter()
             .all(|mean| (*mean - 20000f64.log2()).abs() < 1e-12)
     );
+}
+
+#[test]
+fn side_envelope_contains_joint_compatibility_corners_at_pose_and_unequal_source_scale() {
+    for shape in [[16., 112., 12., 84.], [32., 80., 8., 88.]] {
+        let mut prior = template([128, 96], shape);
+        prior.pose.center = 0.2;
+        prior.pose.radius = 0.7;
+        prior.scale = [2., 3.];
+        prior.width.center *= 2.;
+        prior.width.radius *= 2.;
+        prior.height.center *= 3.;
+        prior.height.radius *= 3.;
+        prior.centers[0].radius = 7.;
+        prior.centers[1].radius = 5.;
+        for angle in [-0.5, 0.2, 0.9] {
+            for sx in [-1., 1.] {
+                for sy in [-1., 1.] {
+                    for sw in [-1., 1.] {
+                        for sh in [-1., 1.] {
+                            let mut corner = prior.clone();
+                            corner.centers[0].center += sx * prior.centers[0].radius;
+                            corner.centers[1].center += sy * prior.centers[1].radius;
+                            corner.width.center += sw * prior.width.radius;
+                            corner.height.center += sh * prior.height.radius;
+                            let frame = corner.frame(angle);
+                            for side in 0..4 {
+                                let band = prior.search_band(angle, side);
+                                assert!(
+                                    (frame.sides[side].unwrap() - band.center).abs()
+                                        <= band.radius + 1e-9,
+                                    "side {side} pose {angle}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn zero_pose_envelope_uses_raster_centres_and_physical_extent_units() {
+    let mut prior = template([128, 96], [16., 112., 12., 84.]);
+    prior.centers[0].radius = 7.;
+    prior.centers[1].radius = 5.;
+    prior.scale = [2., 3.];
+    prior.width.center = 192.;
+    prior.width.radius = 8.;
+    prior.height.center = 216.;
+    prior.height.radius = 12.;
+    for (side, (center, radius)) in [(16., 9.), (112., 9.), (12., 7.), (84., 7.)]
+        .into_iter()
+        .enumerate()
+    {
+        let band = prior.search_band(0., side);
+        assert!((band.center - center).abs() < 1e-9);
+        assert!((band.radius - radius).abs() < 1e-9);
+    }
 }
