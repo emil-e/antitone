@@ -7,13 +7,9 @@ use std::sync::Arc;
 #[test]
 fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_representation() {
     use crate::{
-        adjustment_layers::AdjustmentLayerSnapshot,
-        frame_raster::FrameRaster,
-        geometry::Composition,
-        gpu_scopes::{GpuScopes, ScopePaint},
-        grain::GrainPreset,
-        photographic::test_inputs::AuthoredPhotograph,
-        processing::InputSettings,
+        adjustment_layers::AdjustmentLayerSnapshot, frame_raster::FrameRaster,
+        geometry::Composition, gpu_scopes::ScopeRequest, grain::GrainPreset,
+        photographic::test_inputs::AuthoredPhotograph, processing::InputSettings,
     };
     pollster::block_on(async {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -59,24 +55,23 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
             "coordinate-dependent stages require geometry"
         );
         let image = Arc::new(image);
-        let gpu = Arc::new(GpuScopes::new(&device).await.unwrap());
         let composition =
             Composition::new(area.into(), Default::default(), Default::default()).unwrap();
         let frame = FrameRaster {
             output: [2, 2],
             ..FrameRaster::full(composition).unwrap()
         };
-        assert!(
-            ScopePaint::with_processing(
-                gpu,
+        let scope_request = |image: &Arc<CameraCalculation>, input: &AuthoredPhotograph| {
+            let root = image.legacy_calculation(input)?;
+            ScopeRequest::camera(
                 image.clone(),
-                film.clone(),
+                (root, input.luts().clone()),
                 frame,
                 Default::default(),
-                egui::Context::default()
             )
-            .is_err()
-        );
+        };
+        assert!(scope_request(&image, &clean).is_ok());
+        assert!(scope_request(&image, &film).is_err());
         let mut encoder = device.create_command_encoder(&Default::default());
         assert!(
             image
@@ -107,7 +102,9 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
             )
             .await
             .unwrap();
+            let image = Arc::new(image);
             image.require_processing(&film).unwrap();
+            assert!(scope_request(&image, &film).is_ok());
             let mut encoder = device.create_command_encoder(&Default::default());
             assert!(
                 image

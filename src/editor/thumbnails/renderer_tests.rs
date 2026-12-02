@@ -618,7 +618,7 @@ fn authored_prewarm_reuses_selected_processing_scopes_and_disk_thumbnail() {
             ..Default::default()
         };
         let gpu = Arc::new(crate::gpu_scopes::GpuScopes::new(&device).await.unwrap());
-        let scope = crate::gpu_scopes::ScopePaint::with_processing(
+        let scope = crate::paint::ScopePaint::with_processing(
             gpu.clone(),
             image.clone(),
             parameters.clone(),

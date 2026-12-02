@@ -169,8 +169,6 @@ fn physical_view_underlay_paired_acquisition_keeps_each_original_footprint_and_c
 fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_target_and_scopes() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        let gate = queue.clone();
-        let context = egui::Context::default();
         let scan = scan();
         let cal = calibration();
         let input = NegativeInput {
@@ -349,28 +347,28 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                             }
                         }
                     }
-                    let gpu = Arc::new(crate::gpu_scopes::GpuScopes::new(&device).await.unwrap());
+                    let gpu = GpuScopes::new(&device).await.unwrap();
                     let settings = crate::scopes::Settings {
                         target,
                         ..Default::default()
                     };
-                    let paint = crate::gpu_scopes::ScopePaint::rendered(
-                        gpu.clone(),
+                    let mapping = TextureMapping::IDENTITY;
+                    let request = ScopeRequest::display_frame(
                         composite.clone(),
                         requested,
+                        mapping,
                         settings,
-                        gate.clone(),
-                        context.clone(),
+                        queue.clone(),
                     );
                     let mut encoder = device.create_command_encoder(&Default::default());
-                    paint.prepare_frame(&device, &mut encoder);
+                    gpu.prepare(&device, &mut encoder, &request, &|| {});
                     queue.submit([encoder.finish()]);
                     let totals =
-                        crate::gpu_scopes::testing::read_words(&device, &gate, &gpu.totals);
+                        crate::gpu_scopes::testing::read_words(&device, &queue, &gpu.totals);
                     let (_, columns, _) =
                         crate::scopes::reference(requested.output, &actual, settings).unwrap();
                     assert_eq!(
-                        gpu.status_rendered(&composite, requested, settings),
+                        gpu.status_mapped_rendered(&composite, requested, mapping, settings),
                         Some(Ok(()))
                     );
                     assert_eq!(&totals[1..], &columns);

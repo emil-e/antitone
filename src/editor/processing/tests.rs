@@ -569,9 +569,9 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
 #[test]
 fn captured_calculations_and_recipes_follow_active_consumers_not_ui_history() {
     use crate::evaluation::Value;
-    use crate::gpu_scopes::{GpuScopes, ScopePaint};
     use crate::image_recipe::ImageRecipe;
     use crate::photographic::graph::request::PhotographRequest;
+    use crate::{gpu_scopes::GpuScopes, paint::ScopePaint};
 
     use std::{sync::Weak, time::Instant};
 

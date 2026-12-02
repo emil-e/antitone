@@ -1,8 +1,8 @@
 use super::*;
+use crate::paint::ImagePaint;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::presentation::ImagePaint;
 use crate::rendering::preview::CameraCalculation;
 
 #[test]

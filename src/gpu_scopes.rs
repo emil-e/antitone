@@ -2,10 +2,14 @@ use crate::Error;
 use crate::evaluation::Value;
 use crate::frame_raster::FrameRaster;
 use crate::geometry::TextureMapping;
+#[cfg(all(feature = "raw", feature = "project"))]
+use crate::gpu::submission::Queue;
 use crate::looks::{LookId, LutChain};
 use crate::photographic::parameters::ProcessingParameters;
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
+#[cfg(all(feature = "raw", feature = "project"))]
+use crate::rendering::preview::view::DisplayFrame;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture};
 use crate::scopes::BINS;
 use crate::scopes::Basis;
@@ -27,7 +31,7 @@ struct Parameters {
 
 #[derive(Clone)]
 struct Key {
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "raw", feature = "project"))]
     rendered_source: Option<(crate::photographic::graph::view_source::SourceRequest, bool)>,
     image: Weak<DisplayTexture>,
     calculation: Option<crate::evaluation::value::WeakValue>,
@@ -56,7 +60,7 @@ impl Key {
             .filter(|old| old.same_definition(root))
             .unwrap_or_else(|| root.clone());
         Self {
-            #[cfg(feature = "editor")]
+            #[cfg(all(feature = "raw", feature = "project"))]
             rendered_source: None,
             image: Arc::downgrade(image.texture()),
             calculation: Some(canonical.downgrade()),
@@ -71,9 +75,9 @@ impl Key {
         }
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "raw", feature = "project"))]
     fn rendered(
-        view: &crate::rendering::preview::view::DisplayFrame,
+        view: &DisplayFrame,
         frame: FrameRaster,
         mapping: TextureMapping,
         settings: Settings,
@@ -107,7 +111,7 @@ impl Key {
 
     fn can_hold(&self, request: &Self) -> bool {
         let same_source = self.image.ptr_eq(&request.image);
-        #[cfg(feature = "editor")]
+        #[cfg(all(feature = "raw", feature = "project"))]
         let same_source = match (&self.rendered_source, &request.rendered_source) {
             (Some((a, a_inspection)), Some((b, b_inspection))) => {
                 a_inspection == b_inspection && a.same_source(b)
@@ -494,20 +498,10 @@ impl GpuScopes {
         self.status_for(&Key::new(image, calculation, frame, settings))
     }
 
-    #[cfg(all(test, feature = "editor"))]
-    pub(crate) fn status_rendered(
-        &self,
-        view: &crate::rendering::preview::view::DisplayFrame,
-        frame: FrameRaster,
-        settings: Settings,
-    ) -> Option<Result<(), String>> {
-        self.status_mapped_rendered(view, frame, TextureMapping::IDENTITY, settings)
-    }
-
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "raw", feature = "project"))]
     pub(crate) fn status_mapped_rendered(
         &self,
-        view: &crate::rendering::preview::view::DisplayFrame,
+        view: &DisplayFrame,
         frame: FrameRaster,
         mapping: TextureMapping,
         settings: Settings,
@@ -537,7 +531,7 @@ impl GpuScopes {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(test, feature = "raw", feature = "project"))]
 pub(crate) mod testing;
 
 enum ScopeSource {
@@ -546,153 +540,95 @@ enum ScopeSource {
         root: Value,
         luts: LutChain,
     },
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "raw", feature = "project"))]
     Frame {
-        view: Arc<crate::rendering::preview::view::DisplayFrame>,
-        queue: crate::gpu::submission::Queue,
+        view: Arc<DisplayFrame>,
+        mapping: TextureMapping,
+        queue: Queue,
     },
 }
 
-pub struct ScopePaint {
-    pub gpu: Arc<GpuScopes>,
+pub(crate) struct ScopeRequest {
     source: ScopeSource,
-    pub frame: FrameRaster,
-    mapping: TextureMapping,
-    pub settings: Settings,
-    pub context: egui::Context,
-    group: Mutex<Option<wgpu::BindGroup>>,
+    frame: FrameRaster,
+    settings: Settings,
 }
 
-impl ScopePaint {
-    #[cfg(feature = "editor")]
-    pub(crate) fn rendered(
-        gpu: Arc<GpuScopes>,
-        view: Arc<crate::rendering::preview::view::DisplayFrame>,
-        frame: FrameRaster,
-        settings: Settings,
-        queue: crate::gpu::submission::Queue,
-        context: egui::Context,
-    ) -> Self {
-        Self {
-            gpu,
-            source: ScopeSource::Frame { view, queue },
-            frame,
-            mapping: TextureMapping::IDENTITY,
-            settings,
-            context,
-            group: Mutex::new(None),
-        }
-    }
-
-    #[cfg(feature = "editor")]
-    pub(crate) fn mapped_rendered(
-        gpu: Arc<GpuScopes>,
-        view: Arc<crate::rendering::preview::view::DisplayFrame>,
-        frame: FrameRaster,
-        mapping: TextureMapping,
-        settings: Settings,
-        queue: crate::gpu::submission::Queue,
-        context: egui::Context,
-    ) -> Self {
-        let mut paint = Self::rendered(gpu, view, frame, settings, queue, context);
-        paint.mapping = mapping;
-        paint
-    }
-
-    pub fn new(
-        gpu: Arc<GpuScopes>,
+impl ScopeRequest {
+    pub(crate) fn camera(
         image: Arc<CameraCalculation>,
-        parameters: ProcessingParameters,
+        (root, luts): (Value, LutChain),
         frame: FrameRaster,
         settings: Settings,
-        context: egui::Context,
-    ) -> Self {
-        let calculation = image
-            .inspection(parameters, None)
-            .and_then(|prefix| image.output(prefix, &Default::default()))
-            .expect("admitted source-view transform");
-        Self::with_calculation(
-            gpu,
-            image,
-            (calculation, Default::default()),
-            frame,
-            settings,
-            context,
-        )
-        .expect("admitted source-view storage")
-    }
-
-    pub fn with_calculation(
-        gpu: Arc<GpuScopes>,
-        image: Arc<CameraCalculation>,
-        (calculation, luts): (Value, LutChain),
-        frame: FrameRaster,
-        settings: Settings,
-        context: egui::Context,
     ) -> Result<Self, Error> {
-        image.require_calculation(&calculation, &luts)?;
+        image.require_calculation(&root, &luts)?;
         Ok(Self {
-            gpu,
-            source: ScopeSource::Camera {
-                image,
-                root: calculation,
-                luts,
-            },
+            source: ScopeSource::Camera { image, root, luts },
             frame,
-            mapping: TextureMapping::IDENTITY,
             settings,
-            context,
-            group: Mutex::new(None),
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_processing(
-        gpu: Arc<GpuScopes>,
-        image: Arc<CameraCalculation>,
-        processing: AuthoredPhotograph,
+    #[cfg(all(feature = "raw", feature = "project"))]
+    pub(crate) fn display_frame(
+        view: Arc<DisplayFrame>,
         frame: FrameRaster,
+        mapping: TextureMapping,
         settings: Settings,
-        context: egui::Context,
-    ) -> Result<Self, Error> {
-        let calculation = image.legacy_calculation(&processing)?;
-        Self::with_calculation(
-            gpu,
-            image,
-            (calculation, processing.luts().clone()),
+        queue: Queue,
+    ) -> Self {
+        Self {
+            source: ScopeSource::Frame {
+                view,
+                mapping,
+                queue,
+            },
             frame,
             settings,
-            context,
-        )
+        }
     }
 }
 
-impl ScopePaint {
-    #[doc(hidden)]
-    pub fn prepare_frame(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
-        let (key, texture, mapped) = match &self.source {
+pub(crate) struct ScopeDraw {
+    pub(crate) group: Option<wgpu::BindGroup>,
+    pub(crate) poll_again: bool,
+}
+
+impl GpuScopes {
+    /// Record the current reduction if possible and select a compatible trace.
+    /// The wake callback only signals its caller; GPU callbacks may invoke it under
+    /// the queue lock. Callers with work still in flight arrange another poll.
+    pub(crate) fn prepare(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        request: &ScopeRequest,
+        wake: &(impl Fn() + Clone + Send + 'static),
+    ) -> ScopeDraw {
+        let (key, texture) = match &request.source {
             ScopeSource::Camera { image, root, luts } => {
                 image
                     .prepare_calculation(device, encoder, root, luts)
                     .expect("validated rendering resources");
                 (
-                    Key::new(image, (root, luts), self.frame, self.settings),
+                    Key::new(image, (root, luts), request.frame, request.settings),
                     image.texture(),
-                    false,
                 )
             }
-            #[cfg(feature = "editor")]
-            ScopeSource::Frame { view, queue } => {
-                let context = self.context.clone();
-                view.ensure_submitted(device, queue, &move || context.request_repaint());
+            #[cfg(all(feature = "raw", feature = "project"))]
+            ScopeSource::Frame {
+                view,
+                mapping,
+                queue,
+            } => {
+                view.ensure_submitted(device, queue, wake);
                 (
-                    Key::rendered(view, self.frame, self.mapping, self.settings),
+                    Key::rendered(view, request.frame, *mapping, request.settings),
                     &view.image,
-                    true,
                 )
             }
         };
-        let mut state = self.gpu.state.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
         let pending = state.pending.upgrade().is_some();
         if !pending && state.prepared.as_ref().is_some_and(|p| p.result.is_none()) {
             // An abandoned encoder cannot leave its bins available for reuse.
@@ -702,104 +638,77 @@ impl ScopePaint {
             .prepared
             .as_ref()
             .is_some_and(|prepared| prepared.key.matches(&key));
-        // Completion requests the latest UI demand without queueing intermediate reductions.
+        // Let completion wake the caller to supply its latest demand.
         if !matches && !pending {
-            let encoded = if mapped {
-                self.gpu.encode_mapped(
-                    device,
-                    encoder,
-                    &texture.linear,
-                    self.frame.output,
-                    self.mapping,
-                    self.settings,
-                )
-            } else {
-                self.gpu
-                    .encode_frame(device, encoder, &texture.linear, self.frame, self.settings)
-            };
+            let encoded = self.encode_mapped(
+                device,
+                encoder,
+                &texture.linear,
+                key.frame.output,
+                key.mapping,
+                request.settings,
+            );
             let (group, result) = match encoded {
                 Ok(group) => {
                     let flight = Arc::new(());
                     state.pending = Arc::downgrade(&flight);
-                    let state = Arc::downgrade(&self.gpu.state);
-                    let context = self.context.clone();
+                    let state = Arc::downgrade(&self.state);
+                    let wake = wake.clone();
                     encoder.on_submitted_work_done(move || {
                         if let Some(state) = state.upgrade() {
                             state.lock().unwrap().finish(&flight, Ok(()));
-                            context.request_repaint();
+                            wake();
                         }
                     });
                     (Some(group), None)
                 }
                 Err(error) => {
-                    self.context.request_repaint();
+                    wake();
                     (None, Some(Err(error.to_string())))
                 }
             };
             state.prepared = Some(Prepared {
                 key: key.clone(),
-                plot: self.settings.plot,
+                plot: request.settings.plot,
                 group,
                 result,
             });
         }
-        *self.group.lock().unwrap() = state.prepared.as_mut().and_then(|prepared| {
-            // Keep the previous complete trace during grade/navigation updates.
-            // Its bins and normalization stay together; source/composition/graticule changes reject it.
+        let group = state.prepared.as_mut().and_then(|prepared| {
+            // Keep the previous trace during compatible grade/navigation updates.
+            // Its bins and normalization stay together.
             if !prepared.key.can_hold(&key) {
                 return None;
             }
-            if prepared.plot != self.settings.plot && prepared.group.is_some() {
-                let uniform = GpuScopes::uniform(
+            if prepared.plot != request.settings.plot && prepared.group.is_some() {
+                let uniform = Self::uniform(
                     device,
                     prepared.key.frame.output,
                     TextureMapping::IDENTITY,
-                    self.settings,
+                    request.settings,
                 );
-                prepared.group = Some(self.gpu.draw_group(device, &uniform));
-                prepared.plot = self.settings.plot;
+                prepared.group = Some(self.draw_group(device, &uniform));
+                prepared.plot = request.settings.plot;
             }
             prepared.group.clone()
         });
         let flight = state.pending.upgrade();
         drop(state);
-        if let Some(flight) = flight {
+        let poll_again = flight.is_some_and(|flight| {
             if let Err(error) = device.poll(wgpu::PollType::Poll) {
-                self.gpu
-                    .state
+                self.state
                     .lock()
                     .unwrap()
                     .finish(&flight, Err(format!("Scope GPU polling failed: {error}")));
-                self.context.request_repaint();
+                wake();
+                false
             } else {
-                self.context
-                    .request_repaint_after(std::time::Duration::from_millis(16));
+                true
             }
-        }
+        });
+        ScopeDraw { group, poll_again }
     }
 }
 
-impl egui_wgpu::CallbackTrait for ScopePaint {
-    fn prepare(
-        &self,
-        device: &wgpu::Device,
-        _queue: &wgpu::Queue,
-        _screen: &egui_wgpu::ScreenDescriptor,
-        encoder: &mut wgpu::CommandEncoder,
-        _resources: &mut egui_wgpu::CallbackResources,
-    ) -> Vec<wgpu::CommandBuffer> {
-        self.prepare_frame(device, encoder);
-        Vec::new()
-    }
-
-    fn paint(
-        &self,
-        _info: egui::PaintCallbackInfo,
-        pass: &mut wgpu::RenderPass<'static>,
-        _resources: &egui_wgpu::CallbackResources,
-    ) {
-        if let Some(group) = &*self.group.lock().unwrap() {
-            self.gpu.paint(pass, group);
-        }
-    }
-}
+#[cfg(all(test, feature = "raw", feature = "project"))]
+mod tests;
