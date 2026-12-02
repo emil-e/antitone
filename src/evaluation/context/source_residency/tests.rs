@@ -84,15 +84,85 @@ fn pending_deliveries_share_one_lossless_source_upload_for_the_run() {
         );
         assert_eq!(source.reads.load(Relaxed), 2048 * 1024);
     }
-    let Some(lease) = run.0.get().and_then(Option::as_ref) else {
+    let Some(lease) = run.source.get().and_then(Option::as_ref) else {
         panic!("the broad request must have leased the developed source");
     };
     let image = Arc::downgrade(&lease.image);
     drop(run);
     assert!(
         image.upgrade().is_none(),
-        "the lease must not enter optional retention"
+        "zero retention keeps only the active run's lease"
     );
+}
+
+#[test]
+fn independent_views_reuse_a_budgeted_source_upload_across_pixel_edits() {
+    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let (source, _, domain) = fixture(false);
+    let camera = value::source(source.clone());
+    let cells = 2048 * 1024;
+    let source_bytes = cells * ImageFormat::Rgba32Float.pixel_bytes();
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: 2 * source_bytes,
+        },
+    );
+    let full = domain.finite().unwrap();
+    let produce = |offset: u32| {
+        let edited = value::pointwise(
+            camera.clone(),
+            value::Operation::new(
+                "view source retention edit",
+                offset,
+                format!(
+                    "fn pixel(p: vec2i, g: vec2f, a: vec4f) -> vec4f {{ return a + vec4f({offset}.0, 0., 0., 0.); }}"
+                ),
+                "pixel",
+                value::Access::Pointwise,
+            ),
+        )
+        .unwrap();
+        let root = crate::reconstruction::reconstruct_complete(edited, domain).unwrap();
+        let request = evaluate(&context, &root, full, [16, 8]).without_retention();
+        let pixels = match context.request_images(vec![request]).unwrap() {
+            ImageDelivery::Pending(job) => {
+                pollster::block_on(job.finish(&queue, &EvaluationRun::default(), || false))
+                    .unwrap()
+                    .remove(0)
+                    .pixels
+            }
+            ImageDelivery::Drawable(mut images) => {
+                let mut image = images.remove(0);
+                if let Some(recorded) = image.commands.take() {
+                    let mut encoder = device.create_command_encoder(&Default::default());
+                    recorded
+                        .encode_result(&device, &mut encoder, &image.pixels)
+                        .unwrap();
+                    queue.submit([encoder.finish()]);
+                    recorded.submitted();
+                    image.pixels.submitted(&context.materializations());
+                }
+                image.pixels
+            }
+        };
+        assert_eq!(
+            crate::evaluation::read_buffer(&device, &queue, &pixels),
+            vec![[9.25 + offset as f32, -1.5, 80000.5, 1.]; 32 * 16]
+        );
+    };
+
+    produce(1);
+    assert_eq!(source.reads.load(Relaxed), cells);
+    assert!(context.retained_bytes() >= source_bytes);
+    produce(2);
+    assert_eq!(source.reads.load(Relaxed), cells);
+
+    context.set_retention_limit(0);
+    assert_eq!(context.retained_bytes(), 0);
+    produce(3);
+    assert_eq!(source.reads.load(Relaxed), 2 * cells);
+    assert_eq!(context.retained_bytes(), 0);
 }
 
 #[test]
@@ -103,7 +173,12 @@ fn traversal_admits_from_total_demand_and_falls_back_for_narrow_or_failed_upload
         [(32, false, true), (8, false, false), (32, true, false)]
     {
         let (source, root, _) = fixture(fail_strips);
-        let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+        let context = Context::new(
+            &device,
+            CachePolicy {
+                generated_bytes: 64 << 20,
+            },
+        );
         let bounds = CellRegion::new([0; 2], [width, 16]);
         let traversal = context
             .traversal(&queue, evaluate(&context, &root, bounds, tile), || Ok(()))
@@ -118,6 +193,11 @@ fn traversal_admits_from_total_demand_and_falls_back_for_narrow_or_failed_upload
         assert_eq!(
             source.reads.load(Relaxed),
             if expect_resident { 2048 * 1024 } else { 0 }
+        );
+        assert_eq!(
+            context.retained_bytes(),
+            0,
+            "streaming uses a transient upload"
         );
     }
 }
@@ -163,5 +243,5 @@ fn traversal_does_not_upload_through_an_already_stored_input() {
         .unwrap();
     let _plan = traversal.plan(CellRegion::new([0; 2], tile)).unwrap();
     assert_eq!(source.reads.load(Relaxed), reads);
-    assert!(traversal._run.0.get().is_some_and(Option::is_none));
+    assert!(traversal._run.source.get().is_some_and(Option::is_none));
 }

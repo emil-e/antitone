@@ -7,8 +7,20 @@ mod tests;
 
 /// An execution's input leases are independent of optional retention. Related
 /// deliveries may run in stages without reacquiring their shared source.
-#[derive(Clone, Default)]
-pub(crate) struct EvaluationRun(Arc<OnceLock<Option<Image<ImageLayout>>>>);
+#[derive(Clone)]
+pub(crate) struct EvaluationRun {
+    source: Arc<OnceLock<Option<Image<ImageLayout>>>>,
+    retain_source: bool,
+}
+
+impl Default for EvaluationRun {
+    fn default() -> Self {
+        Self {
+            source: Arc::default(),
+            retain_source: true,
+        }
+    }
+}
 
 impl EvaluationRun {
     pub(super) fn prepare_sources(
@@ -18,7 +30,7 @@ impl EvaluationRun {
         evaluation: &Evaluation,
         cancelled: &dyn Fn() -> bool,
     ) -> bool {
-        self.0
+        self.source
             .get_or_init(|| {
                 let root = evaluation.image();
                 let mut sources = root.ancestors().filter(|value| value.source().is_some());
@@ -36,6 +48,7 @@ impl EvaluationRun {
                         let demand = evaluation.region();
                         admitted(layout, demand) && needs_source(&scope, root, demand.bounds)
                     },
+                    self.retain_source,
                     cancelled,
                 );
                 match upload {
@@ -127,7 +140,11 @@ impl Context {
     ) -> Result<Traversal, Error> {
         check()?;
         let stopped = std::cell::RefCell::new(None);
-        let run = EvaluationRun::default();
+        // A streamed export can reuse resident input without retaining each source it traverses.
+        let run = EvaluationRun {
+            retain_source: false,
+            ..Default::default()
+        };
         run.prepare_sources(self, queue, &evaluation, &|| {
             let mut stopped = stopped.borrow_mut();
             if stopped.is_none() {
