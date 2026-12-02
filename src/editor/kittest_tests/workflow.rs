@@ -26,7 +26,7 @@ pub(super) fn enter_numeric(harness: &mut Harness<'_, Editor>, label: &str, text
     harness.step();
 }
 
-pub(super) fn calibrated_workflow<R>(
+fn imported_roll<R>(
     test: impl FnOnce(Harness<'_, Editor>, Rc<RefCell<FloatCapture>>, tempfile::TempDir) -> R,
 ) -> R {
     let directory = tempfile::tempdir().unwrap();
@@ -37,146 +37,47 @@ pub(super) fn calibrated_workflow<R>(
     editor_harness(|mut harness, capture| {
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng"), dmax, photo], cx));
         wait_opened_photo(&mut harness);
-        harness.read(|editor| {
-            assert!(
-                editor.document.visit.canvas.ready.is_some(),
-                "{}",
-                editor.status
-            )
-        });
-        harness.read(|editor| assert!(editor.calibration().is_none()));
-        for (name, action, point, expected) in [
-            (
-                "patches.dng",
-                "Pick Dmin (film base)",
-                egui::pos2(32., 32.),
-                3000.,
-            ),
-            ("dmax.dng", "Pick Dmax", egui::pos2(96., 32.), 128.),
-        ] {
-            harness.get_by_label(name).click();
-            harness.step();
-            wait_for(&mut harness, |e| !e.document.visit.source.pending());
-            harness.read(|editor| {
-                assert_eq!(
-                    editor
-                        .document
-                        .visit
-                        .canvas
-                        .ready
-                        .as_ref()
-                        .unwrap()
-                        .path
-                        .file_name()
-                        .unwrap(),
-                    name
-                )
-            });
-            if !harness.read(|editor| editor.document.source) {
-                harness.get_by_label("View source").click();
-                harness.step();
-            }
-            harness.get_by_label(action).scroll_to_me();
-            harness.try_run_realtime().unwrap();
-            harness.get_by_label(action).click();
-            harness.step();
-            wait_for(&mut harness, |editor| editor.test_pick().is_some());
-            assert!(harness.get_by_label("Apply").accesskit_node().is_disabled());
-            // Keep the support inside the uniform swatch, including the demosaicer's
-            // neighbours: the authored 32-pixel ramps can influence selection edges.
-            let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
-            let first = layout.screen_point(point - egui::vec2(8., 8.));
-            let last = layout.screen_point(point + egui::vec2(8., 8.));
-            harness.hover_at(first);
-            harness.event(egui::Event::PointerButton {
-                pos: first,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-            harness.hover_at(last);
-            harness.step();
-            harness.event(egui::Event::PointerButton {
-                pos: last,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-            harness.get_by_label("Apply").click();
-            harness.step();
-            wait_for(&mut harness, |e| {
-                let measured = if expected == 3000. {
-                    e.dmin()
-                } else {
-                    e.dmax()
+        test(harness, capture, directory)
+    })
+}
+
+pub(super) fn calibrated_workflow<R>(
+    test: impl FnOnce(Harness<'_, Editor>, Rc<RefCell<FloatCapture>>, tempfile::TempDir) -> R,
+) -> R {
+    imported_roll(|mut harness, capture, directory| {
+        let photo = directory.path().join("working-photo.dng");
+        harness.enter(|editor, cx| {
+            let id = editor.document.find_source(&photo).unwrap();
+            let mut edit = editor.edit_project("Fixture grade").unwrap();
+            edit.update(|project| {
+                project.set_dmin(Some([3000. / 4031.; 3]));
+                project.set_dmax(Some([128. / 4031.; 3]));
+                project.set_gamma(0.75);
+                let layers = project
+                    .source_mut(id)
+                    .unwrap()
+                    .adjustment_layers
+                    .as_mut()
+                    .unwrap();
+                let grade = &mut layers.layers[0].adjustment.photo;
+                grade.exposure = 0.5;
+                grade.wb = Balance {
+                    warmth: 0.1,
+                    tint: -0.05,
                 };
-                measured.is_some() && !e.interaction_blocked() && !e.document.visit.source.pending()
             });
-            harness.read(|editor| assert!(editor.test_pick().is_none()));
-            let measured = harness.read(|editor| {
-                if expected == 3000. {
-                    editor.dmin()
-                } else {
-                    editor.dmax()
-                }
-                .unwrap()
-            });
-            assert!(
-                (measured - DVec3::splat(expected / 4031.))
-                    .abs()
-                    .max_element()
-                    <= 2. / 65535.,
-                "{name}: measured={measured:?} expected={}",
-                expected / 4031.
-            );
-        }
+            editor.commit_project(edit).unwrap();
+            editor.browse_photo(id, cx);
+        });
+        wait_opened_photo(&mut harness);
         harness.read(|editor| {
-            assert!(editor.calibration().is_some());
+            assert!(document::same_path(
+                &editor.active_canvas().ready.as_ref().unwrap().path,
+                &photo
+            ));
             assert!(!editor.document.source);
         });
-        harness.get_by_label("working-photo.dng").click();
-        harness.step();
-        wait_for(&mut harness, |e| !e.document.visit.source.pending());
-        harness.read(|editor| {
-            assert_eq!(
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .ready
-                    .as_ref()
-                    .unwrap()
-                    .path
-                    .file_name()
-                    .unwrap(),
-                "working-photo.dng"
-            )
-        });
-        harness.read(|editor| assert!(!editor.document.source));
-        enter_numeric(&mut harness, "Gamma", "0.75");
-        wait_for(&mut harness, |editor| {
-            !editor.document.gamma_pivot.calculating()
-        });
-        harness.read(|editor| assert_eq!(editor.gamma(), 0.75, "{}", editor.status));
         stage(&mut harness, "Photo");
-        enter_numeric(&mut harness, "Exposure", "0.5");
-        harness
-            .read(|editor| assert_eq!(editor.photo_settings().exposure, 0.5, "{}", editor.status));
-        enter_numeric(&mut harness, "Warmth", "0.1");
-        enter_numeric(&mut harness, "Tint", "-0.05");
-        harness.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.5));
-        harness.read(|editor| {
-            assert_eq!(
-                editor.photo_settings().wb,
-                Balance {
-                    warmth: 0.1,
-                    tint: -0.05
-                }
-            )
-        });
-        harness.read(|editor| assert!(!editor.document.source));
         test(harness, capture, directory)
     })
 }
@@ -340,7 +241,147 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
 
 #[test]
 fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets() {
-    calibrated_workflow(|mut harness, capture, _directory| {
+    imported_roll(|mut harness, capture, _directory| {
+        harness.read(|editor| {
+            assert!(
+                editor.document.visit.canvas.ready.is_some(),
+                "{}",
+                editor.status
+            )
+        });
+        harness.read(|editor| assert!(editor.calibration().is_none()));
+        for (name, action, point, expected) in [
+            (
+                "patches.dng",
+                "Pick Dmin (film base)",
+                egui::pos2(32., 32.),
+                3000.,
+            ),
+            ("dmax.dng", "Pick Dmax", egui::pos2(96., 32.), 128.),
+        ] {
+            harness.get_by_label(name).click();
+            harness.step();
+            wait_for(&mut harness, |e| !e.document.visit.source.pending());
+            harness.read(|editor| {
+                assert_eq!(
+                    editor
+                        .document
+                        .visit
+                        .canvas
+                        .ready
+                        .as_ref()
+                        .unwrap()
+                        .path
+                        .file_name()
+                        .unwrap(),
+                    name
+                )
+            });
+            if !harness.read(|editor| editor.document.source) {
+                harness.get_by_label("View source").click();
+                harness.step();
+            }
+            harness.get_by_label(action).scroll_to_me();
+            harness.try_run_realtime().unwrap();
+            harness.get_by_label(action).click();
+            harness.step();
+            wait_for(&mut harness, |editor| editor.test_pick().is_some());
+            assert!(harness.get_by_label("Apply").accesskit_node().is_disabled());
+            // Keep the support inside the uniform swatch, including the demosaicer's
+            // neighbours: the authored 32-pixel ramps can influence selection edges.
+            let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+            let first = layout.screen_point(point - egui::vec2(8., 8.));
+            let last = layout.screen_point(point + egui::vec2(8., 8.));
+            harness.hover_at(first);
+            harness.event(egui::Event::PointerButton {
+                pos: first,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+            harness.hover_at(last);
+            harness.step();
+            harness.event(egui::Event::PointerButton {
+                pos: last,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+            harness.get_by_label("Apply").click();
+            harness.step();
+            wait_for(&mut harness, |e| {
+                let measured = if expected == 3000. {
+                    e.dmin()
+                } else {
+                    e.dmax()
+                };
+                measured.is_some() && !e.interaction_blocked() && !e.document.visit.source.pending()
+            });
+            harness.read(|editor| assert!(editor.test_pick().is_none()));
+            let measured = harness.read(|editor| {
+                if expected == 3000. {
+                    editor.dmin()
+                } else {
+                    editor.dmax()
+                }
+                .unwrap()
+            });
+            assert!(
+                (measured - DVec3::splat(expected / 4031.))
+                    .abs()
+                    .max_element()
+                    <= 2. / 65535.,
+                "{name}: measured={measured:?} expected={}",
+                expected / 4031.
+            );
+        }
+        harness.read(|editor| {
+            assert!(editor.calibration().is_some());
+            assert!(!editor.document.source);
+        });
+        harness.get_by_label("working-photo.dng").click();
+        harness.step();
+        wait_for(&mut harness, |e| !e.document.visit.source.pending());
+        harness.read(|editor| {
+            assert_eq!(
+                editor
+                    .document
+                    .visit
+                    .canvas
+                    .ready
+                    .as_ref()
+                    .unwrap()
+                    .path
+                    .file_name()
+                    .unwrap(),
+                "working-photo.dng"
+            )
+        });
+        harness.read(|editor| assert!(!editor.document.source));
+        enter_numeric(&mut harness, "Gamma", "0.75");
+        wait_for(&mut harness, |editor| {
+            !editor.document.gamma_pivot.calculating()
+        });
+        harness.read(|editor| assert_eq!(editor.gamma(), 0.75, "{}", editor.status));
+        stage(&mut harness, "Photo");
+        enter_numeric(&mut harness, "Exposure", "0.5");
+        harness
+            .read(|editor| assert_eq!(editor.photo_settings().exposure, 0.5, "{}", editor.status));
+        enter_numeric(&mut harness, "Warmth", "0.1");
+        enter_numeric(&mut harness, "Tint", "-0.05");
+        harness.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.5));
+        harness.read(|editor| {
+            assert_eq!(
+                editor.photo_settings().wb,
+                Balance {
+                    warmth: 0.1,
+                    tint: -0.05
+                }
+            )
+        });
+        harness.read(|editor| assert!(!editor.document.source));
         stage(&mut harness, "Rendering");
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);
@@ -573,6 +614,21 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
     });
 }
 
+fn warm_regraded_view(harness: &mut Harness<'_, Editor>) {
+    let resident = |editor: &Editor| {
+        let view = &editor.document.visit.working_view;
+        view.support_ready() && view.idle() && view.task.is_none()
+    };
+    wait_for(harness, resident);
+    // The first edit must display from resident detail while new acquisition is blocked.
+    // Later regrades can then be compared as consumers of the same materialized input.
+    let _hold = crate::background::testing::pause();
+    enter_numeric(harness, "Exposure", "0.625");
+    harness.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.625));
+    wait_settled(harness);
+    wait_for(harness, resident);
+}
+
 #[test]
 fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors() {
     use crate::{
@@ -581,9 +637,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         project::AdjustmentLayers,
     };
     calibrated_workflow(|mut harness, _capture, _directory| {
-        wait_for(&mut harness, |e| {
-            e.document.visit.working_view.support_ready()
-        });
+        warm_regraded_view(&mut harness);
         harness.render().unwrap();
         let initial = harness.read(|editor| {
             editor
@@ -736,7 +790,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
 fn physical_view_global_widgets_keep_detail_through_edits_idle_and_target_switching() {
     calibrated_workflow(|mut harness, _, _directory| {
         harness.update(|editor| editor.scopes.visible = true);
-        wait_settled(&mut harness);
+        warm_regraded_view(&mut harness);
         harness.render().unwrap();
         let first = harness.read(|editor| {
             editor

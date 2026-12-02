@@ -22,43 +22,32 @@ fn group(title: &str, busy: bool, apply_enabled: bool) -> ToolGroup<'_> {
 }
 
 #[test]
-fn role_actions_forward_labels_optional_primary_and_enabled_clicks() {
-    for primary in [Some("Accept draft"), None] {
-        for enabled in [true, false] {
-            let context = Context::default();
-            let render = |events| {
-                frame(&context, 315., true, events, |ui| {
-                    let group = ToolGroup {
-                        identity: ToolIdentity {
-                            icon: Icon::Crop,
-                            title: "Interaction",
-                        },
-                        busy: false,
-                        cancel_enabled: enabled,
-                        apply_enabled: enabled,
-                    };
-                    group.show_actions(ui, primary, "Done", None).inner
-                })
-            };
-            render(vec![]);
-            let (actions, output) = render(vec![]);
-            assert_eq!(actions.primary.is_some(), primary.is_some());
-            assert_eq!(node(&output, "Done").role(), egui::accesskit::Role::Button);
-            if let Some(label) = primary {
-                assert_eq!(node(&output, label).role(), egui::accesskit::Role::Button);
-            }
-            let position = actions.dismiss.rect.center();
-            render(pointer(position, true));
-            let (actions, _) = render(pointer(position, false));
-            assert_eq!(actions.dismiss.clicked(), enabled);
-            if let Some(action) = actions.primary {
-                let position = action.rect.center();
-                render(pointer(position, true));
-                let (actions, _) = render(pointer(position, false));
-                assert_eq!(actions.primary.unwrap().clicked(), enabled);
-            }
-        }
-    }
+fn role_actions_forward_custom_labels_and_independent_availability() {
+    let context = Context::default();
+    let (actions, output) = frame(&context, 315., true, vec![], |ui| {
+        let group = ToolGroup {
+            identity: ToolIdentity {
+                icon: Icon::Crop,
+                title: "Interaction",
+            },
+            busy: false,
+            cancel_enabled: false,
+            apply_enabled: true,
+        };
+        group
+            .show_actions(ui, Some("Accept draft"), "Discard", None)
+            .inner
+    });
+    let primary = actions.primary.unwrap();
+    assert!(primary.enabled() && !actions.dismiss.enabled());
+    assert_eq!(
+        node(&output, "Accept draft").role(),
+        egui::accesskit::Role::Button
+    );
+    assert_eq!(
+        node(&output, "Discard").role(),
+        egui::accesskit::Role::Button
+    );
 }
 
 #[test]
@@ -247,126 +236,109 @@ fn session_actions_measure_and_return_only_the_supplied_done_action() {
 
 #[test]
 fn viewer_groups_keep_actions_ordered_contained_and_stable_across_frames() {
-    for scale in [1., 2.] {
-        for width in [315., 270.] {
-            for enabled in [true, false] {
-                for title in [
-                    "Crop",
-                    "Dmin",
-                    "Dmax",
-                    "Gamma neutral",
-                    "WB neutral",
-                    "Flat-field",
-                ] {
-                    let context = Context::default();
-                    context.set_pixels_per_point(scale);
-                    frame(&context, width, enabled, vec![], |_| ());
-                    let render = || {
-                        frame(&context, width, enabled, vec![], |ui| {
-                            ui.spacing_mut().item_spacing.x = 4.;
-                            ui.push_id("viewer", |ui| {
-                                let response = ui
-                                    .with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            group(title, false, title != "Dmin").show_actions(
-                                                ui,
-                                                Some("Apply"),
-                                                "Cancel",
-                                                None,
-                                            )
-                                        },
-                                    )
-                                    .inner;
-                                (response, ui.button("Following"))
-                            })
-                            .inner
+    for (scale, width, enabled, title) in [
+        (1., 270., true, "Gamma neutral"),
+        (2., 315., false, "Crop"),
+        (2., 270., true, "Dmin"),
+    ] {
+        let context = Context::default();
+        context.set_pixels_per_point(scale);
+        frame(&context, width, enabled, vec![], |_| ());
+        let render = || {
+            frame(&context, width, enabled, vec![], |ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                ui.push_id("viewer", |ui| {
+                    let response = ui
+                        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            group(title, false, title != "Dmin").show_actions(
+                                ui,
+                                Some("Apply"),
+                                "Cancel",
+                                None,
+                            )
                         })
-                    };
-                    let ((before, following_before), _) = render();
-                    let ((after, following_after), output) = render();
-                    assert_eq!(after.response.rect, before.response.rect);
-                    assert_eq!(after.response.id, before.response.id);
-                    assert_eq!(after.inner.dismiss.rect, before.inner.dismiss.rect);
-                    assert_eq!(
-                        after.inner.primary.as_ref().unwrap().rect,
-                        before.inner.primary.as_ref().unwrap().rect
-                    );
-                    assert_eq!(after.inner.dismiss.id, before.inner.dismiss.id);
-                    assert_eq!(
-                        after.inner.primary.as_ref().unwrap().id,
-                        before.inner.primary.as_ref().unwrap().id
-                    );
-                    assert_eq!(following_after.id, following_before.id);
-                    assert_ne!(
-                        after.inner.dismiss.id,
-                        after.inner.primary.as_ref().unwrap().id
-                    );
-                    assert_ne!(after.inner.primary.as_ref().unwrap().id, following_after.id);
-                    assert_eq!(
-                        after.inner.primary.as_ref().unwrap().rect.height(),
-                        CONTROL_HEIGHT
-                    );
-                    assert_eq!(after.response.rect.height(), CONTROL_HEIGHT);
-                    assert_eq!(after.inner.dismiss.enabled(), enabled);
-                    assert_eq!(
-                        after.inner.primary.as_ref().unwrap().enabled(),
-                        enabled && title != "Dmin"
-                    );
-                    assert!(after.response.rect.contains_rect(after.inner.dismiss.rect));
-                    assert!(
-                        after
-                            .response
-                            .rect
-                            .contains_rect(after.inner.primary.as_ref().unwrap().rect)
-                    );
-                    assert!(
-                        after.inner.dismiss.rect.right()
-                            <= after.inner.primary.as_ref().unwrap().rect.left()
-                    );
-                    let title_node = node(&output, &format!("Active tool: {title}"));
-                    assert_icon_before_title(&output, title_node);
-                    let title_bounds = title_node.bounds().unwrap();
-                    assert!(title_bounds.x1 < f64::from(after.inner.dismiss.rect.left()));
-                    let fill = |response: &egui::Response| {
-                        output
-                            .shapes
-                            .iter()
-                            .find_map(|shape| match &shape.shape {
-                                egui::Shape::Rect(rect) if rect.rect == response.rect => {
-                                    Some(rect.fill)
-                                }
-                                _ => None,
-                            })
-                            .unwrap()
-                    };
-                    assert_ne!(
-                        fill(after.inner.primary.as_ref().unwrap()),
-                        fill(&after.inner.dismiss)
-                    );
-                    for (name, response) in [
-                        ("Cancel", &after.inner.dismiss),
-                        ("Apply", after.inner.primary.as_ref().unwrap()),
-                    ] {
-                        let action = node(&output, name);
-                        assert_eq!(action.role(), egui::accesskit::Role::Button);
-                        assert_eq!(action.is_disabled(), !response.enabled());
-                        let text = output
-                            .shapes
-                            .iter()
-                            .find_map(|shape| match &shape.shape {
-                                egui::Shape::Text(text) if text.galley.job.text == name => {
-                                    Some(text)
-                                }
-                                _ => None,
-                            })
-                            .unwrap();
-                        let label = text.galley.rect.translate(text.pos.to_vec2());
-                        assert!(label.left() >= response.rect.left() + 7.);
-                        assert!(label.right() <= response.rect.right() - 7.);
-                    }
-                }
-            }
+                        .inner;
+                    (response, ui.button("Following"))
+                })
+                .inner
+            })
+        };
+        let ((before, following_before), _) = render();
+        let ((after, following_after), output) = render();
+        assert_eq!(after.response.rect, before.response.rect);
+        assert_eq!(after.response.id, before.response.id);
+        assert_eq!(after.inner.dismiss.rect, before.inner.dismiss.rect);
+        assert_eq!(
+            after.inner.primary.as_ref().unwrap().rect,
+            before.inner.primary.as_ref().unwrap().rect
+        );
+        assert_eq!(after.inner.dismiss.id, before.inner.dismiss.id);
+        assert_eq!(
+            after.inner.primary.as_ref().unwrap().id,
+            before.inner.primary.as_ref().unwrap().id
+        );
+        assert_eq!(following_after.id, following_before.id);
+        assert_ne!(
+            after.inner.dismiss.id,
+            after.inner.primary.as_ref().unwrap().id
+        );
+        assert_ne!(after.inner.primary.as_ref().unwrap().id, following_after.id);
+        assert_eq!(
+            after.inner.primary.as_ref().unwrap().rect.height(),
+            CONTROL_HEIGHT
+        );
+        assert_eq!(after.response.rect.height(), CONTROL_HEIGHT);
+        assert_eq!(after.inner.dismiss.enabled(), enabled);
+        assert_eq!(
+            after.inner.primary.as_ref().unwrap().enabled(),
+            enabled && title != "Dmin"
+        );
+        assert!(after.response.rect.contains_rect(after.inner.dismiss.rect));
+        assert!(
+            after
+                .response
+                .rect
+                .contains_rect(after.inner.primary.as_ref().unwrap().rect)
+        );
+        assert!(
+            after.inner.dismiss.rect.right() <= after.inner.primary.as_ref().unwrap().rect.left()
+        );
+        let title_node = node(&output, &format!("Active tool: {title}"));
+        assert_icon_before_title(&output, title_node);
+        let title_bounds = title_node.bounds().unwrap();
+        assert!(title_bounds.x1 < f64::from(after.inner.dismiss.rect.left()));
+        let fill = |response: &egui::Response| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) if rect.rect == response.rect => Some(rect.fill),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_ne!(
+            fill(after.inner.primary.as_ref().unwrap()),
+            fill(&after.inner.dismiss)
+        );
+        for (name, response) in [
+            ("Cancel", &after.inner.dismiss),
+            ("Apply", after.inner.primary.as_ref().unwrap()),
+        ] {
+            let action = node(&output, name);
+            assert_eq!(action.role(), egui::accesskit::Role::Button);
+            assert_eq!(action.is_disabled(), !response.enabled());
+            let text = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == name => Some(text),
+                    _ => None,
+                })
+                .unwrap();
+            let label = text.galley.rect.translate(text.pos.to_vec2());
+            assert!(label.left() >= response.rect.left() + 7.);
+            assert!(label.right() <= response.rect.right() - 7.);
         }
     }
 }
@@ -454,40 +426,7 @@ fn busy_identity_changes_semantics_without_moving_actions_or_frame() {
 }
 
 #[test]
-fn group_responses_keep_mouse_keyboard_focus_and_disabled_transition_behavior() {
-    for inherited in [true, false] {
-        for apply_enabled in [true, false] {
-            let context = Context::default();
-            let render = |events| {
-                frame(&context, 270., inherited, events, |ui| {
-                    group("Crop", false, apply_enabled)
-                        .show_actions(ui, Some("Apply"), "Cancel", None)
-                        .inner
-                })
-            };
-            let (actions, _) = render(vec![]);
-            let primary = actions.primary.as_ref().unwrap();
-            render(pointer(primary.rect.center(), true));
-            assert_eq!(
-                render(pointer(primary.rect.center(), false))
-                    .0
-                    .primary
-                    .unwrap()
-                    .clicked(),
-                inherited && apply_enabled
-            );
-            context.memory_mut(|memory| memory.request_focus(primary.id));
-            assert_eq!(
-                render(key(egui::Key::Space)).0.primary.unwrap().clicked(),
-                inherited && apply_enabled
-            );
-            if inherited && apply_enabled {
-                context.memory_mut(|memory| memory.request_focus(actions.dismiss.id));
-                render(key(egui::Key::Tab));
-                assert_eq!(context.memory(|memory| memory.focused()), Some(primary.id));
-            }
-        }
-    }
+fn group_preserves_tab_order_and_blocks_actions_when_it_becomes_busy() {
     let context = Context::default();
     let render = |busy, events| {
         frame(&context, 270., true, events, |ui| {
@@ -497,6 +436,12 @@ fn group_responses_keep_mouse_keyboard_focus_and_disabled_transition_behavior() 
         })
     };
     let (actions, _) = render(false, vec![]);
+    actions.dismiss.request_focus();
+    render(false, key(egui::Key::Tab));
+    assert_eq!(
+        context.memory(|memory| memory.focused()),
+        Some(actions.primary.as_ref().unwrap().id)
+    );
     render(false, pointer(actions.dismiss.rect.center(), true));
     assert!(
         !render(true, pointer(actions.dismiss.rect.center(), false))

@@ -1010,39 +1010,18 @@ fn white_balance_picker_targets_masked_partial_strength_layers() {
     });
 }
 
-fn mask_artwork(editor: &Editor) -> usize {
-    let context = egui::Context::default();
-    let mut output = context.run_ui(Default::default(), |ui| {
-        editor.paint_mask(ui, editor.active_canvas().last_layout.unwrap().0);
-    });
-    output.textures_delta.clear();
-    output
+fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
+    let canvas = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0.canvas);
+    harness
+        .inner
+        .output()
         .shapes
         .iter()
-        .filter(|shape| !matches!(shape.shape, egui::Shape::Noop))
+        .filter(|shape| shape.clip_rect == canvas && matches!(shape.shape, egui::Shape::Circle(_)))
         .count()
 }
 
-fn mask_center(editor: &Editor) -> egui::Pos2 {
-    let source = editor
-        .document
-        .project
-        .source(editor.document.visit.current_source.unwrap())
-        .unwrap();
-    let super::super::adjustment_layers::Target::Layer(id) = editor.adjustment_layer_target()
-    else {
-        panic!("selected layer");
-    };
-    let mask = source
-        .adjustment_layers
-        .as_ref()
-        .unwrap()
-        .layers
-        .iter()
-        .find(|record| record.id == id)
-        .unwrap()
-        .adjustment
-        .mask;
+fn mask_center(editor: &Editor, mask: AdjustmentLayerCoverage) -> egui::Pos2 {
     let point = match mask {
         AdjustmentLayerCoverage::Linear { start, end } => {
             SourcePoint([(start.0[0] + end.0[0]) / 2., (start.0[1] + end.0[1]) / 2.])
@@ -1055,155 +1034,67 @@ fn mask_center(editor: &Editor) -> egui::Pos2 {
 }
 
 #[test]
-fn collapsed_layers_keep_active_mask_artwork_and_editing() {
-    workflow::calibrated_workflow(|mut harness, _, _directory| {
+fn collapsed_layers_keep_the_edited_mask_visible_through_grading_and_refinement() {
+    workflow::calibrated_workflow(|mut harness, _, _| {
         harness.update(install_layers);
         harness.step();
         show_layers(&mut harness);
-        for name in ["Sky", "Foreground"] {
-            click(&mut harness, name);
+        for (index, name) in ["Sky", "Foreground"].into_iter().enumerate() {
             click(&mut harness, &format!("Edit {name}"));
             if !harness.read(|editor| editor.document.visit.adjustment_layers.show_coverage) {
                 click(&mut harness, "Mask overlay");
             }
-            harness.read(|editor| {
-                assert!(mask_artwork(editor) > 0);
-                let point = mask_center(editor);
-                let layout = editor.active_canvas().last_layout.unwrap().0;
-                assert!(layout.canvas.contains(point));
-                assert!(editor.masking());
-            });
-            let before = harness.read(|editor| editor.document.state.project.clone());
             click(&mut harness, "Layers");
-            let point = harness.read(|editor| {
-                assert!(mask_artwork(editor) > 0);
-                assert!(editor.document.visit.adjustment_layers.show_coverage);
-                let point = mask_center(editor);
-                assert!(editor.masking());
-                point
-            });
-            super::masks::hold_drag(&mut harness, point, point + egui::vec2(18., 12.));
-            super::masks::pointer(&mut harness, point + egui::vec2(18., 12.), false);
+            assert!(canvas_handles(&harness) > 0);
+            let before = harness.read(layers);
+
+            let slider = egui::accesskit::Role::Slider;
+            scroll_to_control(&mut harness, slider, "Exposure");
+            let track = harness.get_by_role_and_label(slider, "Exposure").rect();
+            let start = track.center();
+            let end = start + egui::vec2(track.width() * 0.2, 0.);
+            super::masks::hold_drag(&mut harness, start, end);
+            assert!(
+                canvas_handles(&harness) > 0,
+                "grading keeps mask handles visible"
+            );
+            super::masks::pointer(&mut harness, end, false);
+            let graded = harness.read(layers);
+            assert_ne!(
+                graded.layers[index].adjustment.photo.exposure,
+                before.layers[index].adjustment.photo.exposure
+            );
+            assert_eq!(graded.layers[1 - index], before.layers[1 - index]);
+            assert_eq!(
+                graded.layers[index].adjustment.mask,
+                before.layers[index].adjustment.mask
+            );
+
+            let point =
+                harness.read(|editor| mask_center(editor, graded.layers[index].adjustment.mask));
+            drag(&mut harness, point, point + egui::vec2(18., 12.));
             harness.read(|editor| {
-                assert!(editor.mask_preview_geometry().is_none());
-                assert_ne!(editor.document.state.project, before);
-            });
-            harness.read(|editor| assert!(editor.masking(), "before reopening: {}", editor.status));
-            click(&mut harness, "Layers");
-            harness.read(|editor| {
-                assert!(
-                    mask_artwork(editor) > 0,
-                    "after reopening: masking={} selected={:?} status={}",
-                    editor.masking(),
-                    editor.adjustment_layer_target(),
-                    editor.status
+                assert!(editor.masking() && !editor.mask_dragging());
+                let refined = layers(editor);
+                assert_ne!(
+                    refined.layers[index].adjustment.mask,
+                    graded.layers[index].adjustment.mask
                 );
-                assert!(editor.document.visit.adjustment_layers.show_coverage);
+                assert_eq!(
+                    refined.layers[index].adjustment.photo,
+                    graded.layers[index].adjustment.photo
+                );
+                assert_eq!(refined.layers[1 - index], graded.layers[1 - index]);
             });
-        }
-    });
-}
-
-#[test]
-fn value_adjustments_keep_active_masks_and_the_coverage_preference() {
-    workflow::calibrated_workflow(|mut harness, _, _directory| {
-        harness.update(install_layers);
-        harness.step();
-        show_layers(&mut harness);
-        for name in ["Sky", "Foreground"] {
-            click(&mut harness, name);
-            click(&mut harness, &format!("Edit {name}"));
-            if !harness.read(|editor| editor.document.visit.adjustment_layers.show_coverage) {
-                click(&mut harness, "Mask overlay");
-            }
-            let slider = harness.get_by_role_and_label(egui::accesskit::Role::Slider, "Exposure");
-            slider.scroll_to_me();
-            harness.try_run_realtime().unwrap();
-            let point = harness
-                .get_by_role_and_label(egui::accesskit::Role::Slider, "Exposure")
-                .rect()
-                .center();
-            let before = harness.read(|editor| editor.photo_settings().exposure);
-            harness.read(|editor| assert!(mask_artwork(editor) > 0));
-            harness.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
-            harness.hover_at(point);
-            harness.event(egui::Event::PointerButton {
-                pos: point,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::SHIFT,
-            });
-            harness.step();
-            harness.run_steps(3);
-            harness.read(|editor| {
-                assert_eq!(editor.photo_settings().exposure, before);
-                assert!(mask_artwork(editor) > 0);
-                assert!(editor.document.visit.adjustment_layers.show_coverage);
-            });
-            let end = point + egui::vec2(18., 0.);
-            harness.hover_at(end);
-            harness.step();
-            harness.read(|editor| {
-                assert_ne!(editor.photo_settings().exposure, before);
-                assert!(mask_artwork(editor) > 0);
-            });
-            harness.event(egui::Event::PointerButton {
-                pos: end,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: egui::Modifiers::SHIFT,
-            });
-            harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
-            harness.step();
-            harness.try_run_realtime().unwrap();
-            harness.read(|editor| assert!(mask_artwork(editor) > 0));
-
-            pending_exposure(&mut harness, "0.375");
-            assert!(harness.ctx.text_edit_focused());
-            harness.read(|editor| assert!(mask_artwork(editor) > 0));
-            harness.event(egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-            harness.try_run_realtime().unwrap();
-            harness.read(|editor| {
-                assert_eq!(editor.photo_settings().exposure, 0.375);
-                assert!(mask_artwork(editor) > 0);
-            });
-
-            harness.get_by_label("White balance wheel").scroll_to_me();
-            harness.try_run_realtime().unwrap();
-            let point = harness.get_by_label("White balance wheel").rect().center();
-            super::masks::hold_drag(&mut harness, point, point + egui::vec2(2., -1.));
-            harness.read(|editor| assert!(mask_artwork(editor) > 0));
-            super::masks::pointer(&mut harness, point + egui::vec2(2., -1.), false);
-            harness.try_run_realtime().unwrap();
-            harness.read(|editor| {
-                assert!(mask_artwork(editor) > 0);
-                assert!(editor.document.visit.adjustment_layers.show_coverage);
-            });
+            click(&mut harness, "Layers");
+            assert!(canvas_handles(&harness) > 0);
+            harness.read(|editor| assert!(editor.document.visit.adjustment_layers.show_coverage));
         }
     });
 }
 
 #[test]
 fn collapsed_layers_keep_active_gradient_creation_visible_until_release() {
-    fn canvas_handles(harness: &Harness<'_, Editor>) -> usize {
-        let canvas = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0.canvas);
-        harness
-            .inner
-            .output()
-            .shapes
-            .iter()
-            .filter(|shape| {
-                shape.clip_rect == canvas && matches!(shape.shape, egui::Shape::Circle(_))
-            })
-            .count()
-    }
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         for name in ["Add linear", "Add radial"] {
             show_layers(&mut harness);
@@ -1238,7 +1129,6 @@ fn collapsed_layers_keep_active_gradient_creation_visible_until_release() {
             harness.read(|editor| {
                 assert!(editor.masking() && !editor.creating_mask());
                 assert_eq!(layers(editor).layers.len(), before + 1);
-                assert!(mask_artwork(editor) > 0);
             });
             assert!(
                 canvas_handles(&harness) > 0,

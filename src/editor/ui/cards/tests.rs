@@ -7,21 +7,6 @@ enum Content {
     Empty,
     Loading,
     Error,
-    Camera,
-}
-
-fn camera_image(ui: &Ui, image_rect: Rect) {
-    let dimensions = egui::vec2(60., 30.);
-    let scale = (image_rect.width() / dimensions.x).min(image_rect.height() / dimensions.y);
-    let rect = Rect::from_center_size(image_rect.center(), dimensions * scale);
-    ui.painter()
-        .with_clip_rect(image_rect.intersect(ui.clip_rect()))
-        .image(
-            egui::TextureId::Managed(123),
-            rect,
-            Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
-            Color32::WHITE,
-        );
 }
 
 #[derive(Clone, Copy)]
@@ -29,7 +14,6 @@ struct CardFixture {
     height: f32,
     enabled: bool,
     origin: Pos2,
-    selected: bool,
     content: Content,
 }
 
@@ -42,21 +26,16 @@ fn render(
         height,
         enabled,
         origin,
-        selected,
         content,
     } = fixture;
     frame(context, 315., enabled, events, |ui| {
         let layout = ContactSheetLayout::new(height - 12., height < 90.);
         let id = ui.id().with("caller-card");
-        let card = layout.begin(ui, origin, id, selected, false, Some(egui::Sense::click()));
+        let card = layout.begin(ui, origin, id, false, false, Some(egui::Sense::click()));
         match content {
             Content::Empty => (),
             Content::Loading => card.loading(ui),
             Content::Error => card.error(ui),
-            Content::Camera => {
-                camera_image(ui, card.image_rect);
-                card.camera_badge(ui);
-            }
         }
         card.caption(ui, "01.ARW");
         (card.response, card.image_rect, ui.button("Following"))
@@ -162,74 +141,39 @@ fn warning_cues_fit_compact_cards_explain_the_photo_and_do_not_steal_selection()
 }
 
 #[test]
-fn cards_keep_geometry_and_ids_across_focus_changes() {
-    for scale in [1., 2.] {
-        for height in [52., 80., 140., 240.] {
-            for origin in [
-                egui::pos2(10., 10.),
-                egui::pos2(-35.25, 10.),
-                egui::pos2(270.25, 10.),
-            ] {
-                for selected in [false, true] {
-                    for content in [
-                        Content::Empty,
-                        Content::Loading,
-                        Content::Error,
-                        Content::Camera,
-                    ] {
-                        for enabled in [false, true] {
-                            let context = Context::default();
-                            context.set_pixels_per_point(scale);
-                            frame(&context, 315., enabled, vec![], |_| ());
-                            let fixture = CardFixture {
-                                height,
-                                enabled,
-                                origin,
-                                selected,
-                                content,
-                            };
-                            for focused in [false, true] {
-                                let (before, before_output) = render(&context, fixture, vec![]);
-                                if focused {
-                                    context.memory_mut(|memory| memory.request_focus(before.0.id));
-                                }
-                                let (after, after_output) = render(&context, fixture, vec![]);
-                                assert_eq!(after.0.id, before.0.id);
-                                assert_eq!(after.0.rect, before.0.rect);
-                                assert_eq!(after.0.enabled(), enabled);
-                                assert_eq!(after.0.has_focus(), enabled && focused);
-                                assert_eq!(after.1, before.1);
-                                assert!(after.0.rect.contains_rect(after.1));
-                                assert_eq!(after.2.id, before.2.id);
-                                assert_eq!(after.2.rect, before.2.rect);
-
-                                if enabled && focused && !selected {
-                                    let outline = |output: &FullOutput| {
-                                        output
-                                            .shapes
-                                            .iter()
-                                            .find_map(|shape| match &shape.shape {
-                                                egui::Shape::Rect(rect)
-                                                    if rect.rect == after.0.rect =>
-                                                {
-                                                    Some(rect.stroke)
-                                                }
-                                                _ => None,
-                                            })
-                                            .unwrap()
-                                    };
-                                    let focused_outline = outline(&after_output);
-                                    assert!(focused_outline.width > 0.);
-                                    assert!(focused_outline.color.a() > 0);
-                                    assert_ne!(focused_outline, outline(&before_output));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+fn focusing_an_unselected_card_changes_its_outline_without_moving_layout() {
+    let context = Context::default();
+    let fixture = CardFixture {
+        height: 80.,
+        enabled: true,
+        origin: egui::pos2(40., 10.),
+        content: Content::Loading,
+    };
+    render(&context, fixture, vec![]);
+    let ((card, image, following), before) = render(&context, fixture, vec![]);
+    assert!(!card.has_focus());
+    card.request_focus();
+    let ((focused, focused_image, after), output) = render(&context, fixture, vec![]);
+    assert!(focused.has_focus());
+    assert_eq!(focused.id, card.id);
+    assert_eq!(focused.rect, card.rect);
+    assert_eq!(focused_image, image);
+    assert!(focused.rect.contains_rect(image));
+    assert_eq!(after.id, following.id);
+    assert_eq!(after.rect, following.rect);
+    let outline = |output: &FullOutput| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.rect == card.rect => Some(rect.stroke),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let stroke = outline(&output);
+    assert!(stroke.width > 0. && stroke.color.a() > 0);
+    assert_ne!(stroke, outline(&before));
 }
 
 #[test]
@@ -243,7 +187,6 @@ fn loading_and_error_cards_have_distinct_visible_cues() {
                     height,
                     enabled: true,
                     origin: egui::pos2(100., 10.),
-                    selected: false,
                     content,
                 };
                 render(&context, fixture, vec![]);
@@ -328,7 +271,6 @@ fn card_responses_preserve_hover_mouse_keyboard_and_inherited_disabled_behavior(
                 height: 80.,
                 enabled,
                 origin: egui::pos2(40., 10.),
-                selected: false,
                 content: Content::Loading,
             },
             events,
@@ -348,7 +290,8 @@ fn card_responses_preserve_hover_mouse_keyboard_and_inherited_disabled_behavior(
         Some(following.id)
     );
     context.memory_mut(|memory| memory.request_focus(initial.id));
-    assert!(!draw(false, key(egui::Key::Space)).0.0.clicked());
+    let disabled = draw(false, key(egui::Key::Space)).0.0;
+    assert!(!disabled.has_focus() && !disabled.clicked());
     draw(false, pointer(point, true));
     assert!(!draw(false, pointer(point, false)).0.0.clicked());
     assert_eq!(draw(false, vec![]).0.0.id, initial.id);

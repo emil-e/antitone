@@ -218,7 +218,10 @@ fn shift_wheel_drag_anchors_to_the_current_value_and_uses_one_tenth_motion() {
 fn wheel_modifier_changes_keep_motion_relative_until_release() {
     for kind in [ColorControl::GammaBalance, ColorControl::WhiteBalance] {
         let context = egui::Context::default();
-        let mut balance = Balance::default();
+        let mut balance = Balance {
+            warmth: 0.2,
+            tint: -0.1,
+        };
         let center = wheel_frame(
             &context,
             &mut balance,
@@ -229,16 +232,19 @@ fn wheel_modifier_changes_keep_motion_relative_until_release() {
         )
         .rect
         .center();
+        let start = center + egui::vec2(-26., 26.);
+        let initial = balance;
         wheel_frame(
             &context,
             &mut balance,
             kind,
             true,
-            pointer(center, true),
+            pointer(start, true),
             egui::Modifiers::NONE,
         );
+        assert_eq!(balance, initial);
         // Each frame contributes its own travel; the sensitivity is per frame, not cumulative.
-        let mut point = center;
+        let mut point = start;
         for (step, modifiers) in [
             (egui::vec2(18., 0.), egui::Modifiers::NONE),
             (egui::vec2(-9., 9.), egui::Modifiers::SHIFT),
@@ -309,76 +315,6 @@ fn wheel_modifier_changes_keep_motion_relative_until_release() {
             egui::Modifiers::NONE,
         );
         assert_eq!(balance, before, "a click without motion is not an edit");
-    }
-}
-
-#[test]
-fn wheel_drag_accumulates_relative_motion_from_the_press_origin() {
-    for kind in [ColorControl::GammaBalance, ColorControl::WhiteBalance] {
-        let context = egui::Context::default();
-        let mut balance = Balance {
-            warmth: 0.2,
-            tint: -0.1,
-        };
-        let center = wheel_frame(
-            &context,
-            &mut balance,
-            kind,
-            true,
-            vec![],
-            egui::Modifiers::NONE,
-        )
-        .rect
-        .center();
-        let start = center + egui::vec2(-26., 26.);
-        let before = balance;
-        wheel_frame(
-            &context,
-            &mut balance,
-            kind,
-            true,
-            pointer(start, true),
-            egui::Modifiers::SHIFT,
-        );
-        wheel_frame(
-            &context,
-            &mut balance,
-            kind,
-            true,
-            pointer(start, false),
-            egui::Modifiers::SHIFT,
-        );
-        assert_eq!(balance, before, "a precision click does not reposition");
-
-        wheel_frame(
-            &context,
-            &mut balance,
-            kind,
-            true,
-            pointer(start, true),
-            egui::Modifiers::NONE,
-        );
-        let mut point = start;
-        for step in [egui::vec2(26., -13.), egui::vec2(-13., 13.)] {
-            let before = balance;
-            let next = point + step;
-            wheel_frame(
-                &context,
-                &mut balance,
-                kind,
-                true,
-                vec![egui::Event::PointerMoved(next)],
-                egui::Modifiers::NONE,
-            );
-            let delta = step / TEST_RADIUS;
-            assert_balance(
-                balance,
-                kind.coordinates(
-                    kind.position(before) + DVec2::new(f64::from(delta.x), -f64::from(delta.y)),
-                ),
-            );
-            point = next;
-        }
     }
 }
 

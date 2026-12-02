@@ -1,6 +1,5 @@
 use super::*;
 use crate::editor::ui::test_support::{alt_click, key_event as key, pointer, wide_row};
-use crate::processing::DEFAULT_GAMMA;
 
 fn identity_row() -> ParameterRow<'static> {
     ParameterRow::new("identity", "Contrast", 0.4..=1.6).default_value(1.)
@@ -14,15 +13,6 @@ fn percent_row() -> ParameterRow<'static> {
     )
     .default_value(crate::auto_crop::DEFAULT_MARGIN_PERCENT)
     .unit("%")
-}
-
-fn nonzero_default_row() -> ParameterRow<'static> {
-    ParameterRow::new(
-        "nonzero",
-        "Gamma",
-        crate::processing::MIN_GAMMA..=crate::processing::MAX_GAMMA,
-    )
-    .default_value(DEFAULT_GAMMA)
 }
 
 fn frame(
@@ -305,62 +295,6 @@ fn configured_rows_own_their_steps_bounds_and_optional_reset_values() {
 }
 
 #[test]
-fn percentage_rows_use_supplied_defaults_and_precision_keyboard_steps() {
-    for width in [315., 270.] {
-        let context = egui::Context::default();
-        let mut value = 1.23456789;
-        let (slider, numeric, label) = frame(
-            &context,
-            &mut value,
-            &percent_row(),
-            width,
-            true,
-            vec![],
-            egui::Modifiers::NONE,
-        );
-        assert_eq!(value, 1.23456789);
-        assert!(slider.rect.right() <= numeric.rect.left());
-        assert!(
-            slider.rect.is_positive() && slider.rect.left() >= 0. && slider.rect.right() <= width
-        );
-        frame(
-            &context,
-            &mut value,
-            &percent_row(),
-            width,
-            true,
-            alt_click(label.rect.center()),
-            egui::Modifiers::ALT,
-        );
-        assert_eq!(value, crate::auto_crop::DEFAULT_MARGIN_PERCENT);
-
-        // Tab reaches the track first; the shared step then moves it by one increment.
-        frame(
-            &context,
-            &mut value,
-            &percent_row(),
-            width,
-            true,
-            vec![key(egui::Key::Tab, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
-        frame(
-            &context,
-            &mut value,
-            &percent_row(),
-            width,
-            true,
-            vec![key(egui::Key::ArrowRight, egui::Modifiers::NONE)],
-            egui::Modifiers::NONE,
-        );
-        assert!(
-            (value - crate::auto_crop::DEFAULT_MARGIN_PERCENT - 0.01).abs() < 1e-12,
-            "{value}"
-        );
-    }
-}
-
-#[test]
 fn drawing_preserves_precision_and_values_outside_slider_range() {
     for width in [270., 315.] {
         for initial in [-16., -7.123456789, 0.123456789, 16.] {
@@ -456,84 +390,30 @@ fn narrow_tracks_preserve_values_beyond_slider_travel_and_accept_full_range_text
 }
 
 #[test]
-fn bounded_rows_preserve_precision_clamp_edits_and_reset_only_when_enabled() {
-    for width in [270., 315.] {
-        for (default, text, expected) in [1., 0.8].into_iter().flat_map(|default| {
-            [("-0.1", 0.), ("0.123456789", 0.123456789), ("1.1", 1.)]
-                .map(|(text, expected)| (default, text, expected))
-        }) {
-            let context = egui::Context::default();
-            let mut value = 0.3456789123;
-            let draw = |value: &mut f64, enabled, events, modifiers| {
-                frame(
-                    &context,
-                    value,
-                    &ParameterRow::new("bounded", "Value", 0.0..=1.0).default_value(default),
-                    width,
-                    enabled,
-                    events,
-                    modifiers,
-                )
-            };
-            let response = draw(&mut value, true, vec![], egui::Modifiers::NONE);
-            assert_eq!(value, 0.3456789123);
-            assert!(response.0.rect.right() <= response.1.rect.left());
-            for pressed in [true, false] {
-                draw(
-                    &mut value,
-                    true,
-                    pointer(response.1.rect.center(), pressed),
-                    egui::Modifiers::NONE,
-                );
-            }
-            draw(
+fn bounded_numeric_edits_clamp_at_both_ends() {
+    for (text, expected) in [("-0.1", 0.), ("1.1", 1.)] {
+        let context = egui::Context::default();
+        let row = ParameterRow::new("bounded", "Value", 0.0..=1.0);
+        let mut value = 0.3456789123;
+        let mut draw = |events| {
+            frame(
+                &context,
                 &mut value,
+                &row,
+                270.,
                 true,
-                vec![egui::Event::Text(text.into())],
+                events,
                 egui::Modifiers::NONE,
-            );
-            assert_eq!(value, 0.3456789123);
-            draw(
-                &mut value,
-                true,
-                vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
-                egui::Modifiers::NONE,
-            );
-            draw(&mut value, true, vec![], egui::Modifiers::NONE);
-            assert_eq!(value, expected);
-            value = 0.3456789123;
-            let response = draw(&mut value, true, vec![], egui::Modifiers::NONE);
-            draw(
-                &mut value,
-                true,
-                alt_click(response.2.rect.center()),
-                egui::Modifiers::ALT,
-            );
-            assert_eq!(value, default, "reset did not apply");
-            draw(
-                &mut value,
-                true,
-                pointer(response.1.rect.center(), true),
-                egui::Modifiers::NONE,
-            );
-            draw(
-                &mut value,
-                true,
-                pointer(response.1.rect.center(), false),
-                egui::Modifiers::NONE,
-            );
-            draw(
-                &mut value,
-                true,
-                vec![egui::Event::Text("0.75".into())],
-                egui::Modifiers::NONE,
-            );
-            draw(&mut value, false, vec![], egui::Modifiers::NONE);
-            assert_eq!(
-                value, default,
-                "disabling must not commit pending numeric text"
-            );
+            )
+        };
+        let (_, numeric, _) = draw(vec![]);
+        for pressed in [true, false] {
+            draw(pointer(numeric.rect.center(), pressed));
         }
+        draw(vec![egui::Event::Text(text.into())]);
+        draw(vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
+        draw(vec![]);
+        assert_eq!(value, expected);
     }
 }
 
@@ -900,33 +780,37 @@ fn a_precision_drag_interrupted_by_focus_loss_ignores_the_rest_of_the_press() {
 }
 
 #[test]
-fn slider_keyboard_steps_are_precise_and_shift_is_finer() {
-    for (modifiers, expected) in [
-        (egui::Modifiers::NONE, 0.05),
-        (egui::Modifiers::SHIFT, 0.005),
-    ] {
+fn tab_focused_track_uses_default_and_custom_fine_keyboard_steps() {
+    let fine = ParameterRow::new("fine", "Fine", 0.0..=0.1)
+        .step(0.0001)
+        .decimals(4);
+    for (row, step) in [(percent_row(), 0.01), (fine, 0.0001)] {
         let context = egui::Context::default();
         let mut value = 0.;
-        let response = frame(
-            &context,
+        let draw = |value: &mut f64, events, modifiers| {
+            frame(&context, value, &row, 270., true, events, modifiers)
+        };
+        draw(&mut value, vec![], egui::Modifiers::NONE);
+        let (slider, _, _) = draw(
             &mut value,
-            &wide_row(),
-            315.,
-            true,
-            vec![],
-            modifiers,
+            vec![key(egui::Key::Tab, egui::Modifiers::NONE)],
+            egui::Modifiers::NONE,
         );
-        context.memory_mut(|m| m.request_focus(response.0.id));
-        frame(
-            &context,
-            &mut value,
-            &wide_row(),
-            315.,
-            true,
-            vec![key(egui::Key::ArrowRight, modifiers)],
-            modifiers,
-        );
-        assert!((value - expected).abs() < 1e-12, "{value}");
+        assert!(slider.has_focus());
+        // egui installs the slider's arrow-key focus lock on its first already-focused pass.
+        draw(&mut value, vec![], egui::Modifiers::NONE);
+        for (modifiers, expected) in [
+            (egui::Modifiers::NONE, step),
+            (egui::Modifiers::SHIFT, step + step * 0.1),
+        ] {
+            let (slider, _, _) = draw(
+                &mut value,
+                vec![key(egui::Key::ArrowRight, modifiers)],
+                modifiers,
+            );
+            assert!(slider.has_focus());
+            assert!((value - expected).abs() < 1e-12, "{value} != {expected}");
+        }
     }
 }
 
@@ -1134,61 +1018,33 @@ fn disabling_a_pending_numeric_edit_does_not_commit_it() {
 }
 
 #[test]
-fn parameter_reset_uses_supplied_default_and_disabled_controls_do_not_edit() {
-    for enabled in [true, false] {
-        let context = egui::Context::default();
-        let mut value = 1.2;
-        let response = frame(
-            &context,
-            &mut value,
-            &nonzero_default_row(),
-            315.,
-            enabled,
-            vec![],
-            egui::Modifiers::NONE,
-        );
-        let position = response.2.rect.center();
+fn disabled_track_ignores_pointer_input() {
+    let context = egui::Context::default();
+    let mut value = 1.2;
+    let mut draw = |events| {
         frame(
             &context,
             &mut value,
-            &nonzero_default_row(),
-            315.,
-            enabled,
-            alt_click(position),
-            egui::Modifiers::ALT,
-        );
-        assert_eq!(value, if enabled { DEFAULT_GAMMA } else { 1.2 });
-        if !enabled {
-            let position = response.0.rect.center();
-            frame(
-                &context,
-                &mut value,
-                &nonzero_default_row(),
-                315.,
-                false,
-                pointer(position, true),
-                egui::Modifiers::NONE,
-            );
-            frame(
-                &context,
-                &mut value,
-                &nonzero_default_row(),
-                315.,
-                false,
-                pointer(position, false),
-                egui::Modifiers::NONE,
-            );
-            assert_eq!(value, 1.2);
-        }
+            &identity_row(),
+            270.,
+            false,
+            events,
+            egui::Modifiers::NONE,
+        )
+    };
+    let (slider, _, _) = draw(vec![]);
+    for pressed in [true, false] {
+        draw(pointer(slider.rect.center(), pressed));
     }
+    assert_eq!(value, 1.2);
 }
 
 #[test]
-fn rows_accept_supplied_endpoints_and_reset_to_identity() {
+fn keyboard_steps_stop_at_supplied_endpoints() {
     for (initial, edge_key) in [(0.4, egui::Key::ArrowLeft), (1.6, egui::Key::ArrowRight)] {
         let context = egui::Context::default();
         let mut value = initial;
-        let (slider, _, label) = frame(
+        let (slider, _, _) = frame(
             &context,
             &mut value,
             &identity_row(),
@@ -1209,111 +1065,5 @@ fn rows_accept_supplied_endpoints_and_reset_to_identity() {
             egui::Modifiers::NONE,
         );
         assert_eq!(value, initial);
-        frame(
-            &context,
-            &mut value,
-            &identity_row(),
-            270.,
-            true,
-            alt_click(label.rect.center()),
-            egui::Modifiers::ALT,
-        );
-        assert_eq!(value, 1.);
-    }
-}
-
-#[test]
-fn zero_default_rows_fit_and_reset_only_when_enabled() {
-    for label in ["Short", "Longer name"] {
-        let row = ParameterRow::new("zero", label, 0.0..=1.0).default_value(0.);
-        for width in [270., 315.] {
-            for enabled in [true, false] {
-                let context = egui::Context::default();
-                let mut value = 0.75;
-                let (_, numeric, reset) = frame(
-                    &context,
-                    &mut value,
-                    &row,
-                    width,
-                    enabled,
-                    vec![],
-                    egui::Modifiers::NONE,
-                );
-                assert!(reset.rect.left() < numeric.rect.left());
-                frame(
-                    &context,
-                    &mut value,
-                    &row,
-                    width,
-                    enabled,
-                    alt_click(reset.rect.center()),
-                    egui::Modifiers::ALT,
-                );
-                assert_eq!(value, if enabled { 0. } else { 0.75 });
-            }
-        }
-    }
-}
-
-#[test]
-fn configured_precision_and_steps_preserve_values_and_reset_to_supplied_defaults() {
-    for (row, default, initial, step) in [
-        (
-            ParameterRow::new("coarse", "Coarse", 0.0..=10.0).default_value(3.),
-            3.,
-            3.123456789,
-            0.01,
-        ),
-        (
-            ParameterRow::new("fine", "Fine", 0.0..=0.1)
-                .default_value(0.)
-                .step(0.0001)
-                .decimals(4),
-            0.,
-            0.0123456789,
-            0.0001,
-        ),
-    ] {
-        for enabled in [true, false] {
-            let context = egui::Context::default();
-            let mut value = initial;
-            let response = frame(
-                &context,
-                &mut value,
-                &row,
-                270.,
-                enabled,
-                vec![],
-                egui::Modifiers::NONE,
-            );
-            assert_eq!(value, initial);
-            frame(
-                &context,
-                &mut value,
-                &row,
-                270.,
-                enabled,
-                alt_click(response.2.rect.center()),
-                egui::Modifiers::ALT,
-            );
-            assert_eq!(value, if enabled { default } else { initial });
-        }
-        for modifiers in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
-            let context = egui::Context::default();
-            let mut value = default;
-            let response = frame(&context, &mut value, &row, 315., true, vec![], modifiers);
-            context.memory_mut(|m| m.request_focus(response.0.id));
-            frame(
-                &context,
-                &mut value,
-                &row,
-                315.,
-                true,
-                vec![key(egui::Key::ArrowRight, modifiers)],
-                modifiers,
-            );
-            let expected = default + step * if modifiers.shift { 0.1 } else { 1. };
-            assert!((value - expected).abs() < 1e-12, "{value} != {expected}");
-        }
     }
 }

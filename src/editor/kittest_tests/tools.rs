@@ -69,8 +69,34 @@ fn capture_tool(harness: &mut Harness<'_, Editor>, name: &str, size: egui::Vec2)
     });
     harness.step();
     let png = harness.render().unwrap();
-    assert_eq!(png.dimensions(), (size.x as u32, size.y as u32));
     assert!(timing.ready_was_painted());
+    if let Some(region) = harness.read(|editor| editor.test_pick_region()) {
+        let (layout, ppp) = harness.read(|editor| editor.canvas_frame.layout.unwrap());
+        assert!(layout.canvas.expand(0.1).contains_rect(layout.image));
+        assert!(
+            layout
+                .canvas
+                .expand(0.1)
+                .contains_rect(layout.screen_coverage(region))
+        );
+        let image = harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Callback(callback)
+                    if callback.rect.contains(layout.image.center()) =>
+                {
+                    assert!(shape.clip_rect.expand(0.1).contains_rect(callback.rect));
+                    Some(callback.rect)
+                }
+                _ => None,
+            })
+            .expect("fitted canvas image callback");
+        // The physical view rounds the fitted edges to display cells.
+        assert!(image.min.distance(layout.image.min) <= 2. / ppp);
+        assert!(image.max.distance(layout.image.max) <= 2. / ppp);
+    }
     save_capture(&png, name);
 }
 
@@ -533,16 +559,7 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
             harness.read(|editor| assert!(editor.current_tool().unwrap().is::<flat::FlatTool>()));
             harness.read(|editor| assert!(editor.document.flat_edit().is_some()));
             workflow::wait_settled(&mut harness);
-            let geometry = harness.read(|editor| editor.canvas_frame.layout.unwrap().0);
-            let support =
-                harness.read(|editor| editor.test_pick_region().expect("proposed support"));
-            assert!(geometry.canvas.expand(0.1).contains_rect(geometry.image));
-            assert!(
-                geometry
-                    .canvas
-                    .expand(0.1)
-                    .contains_rect(geometry.screen_coverage(support))
-            );
+            harness.read(|editor| assert!(editor.test_pick_region().is_some(), "proposed support"));
             harness.read(|editor| assert_eq!(editor.document.state.project, before));
             capture_tool(&mut harness, &format!("flat-{layout}-offscreen"), size);
         }

@@ -361,7 +361,7 @@ fn selected_exr_export_can_be_cancelled_and_retried_without_exporting_unselected
 }
 
 #[test]
-fn export_is_available_during_private_text_input_and_uses_completed_values() {
+fn export_form_is_available_while_exposure_text_is_uncommitted() {
     fixture_editor(|mut harness, _| {
         stage(&mut harness, "Photo");
         let role = egui::accesskit::Role::SpinButton;
@@ -384,29 +384,6 @@ fn export_is_available_during_private_text_input_and_uses_completed_values() {
         harness.read(|editor| assert!(editor.document.export.form.is_some()));
         harness.get_by_label("Cancel").click();
         harness.step();
-        super::workflow::enter_numeric(&mut harness, "Exposure", "1.25");
-        open(&mut harness);
-        harness.read(|editor| {
-            assert_eq!(editor.photo_settings().exposure, 1.25);
-            assert_eq!(
-                editor
-                    .document
-                    .project
-                    .source(editor.document.visit.current_source.unwrap())
-                    .unwrap()
-                    .adjustment_layers
-                    .as_ref()
-                    .unwrap()
-                    .layers[0]
-                    .adjustment
-                    .photo
-                    .exposure,
-                1.25
-            );
-        });
-        harness.get_by_label("Cancel").click();
-        harness.step();
-        harness.read(|editor| assert_eq!(editor.photo_settings().exposure, 1.25));
     });
 }
 

@@ -70,7 +70,7 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
                 [image.layer_data.size.0, image.layer_data.size.1],
                 [area.width as usize, area.height as usize]
             );
-            h.get_by_label("OK").click();
+            h.get_by_label("Done").click();
             h.step();
             h.get_by_label("Apply").click();
             h.step();
