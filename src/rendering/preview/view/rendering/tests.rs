@@ -97,7 +97,7 @@ fn view_records_from_a_transient_native_source() {
         scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
         let input = e::source(Arc::new(Samples(format)));
         let lease = context
-            .resident_source_texture(&queue, &input, |_| true, &|| false)
+            .resident_source_texture(&queue, &input, |_| true, false, &|| false)
             .unwrap()
             .unwrap();
         assert_eq!(context.retained_bytes(), 0, "the upload is only leased");

@@ -181,6 +181,7 @@ impl Context {
         queue: &crate::gpu::submission::Queue,
         value: &Value,
         admit: impl FnOnce(ImageLayout) -> bool,
+        retain: bool,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<Image<ImageLayout>>, Error> {
         if cancelled() {
@@ -213,7 +214,7 @@ impl Context {
         let (pending, producer) = scope.claim_unit_for(
             key,
             Arc::new(layout),
-            super::super::materializations::RequestPolicy { retain: false },
+            super::super::materializations::RequestPolicy { retain },
         );
         if let Some(producer) = producer {
             let stopped = || cancelled() && producer.cancel_when_unshared();
