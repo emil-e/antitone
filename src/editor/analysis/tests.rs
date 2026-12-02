@@ -593,12 +593,11 @@ fn mask_safety_distance_scales_with_the_active_scan() {
 
 #[test]
 fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples() {
-    use crate::spatial_metadata::{FileRevision, Input, Region, SamplingAreas, SourceRegions};
+    use crate::spatial_metadata::{Input, Region, SamplingAreas, SourceRegions};
     let editor = state();
     let request = capture_request(&editor);
     let source = request.document.project.source(request.selected).unwrap();
     let active: Rect = source.development.active_area.into();
-    let file = tempfile::NamedTempFile::new().unwrap();
     let picture = Region::from_picture(
         &crate::scan_regions::PictureGeometry {
             size: [128, 96],
@@ -612,7 +611,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     let regions = SourceRegions {
         input: Input {
             source: source.id,
-            revision: FileRevision::read(file.path()).unwrap(),
+            source_path: source.path.clone(),
             development: source.development.clone(),
             correction: None,
         },
