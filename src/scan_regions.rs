@@ -6,6 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod film_support;
 mod lines;
 mod material;
 mod opening;
@@ -286,20 +287,13 @@ impl Areas {
         active: SourceRegion,
         picture: bool,
     ) -> bool {
-        let Some(opening) = self.opening else {
-            return false;
-        };
-        let corners = [
-            [footprint.x, footprint.y],
-            [footprint.x + footprint.width - 1, footprint.y],
-            [
-                footprint.x + footprint.width - 1,
-                footprint.y + footprint.height - 1,
-            ],
-            [footprint.x, footprint.y + footprint.height - 1],
-        ]
-        .map(|p| p.map(|v| f64::from(v) + 0.5));
-        if corners.iter().any(|&p| !inside(p, &opening)) {
+        // Without an opening, the reviewed picture also bounds film sampling.
+        let needs_picture_window = picture || self.opening.is_none();
+        let corners = sample_corners(footprint);
+        if self
+            .opening
+            .is_some_and(|opening| corners.iter().any(|&p| !inside(p, &opening)))
+        {
             return false;
         }
         if self
@@ -309,22 +303,41 @@ impl Areas {
         {
             return false;
         }
-        if picture {
-            let Some(quad) = self.picture else {
-                return false;
-            };
-            if corners.iter().any(|&p| {
-                !inside(p, &quad)
-                    || self
+        !needs_picture_window || self.picture_contains(corners)
+    }
+
+    #[cfg(feature = "editor")]
+    pub(crate) fn contains_picture_sample(&self, footprint: SourceRegion) -> bool {
+        self.picture_contains(sample_corners(footprint))
+    }
+
+    #[cfg(feature = "editor")]
+    pub(crate) fn respects_authored_opening(&self, footprint: SourceRegion) -> bool {
+        !self.opening_edited
+            || self
+                .opening
+                .is_some_and(|quad| sample_corners(footprint).iter().all(|&p| inside(p, &quad)))
+    }
+
+    fn picture_contains(&self, corners: Quad) -> bool {
+        self.picture.is_some_and(|quad| {
+            corners.iter().all(|&p| {
+                inside(p, &quad)
+                    && self
                         .picture_constraints
                         .iter()
-                        .any(|[a, b, c]| a * p[0] + b * p[1] < *c)
-            }) {
-                return false;
-            }
-        }
-        true
+                        .all(|[a, b, c]| a * p[0] + b * p[1] >= *c)
+            })
+        })
     }
+}
+
+fn sample_corners(footprint: SourceRegion) -> Quad {
+    let left = f64::from(footprint.x) + 0.5;
+    let top = f64::from(footprint.y) + 0.5;
+    let right = left + f64::from(footprint.width - 1);
+    let bottom = top + f64::from(footprint.height - 1);
+    [[left, top], [right, top], [right, bottom], [left, bottom]]
 }
 
 fn inside(p: [f64; 2], polygon: &Quad) -> bool {

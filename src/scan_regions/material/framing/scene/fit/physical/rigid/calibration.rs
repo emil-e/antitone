@@ -59,24 +59,7 @@ pub(super) fn fit(
     if excluded_targets.is_empty() {
         return Err("rigid calibration needs declared excluded targets".into());
     }
-    fit_impl(captures, excluded_targets, None, checkpoint)
-}
 
-pub(super) fn fit_group(
-    captures: &[Capture],
-    model: &RollModel,
-    scene: &Scene,
-    checkpoint: impl Fn() -> Result<(), String>,
-) -> Result<CalibrationReport, String> {
-    fit_impl(captures, &[], Some((model, scene)), checkpoint)
-}
-
-fn fit_impl(
-    captures: &[Capture],
-    excluded_targets: &[usize],
-    fitted: Option<(&RollModel, &Scene)>,
-    checkpoint: impl Fn() -> Result<(), String>,
-) -> Result<CalibrationReport, String> {
     let mut excluded = excluded_targets.to_vec();
     excluded.sort_unstable();
     excluded.dedup();
@@ -105,18 +88,10 @@ fn fit_impl(
     // Exclusion precedes even native family selection and pooled appearance. Filtering
     // only the final donor rows would still let target cues influence the learned size.
     let peers: Vec<_> = peer_ids.iter().map(|&id| &captures[id]).collect();
-    let fitted_model;
-    let fitted_scene;
-    let (model, scene) = match fitted {
-        Some(pair) => pair,
-        None => {
-            fitted_model = RollModel::fit_refs(&peers).map_err(|error| error.to_string())?;
-            fitted_scene = Scene::fit_refs(&peers, &fitted_model);
-            (&fitted_model, &fitted_scene)
-        }
-    };
-    let prepared = Prepared::new_refs(scene, &peers);
-    let mut reference = reference_refs(scene, &peers, model, &prepared, None, &checkpoint)?;
+    let model = RollModel::fit_refs(&peers).map_err(|error| error.to_string())?;
+    let scene = Scene::fit_refs(&peers, &model);
+    let prepared = Prepared::new_refs(&scene, &peers);
+    let mut reference = reference_refs(&scene, &peers, &model, &prepared, None, &checkpoint)?;
     let mut frames = vec![];
     for &id in &reference.donors {
         checkpoint()?;
@@ -130,7 +105,7 @@ fn fit_impl(
             frames.push((id, frame));
         }
     }
-    let template = Template::fit_refs(scene, &peers, &prepared.roles, &frames);
+    let template = Template::fit_refs(&scene, &peers, &prepared.roles, &frames);
     remap_reference(&mut reference, &peer_ids);
     let Some(mut template) = template else {
         return Ok(CalibrationReport {
@@ -151,7 +126,13 @@ fn fit_impl(
         let areas = model
             .areas(local_id, capture, capture.size, &capture.rgb)
             .map_err(|error| error.to_string())?;
-        let size = check_donor(scene, capture, &prepared.roles[local_id], &areas, &template);
+        let size = check_donor(
+            &scene,
+            capture,
+            &prepared.roles[local_id],
+            &areas,
+            &template,
+        );
         donors.push(Donor {
             index,
             geometry: observed_geometry(&areas),

@@ -102,6 +102,11 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
         .zip(matrices)
         .map(|(picture, matrix)| picture.iter().map(|p| matrix.inverse() * *p).collect())
         .collect();
+    let empty = FrameSamples {
+        camera_to_ap1: DMat3::IDENTITY,
+        film: &[],
+        picture: &[],
+    };
     let frames: Vec<_> = camera
         .iter()
         .zip(matrices)
@@ -110,6 +115,7 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
             film: &[],
             picture,
         })
+        .chain([empty, empty])
         .collect();
     let negative = NegativeInput::from(Calibration {
         dmin: DVec3::splat(0.5),
@@ -118,7 +124,7 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
     let mut proposal = Proposal {
         negative,
         roll: RollSettings::default(),
-        photos: vec![AdjustmentLayerSettings::default(); 3],
+        photos: vec![AdjustmentLayerSettings::default(); frames.len()],
         frames: vec![
             FrameStatistics {
                 film_samples: 0,
@@ -128,7 +134,7 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
                 exposure_samples: 0,
                 grayness: None
             };
-            3
+            frames.len()
         ],
     };
     assert!(
@@ -138,6 +144,7 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
             &mut AuthoredPositives,
             &mut || false,
             |frame, indices, _| {
+                assert!(frame < 3, "no classification without picture evidence");
                 assert_eq!(indices.len(), 300);
                 Ok(Some(vec![frame != 2; indices.len()]))
             }
@@ -154,6 +161,8 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
     assert_eq!(proposal.frames[0].exposure_samples, 300);
     assert_eq!(proposal.frames[2].balance_samples, 0);
     assert_eq!(proposal.frames[2].exposure_samples, 300);
+    assert_eq!(proposal.frames[3].exposure_samples, 0);
+    assert_eq!(proposal.frames[4].balance_samples, 0);
 }
 
 #[test]

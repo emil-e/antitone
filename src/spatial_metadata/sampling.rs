@@ -1,4 +1,4 @@
-use crate::scan_regions::{Areas, Material, PictureGeometry, Quad};
+use crate::scan_regions::{Areas, Material, PictureGeometry, Quad, film_support::FilmSupport};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -18,6 +18,8 @@ pub struct SamplingAreas {
     picture_constraints: Vec<[f64; 3]>,
     picture_observed: [bool; 4],
     picture_weak: [bool; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) film_support: Option<FilmSupport>,
 }
 
 impl SamplingAreas {
@@ -32,6 +34,7 @@ impl SamplingAreas {
             picture_constraints: areas.picture_constraints.clone(),
             picture_observed: areas.picture_observed,
             picture_weak: areas.picture_weak,
+            film_support: None,
         }
     }
 
@@ -39,6 +42,9 @@ impl SamplingAreas {
         &self,
         active: crate::geometry::SourceRegion,
     ) -> Result<(), crate::Error> {
+        if let Some(mask) = &self.film_support {
+            mask.validate()?;
+        }
         self.areas(None).validate(active)
     }
 

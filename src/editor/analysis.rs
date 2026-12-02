@@ -55,16 +55,6 @@ const MIN_PICTURE_SAMPLES: usize = 512;
 const MIN_ROLL_FILM_SAMPLES: usize = 2048;
 const MIN_BALANCE_SAMPLES: usize = 256;
 
-fn require_picture(samples: &AnalysisSamples) -> Result<(), Error> {
-    if samples.pixels.len() < MIN_PICTURE_SAMPLES {
-        return Err(Error::Project(format!(
-            "only {} picture samples; need {MIN_PICTURE_SAMPLES}. Enlarge the picture area or check the capture",
-            samples.pixels.len()
-        )));
-    }
-    Ok(())
-}
-
 fn require_statistics(
     film_count: usize,
     frames: &[roll_analysis::FrameStatistics],
@@ -74,14 +64,36 @@ fn require_statistics(
             "too few eligible roll film samples for Dmin",
         ));
     }
-    if frames.iter().any(|frame| {
-        frame.balance_samples < MIN_BALANCE_SAMPLES || frame.exposure_samples < MIN_PICTURE_SAMPLES
-    }) {
+    if frames.iter().map(|f| f.balance_samples).sum::<usize>() < MIN_BALANCE_SAMPLES {
         return Err(Error::UnusableSample(
-            "too few positive picture statistics; adjust the picture area or check the capture",
+            "too few usable roll picture samples for white balance",
+        ));
+    }
+    require_exposure(frames)
+}
+
+fn require_exposure(frames: &[roll_analysis::FrameStatistics]) -> Result<(), Error> {
+    if frames.iter().map(|f| f.exposure_samples).sum::<usize>() < MIN_PICTURE_SAMPLES {
+        return Err(Error::UnusableSample(
+            "too few positive roll picture samples for exposure",
         ));
     }
     Ok(())
+}
+
+// Choose the largest set that can resolve Dmax at equal per-photo weight. A small
+// window may contribute alongside peers, but cannot collapse the roll's tail budget.
+fn picture_sample_floor(counts: impl IntoIterator<Item = usize>) -> Result<usize, Error> {
+    let mut counts: Vec<_> = counts.into_iter().filter(|&n| n > 0).collect();
+    counts.sort_unstable_by(|a, b| b.cmp(a));
+    counts
+        .into_iter()
+        .enumerate()
+        .rfind(|&(i, count)| count >= MIN_PICTURE_SAMPLES.div_ceil(i + 1))
+        .map(|(_, count)| count)
+        .ok_or(Error::UnusableSample(
+            "too few eligible roll picture samples for Dmax",
+        ))
 }
 
 struct FrameMeasurements {
@@ -345,11 +357,11 @@ impl tool::Tool for AnalyzeTool {
                 .approved
                 .entries
                 .iter()
-                .filter(|entry| !entry.areas.ready())
+                .filter(|entry| entry.areas.picture.is_none())
                 .count();
             if warning.is_none() && missing > 0 {
                 warning = Some(format!(
-                    "Sampling areas missing: {missing} photo{}",
+                    "Picture areas missing: {missing} photo{}",
                     if missing == 1 { "" } else { "s" }
                 ));
             }
@@ -372,17 +384,11 @@ impl tool::Tool for AnalyzeTool {
                 label: "Analyze roll",
                 enabled: !editor.interaction_blocked()
                     && !self.fitting()
-                    && self.review.as_ref().is_some_and(|review| {
-                        review
-                            .approved
-                            .entries
-                            .iter()
-                            .all(|entry| entry.areas.ready())
-                    })
+                    && self.review.is_some()
                     && editor.selected_area().is_some(),
             }),
             warning,
-            help: "Choose Opening or Picture on the source; drag edges/corners to resize.\nBrowse to edit exceptions before analyzing the roll.",
+            help: "Drag to draw or move the picture area; drag its edges or corners to resize.\nAnalyze uses the available samples and applies a shared grade to the whole roll.",
             navigation_help: None,
             fit_label: "Fit",
         }
@@ -444,20 +450,11 @@ impl tool::Tool for AnalyzeTool {
                         && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
                     {
                         let dragging = canvas.response.dragged_by(egui::PointerButton::Primary);
-                        let region = editor.document.visit.current_source.and_then(|id| {
-                            if dragging {
-                                tool.selected_region(id)
-                            } else {
-                                let picture = tool.review_area_at(editor, layout, point)?;
-                                let areas = tool.review_areas(id)?;
-                                crate::scan_regions::Areas::coverage(if picture {
-                                    areas.picture?
-                                } else {
-                                    areas.opening?
-                                })
-                                .ok()
-                            }
-                        });
+                        let region = editor
+                            .document
+                            .visit
+                            .current_source
+                            .and_then(|id| tool.selected_region(id));
                         canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
                             layout,
                             point,
@@ -498,11 +495,7 @@ impl tool::Tool for AnalyzeTool {
                     .source_parameters_for(source, editor.source_exposure)
                     .map_err(|error| error.to_string()),
             ));
-            if let Some(quad) = if review.picture {
-                row.areas.picture
-            } else {
-                row.areas.opening
-            } {
+            if let Some(quad) = row.areas.picture {
                 preview.outlines.push((row.source, quad));
             }
             if let Some(warning) = self.review_warning(row.source) {
@@ -527,15 +520,9 @@ impl AnalyzeTool {
         layout: CanvasLayout,
         editor: &mut Editor,
     ) {
-        if response.clicked_by(egui::PointerButton::Primary)
-            && let Some(point) = response.interact_pointer_pos()
-        {
-            self.select_review_area(editor, layout, point);
-        }
         if response.drag_started_by(egui::PointerButton::Primary)
             && let Some(point) = ui.input(|input| input.pointer.press_origin())
         {
-            self.select_review_area(editor, layout, point);
             editor.document.visit.analysis_view.drag = Some(PickDrag::begin(
                 layout,
                 point,
@@ -649,20 +636,21 @@ impl Approved {
     }
 
     pub(super) fn records(&self) -> impl Iterator<Item = SourceAnalysis> + '_ {
-        self.entries.iter().map(|entry| SourceAnalysis {
-            source: entry.source,
-            areas: entry.areas.clone(),
-        })
+        self.entries
+            .iter()
+            .filter(|entry| entry.areas.opening.is_some() || entry.areas.picture.is_some())
+            .map(|entry| SourceAnalysis {
+                source: entry.source,
+                areas: entry.areas.clone(),
+            })
     }
 }
 
 pub(super) struct Review {
-    pub document: Document,
     pub approved: Approved,
-    pub picture: bool,
 }
 
-fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4], picture: bool) -> egui::Rect {
+fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4]) -> egui::Rect {
     let p = egui::Rect::from_points(&q).min + egui::vec2(5., 4.);
     let p = egui::pos2(
         p.x.clamp(
@@ -671,8 +659,8 @@ fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4], picture: bool) -> egui::
         ),
         p.y.clamp(
             canvas.top() + 4.,
-            (canvas.bottom() - 32.).max(canvas.top() + 4.),
-        ) + if picture { 16. } else { 0. },
+            (canvas.bottom() - 18.).max(canvas.top() + 4.),
+        ),
     );
     egui::Rect::from_min_size(p, egui::vec2(50., 14.))
 }
@@ -684,8 +672,7 @@ fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
     for &id in &document.project.order {
         let row = approved
             .entry(id)
-            .filter(|row| row.areas.ready())
-            .ok_or(Error::UnusableSample("missing reviewed analysis areas"))?;
+            .ok_or(Error::UnusableSample("missing photo in analysis review"))?;
         let path = document.source_path(id)?;
         if document.file_key(&path) != row.file {
             return Err(Error::UnusableSample(
@@ -719,10 +706,9 @@ fn verify_areas(document: &Document, approved: Option<&Approved>) -> Result<(), 
 impl Editor {
     pub(super) fn open_analysis_review(
         &mut self,
-        request: &analysis::Request,
         result: Result<Option<Approved>, String>,
     ) -> Option<futures_channel::oneshot::Receiver<Confirmation>> {
-        self.with_analyze_tool(|tool, editor| tool.open_analysis_review(editor, request, result))
+        self.with_analyze_tool(|tool, editor| tool.open_analysis_review(editor, result))
             .flatten()
     }
     pub(super) fn close_analysis(&mut self) {
@@ -741,40 +727,17 @@ impl Editor {
     pub(super) fn review_areas(&self, id: SourceId) -> Option<&Areas> {
         self.document.analyze_tool()?.review_areas(id)
     }
-    #[cfg(test)]
-    pub(super) fn review_area_at(
-        &self,
-        geometry: crate::viewport::CanvasLayout,
-        point: egui::Pos2,
-    ) -> Option<bool> {
-        self.document
-            .analyze_tool()?
-            .review_area_at(self, geometry, point)
-    }
-    #[cfg(test)]
-    pub(super) fn select_review_area(
-        &mut self,
-        geometry: crate::viewport::CanvasLayout,
-        point: egui::Pos2,
-    ) {
-        self.with_analyze_tool(|tool, editor| tool.select_review_area(editor, geometry, point));
-    }
 }
 
 impl AnalyzeTool {
     pub(super) fn open_analysis_review(
         &mut self,
         editor: &mut Editor,
-        request: &analysis::Request,
         result: Result<Option<Approved>, String>,
     ) -> Option<futures_channel::oneshot::Receiver<Confirmation>> {
         match result {
             Ok(Some(approved)) => {
-                self.review = Some(Review {
-                    document: request.document.clone(),
-                    approved,
-                    picture: false,
-                });
+                self.review = Some(Review { approved });
                 editor.tab = 0;
                 editor.document.visit.analysis_view = ReviewView::default();
                 editor.document.visit.analysis_view.viewport.fit();
@@ -802,14 +765,7 @@ impl AnalyzeTool {
     }
 
     pub(super) fn selected_region(&self, id: SourceId) -> Option<Coverage> {
-        let review = self.review.as_ref()?;
-        let areas = self.review_areas(id)?;
-        let quad = if review.picture {
-            areas.picture
-        } else {
-            areas.opening
-        }?;
-        Areas::coverage(quad).ok()
+        Areas::coverage(self.review_areas(id)?.picture?).ok()
     }
 
     pub(super) fn edit_region(&mut self, source: SourceId, region: Coverage) {
@@ -827,29 +783,14 @@ impl AnalyzeTool {
         else {
             return;
         };
-        let old = if review.picture {
-            entry.areas.picture
-        } else {
-            entry.areas.opening
-        };
         // The same footprint can start at a different source corner or reverse winding.
         let corners = region.corners().map(|point| point.0);
-        if old.is_some_and(|old| corners.iter().all(|point| old.contains(point))) {
-            return;
-        }
-        if review.picture {
+        if !entry
+            .areas
+            .picture
+            .is_some_and(|old| corners.iter().all(|point| old.contains(point)))
+        {
             entry.areas.edit_picture(region);
-        } else {
-            entry.areas.edit_opening(region);
-            let active = review
-                .document
-                .project
-                .source(source)
-                .expect("review source")
-                .development
-                .active_area
-                .into();
-            entry.areas.refit_picture(active);
         }
     }
 
@@ -871,90 +812,6 @@ impl AnalyzeTool {
         self.submit_analysis_review(editor, review.approved.clone());
     }
 
-    pub(super) fn review_area_at(
-        &self,
-        editor: &Editor,
-        geometry: crate::viewport::CanvasLayout,
-        point: egui::Pos2,
-    ) -> Option<bool> {
-        let review = self.review.as_ref()?;
-        let areas = self.review_areas(editor.document.visit.current_source?)?;
-        for (picture, quad) in [(false, areas.opening), (true, areas.picture)] {
-            if let Some(quad) = quad
-                && let Ok(coverage) = Areas::coverage(quad)
-            {
-                let q = coverage
-                    .corners()
-                    .map(|p| geometry.screen_frame_point(geometry.composition.source_to_frame(p)));
-                if review_label(geometry.canvas, q, picture).contains(point) {
-                    return Some(picture);
-                }
-            }
-        }
-        if areas.opening.is_none() {
-            return Some(false);
-        }
-        if areas.picture.is_none() {
-            return Some(true);
-        }
-        let mut nearest = None;
-        for (picture, quad) in [(false, areas.opening), (true, areas.picture)] {
-            let coverage = Areas::coverage(quad?).ok()?;
-            let q = coverage
-                .corners()
-                .map(|p| geometry.screen_frame_point(geometry.composition.source_to_frame(p)));
-            let distance = (0..4)
-                .map(|i| {
-                    let edge_start = q[i];
-                    let edge = q[(i + 1) % 4] - edge_start;
-                    let t = ((point - edge_start).dot(edge) / edge.length_sq()).clamp(0., 1.);
-                    point.distance(edge_start + edge * t)
-                })
-                .min_by(f32::total_cmp)
-                .unwrap();
-            if distance <= 8.
-                && nearest.is_none_or(|(best, selected): (f32, bool)| {
-                    distance < best - 0.01
-                        || (distance - best).abs() <= 0.01
-                            && picture == review.picture
-                            && selected != review.picture
-                })
-            {
-                nearest = Some((distance, picture));
-            }
-        }
-        if let Some((_, picture)) = nearest {
-            return Some(picture);
-        }
-        for (picture, quad) in [(true, areas.picture), (false, areas.opening)] {
-            let q = Areas::coverage(quad?)
-                .ok()?
-                .corners()
-                .map(|p| geometry.screen_frame_point(geometry.composition.source_to_frame(p)));
-            let cross = (0..4)
-                .map(|i| (q[(i + 1) % 4] - q[i]).rot90().dot(point - q[i]))
-                .collect::<Vec<_>>();
-            if cross.iter().all(|v| *v >= 0.) || cross.iter().all(|v| *v <= 0.) {
-                return Some(picture);
-            }
-        }
-        Some(review.picture)
-    }
-
-    pub(super) fn select_review_area(
-        &mut self,
-        editor: &mut Editor,
-        geometry: crate::viewport::CanvasLayout,
-        point: egui::Pos2,
-    ) {
-        if let Some(picture) = self.review_area_at(editor, geometry, point)
-            && self.review.as_ref().is_some_and(|r| r.picture != picture)
-        {
-            self.review.as_mut().unwrap().picture = picture;
-            editor.document.visit.analysis_view.drag = None;
-        }
-    }
-
     pub(super) fn paint_review_areas(
         &self,
         editor: &Editor,
@@ -962,136 +819,54 @@ impl AnalyzeTool {
         geometry: crate::viewport::CanvasLayout,
         canvas: egui::Rect,
     ) {
-        let Some(review) = &self.review.as_ref() else {
+        let Some(coverage) = editor
+            .document
+            .visit
+            .current_source
+            .and_then(|id| self.selected_region(id))
+        else {
             return;
         };
-        let other = editor
-            .document
-            .visit
-            .current_source
-            .and_then(|id| self.review_areas(id))
-            .and_then(|a| if review.picture { a.opening } else { a.picture })
-            .and_then(|q| Areas::coverage(q).ok());
         let painter = ui.painter().with_clip_rect(canvas);
-        if let Some(material) = editor
-            .document
-            .visit
-            .current_source
-            .and_then(|id| self.review_areas(id))
-            .and_then(|a| a.material.as_ref())
-        {
-            let area = geometry.composition.area();
-            // Nearest-centre membership uses Voronoi bounds, not centre-to-centre cells.
-            let cell = |axis: &[u32], index: usize, extent: u32| {
-                [
-                    if index == 0 {
-                        0.
-                    } else {
-                        f64::from(axis[index - 1] + axis[index]) / 2. + 0.5
-                    },
-                    if index + 1 == axis.len() {
-                        f64::from(extent)
-                    } else {
-                        f64::from(axis[index] + axis[index + 1]) / 2. + 0.5
-                    },
-                ]
-            };
-            for (y, _) in material.ys.iter().enumerate() {
-                for (x, _) in material.xs.iter().enumerate() {
-                    if material.labels.as_bytes()[y * material.xs.len() + x] == b'F' {
-                        continue;
-                    }
-                    let [l, r] = cell(&material.xs, x, material.size[0]);
-                    let [t, b] = cell(&material.ys, y, material.size[1]);
-                    let points = [[l, t], [r, t], [r, b], [l, b]].map(|p| {
-                        geometry.screen_point(egui::pos2(
-                            (f64::from(area.x)
-                                + p[0] * f64::from(area.width) / f64::from(material.size[0]))
-                                as f32,
-                            (f64::from(area.y)
-                                + p[1] * f64::from(area.height) / f64::from(material.size[1]))
-                                as f32,
-                        ))
-                    });
-                    painter.add(egui::Shape::convex_polygon(
-                        points.to_vec(),
-                        ui.visuals().weak_text_color().gamma_multiply(0.3),
-                        egui::Stroke::NONE,
-                    ));
-                }
-            }
-        }
-        for (coverage, active) in [
-            (other, false),
-            (
-                editor
-                    .document
-                    .visit
-                    .current_source
-                    .and_then(|id| self.selected_region(id)),
-                true,
-            ),
-        ] {
-            let Some(coverage) = coverage else {
-                continue;
-            };
-            let points = coverage
-                .corners()
-                .map(|p| geometry.screen_point(egui::pos2(p.0[0] as f32, p.0[1] as f32)));
-            let stroke = if active {
-                ui.visuals().selection.stroke
-            } else {
-                egui::Stroke::new(1., ui.visuals().text_color())
-            };
-            painter.add(egui::Shape::closed_line(
-                points.to_vec(),
-                egui::Stroke::new(3., egui::Color32::from_black_alpha(180)),
-            ));
-            painter.add(egui::Shape::closed_line(points.to_vec(), stroke));
-            for p in points {
-                painter.rect_filled(
-                    egui::Rect::from_center_size(p, egui::vec2(8., 8.)),
-                    0.,
-                    egui::Color32::from_black_alpha(180),
-                );
-                painter.rect_filled(
-                    egui::Rect::from_center_size(p, egui::vec2(6., 6.)),
-                    0.,
-                    stroke.color,
-                );
-            }
-            let picture = if active {
-                review.picture
-            } else {
-                !review.picture
-            };
-            let label = if picture { "Picture" } else { "Opening" };
-            let point = review_label(canvas, points, picture).min;
-            painter.text(
-                point + egui::vec2(1., 1.),
-                egui::Align2::LEFT_TOP,
-                label,
-                egui::FontId::proportional(11.),
-                egui::Color32::BLACK,
+        let points = coverage
+            .corners()
+            .map(|p| geometry.screen_point(egui::pos2(p.0[0] as f32, p.0[1] as f32)));
+        let stroke = ui.visuals().selection.stroke;
+        painter.add(egui::Shape::closed_line(
+            points.to_vec(),
+            egui::Stroke::new(3., egui::Color32::from_black_alpha(180)),
+        ));
+        painter.add(egui::Shape::closed_line(points.to_vec(), stroke));
+        for p in points {
+            painter.rect_filled(
+                egui::Rect::from_center_size(p, egui::vec2(8., 8.)),
+                0.,
+                egui::Color32::from_black_alpha(180),
             );
-            painter.text(
-                point,
-                egui::Align2::LEFT_TOP,
-                label,
-                egui::FontId::proportional(11.),
+            painter.rect_filled(
+                egui::Rect::from_center_size(p, egui::vec2(6., 6.)),
+                0.,
                 stroke.color,
+            );
+        }
+        let point = review_label(canvas, points).min;
+        for (offset, color) in [
+            (egui::vec2(1., 1.), egui::Color32::BLACK),
+            (egui::Vec2::ZERO, stroke.color),
+        ] {
+            painter.text(
+                point + offset,
+                egui::Align2::LEFT_TOP,
+                "Picture",
+                egui::FontId::proportional(11.),
+                color,
             );
         }
     }
 
     pub(super) fn review_warning(&self, id: SourceId) -> Option<&'static str> {
         let areas = self.review_areas(id)?;
-        match (areas.opening.is_some(), areas.picture.is_some()) {
-            (false, false) => Some("Opening and picture sampling areas are missing"),
-            (false, true) => Some("Opening sampling area is missing"),
-            (true, false) => Some("Picture sampling area is missing"),
-            _ => None,
-        }
+        areas.picture.is_none().then_some("Picture area is missing")
     }
 }
 
@@ -1289,7 +1064,7 @@ async fn sampling_review(
                 editor.status = "Analysis-area preparation cancelled; grade unchanged".into();
                 return None;
             }
-            editor.open_analysis_review(&request, result)
+            editor.open_analysis_review(result)
         })
         .flatten();
     await_review(request, decision, cancelled, &cx).await;

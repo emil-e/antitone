@@ -2,6 +2,7 @@
 use super::*;
 use crate::{
     project::{SourceDevelopment, SourceId},
+    scan_regions::film_support::Cell,
     spatial_metadata::Boundary,
 };
 
@@ -174,7 +175,7 @@ fn native_frames_choose_clear_film_over_recurring_bare_light_after_roll_rgb_scal
     let (_dir, inputs) = inputs();
     let size = [128, 96];
     for gain in [[1.; 3], [0.5; 3], [3.2, 2., 1.3], [0.65, 1., 1.6]] {
-        let frames = inputs
+        let frames: Vec<_> = inputs
             .iter()
             .enumerate()
             .map(|(index, input)| {
@@ -184,9 +185,15 @@ fn native_frames_choose_clear_film_over_recurring_bare_light_after_roll_rgb_scal
                         (0..size[0]).map(move |x| {
                             let rgb = if !(4..124).contains(&x) {
                                 [80., 70., 60.]
+                            } else if index == 1 && (20..23).contains(&x) && (40..44).contains(&y) {
+                                [73000., 84000., 69000.]
                             } else if !(left - 10..left + 90).contains(&x) || !(12..84).contains(&y)
                             {
-                                [73000., 84000., 69000.]
+                                if index == 0 {
+                                    [28000., 22000., 14000.]
+                                } else {
+                                    [73000., 84000., 69000.]
+                                }
                             } else if (left..left + 80).contains(&x)
                                 && (22..74).contains(&y)
                                 && !(x > left + 20 && x < left + 33 && y < 28)
@@ -205,8 +212,33 @@ fn native_frames_choose_clear_film_over_recurring_bare_light_after_roll_rgb_scal
                 FrameInput::new(input.clone(), size, rgb, evidence).unwrap()
             })
             .collect();
+        let baseline =
+            RollModel::fit_refs(&frames.iter().map(|f| &f.capture).collect::<Vec<_>>()).unwrap();
+        assert!(baseline.opening.is_some());
+        assert!(baseline.select(0, &frames[0].capture).is_none());
         let metadata = run(frames);
         let group = &metadata.groups[0];
+        let recovered = group.sources[0].sampling_areas();
+        assert!(recovered.opening_shared && recovered.opening.is_some());
+        assert!(recovered.material.is_some());
+        let active: crate::geometry::SourceRegion = inputs[1].development.active_area.into();
+        let support = group.sources[1].sampling.film_support.as_ref().unwrap();
+        let sample = |x, y, inset| {
+            support.classify([active.x + x, active.y + y, 4, 4].into(), active, inset)
+        };
+        assert_eq!(sample(218, 418, 0.), Cell::Excluded);
+        assert_eq!(sample(194, 418, 0.), Cell::Clear);
+        assert_eq!(sample(194, 418, 5.), Cell::Excluded);
+        assert_eq!(sample(244, 418, 5.), Cell::Clear);
+        assert_eq!(sample(500, 418, 5.), Cell::Attenuated);
+        let bright_strip = [active.x + 1190, active.y + 480, 8, 8].into();
+        let revised = group.sources[1].sampling_areas();
+        let unmasked = Areas {
+            material: None,
+            ..revised.clone()
+        };
+        assert!(unmasked.contains_footprint(bright_strip, active, false));
+        assert!(!revised.contains_footprint(bright_strip, active, false));
         for (index, source) in group.sources.iter().enumerate() {
             let crop = crate::auto_crop::propose_spatial(source)
                 .unwrap_or_else(|error| panic!("source {index}, gain {gain:?}: {error}"));

@@ -81,7 +81,7 @@ fn removal_keeps_the_review_owner_but_outdated_membership_cannot_start_fitting()
 }
 
 #[test]
-fn both_sampling_frames_select_directly_and_resize_without_changing_accepted_areas() {
+fn resizing_the_picture_leaves_the_internal_opening_and_accepted_areas_unchanged() {
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -115,12 +115,7 @@ fn both_sampling_frames_select_directly_and_resize_without_changing_accepted_are
             let point = |c: Coverage, i: usize| {
                 geometry.screen_frame_point(geometry.composition.source_to_frame(c.corners()[i]))
             };
-            assert_eq!(
-                editor.review_area_at(geometry, point(picture, 0)),
-                Some(true)
-            );
-            editor.select_review_area(geometry, point(picture, 0));
-            assert!(editor.document.analysis_review().unwrap().picture);
+            assert_eq!(editor.test_pick_region(), Some(picture));
 
             let mut reversed = picture.corners();
             reversed.reverse();
@@ -142,36 +137,14 @@ fn both_sampling_frames_select_directly_and_resize_without_changing_accepted_are
                 .unwrap();
             assert!(edited.picture_edited);
             assert_eq!(edited.opening, Some(opening.corners().map(|p| p.0)));
-            editor.select_review_area(geometry, point(opening, 0));
-            assert!(!editor.document.analysis_review().unwrap().picture);
-            assert_eq!(editor.test_pick_region(), Some(opening));
+            assert_ne!(editor.test_pick_region(), Some(picture));
             assert_eq!(editor.document.state.project, before);
-            let areas = &mut editor
-                .document
-                .analysis_review_mut()
-                .unwrap()
-                .approved
-                .entries[0]
-                .areas;
-            areas.picture = areas.opening;
-            assert_eq!(
-                editor.review_area_at(geometry, point(opening, 0)),
-                Some(false),
-                "coincident handles retain the selected area"
-            );
-            editor.select_review_area(geometry, geometry.image.center());
-            assert!(editor.document.analysis_review().unwrap().picture);
-            editor.select_review_area(geometry, point(opening, 0) + egui::vec2(8., 8.));
-            assert!(
-                !editor.document.analysis_review().unwrap().picture,
-                "labels disambiguate coincident frames"
-            );
         });
     });
 }
 
 #[test]
-fn drawing_missing_opening_does_not_invent_picture_support_and_last_picture_edit_enables_analyze() {
+fn drawing_a_missing_picture_does_not_invent_an_opening() {
     let editor = ready_state();
     let ctx = egui::Context::default();
     crate::application::test_support::with_application(editor, |app| {
@@ -185,68 +158,14 @@ fn drawing_missing_opening_does_not_invent_picture_support_and_last_picture_edit
             )));
         });
         super::super::super::tests::app_frame(app, &ctx, vec![]);
-        app.update(|e| {
-            let areas = e
-                .review_areas(e.document.visit.current_source.unwrap())
-                .unwrap();
-            assert!(areas.opening.is_some() && areas.picture.is_none());
-            let geometry = e.document.visit.canvas.last_layout.unwrap().0;
-            e.select_review_area(geometry, geometry.image.center());
-            e.set_test_pick_region(Some(Coverage::rectangle(
-                e.document.visit.canvas.ready.as_ref().unwrap().area,
-            )));
-        });
-        super::super::super::tests::app_frame(app, &ctx, vec![]);
         app.read(|e| {
-            assert!(
-                e.review_areas(e.document.visit.current_source.unwrap())
-                    .unwrap()
-                    .ready()
-            )
+            let id = e.document.visit.current_source.unwrap();
+            let areas = e.review_areas(id).unwrap();
+            assert!(areas.opening.is_none() && areas.picture_edited);
+            assert!(e.source_tool_warning(id).is_none());
         });
         click_label(app, &ctx, "Analyze roll");
         assert!(app.read(|e| e.analysis_fitting()));
-    });
-}
-
-#[test]
-fn opening_exception_updates_automatic_picture_coverage_but_not_authored_picture_or_peer() {
-    let editor = ready_state();
-    crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| {
-            let mut other = editor.document.state.project.sources[0].clone();
-            other.id = SourceId(0);
-            other.path = "other.ARW".into();
-            editor.document.state.project.add_source(other).unwrap();
-            prepared(editor, cx);
-            let active = editor.document.visit.canvas.ready.as_ref().unwrap().area;
-            let review = editor.document.analysis_review_mut().unwrap();
-            let a = &mut review.approved.entries[0].areas;
-            a.picture_observed = [false; 4];
-            a.picture_geometry = Some(crate::scan_regions::PictureGeometry {
-                size: [768, 512],
-                angle: 0.,
-                sides: [None; 4],
-            });
-            a.refit_picture(active);
-            let original = a.picture;
-            let peer = review.approved.entries[1].clone();
-            let before = editor.document.state.project.clone();
-            editor.set_test_pick_region(Some(Coverage::rectangle(rect([90, 70, 600, 400]))));
-            let review = editor.document.analysis_review_mut().unwrap();
-            assert_ne!(review.approved.entries[0].areas.picture, original);
-            assert_eq!(review.approved.entries[1], peer);
-            let authored = Coverage::rectangle(rect([100, 100, 500, 300]));
-            review.approved.entries[0].areas.edit_picture(authored);
-            editor.set_test_pick_region(Some(Coverage::rectangle(rect([120, 90, 500, 300]))));
-            assert_eq!(
-                editor.document.analysis_review().unwrap().approved.entries[0]
-                    .areas
-                    .picture,
-                Some(authored.corners().map(|p| p.0))
-            );
-            assert_eq!(editor.document.state.project, before);
-        });
     });
 }
 
@@ -493,7 +412,7 @@ fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() 
                 editor
                     .review_areas(editor.document.visit.current_source.unwrap())
                     .unwrap()
-                    .opening_edited
+                    .picture_edited
             );
             assert_eq!(editor.review_areas(other).unwrap(), &original);
             let reply = analysis::testing::fitting(editor);
@@ -505,7 +424,7 @@ fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() 
         assert!(
             request.areas.as_ref().unwrap().entries[0]
                 .areas
-                .opening_edited
+                .picture_edited
         );
         reply
             .result
@@ -523,7 +442,7 @@ fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() 
 }
 
 #[test]
-fn missing_reviewed_picture_cannot_start_fitting() {
+fn missing_reviewed_picture_is_a_warning_not_a_fit_gate() {
     let editor = ready_state();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -536,10 +455,18 @@ fn missing_reviewed_picture_cannot_start_fitting() {
                 .entries[0]
                 .areas
                 .picture = None;
+            let id = editor.document.visit.current_source.unwrap();
+            assert!(
+                editor
+                    .document
+                    .analyze_tool()
+                    .unwrap()
+                    .review_warning(id)
+                    .is_some()
+            );
             editor.confirm_analysis_review(cx);
-            assert!(!editor.analysis_fitting());
-            assert!(editor.status.contains("missing"));
-            editor.finish_pick(cx);
+            assert!(editor.analysis_fitting());
+            editor.close_analysis();
         });
     });
 }
@@ -646,7 +573,7 @@ fn composed_review_shows_reset_consequence_and_has_one_analyze_or_cancel_action(
             );
             assert!(!labels.iter().any(|(s, _)| s == "Warning"));
             assert!(
-                labels.iter().any(|(s, _)| s == "Opening")
+                labels.iter().all(|(s, _)| s != "Opening")
                     && labels.iter().any(|(s, _)| s == "Picture")
             );
             assert!(

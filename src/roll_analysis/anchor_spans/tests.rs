@@ -1,6 +1,54 @@
 use super::*;
 
 #[test]
+fn independent_sample_contributions_still_grade_the_entire_roll() {
+    let base = DVec3::splat(0.5);
+    let dense = DVec3::splat(0.05);
+    let film = [base; 1024];
+    let picture = [dense; 512];
+    let frame = |film, picture| FrameSamples {
+        camera_to_ap1: DMat3::IDENTITY,
+        film,
+        picture,
+    };
+    let frames = [
+        frame(&film[..], &[]),
+        frame(&[], &picture[..]),
+        frame(&[], &[]),
+        frame(&film[..], &picture[..]),
+    ];
+    let input = NegativeInput::from(Calibration {
+        dmin: base,
+        dmax: dense,
+    })
+    .into();
+    let analyze = |frames: &[FrameSamples<'_>]| {
+        estimate_anchor_spans(frames, input, &mut model::ScalarReference, &mut || false)
+    };
+    let proposal = analyze(&frames).unwrap().unwrap();
+    let reference = analyze(&[frames[3], frames[1], frames[0]])
+        .unwrap()
+        .unwrap();
+    assert_eq!(proposal.negative, reference.negative);
+    assert_eq!(proposal.roll, reference.roll);
+    assert_eq!(proposal.photos.len(), frames.len());
+    assert_eq!(proposal.frames[0].film_samples, 1024);
+    assert_eq!(proposal.frames[1].film_samples, 0);
+    assert_eq!(proposal.frames[1].exposure_samples, 512);
+    for index in [0, 2] {
+        assert_eq!(proposal.frames[index].picture_samples, 0);
+        assert_eq!(proposal.frames[index].balance_samples, 0);
+        assert_eq!(proposal.frames[index].exposure_samples, 0);
+    }
+    assert!(matches!(
+        analyze(&[frames[0], frames[2]]),
+        Err(Error::UnusableSample(
+            "no eligible roll picture samples for Dmax"
+        ))
+    ));
+}
+
+#[test]
 fn anchor_spans_set_proportional_channel_gammas_without_moving_the_anchors() {
     let spans = DVec3::new(0.8, 1., 1.25);
     let base = DVec3::new(0.24, 0.36, 0.48);

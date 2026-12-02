@@ -48,6 +48,7 @@ pub(super) struct Report {
     pub(super) reversed_bins: [usize; 8],
     pub(super) contradictory_stations: usize,
     pub(super) stations: Vec<Station>,
+    pub(super) objective: f64,
 }
 
 /// Conservative log-light error over a sample's f32 rounding interval, not sensor noise.
@@ -281,6 +282,7 @@ fn summarize(stations: Vec<Station>, old_measured: bool) -> (Report, bool) {
     let mut structure_bins = [0; 8];
     let mut reversed_bins = [0; 8];
     let mut contradictory = [false; 64];
+    let mut structured_continuation = [false; 64];
     for sample in &stations {
         let reversed = sample.z < -3. && !sample.separated;
         continuation_bins[sample.index / 8] += usize::from(sample.image_continuation);
@@ -307,6 +309,7 @@ fn summarize(stations: Vec<Station>, old_measured: bool) -> (Report, bool) {
             if outer.abs() > 6. * noise || (outer.abs() > 4. * noise && correlated) {
                 structure_bins[b.index / 8] += 1;
                 contradictory[b.index] = true;
+                structured_continuation[b.index] = true;
             }
         }
     }
@@ -353,6 +356,21 @@ fn summarize(stations: Vec<Station>, old_measured: bool) -> (Report, bool) {
         && aggregate_z >= 3.;
     let rank = base as f64 / stations.len().max(1) as f64
         + (aggregate_z.max(0.) / 4.).atan() / std::f64::consts::PI;
+    let objective = stations
+        .iter()
+        .map(|station| {
+            if station.image_continuation || structured_continuation[station.index] {
+                -1.
+            } else if station.z < 0. && !station.separated {
+                station.z / 4.
+            } else if station.broad_base {
+                station.z.max(0.) / 4.
+            } else {
+                0.
+            }
+        })
+        .sum::<f64>()
+        / 64.;
     (
         Report {
             measured,
@@ -367,6 +385,7 @@ fn summarize(stations: Vec<Station>, old_measured: bool) -> (Report, bool) {
             reversed_bins,
             contradictory_stations,
             stations,
+            objective,
         },
         contradiction,
     )

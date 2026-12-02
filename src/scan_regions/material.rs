@@ -4,7 +4,7 @@ use super::*;
 pub(super) mod framing;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Base {
     mean: [f64; 3],
     spread: [f64; 3],
@@ -369,10 +369,23 @@ impl RollModel {
     }
 
     fn partition(&self, index: usize) -> Option<Material> {
+        self.partition_for_base(index, self.base.as_ref()?)
+    }
+
+    #[cfg(feature = "project")]
+    fn sampling_selection(&self, index: usize, base: &Base) -> Option<Selection> {
+        Some(Selection {
+            material: self.partition_for_base(index, base)?,
+            upper: self.upper,
+            family: None,
+            supported: [false; 4],
+        })
+    }
+
+    fn partition_for_base(&self, index: usize, base: &Base) -> Option<Material> {
         if self.grids.len() < 2 {
             return None;
         }
-        let base = self.base.as_ref()?;
         let w = self.xs.len();
         let h = self.ys.len();
         let peers = self.grids.len() - 1;
@@ -439,11 +452,9 @@ impl RollModel {
                 }
             }
         }
-        if !labels
-            .iter()
-            .enumerate()
-            .any(|(i, &v)| v == b'F' && self.atlas[index][i][0].is_some_and(|v| v >= 0.5))
-        {
+        if !labels.iter().enumerate().any(|(i, &v)| {
+            v == b'F' && affinity(self.grids[index][i], base).is_some_and(|v| v >= 0.5)
+        }) {
             return None;
         }
         Some(Material {

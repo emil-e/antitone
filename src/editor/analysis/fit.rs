@@ -5,6 +5,7 @@ use crate::{
     photographic::stages::display_rendering as drt,
     rendering::OutputTarget,
     roll_analysis::gpu::{CameraSampler, ResponseModel},
+    scan_regions::film_support::Cell,
 };
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
@@ -310,8 +311,12 @@ impl Fit {
                     .and_then(|row| row.material.as_ref())
                     .is_none_or(|m| m.contains_footprint(f, active, inset))
         };
-        // Physical film support supplements even authored areas. It must not resize the
-        // canonical grid, alter accepted geometry, or turn unknown/camera limits into edges.
+        let mask = regions.and_then(|row| row.sampling.film_support.as_ref());
+        let in_picture = |f, areas: &Areas| {
+            areas.contains_picture_sample(f) && inside_film(f, &picture_planes, 0.)
+        };
+        // Sample one union on the canonical grid, so clear sites inside the picture
+        // carry no more weight than clear sites anywhere else.
         let film_samples = sampler.sample(
             if frame_areas.is_some() {
                 active
@@ -320,32 +325,50 @@ impl Fit {
             },
             MAX_SAMPLES_PER_FRAME,
             |f| {
-                frame_areas.is_none_or(|areas| areas.contains_footprint(f, active, false))
-                    && on_film(f)
+                if let (Some(areas), Some(mask)) = (frame_areas, mask) {
+                    areas.respects_authored_opening(f)
+                        && match mask.classify(f, active, inset) {
+                            Cell::Clear => true,
+                            Cell::Attenuated => in_picture(f, areas),
+                            Cell::Excluded => false,
+                        }
+                } else {
+                    frame_areas.is_none_or(|areas| areas.contains_footprint(f, active, false))
+                        && on_film(f)
+                }
             },
             &cancelled,
         )?;
         let Some(film) = film_samples else {
             return Ok(false);
         };
-        let picture_samples = sampler.sample(
-            if frame_areas.is_some() {
-                active
-            } else {
-                self.picture.expect("legacy picture geometry")
-            },
-            MAX_SAMPLES_PER_FRAME,
-            |f| {
-                frame_areas.is_none_or(|areas| areas.contains_footprint(f, active, true))
-                    && on_film(f)
-                    && inside_film(f, &picture_planes, 0.)
-            },
-            &cancelled,
-        )?;
+        let picture_samples = if frame_areas.is_some_and(|areas| areas.picture.is_none()) {
+            Some(AnalysisSamples::default())
+        } else {
+            sampler.sample(
+                if frame_areas.is_some() {
+                    active
+                } else {
+                    self.picture.expect("legacy picture geometry")
+                },
+                MAX_SAMPLES_PER_FRAME,
+                |f| {
+                    if let (Some(areas), Some(mask)) = (frame_areas, mask) {
+                        in_picture(f, areas)
+                            && areas.respects_authored_opening(f)
+                            && mask.classify(f, active, inset) != Cell::Excluded
+                    } else {
+                        frame_areas.is_none_or(|areas| areas.contains_footprint(f, active, true))
+                            && on_film(f)
+                            && inside_film(f, &picture_planes, 0.)
+                    }
+                },
+                &cancelled,
+            )?
+        };
         let Some(picture) = picture_samples else {
             return Ok(false);
         };
-        require_picture(&picture)?;
         self.owned.push(FrameMeasurements {
             camera_to_ap1: self.cameras[index].camera_to_ap1,
             film,
@@ -364,13 +387,25 @@ impl Fit {
         }
         let request = &self.request;
         let project = &request.document.project;
+        let film_count = self.owned.iter().map(|frame| frame.film.pixels.len()).sum();
+        if film_count < MIN_ROLL_FILM_SAMPLES {
+            return Err(Error::UnusableSample(
+                "too few eligible roll film samples for Dmin",
+            ));
+        }
+        let picture_floor =
+            picture_sample_floor(self.owned.iter().map(|f| f.picture.pixels.len()))?;
         let frames: Vec<_> = self
             .owned
             .iter()
             .map(|frame| FrameSamples {
                 camera_to_ap1: frame.camera_to_ap1,
                 film: &frame.film.pixels,
-                picture: &frame.picture.pixels,
+                picture: if frame.picture.pixels.len() >= picture_floor {
+                    &frame.picture.pixels
+                } else {
+                    &[]
+                },
             })
             .collect();
         let mut model = ResponseModel::new(&self.evaluation, &self.queue);
@@ -384,12 +419,13 @@ impl Fit {
             return Ok(None);
         };
         // Validate capture support before semantic filtering, which may abstain on an individual photo.
-        require_statistics(
-            self.owned.iter().map(|frame| frame.film.pixels.len()).sum(),
-            &proposal.frames,
-        )?;
+        require_statistics(film_count, &proposal.frames)?;
         if cancelled() {
             return Ok(None);
+        }
+        for (source, stats) in project.order.iter().zip(&proposal.frames) {
+            log::debug!(source = source.0, film = stats.film_samples, picture = stats.picture_samples;
+                "analysis_sample_contribution");
         }
         let load_started = std::time::Instant::now();
         let mut classifier = semantic::Classifier::load()?;
@@ -530,13 +566,7 @@ impl Fit {
         if proposal.frames.len() != project.order.len() {
             return Err(Error::UnusableSample("analysis statistics count changed"));
         }
-        if proposal
-            .frames
-            .iter()
-            .any(|frame| frame.exposure_samples < MIN_PICTURE_SAMPLES)
-        {
-            return Err(Error::UnusableSample("too few positive exposure samples"));
-        }
+        require_exposure(&proposal.frames)?;
         let wb_rejections: Vec<_> = proposal
             .frames
             .iter()

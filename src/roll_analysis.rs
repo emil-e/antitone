@@ -50,7 +50,7 @@ pub struct AnalysisSamples {
 }
 
 /// Original, eligible camera pixels with their photograph's camera mapping.
-/// Film may be empty for an individual frame; picture statistics may not.
+/// A frame may lack either kind of sample. Individual estimators declare their support needs.
 #[derive(Debug, Clone, Copy)]
 pub struct FrameSamples<'a> {
     pub camera_to_ap1: DMat3,
@@ -138,11 +138,6 @@ fn calibrate(
         }
         check_samples(frame.film)?;
         check_samples(frame.picture)?;
-        if frame.picture.is_empty() {
-            return Err(Error::UnusableSample(
-                "analysis frame has no picture samples",
-            ));
-        }
         film.extend_from_slice(frame.film);
     }
     let dmin = sampling::roll_dmin(&film)?;
@@ -151,9 +146,16 @@ fn calibrate(
         return Ok(None);
     }
     // Equal frame influence, using original samples rather than averaged negatives.
-    let endpoint_count = frames.iter().map(|f| f.picture.len()).min().unwrap();
-    let picture: Vec<_> = frames
-        .iter()
+    let contributors = frames.iter().filter(|f| !f.picture.is_empty());
+    let endpoint_count =
+        contributors
+            .clone()
+            .map(|f| f.picture.len())
+            .min()
+            .ok_or(Error::UnusableSample(
+                "no eligible roll picture samples for Dmax",
+            ))?;
+    let picture: Vec<_> = contributors
         .flat_map(|f| (0..endpoint_count).map(move |i| centre_sample(f.picture, endpoint_count, i)))
         .collect();
     let dmax = DVec3::from_array(std::array::from_fn(|c| {
@@ -339,13 +341,15 @@ fn meter(
         if cancelled() {
             return Ok(None);
         }
-        if values.is_empty() {
-            return Err(Error::UnusableSample(
-                "analysis frame has no positive exposure samples",
-            ));
-        }
         counts.push(values.len());
-        medians.push(quantile(values, 0.5));
+        if !values.is_empty() {
+            medians.push(quantile(values, 0.5));
+        }
+    }
+    if medians.is_empty() {
+        return Err(Error::UnusableSample(
+            "no positive picture samples for roll exposure",
+        ));
     }
     let key = quantile(&mut medians, 0.5);
     let ev = 0.18_f64.log2() - key.log2();

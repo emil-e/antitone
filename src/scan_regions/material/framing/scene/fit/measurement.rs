@@ -205,6 +205,7 @@ pub(super) fn holder_limits(scene: &Scene, angle: f64) -> [Option<f64>; 4] {
     })
 }
 
+#[cfg(test)]
 pub(super) fn restricted(frame: &PictureGeometry, limits: [Option<f64>; 4]) -> PictureGeometry {
     let mut result = frame.clone();
     for (side, &limit) in limits.iter().enumerate() {

@@ -215,7 +215,10 @@ fn check_relations(project: &Project) -> Result<()> {
         entry
             .areas
             .validate(project.source(entry.source)?.development.active_area.into())?;
-        require(entry.areas.ready(), "incomplete accepted analysis support")?;
+        require(
+            entry.areas.opening.is_some() || entry.areas.picture.is_some(),
+            "empty accepted analysis support",
+        )?;
     }
     require(project.next_source_id > 0, "invalid source ID allocator")?;
     Ok(())

@@ -1,7 +1,9 @@
 //! Roll-conditioned physical frame explanations, not arbitrary line assemblies.
 use super::measurement::Pair;
 use super::*;
-use model::{Band, Exterior, Material, Template, median};
+#[cfg(test)]
+use model::Band;
+use model::{Exterior, Material, Template, median};
 use neighbors::Neighbor;
 use perimeter::Side;
 
@@ -20,7 +22,9 @@ mod geometry_tests;
 mod limit_tests;
 mod model;
 mod neighbors;
+pub(super) mod objective;
 mod perimeter;
+#[cfg(test)]
 pub(super) mod rigid;
 #[cfg(test)]
 mod tests;
@@ -29,7 +33,8 @@ mod weak_fixtures;
 #[cfg(test)]
 mod weak_tests;
 
-// Size donors need available picture material, not just a plausible nominal pose.
+// The rigid comparison requires available picture material as well as a nominal pose.
+#[cfg(test)]
 fn eligible_with(
     scene: &Scene,
     capture: &Capture,
@@ -137,24 +142,7 @@ pub(super) fn observe_native(
     // Perimeter stations need finite companion spans. Missing sides use only the
     // available camera envelope for assessment; they remain absent in the returned
     // observation and cannot become measured edges or dimension donors.
-    let camera = [
-        [0., 0.],
-        [f64::from(capture.size[0]), 0.],
-        capture.size.map(f64::from),
-        [0., f64::from(capture.size[1])],
-    ]
-    .map(|p| project(p, frame.angle));
-    let mut assessment = frame.clone();
-    for (side, bound) in assessment.sides.iter_mut().enumerate() {
-        if bound.is_none() {
-            let values = camera.iter().map(|p| p[usize::from(side >= 2)]);
-            *bound = Some(if side.is_multiple_of(2) {
-                values.fold(f64::INFINITY, f64::min)
-            } else {
-                values.fold(f64::NEG_INFINITY, f64::max)
-            });
-        }
-    }
+    let assessment = camera_envelope(&frame);
     let (_, sides) = nominal_with(scene, capture, roles, &assessment, None).ok()?;
     let observed = PictureGeometry {
         sides: std::array::from_fn(|side| frame.sides[side].filter(|_| sides[side].measured())),
@@ -165,38 +153,23 @@ pub(super) fn observe_native(
     (observed.sides.iter().filter(|side| side.is_some()).count() >= 2).then_some(observed)
 }
 
-/// Corroborate a measured picture edge with a second transition beyond its
-/// contiguous clear-film strip. A holder gap and a jump straight to light are
-/// not evidence for the strip.
-pub(super) fn has_base_to_light_strip(
-    capture: &Capture,
-    roles: &[Role],
-    frame: &PictureGeometry,
-    measured: [bool; 4],
-) -> bool {
-    (0..4).filter(|&side| measured[side]).any(|side| {
-        let inward = perimeter::normal(frame.angle, side);
-        let mut counts = [0; 4];
-        for station in 0..32 {
-            let fraction = (f64::from(station) + 0.5) / 32.;
-            let point = perimeter::point(frame, side, fraction);
-            let outward = |depth: f64| {
-                let p = std::array::from_fn(|axis| point[axis] - inward[axis] * depth);
-                role_at(capture, roles, p).map(|(role, _)| role)
-            };
-            let mut depth = 2;
-            while depth <= 24 && outward(f64::from(depth)) == Some(Role::BaseCompatible) {
-                depth += 1;
-            }
-            if (4..=24).contains(&depth)
-                && outward(f64::from(depth)) == Some(Role::BrighterThanBase)
-                && outward(f64::from(depth + 1)) == Some(Role::BrighterThanBase)
-            {
-                counts[station as usize / 8] += 1;
-            }
-        }
-        counts.iter().sum::<usize>() >= 12 && counts.iter().filter(|&&n| n >= 2).count() >= 3
-    })
+fn camera_envelope(frame: &PictureGeometry) -> PictureGeometry {
+    let [w, h] = frame.size.map(f64::from);
+    let camera = [[0., 0.], [w, 0.], [w, h], [0., h]].map(|p| project(p, frame.angle));
+    let sides = std::array::from_fn(|side| {
+        frame.sides[side].or_else(|| {
+            let values = camera.iter().map(|p| p[side / 2]);
+            Some(if side.is_multiple_of(2) {
+                values.fold(f64::INFINITY, f64::min)
+            } else {
+                values.fold(f64::NEG_INFINITY, f64::max)
+            })
+        })
+    });
+    PictureGeometry {
+        sides,
+        ..frame.clone()
+    }
 }
 
 /// Censoring is an inference from photo-compatible continuation at the camera limit,
@@ -252,6 +225,7 @@ pub(super) fn camera_censoring(
     })
 }
 
+#[cfg(test)]
 fn make_choice(
     frame: PictureGeometry,
     crop: Crop,
@@ -284,6 +258,7 @@ fn make_choice(
     }
 }
 
+#[cfg(test)]
 fn ranked_locations(
     capture: &Capture,
     roles: &[Role],

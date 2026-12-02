@@ -36,34 +36,6 @@ pub(super) fn frame_from_pair(
     })
 }
 
-pub(in super::super::super) fn native_bound(
-    line: &Line,
-    side: usize,
-    size: [u32; 2],
-    pose: f64,
-) -> Option<f64> {
-    let along_axis = usize::from(side < 2);
-    let values = line
-        .spans()
-        .into_iter()
-        .flat_map(|[lo, hi]| {
-            [lo, (lo + hi) * 0.5, hi].map(|fraction| {
-                let along = f64::from(size[along_axis] - 1) * fraction + 0.5;
-                let cross = line.cross(side, size, along);
-                project(
-                    if side < 2 {
-                        [cross, along]
-                    } else {
-                        [along, cross]
-                    },
-                    pose,
-                )[1 - along_axis]
-            })
-        })
-        .collect::<Vec<_>>();
-    (!values.is_empty()).then(|| median(values.into_iter()))
-}
-
 pub(super) fn validation_template(
     capture: &Capture,
     calibration: &Calibration,

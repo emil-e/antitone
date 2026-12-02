@@ -30,6 +30,7 @@ impl Scene {
         Self::fit_refs(&captures.iter().collect::<Vec<_>>(), model)
     }
 
+    #[cfg(test)]
     fn fit_refs(captures: &[&Capture], model: &RollModel) -> Self {
         Self::fit_with_candidates(captures, model, false).0
     }
