@@ -1,4 +1,3 @@
-#![cfg(feature = "project")]
 use antitone::{
     halation::{CONTRACT, HalationSettings},
     project::{Project, Save},

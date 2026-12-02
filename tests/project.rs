@@ -1,4 +1,10 @@
 #![cfg(feature = "project")]
+
+#[path = "project/grain.rs"]
+mod grain;
+#[path = "project/halation.rs"]
+mod halation;
+
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     color::Balance,

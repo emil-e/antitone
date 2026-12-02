@@ -28,6 +28,10 @@ Run `python3 scripts/check-docs.py --base HEAD`. Fix broken links and judge its 
 
 ### Meaningful tests
 
+Put an owner-local Rust test in the owner’s existing suite. If it has none, start with an inline `#[cfg(test)] mod tests`. Give a group its own file when its scenarios or fixtures are easier to understand together than interleaved with the owner. Composed editor workflows can stay inside the crate when they need private application fixtures.
+
+Use `tests/` to exercise the crate from the outside. Each top-level `tests/*.rs` normally builds a separate executable. Add related public-API cases to the existing target, using submodules when useful; split targets for a distinct consumer or execution requirement, such as a custom native harness.
+
 For each case and each assertion, ask: **What plausible defect would this catch, and why would it matter?** Derive expectations from requirements, justified invariants or independent references. Agreement between two production paths can establish consistency without establishing correctness.
 
 For photographic processing, GPU-rendered output is the implementation under assessment. An independent CPU renderer does not become an oracle through agreement. Prefer materially simpler analytic helpers, justified invariants or fixtures with established provenance; recording current output alone does not establish that provenance. Keep test-only implementations in helpers or fixtures.
