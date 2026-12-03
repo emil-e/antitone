@@ -1,9 +1,15 @@
 #![cfg(feature = "project")]
 
+#[path = "project/camera.rs"]
+mod camera;
+#[path = "project/film.rs"]
+mod film;
 #[path = "project/grain.rs"]
 mod grain;
 #[path = "project/halation.rs"]
 mod halation;
+#[path = "project/source_white_balance.rs"]
+mod source_white_balance;
 
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{

@@ -5,13 +5,9 @@ use std::path::Path;
 mod development_reopen;
 #[cfg(target_os = "macos")]
 mod exposure;
-#[cfg(target_os = "macos")]
-mod nikon;
 mod panasonic;
 #[cfg(target_os = "macos")]
 mod raw_formats;
-#[cfg(target_os = "macos")]
-mod xtrans;
 
 use super::provider_fixture::ProviderFixture;
 use std::{

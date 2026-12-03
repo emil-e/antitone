@@ -1,5 +1,3 @@
-#![cfg(feature = "project")]
-
 use antitone::{processing::InputSettings, project::*};
 
 fn digital(gain: f64) -> Project {
