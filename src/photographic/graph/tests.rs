@@ -1,16 +1,18 @@
 use super::*;
 use crate::adjustment_layers::AdjustmentLayerStack;
+use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
 use crate::geometry::SourcePoint;
 use crate::geometry::SourceRegion;
 use crate::numeric_fixture::NumericKey;
 use crate::photographic::graph::authoring::PhotographTaps;
 use crate::photographic::stages::flat_field::GpuFlatField;
+use crate::photographic::stages::interpretation::InputTransform;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::processing::Calibration;
 use crate::processing::InputPipeline;
 use crate::processing::InputSettings;
 use crate::processing::RollPipeline;
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 
 #[derive(Debug, PartialEq)]
 struct Codes {
@@ -292,6 +294,112 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     assert_ne!(original.neutral.identity(), interpreted.neutral.identity());
 }
 
+struct ConstantCodes {
+    domain: Domain,
+    value: [f32; 4],
+}
+impl Source for ConstantCodes {
+    fn domain(&self) -> Domain {
+        self.domain
+    }
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
+        Ok(vec![self.value; (region.width * region.height) as usize])
+    }
+}
+
+#[test]
+fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
+    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let region = SourceRegion::from([11, 17, 3, 2]);
+    let mut input = InputSettings::negative(Calibration {
+        dmin: DVec3::splat(0.7),
+        dmax: DVec3::splat(0.14),
+    });
+    if let InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut input
+    {
+        *gamma = 0.125;
+    }
+    let matrix = DMat3::from_diagonal(DVec3::splat(1e33));
+    let scalar = crate::processing::InputPipeline::new(input, matrix).unwrap();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+
+    for raw in [DVec3::ZERO, DVec3::new(0.07, 0.08, 0.09)] {
+        let codes = (raw * 65535.).as_vec3();
+        let camera = source(Arc::new(ConstantCodes {
+            domain: Domain {
+                bounds: Some(region.try_into().unwrap()),
+                grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+            },
+            value: [codes.x, codes.y, codes.z, 0.],
+        }));
+        let program = InputTransform::new(input, matrix).unwrap();
+        let corrected = camera_image(camera, None, Mapping::Originals);
+        let image = composition::interpret_camera(
+            corrected,
+            Interpretation::Program(program),
+            program.matrix(),
+        )
+        .unwrap();
+        let expected = scalar.apply(codes.as_dvec3() / 65535.).unwrap();
+        let mut sum = DVec3::ZERO;
+        let mut cells = 0;
+        let evaluation = context
+            .request(
+                image.clone(),
+                Region {
+                    bounds: region.try_into().unwrap(),
+                    grid: image.domain().grid,
+                },
+                Tiling { tile: [2, 1] },
+            )
+            .unwrap();
+        context
+            .read(
+                &queue,
+                &evaluation,
+                || false,
+                |_, pixels| {
+                    for pixel in pixels {
+                        assert!(pixel[..3].iter().all(|value| value.is_finite()));
+                        assert_eq!(pixel[3], 0.);
+                        sum += DVec3::new(
+                            f64::from(pixel[0]),
+                            f64::from(pixel[1]),
+                            f64::from(pixel[2]),
+                        );
+                        cells += 1;
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(cells, 6);
+        let mean = sum / f64::from(cells);
+        if raw == DVec3::ZERO {
+            assert!(
+                expected.rgb.max_element() > f64::from(f32::MAX),
+                "the fixture must exercise actual f32 overflow, not ordinary HDR"
+            );
+            assert!(mean.is_finite() && mean.min_element() > 1.);
+            assert!(
+                sum.max_element() > f64::from(f32::MAX),
+                "f64 statistics retain their accumulator range without encoding source pixels"
+            );
+        } else {
+            assert!(expected.rgb.as_vec3().is_finite());
+            assert!(
+                (mean / expected.rgb - DVec3::ONE).abs().max_element() < 2e-5,
+                "{raw:?}: {mean:?} != {:?}",
+                expected.rgb
+            );
+        }
+    }
+}
+
 #[test]
 fn camera_light_uses_original_coordinates_and_shared_correction_before_interpretation() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
@@ -388,7 +496,6 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
 
 #[test]
 fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composition() {
-    use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let tile = [17, 13];
@@ -639,4 +746,160 @@ fn keeping_a_neutral_image_does_not_retain_its_downstream_grade() {
             assert!((actual - expected).abs() < 1e-6);
         }
     }
+}
+
+#[test]
+fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once() {
+    let (device, _, _) = crate::photographic::test_support::render_context();
+    let area: crate::geometry::SourceRegion = [0, 0, 64, 64].into();
+    let values = vec![[20000., 25000., 30000., 0.]; 64 * 64];
+    let source = || {
+        ProcessingSource::new_continuous(
+            &device,
+            &values,
+            glam::DMat3::IDENTITY,
+            Some(crate::acquisition::camera::SourceGeometry::new([0, 0, 64, 64], [64; 2]).unwrap()),
+        )
+        .unwrap()
+    };
+    let camera = source();
+    let field = Arc::new(
+        GpuFlatField::new(
+            &device,
+            Arc::new(
+                crate::flat_field::FlatField::from_nodes(
+                    [0, 0, 64, 64],
+                    [2, 2],
+                    vec![glam::DVec3::splat(1.2); 4],
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap(),
+    );
+    let mut input = AuthoredPhotograph::new(
+        &device.limits(),
+        crate::processing::InputSettings::Digital,
+        Default::default(),
+        crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
+        glam::DMat3::IDENTITY,
+        area,
+    )
+    .unwrap()
+    .with_flat_field(Some(field.clone()));
+    input.repairs = vec![Repair {
+        id: RepairId(1),
+        enabled: true,
+        origin: RepairOrigin::Manual,
+        support: SupportMask::new([20, 20], [3, 3], vec![true; 9]).unwrap(),
+        offset: [16, 0],
+    }];
+    let graph = |camera: &ProcessingSource| {
+        authoring::PhotographTaps::from_resident_fixture(
+            &device.limits(),
+            camera,
+            &input,
+            crate::acquisition::raster::Raster::region(area, [64; 2]),
+        )
+        .unwrap()
+    };
+    let first = graph(&camera);
+    assert_eq!(first.neutral.inputs().len(), 2);
+    assert!(authoring::has_correction(&first.neutral, Some(&field)));
+    assert!(!authoring::has_correction(&first.neutral, None));
+    assert_eq!(
+        input_transform(&first.neutral).unwrap().as_ref(),
+        input.source_transform()
+    );
+    let alias = graph(&camera);
+    let support = SupportMask::new([30, 30], [2, 2], vec![true; 4]).unwrap();
+    let shared = crate::photographic::stages::healing::operation::compose_images(
+        first.neutral.clone(),
+        vec![(support.clone(), alias.unrepaired)],
+    )
+    .unwrap();
+    assert!(
+        shared
+            .ancestors()
+            .filter(|node| node.operation_as::<ResidentCamera>().is_some())
+            .count()
+            > 1,
+        "the charge control must include distinct nodes over one allocation"
+    );
+    assert_eq!(
+        authoring::resident_camera_bytes(&shared),
+        camera.input.size()
+    );
+    let second = source();
+    let mixed = crate::photographic::stages::healing::operation::compose_images(
+        first.neutral.clone(),
+        vec![(support, graph(&second).unrepaired)],
+    )
+    .unwrap();
+    assert_eq!(
+        authoring::resident_camera_bytes(&mixed),
+        camera.input.size() + second.input.size()
+    );
+    let (codes, mapping, continuous) = resident_camera_argument(&shared).unwrap();
+    let program = *input.source_transform().unwrap();
+    validate_camera_range(program.matrix(), Some(&field), continuous).unwrap();
+    let corrected = camera_image(codes.clone(), Some(field.clone()), mapping);
+    let unrepaired = composition::interpret_camera(
+        corrected,
+        Interpretation::Program(program),
+        program.matrix(),
+    )
+    .unwrap();
+    let rebound = composition::repair_neutral(unrepaired, mapping, &input.repairs, &[]).unwrap();
+    assert_eq!(rebound.domain(), shared.domain());
+    assert_eq!(
+        input_transform(&rebound).unwrap().as_ref(),
+        input.source_transform()
+    );
+    assert_eq!(
+        authoring::resident_camera_bytes(&rebound),
+        camera.input.size()
+    );
+    assert!(matches!(
+        resident_camera_argument(&mixed),
+        Err(Error::InvalidParameter(
+            "calculation mixes resident camera arguments"
+        ))
+    ));
+
+    let other_field = Arc::new(
+        GpuFlatField::new(
+            &device,
+            Arc::new(
+                crate::flat_field::FlatField::from_nodes(
+                    [0, 0, 64, 64],
+                    [2, 2],
+                    vec![glam::DVec3::splat(1.3); 4],
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap(),
+    );
+    let different = input.clone().with_flat_field(Some(other_field.clone()));
+    let other = authoring::PhotographTaps::from_resident_fixture(
+        &device.limits(),
+        &camera,
+        &different,
+        crate::acquisition::raster::Raster::region(area, [64; 2]),
+    )
+    .unwrap();
+    let conflicting = crate::photographic::stages::healing::operation::compose_images(
+        shared,
+        vec![(
+            SupportMask::new([30, 30], [2, 2], vec![true; 4]).unwrap(),
+            other.unrepaired,
+        )],
+    )
+    .unwrap();
+    assert!(
+        !authoring::has_correction(&conflicting, Some(&field)),
+        "a matching first camera cannot hide a differently corrected branch"
+    );
+    assert!(!authoring::has_correction(&conflicting, Some(&other_field)));
 }

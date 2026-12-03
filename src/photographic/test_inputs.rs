@@ -24,12 +24,6 @@ pub struct AuthoredPhotograph {
     pub(crate) field: Option<Arc<super::stages::flat_field::GpuFlatField>>,
 }
 
-#[test]
-fn authored_photographs_can_be_shared_with_a_worker() {
-    fn send_sync<T: Send + Sync>() {}
-    send_sync::<AuthoredPhotograph>();
-}
-
 #[derive(Clone)]
 enum Processing {
     Parameters(Arc<ProcessingParameters>),
@@ -396,15 +390,18 @@ impl std::fmt::Debug for AuthoredPhotograph {
 }
 
 #[cfg(test)]
-mod halation_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         grain::{GrainPreset, GrainSettings},
-        photographic::graph::authoring::Assembly,
+        photographic::{graph::authoring::Assembly, stages::halation::HalationSettings},
     };
+
+    #[test]
+    fn authored_photographs_can_be_shared_with_a_worker() {
+        fn send_sync<T: Send + Sync>() {}
+        send_sync::<AuthoredPhotograph>();
+    }
 
     #[cfg(all(
         feature = "project",
@@ -598,5 +595,90 @@ mod tests {
                 .is_some_and(|grain| grain.amplitude > 0.)
         );
         assert_ne!(film, capture(42));
+    }
+
+    fn base() -> AuthoredPhotograph {
+        AuthoredPhotograph::from(
+            ProcessingParameters::interpret(
+                crate::processing::InputSettings::Digital,
+                Default::default(),
+                glam::DMat3::IDENTITY,
+            )
+            .unwrap(),
+        )
+    }
+
+    fn capture(halo: HalationSettings, frame: [u32; 2]) -> AuthoredPhotograph {
+        base().with_definition(Assembly::emulation(Default::default(), halo, frame, 0).unwrap())
+    }
+
+    #[test]
+    fn active_halation_invalidates_photographic_content_and_tracks_crop_size() {
+        let clean = base();
+        let settings = HalationSettings {
+            enabled: true,
+            ..Default::default()
+        };
+        let halo = capture(settings, [6000, 4000]);
+        assert_ne!(clean, halo);
+        assert!(!clean.same_photographic(&halo));
+        assert!(halo.definition().grain.is_none());
+        for changed in [
+            capture(settings, [3000, 2000]),
+            capture(
+                HalationSettings {
+                    strength: 0.4,
+                    ..settings
+                },
+                [6000, 4000],
+            ),
+            capture(
+                HalationSettings {
+                    size: 0.2,
+                    ..settings
+                },
+                [6000, 4000],
+            ),
+        ] {
+            assert!(!halo.same_photographic(&changed));
+        }
+    }
+
+    #[test]
+    fn disabled_custom_halation_and_zero_strength_do_not_change_content_identity() {
+        let clean = base();
+        for halo in [
+            HalationSettings {
+                enabled: false,
+                strength: 0.4,
+                size: 0.2,
+            },
+            HalationSettings {
+                enabled: true,
+                strength: 0.,
+                ..Default::default()
+            },
+        ] {
+            assert_eq!(clean, capture(halo, [3000, 2000]));
+        }
+    }
+
+    #[test]
+    fn source_inspection_never_adopts_halation() {
+        let source = AuthoredPhotograph::from(ProcessingParameters::source());
+        let pipeline = Assembly::emulation(
+            Default::default(),
+            HalationSettings {
+                enabled: true,
+                ..Default::default()
+            },
+            [3000, 2000],
+            0,
+        )
+        .unwrap();
+        assert!(!pipeline.is_empty(), "the attempted effect must be active");
+        let candidate = source.clone().with_definition(pipeline);
+        assert_eq!(source, candidate);
+        assert!(candidate.definition().is_empty());
     }
 }

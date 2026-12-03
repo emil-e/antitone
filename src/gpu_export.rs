@@ -41,8 +41,6 @@ use crate::{evaluation, rendering::execution::OutputBlock, rendering::rgb16};
 pub(crate) mod observation_clock;
 #[cfg(all(test, target_os = "macos", feature = "export"))]
 mod pipeline_tests;
-#[cfg(all(test, target_os = "macos"))]
-mod production_tests;
 #[cfg(all(test, target_os = "macos", feature = "export"))]
 mod resource_tests;
 #[cfg(test)]

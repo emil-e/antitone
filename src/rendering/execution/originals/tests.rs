@@ -1,9 +1,13 @@
 use super::*;
+use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+use crate::evaluation as e;
+use crate::photographic::stages::healing::{fixtures, operation as definition};
 use crate::{
     crop::Crop,
     geometry::{PhotoOrientation, QuarterTurns, RollOrientation},
 };
 use glam::DVec3;
+use std::sync::Arc;
 
 fn composition(area: SourceRegion, angle: f64) -> Composition {
     Composition::with_crop(
@@ -544,4 +548,229 @@ fn integer_source_edges_are_real_cells_without_blank_or_replicated_borders() {
         }
     }
     assert!(Unit::new(composition, [130, 0], [2, 1]).is_err());
+}
+
+#[test]
+fn edge_masks_share_exact_whole_frame_relevance_with_repair_preparation() {
+    let composition = Composition::with_crop(
+        [0, 0, 1024, 1024].into(),
+        Default::default(),
+        Default::default(),
+        Some(crate::crop::Crop {
+            center: [512.; 2],
+            size: [512; 2],
+            angle: 0.13,
+        }),
+    )
+    .unwrap();
+    let coverage = composition
+        .coverage(FramePoint([0.; 2]), FramePoint([512.; 2]))
+        .unwrap();
+    let input = crate::evaluation::Domain {
+        bounds: Some(composition.area().try_into().unwrap()),
+        grid: crate::evaluation::Grid::axis_aligned([0.; 2], [1.; 2]),
+    };
+    let frame = FrameRaster::full(composition).unwrap();
+    let root = crate::reconstruction::reconstruct_complete(
+        crate::evaluation::borrowed_input(input),
+        crate::evaluation::Domain {
+            bounds: Some(crate::evaluation::CellRegion::new([0, 0], frame.output)),
+            grid: crate::evaluation::Grid::from(frame),
+        },
+    )
+    .unwrap();
+    let mut excluded = 0;
+    let mut included = 0;
+    for origin in [[0, 0], [384, 128], [128, 384], [0, 384]] {
+        let unit = Unit::new(composition, origin, [128; 2]).unwrap();
+        let bits = crate::reconstruction::supplied_mask(
+            &root,
+            [origin[0], origin[1], 128, 128].try_into().unwrap(),
+            unit.bounds.try_into().unwrap(),
+        )
+        .unwrap();
+        for y in 0..unit.bounds.height {
+            for x in 0..unit.bounds.width {
+                let index = y * unit.bounds.width + x;
+                let admitted = bits[index as usize / 32] & (1 << (index % 32)) != 0;
+                let relevant = coverage.weight([unit.bounds.x + x, unit.bounds.y + y]) > 0.;
+                assert_eq!(admitted, relevant);
+                if admitted {
+                    included += 1;
+                } else {
+                    excluded += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        included > 0 && excluded > 0,
+        "both mask branches must be exercised"
+    );
+    let interior = Unit::new(composition, [128; 2], [128; 2]).unwrap();
+    assert!(
+        crate::reconstruction::supplied_mask(
+            &root,
+            [128, 128, 128, 128].into(),
+            interior.bounds.try_into().unwrap()
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn native_roundoff_cannot_admit_invalid_cells_outside_exact_frame_in_either_linear_space() {
+    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let engine = Reconstructor::new(&device).unwrap();
+    let pixel = |p| {
+        if p == [1, 1] {
+            [0.25, 0.5, 2., 0.]
+        } else {
+            [f32::NAN, 0., 0., -1.]
+        }
+    };
+    for space in [0, 1] {
+        let mut unit = Unit {
+            bounds: [0, 0, 3, 3].into(),
+            mapping: Mapping {
+                sizes: [3, 3, 1, 1],
+                // Isolate an exactly declared cell from an emulated native-map edge error.
+                origin: [1. - 2_f32.powi(-20), 1., 0., 0.],
+                dx: [1., 0., 0., 0.],
+                dy: [0., 1., 0., 0.],
+                space: [space, 1, 0, 0],
+            },
+            support: Some(vec![1 << 4]),
+        };
+        let result = reconstructed(&device, &queue, &engine, &unit, pixel, None)[0];
+        assert_eq!(&result[..3], &[0.25, 0.5, 2.]);
+        assert!(result[3] > 0.);
+        unit.mapping.space[1] = 0;
+        unit.support = None;
+        let unmasked = reconstructed(&device, &queue, &engine, &unit, pixel, None)[0];
+        assert!(
+            unmasked[3] < 0.,
+            "control must actually consume the invalid sliver, space={space}"
+        );
+    }
+}
+
+#[test]
+fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_untouched_samples() {
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let start = 1 << 25;
+    let area: SourceRegion = [start, start, 256, 128].into();
+    let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
+    let repair = Repair {
+        id: RepairId(1),
+        enabled: true,
+        origin: RepairOrigin::Manual,
+        support: SupportMask::new(
+            [start + 126, start + 32],
+            [3, 3],
+            vec![true, false, true, false, true, false, true, false, true],
+        )
+        .unwrap(),
+        offset: [-64, 0],
+    };
+    let evaluated =
+        Arc::new(crate::dust_repair::evaluate(&repair, area, |_| Ok([-0.125, 2., 0.25])).unwrap());
+    let base = fixtures::image(
+        e::Domain {
+            bounds: Some(area.try_into().unwrap()),
+            grid: e::Grid::axis_aligned([0.; 2], [1.; 2]),
+        },
+        vec![[0.1, 0.2, 0.3, 0.]; area.width as usize * area.height as usize],
+    )
+    .unwrap();
+    let repaired = definition::compose_images(
+        base.clone(),
+        fixtures::replacements(std::slice::from_ref(&evaluated)).unwrap(),
+    )
+    .unwrap();
+    let reconstruction = Reconstructor::new(&device).unwrap();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let scope = renderer.evaluation.materializations();
+    let mut repaired_count = 0;
+    for origin in [[0, 0], [128, 0]] {
+        let mut unit = Unit::new(composition, origin, [128; 2]).unwrap();
+        unit.mapping.space[0] = 1;
+        let render = |root: e::Value| {
+            let bounds = unit.bounds.try_into().unwrap();
+            let request = renderer
+                .evaluation
+                .request(
+                    root.clone(),
+                    e::Region {
+                        bounds,
+                        grid: root.domain().grid,
+                    },
+                    e::Tiling { tile: [128; 2] },
+                )
+                .unwrap();
+            let value = pollster::block_on(
+                renderer
+                    .evaluation
+                    .materialize(
+                        &queue,
+                        &scope,
+                        request.without_retention(),
+                        e::ImageFormat::Rgba32Float,
+                        e::ImageBacking::Buffer,
+                    )
+                    .unwrap(),
+            )
+            .unwrap();
+            let working = value.as_buffer().unwrap();
+            let mut encoder = device.create_command_encoder(&Default::default());
+            reconstruction
+                .encode(&device, &mut encoder, &unit, &texture, working)
+                .unwrap();
+            reconstruction
+                .read(&device, queue.submit([encoder.finish()]), [128; 2])
+                .unwrap()
+        };
+        let plain = render(base.clone());
+        let actual = render(repaired.clone());
+        for (index, (plain, actual)) in plain.iter().zip(actual).enumerate() {
+            let point = [
+                start + origin[0] + index as u32 % 128,
+                start + origin[1] + index as u32 / 128,
+            ];
+            if evaluated.support().contains(point) {
+                repaired_count += 1;
+                let expected = evaluated.pixel(point, [0.; 3]);
+                for c in 0..3 {
+                    assert!(
+                        (actual[c] - expected[c]).abs() <= 2e-5 + 2e-4 * expected[c].abs(),
+                        "{point:?} channel={c} actual={actual:?} expected={expected:?}"
+                    );
+                }
+                assert_eq!(actual[3], plain[3]);
+            } else {
+                assert_eq!(
+                    plain.map(f32::to_bits),
+                    actual.map(f32::to_bits),
+                    "untouched original {point:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        repaired_count, 5,
+        "selected cells must straddle the destination-unit seam"
+    );
 }

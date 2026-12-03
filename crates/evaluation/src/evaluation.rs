@@ -83,12 +83,6 @@ pub(crate) mod test_support;
 pub(crate) use external_input::writable_input as raster_input;
 pub use external_input::{borrowed_input, writable_input};
 
-#[cfg(test)]
-mod production_tests;
-
-#[cfg(test)]
-mod resource_tests;
-
 mod sampling;
 
 #[cfg(test)]

@@ -172,3 +172,45 @@ fn fragment_scheduling_rejects_undeclared_production_before_any_gpu_work() {
     let error = Plan::from_work(fragment, output).err().unwrap();
     assert!(error.to_string().contains("uninitialized"));
 }
+
+#[test]
+fn borrowed_storage_is_reusable_only_with_explicit_write_permission() {
+    let domain = Domain {
+        bounds: Some([0, 0, 16, 16].into()),
+        grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+    };
+    let region = domain.finite().unwrap();
+    let bytes = u64::from(region.width) * u64::from(region.height) * 16;
+    for writable in [false, true] {
+        let mut fragment = Fragment::default();
+        let borrowed = fragment.resource(Storage::Input {
+            slot: 0,
+            bytes,
+            writable,
+        });
+        let temporary = fragment.image(domain, region);
+        let output = fragment.image(domain, region);
+        for (source, target) in [
+            (borrowed, temporary.resource),
+            (temporary.resource, output.resource),
+        ] {
+            fragment.work.push(Work::Copy {
+                source,
+                target,
+                source_offset: 0,
+                target_offset: 0,
+                bytes,
+            });
+        }
+        let tile = plan::schedule(fragment, output).unwrap();
+        assert_eq!(
+            tile.assignment[borrowed.0] == tile.assignment[tile.result.resource.0],
+            writable,
+            "a retired borrowed allocation is writable scratch only with explicit permission"
+        );
+        assert_ne!(
+            tile.assignment[temporary.resource.0], tile.assignment[tile.result.resource.0],
+            "the input of the last copy is still live during that copy"
+        );
+    }
+}

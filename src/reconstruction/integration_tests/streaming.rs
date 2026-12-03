@@ -5,9 +5,6 @@ use crate::reconstruction::{Mapping, SOURCE_TILE, reconstruct_complete, reconstr
 use CellRegion as Rect;
 use std::sync::Arc;
 
-mod packing;
-mod values;
-
 pub(crate) use crate::streamed_values::{Square, TiledSquare, cpu_boundary, fixture};
 
 pub(crate) fn output(mapping: Mapping, region: Rect) -> Domain {
@@ -721,4 +718,168 @@ fn reflected_fractional_streaming_extends_real_edges_and_addresses_nonzero_tiled
             }
         }
     }
+}
+
+struct PlanningSource;
+
+impl Source for PlanningSource {
+    fn domain(&self) -> Domain {
+        Domain {
+            bounds: Some(Rect::new([0, 0], [1024, 1024])),
+            grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+        }
+    }
+
+    fn identity(&self) -> Option<RetainedKey> {
+        Some(RetainedKey::new("oblique read packing witness"))
+    }
+
+    fn read(&self, _: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
+        panic!("planning must not acquire source pixels")
+    }
+}
+
+#[test]
+fn oblique_reconstruction_bounds_read_count_by_source_tiles_instead_of_edge_steps() {
+    for degrees in [-3_f64, 3.] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let map = Mapping {
+            start: [128., 128.],
+            axes: [[640. * cos, 640. * sin], [-640. * sin, 640. * cos]],
+        };
+        let region = Rect::new([0, 0], [1, 1]);
+        let input = source(Arc::new(PlanningSource));
+        let root = reconstruct_mapped(input.clone(), output(map, region), map).unwrap();
+        let reads = root
+            .regions_for(&input, region, Tiling { tile: [1, 1] })
+            .unwrap();
+
+        assert!(reads.len() > 1, "exercise bounded source partitioning");
+        // The ~673-cell-wide footprint fits within two 512-wide columns and
+        // eight 128-high rows, independently of its many sloping edge steps.
+        assert!(reads.len() <= 16, "degrees={degrees} reads={reads:?}");
+        assert!(
+            reads
+                .iter()
+                .all(|read| read.width <= 512 && read.height <= 128),
+            "degrees={degrees} reads={reads:?}"
+        );
+    }
+}
+
+#[test]
+fn an_enclosing_source_read_does_not_give_unused_diamond_corners_area_or_flags() {
+    let size = [128, 128];
+    let mut values = vec![[-2., 3., 5., 1.]; 128 * 128];
+    for y in 0..8 {
+        for x in 0..8 {
+            for (x, y) in [(x, y), (127 - x, y), (x, 127 - y), (127 - x, 127 - y)] {
+                values[y * 128 + x] = [9999., 9999., 9999., 4.];
+            }
+        }
+    }
+    let (input, reads) = fixture(size, values);
+    let map = Mapping {
+        start: [64., 0.],
+        axes: [[64., 64.], [-64., 64.]],
+    };
+    let actual = materialize(
+        reconstruct_mapped(input, output(map, [0, 0, 1, 1].into()), map).unwrap(),
+        [1, 1],
+    );
+
+    assert_eq!(
+        *reads.lock().unwrap(),
+        [Rect::new([0, 0], size)],
+        "one admitted window intentionally acquires the unused corners"
+    );
+    assert_eq!(actual[0][3], 9., "unused corner flags must not contribute");
+    for (actual, expected) in actual[0][..3].iter().zip([-2., 3., 5.]) {
+        assert!((actual - expected).abs() < 2e-5, "{actual:?}");
+    }
+}
+
+#[test]
+fn traversal_hints_do_not_change_the_completed_reconstruction_identity() {
+    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: 8 << 20,
+        },
+    );
+    let scope = context.materializations();
+    let (input, reads) = fixture([512, 257], vec![[2.5, -1.25, 10_000., 1.]; 512 * 257]);
+    let map = Mapping {
+        start: [0.; 2],
+        axes: [[512., 0.], [0., 257.]],
+    };
+    let region = Rect::new([0, 0], [1, 1]);
+    let domain = output(map, region);
+    let root = || reconstruct_mapped(input.clone(), domain, map).unwrap();
+    let gate = queue.clone();
+    let submissions = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = submissions.clone();
+    let _submissions_observation = gate.observe_submissions(move || {
+        observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    });
+    let acquire = |tile| {
+        pollster::block_on(
+            context
+                .materialize(
+                    &queue,
+                    &scope,
+                    context
+                        .request(
+                            root(),
+                            Region {
+                                bounds: region,
+                                grid: domain.grid,
+                            },
+                            Tiling { tile },
+                        )
+                        .unwrap(),
+                    ImageFormat::Rgba32Float,
+                    ImageBacking::Buffer,
+                )
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let first = acquire([1, 1]);
+    let acquired = reads.lock().unwrap().len();
+    assert!(
+        acquired > 1,
+        "the first calculation must really use bounded source contributions"
+    );
+    assert_eq!(
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, first.as_buffer().unwrap()),
+        vec![[2.5, -1.25, 10_000., 9.]]
+    );
+    submissions.store(0, std::sync::atomic::Ordering::Relaxed);
+    let second = acquire([256, 256]);
+    assert_eq!(
+        first.identity, second.identity,
+        "traversal shape is not calculation identity"
+    );
+    assert_eq!(first.descriptor, second.descriptor);
+    assert_eq!(
+        reads.lock().unwrap().len(),
+        acquired,
+        "the changed traversal hint must not reacquire source inputs"
+    );
+    assert_eq!(
+        submissions.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "different execution partitions must consume completed pixels without GPU recomputation"
+    );
+    assert_eq!(
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, second.as_buffer().unwrap()),
+        vec![[2.5, -1.25, 10_000., 9.]]
+    );
+    assert_eq!(
+        reads.lock().unwrap().len(),
+        acquired,
+        "cache reuse must not repeat original source acquisition"
+    );
 }

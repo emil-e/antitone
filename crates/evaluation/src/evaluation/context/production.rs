@@ -1,9 +1,6 @@
 //! Worker execution capabilities, separate from the image definition and optional retention.
 use super::*;
 
-#[cfg(test)]
-mod tests;
-
 #[derive(Clone, Copy)]
 pub(crate) struct Worker<'a> {
     pub context: &'a Context,
@@ -378,6 +375,121 @@ impl Context {
         match result {
             Err(Error::Cancelled) if cancelled() => Ok(None),
             result => result,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct Candidate {
+        invalid: bool,
+        described: Arc<Mutex<Vec<CellRegion>>>,
+    }
+    impl Operation for Candidate {
+        fn key(&self) -> Option<RetainedKey> {
+            Some(RetainedKey::new(("admission candidate", self.invalid)))
+        }
+        fn calculation(
+            self: Arc<Self>,
+            _: &[Value],
+            domain: Domain,
+            region: CellRegion,
+            _: Tiling,
+        ) -> Result<Option<value::Calculation>, Error> {
+            self.described.lock().unwrap().push(region);
+            if self.invalid {
+                return Err(Error::InvalidParameter(
+                    "evaluation resource exceeds GPU limits",
+                ));
+            }
+            value::Calculation::new(
+                domain,
+                region,
+                vec![],
+                value::Operation::new(
+                    "constant candidate",
+                    (),
+                    "fn pixel(p:vec2i,at:vec2f)->vec4f{return vec4f(2.,-1.,0.25,0.);}",
+                    "pixel",
+                    value::Access::Pointwise,
+                ),
+            )
+            .map(Some)
+        }
+    }
+
+    #[test]
+    fn normal_traversal_rejects_device_and_semantic_failures_without_shape_search() {
+        let (device, _) = crate::evaluation::test_device();
+        let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+        let region: CellRegion = [0, 0, 8, 4].into();
+        let domain = Domain {
+            bounds: Some(region),
+            grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+        };
+        let budget = Tiling { tile: [8, 4] };
+        let limits = wgpu::Limits {
+            max_buffer_size: 128,
+            max_storage_buffer_binding_size: 128,
+            ..device.limits()
+        };
+        for invalid in [false, true] {
+            let described = Arc::new(Mutex::new(Vec::new()));
+            let root = Value::from_operation(
+                domain,
+                [],
+                Candidate {
+                    invalid,
+                    described: described.clone(),
+                },
+            );
+            let evaluation = context
+                .request(
+                    root,
+                    Region {
+                        bounds: region,
+                        grid: domain.grid,
+                    },
+                    budget,
+                )
+                .unwrap();
+            let plans = admitted_plans(
+                evaluation,
+                region,
+                budget,
+                limits.clone(),
+                (&|| false, &|| {}),
+            )
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>();
+            let seen = described.lock().unwrap();
+            assert!(!seen.is_empty());
+            if invalid {
+                assert!(matches!(
+                    plans,
+                    Err(Error::InvalidParameter(
+                        "evaluation resource exceeds GPU limits"
+                    ))
+                ));
+                assert!(
+                    seen.iter().all(|r| *r == region),
+                    "semantic failure was subdivided: {seen:?}"
+                );
+            } else {
+                assert!(matches!(
+                    plans,
+                    Err(Error::EvaluationLimit(
+                        "evaluation output exceeds GPU limits"
+                    ))
+                ));
+                assert!(
+                    seen.iter().all(|r| *r == region),
+                    "device rejection does not cause shape search"
+                );
+            }
         }
     }
 }

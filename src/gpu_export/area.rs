@@ -42,7 +42,5 @@ pub(super) fn write_calculation(
 
 #[cfg(all(test, target_os = "macos"))]
 mod look_lifetime_tests;
-#[cfg(all(test, target_os = "macos"))]
-mod repair_read_tests;
 #[cfg(all(test, target_os = "macos", feature = "ocio-reference"))]
 mod stage_oracle_tests;

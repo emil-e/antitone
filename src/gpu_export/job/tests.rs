@@ -15,8 +15,6 @@ use crate::{
 mod cancellation;
 #[cfg(feature = "ocio-reference")]
 mod corrected_source;
-mod recovery;
-mod source_scale;
 #[cfg(feature = "ocio-reference")]
 mod starting_exposure;
 
@@ -425,4 +423,233 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
         assert!(directory.path().join(name).is_file());
     }
     assert_eq!(project, before);
+}
+
+#[test]
+fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero_ev() {
+    let (device, queue) = pollster::block_on(async {
+        let adapter = crate::gpu::instance()
+            .request_adapter(&Default::default())
+            .await
+            .unwrap();
+        crate::gpu::submission::request_device(&adapter, &Default::default())
+            .await
+            .unwrap()
+    });
+    let context = evaluation::Context::new(&device, Default::default());
+    let directory = tempfile::tempdir().unwrap();
+    for (rgb, expected) in [
+        ([2949, 11796, 5898], 0.18_f32),
+        ([5898, 23592, 11796], 0.36_f32),
+    ] {
+        let file = crate::raw::fixture::bayer_dng_with_as_shot(rgb, [4, 1, 2]);
+        let scan = std::sync::Arc::new(
+            DevelopedSource::from_raw(
+                crate::raw::RawFile::open_uncorrected(file.path()).unwrap(),
+                None,
+            )
+            .unwrap(),
+        );
+        assert_eq!(scan.dimensions().unwrap(), (64, 64));
+        let mut project = Project {
+            input: InputSettings::Digital,
+            ..Default::default()
+        };
+        let id = project
+            .add_source(Source {
+                capture_time: None,
+                development_mode: crate::project::DevelopmentMode::Unity,
+                id: SourceId(0),
+                path: file.path().into(),
+                development: SourceDevelopment::from_developed(&scan).unwrap(),
+                adjustment_layers: None,
+                repairs: Default::default(),
+                orientation: Default::default(),
+                crop: None,
+            })
+            .unwrap();
+        project
+            .source_mut(id)
+            .unwrap()
+            .repairs
+            .insert(
+                SupportMask::new([31, 31], [3, 3], vec![true; 9]).unwrap(),
+                RepairOrigin::Manual,
+                [-16, 0],
+            )
+            .unwrap();
+        assert_eq!(project.roll.exposure, 0.);
+        assert!(
+            project
+                .source(id)
+                .unwrap()
+                .grade_snapshot()
+                .unwrap()
+                .layers()
+                .iter()
+                .all(|layer| layer.photo.exposure == 0.)
+        );
+        let prepared = crate::photo_preparation::native(
+            None,
+            &std::sync::OnceLock::new(),
+            project.input,
+            &scan,
+        )
+        .unwrap();
+        let recipe = project
+            .image_recipe_with_reference(project.source(id).unwrap(), prepared.reference)
+            .unwrap();
+        let healed = crate::repair_source::evaluate(
+            &crate::scan::ImageSource::new(&scan, InputSettings::Digital, None, None).unwrap(),
+            &recipe.repairs[0],
+        )
+        .unwrap();
+        assert_eq!(healed.pixels().count(), 9);
+        for (_, pixel) in healed.pixels() {
+            for channel in pixel {
+                assert!((channel - expected).abs() < 5e-5, "{pixel:?}");
+            }
+        }
+        let path = directory.path().join(format!("{expected}.exr"));
+        write(
+            &context,
+            &queue,
+            Job {
+                source: &scan,
+                field: None,
+                recipe: &recipe,
+                render: Render::resolve::<Error>(Format::Exr(ExrPrecision::Full).plan(), || {
+                    panic!("scene rendering must not acquire display resources")
+                })
+                .unwrap(),
+            },
+            (&path, Overwrite::Refuse),
+            &mut Execution::default(),
+            || Ok(()),
+        )
+        .unwrap();
+        let image = exr::prelude::read_first_flat_layer_from_file(&path).unwrap();
+        assert_eq!(image.layer_data.channel_data.list.len(), 3);
+        for channel in &image.layer_data.channel_data.list {
+            let exr::prelude::FlatSamples::F32(values) = &channel.sample_data else {
+                panic!("full precision EXR expected")
+            };
+            for point in [[16, 16], [32, 32], [48, 48]] {
+                let value = values[point[0] + point[1] * 64];
+                assert!((value - expected).abs() < 5e-5, "{value} vs {expected}");
+            }
+        }
+    }
+}
+
+#[test]
+fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
+    let scan = DevelopedSource::open(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng"),
+        Some([1.; 4]),
+    )
+    .unwrap();
+    let (mut project, id) = fixture(&scan);
+    let source = project.source_mut(id).unwrap();
+    source.crop = None;
+    source
+        .repairs
+        .insert(
+            SupportMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap(),
+            RepairOrigin::Manual,
+            [32, 0],
+        )
+        .unwrap();
+    let repaired = project.image_recipe(id).unwrap();
+    let mut original = repaired.clone();
+    original.repairs.clear();
+    let (device, queue, _) = crate::gpu_export::tests::context();
+    let renderer = pollster::block_on(crate::render_fixture::RenderFixture::new_with_cache_policy(
+        &device,
+        &queue,
+        crate::evaluation::CachePolicy { generated_bytes: 0 },
+    ))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    for (name, format) in [
+        ("srgb.tif", Format::Tiff(OutputTarget::Srgb)),
+        ("p3.tif", Format::Tiff(OutputTarget::DisplayP3)),
+        ("scene.exr", Format::Exr(ExrPrecision::Full)),
+    ] {
+        let expected = directory.path().join(format!("original-{name}"));
+        let actual = directory.path().join(format!("failed-{name}"));
+        for (path, recipe) in [(&expected, &original), (&actual, &repaired)] {
+            write(
+                renderer.evaluation(),
+                &queue,
+                Job {
+                    source: &scan,
+                    field: None,
+                    recipe,
+                    render: fixture_render(format, &renderer),
+                },
+                (path, Overwrite::Refuse),
+                &mut Execution::default(),
+                || Ok(()),
+            )
+            .unwrap();
+        }
+        match format {
+            Format::Tiff(_) => {
+                let decode = |path: &Path| {
+                    let mut decoder =
+                        tiff::decoder::Decoder::new(std::fs::File::open(path).unwrap()).unwrap();
+                    assert_eq!(
+                        decoder.dimensions().unwrap(),
+                        (scan.area().width, scan.area().height)
+                    );
+                    let tiff::decoder::DecodingResult::U16(pixels) = decoder.read_image().unwrap()
+                    else {
+                        panic!("expected RGB16 TIFF");
+                    };
+                    pixels
+                };
+                assert_eq!(decode(&actual), decode(&expected), "{name}");
+            }
+            Format::Exr(_) => {
+                let decode = |path: &Path| {
+                    let image = exr::prelude::read_first_flat_layer_from_file(path).unwrap();
+                    assert_eq!(image.layer_data.channel_data.list.len(), 3);
+                    image
+                        .layer_data
+                        .channel_data
+                        .list
+                        .into_iter()
+                        .map(|channel| {
+                            let exr::prelude::FlatSamples::F32(pixels) = channel.sample_data else {
+                                panic!("expected float32 EXR");
+                            };
+                            pixels
+                        })
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(decode(&actual), decode(&expected));
+            }
+        }
+    }
+    let field = None.map(|map| {
+        Arc::new(crate::photographic::stages::flat_field::GpuFlatField::new(&device, map).unwrap())
+    });
+    let reader = crate::dust_repair::image_source::Source::from_recipe(
+        field,
+        renderer.evaluation(),
+        &queue,
+        &scan,
+        &repaired,
+    )
+    .unwrap();
+    assert_eq!(
+        reader
+            .repair_succeeded(&repaired.repairs[0], &|| false)
+            .unwrap(),
+        Some(false),
+        "the export fixture must actually fail healing"
+    );
+    assert!(project.source(id).unwrap().repairs.repairs()[0].enabled);
+    assert_eq!(renderer.evaluation().retained_bytes(), 0);
 }

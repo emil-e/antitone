@@ -17,8 +17,6 @@ mod feedback;
 
 #[cfg(test)]
 mod search_testing;
-#[cfg(test)]
-mod search_tests;
 
 #[cfg(test)]
 mod lifecycle_tests;

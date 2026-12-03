@@ -355,7 +355,7 @@ For corrected affine reconstruction against scalar coverage:
 ```sh
 cargo test --locked --offline -p antitone-editor --test scopes --test viewer
 cargo test --locked --offline -p antitone --features gpu,raw,project,render,export,ocio-reference \
-  --test geometry_export
+  --test gpu_export gpu_export_permutes_original_cells_by_roll_then_photo_orientation
 cargo test --locked --offline --release -p antitone --features gpu,raw,project,render,ocio-reference --lib \
   corrected_affine_refinement_matches_scalar_coverage -- --ignored --nocapture
 ```

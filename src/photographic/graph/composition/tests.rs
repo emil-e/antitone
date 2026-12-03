@@ -17,13 +17,6 @@ use glam::{DMat3, DVec3};
     feature = "project",
     feature = "render"
 ))]
-mod denoise_routes;
-#[cfg(all(
-    feature = "gpu",
-    feature = "raw",
-    feature = "project",
-    feature = "render"
-))]
 mod reuse;
 #[cfg(all(
     feature = "gpu",

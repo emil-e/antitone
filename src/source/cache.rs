@@ -478,6 +478,162 @@ impl SourceCache {
 mod tests;
 
 #[cfg(test)]
-mod exposure_tests;
-#[cfg(test)]
-mod preview_tests;
+mod retention_tests {
+    use super::*;
+    use crate::{
+        exposure_reference::{ReferenceExposure, StartingExposure},
+        processing::InputSettings,
+        project::SourceDevelopment,
+        raw::{RawFile, fixture},
+        scan::{CameraProxy, DevelopedSource},
+    };
+    use std::sync::OnceLock;
+
+    fn prepared_matrix(prepared: &crate::photo_preparation::PreparedSource) -> glam::DMat3 {
+        InputSettings::Digital
+            .positive_matrix(
+                prepared.source.camera_to_ap1(),
+                prepared.reference.as_ref().map(|reference| reference.ev()),
+            )
+            .unwrap()
+    }
+
+    fn matched(ev: f64) -> ReferenceExposure {
+        ReferenceExposure::Matched(StartingExposure {
+            ev,
+            samples: 1024,
+            spread: 0.01,
+        })
+    }
+
+    #[test]
+    fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
+        let file = fixture::bayer_dng();
+        let scan = Arc::new(
+            DevelopedSource::from_raw(
+                RawFile::open_uncorrected(file.path()).unwrap(),
+                Some([1.; 4]),
+            )
+            .unwrap(),
+        );
+        let original = scan.clone();
+        let pixels = Arc::new(CameraPixels::from_source(&scan).unwrap());
+        let development = SourceDevelopment::from_developed(&original).unwrap();
+        let key = SourceKey::capture(file.path(), &development).unwrap();
+        let cache = Arc::new(SourceCache::new(64 << 20));
+        cache.publish_source(key.clone(), original.clone()).unwrap();
+        cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
+        let first_value = matched(1.);
+        let second_value = matched(2.);
+        let first = crate::photo_preparation::native(
+            None,
+            &OnceLock::from(first_value.clone()),
+            InputSettings::Digital,
+            &original,
+        )
+        .unwrap();
+        let second = crate::photo_preparation::native(
+            None,
+            &OnceLock::from(second_value.clone()),
+            InputSettings::Digital,
+            &original,
+        )
+        .unwrap();
+        let first_proxy = CameraProxy::new(pixels.clone(), Some(first_value));
+        let second_proxy = CameraProxy::new(pixels.clone(), Some(second_value));
+        assert!(Arc::ptr_eq(&first.source, &second.source));
+        assert!(Arc::ptr_eq(&first_proxy.data, &second_proxy.data));
+        assert!(Arc::ptr_eq(&cache.get(&key).unwrap(), &original));
+        assert!(Arc::ptr_eq(&cache.get_proxy(&key).unwrap(), &pixels));
+        for (prepared, proxy, gain) in [(&first, &first_proxy, 2.), (&second, &second_proxy, 4.)] {
+            assert_eq!(prepared_matrix(prepared), scan.camera_to_ap1() * gain);
+            assert_eq!(
+                proxy.positive_matrix(InputSettings::Digital).unwrap(),
+                scan.camera_to_ap1() * gain
+            );
+            assert!(
+                prepared.proxy.is_none(),
+                "a recorded value needs no new sampling"
+            );
+        }
+        assert_eq!(
+            prepared_matrix(&first),
+            scan.camera_to_ap1() * 2.,
+            "a later interpretation cannot alter an earlier consumer"
+        );
+    }
+
+    #[test]
+    fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
+        let file = fixture::bayer_dng();
+        let scan = Arc::new(
+            DevelopedSource::from_raw(
+                RawFile::open_uncorrected(file.path()).unwrap(),
+                Some([1.; 4]),
+            )
+            .unwrap(),
+        );
+        let exposures = crate::exposure_metadata::Store::default();
+        let id = crate::project::SourceId(1);
+        let reference = exposures.memo(id, file.path());
+        assert!(Arc::ptr_eq(&reference, &exposures.memo(id, file.path())));
+        reference.set(matched(1.75)).unwrap();
+        let owner = Arc::new(SourceCache::new(0));
+        let weak = Arc::downgrade(&owner);
+        drop(owner);
+        assert!(weak.upgrade().is_none());
+
+        let prepared =
+            crate::photo_preparation::native(None, &reference, InputSettings::Digital, &scan)
+                .unwrap();
+        assert_eq!(
+            prepared_matrix(&prepared),
+            scan.camera_to_ap1() * 1.75_f64.exp2()
+        );
+        assert!(prepared.proxy.is_none());
+    }
+
+    fn image() -> Arc<Preview> {
+        Arc::new(Preview::srgb_fixture(
+            image::RgbImage::from_pixel(16, 8, image::Rgb([80, 100, 120])),
+            0,
+        ))
+    }
+
+    fn file() -> crate::fixture_path::FixturePath {
+        crate::fixture_path::FixturePath::write("source.raw", &[1])
+    }
+
+    #[test]
+    fn decoded_previews_obey_byte_lru_and_survive_their_cache_as_leases() {
+        let bytes = image().retained_bytes();
+        let store = Arc::new(SourceCache::new(bytes * 2));
+        let files = [file(), file(), file()];
+        let keys: Vec<_> = files.iter().map(|file| FileKey::new(file.path())).collect();
+        let first = image();
+        store
+            .publish_preview(keys[0].clone(), first.clone())
+            .unwrap();
+        let second = image();
+        let old = Arc::downgrade(&second);
+        store.publish_preview(keys[1].clone(), second).unwrap();
+        assert!(Arc::ptr_eq(&store.get_preview(&keys[0]).unwrap(), &first));
+        let third = image();
+        store
+            .publish_preview(keys[2].clone(), third.clone())
+            .unwrap();
+        assert!(
+            old.upgrade().is_none(),
+            "oldest unprotected preview must be evicted"
+        );
+        assert_eq!(store.charges().retained, bytes * 2);
+        let owner = Arc::downgrade(&store);
+        drop(store);
+        assert!(
+            owner.upgrade().is_none(),
+            "optional access must not retain the cache"
+        );
+        assert_eq!(first.rgb.get_pixel(0, 0).0, [80, 100, 120]);
+        assert_eq!(third.rgb.dimensions(), (16, 8));
+    }
+}

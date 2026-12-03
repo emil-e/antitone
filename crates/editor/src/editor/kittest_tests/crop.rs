@@ -1,10 +1,7 @@
 use super::*;
 use glam::DMat3;
 
-mod grading;
 mod rendering;
-mod resizing;
-mod stability;
 
 fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell<FloatCapture>) {
     harness.event(egui::Event::PointerGone);
@@ -599,6 +596,441 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
             harness.get_by_label("Cancel").click();
             harness.step();
             harness.read(|editor| assert!(editor.photo_crop().is_none()));
+        });
+    }
+}
+
+#[test]
+fn accepted_grading_survives_crop_apply_cancel_and_tool_replacement() {
+    for exit in ["Apply", "Cancel", "Dust repair", "Add linear"] {
+        editor_harness(|mut h, _| {
+            h.update(|editor| {
+                editor.document.project.input = crate::processing::InputSettings::Digital;
+            });
+            h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+            wait_for(&mut h, |editor| {
+                !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+            });
+            stage(&mut h, "Photo");
+            workflow::enter_numeric(&mut h, "Exposure", "0.75");
+            h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.75));
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")
+                .click();
+            h.step();
+            wait_for(&mut h, |editor| {
+                editor
+                    .document
+                    .crop_edit()
+                    .is_some_and(|edit| edit.layout.is_some())
+            });
+            let initial = h.read(|editor| editor.document.crop_edit().unwrap().layout.unwrap());
+            drag(
+                &mut h,
+                initial.image.min,
+                initial.image.min + egui::vec2(25., 18.),
+            );
+            let draft = h.read(|editor| editor.document.crop_edit().unwrap().draft);
+            assert_ne!(
+                draft,
+                initial.composition.crop(),
+                "fixture must have an actual unaccepted edit"
+            );
+            adjustment_layers::show_layers(&mut h);
+            h.event(egui::Event::PointerGone);
+            h.step();
+            h.render().unwrap();
+            let exposure = h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Exposure");
+            exposure.scroll_to_me();
+            h.try_run_realtime().unwrap();
+            assert!(
+                !h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Exposure")
+                    .accesskit_node()
+                    .is_disabled()
+            );
+            h.read(|editor| {
+                assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
+                assert!(editor.photo_crop().is_none());
+                assert_eq!(editor.photo_settings().exposure, 0.75);
+            });
+            workflow::enter_numeric(&mut h, "Exposure", "0.5");
+            h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, draft));
+            let mut expected = h.read(|editor| editor.document.state.project.clone());
+            let source = h.read(|editor| editor.document.visit.current_source.unwrap());
+            if exit == "Apply" {
+                expected.source_mut(source).unwrap().crop = Some(draft);
+            }
+            h.get_by_role_and_label(egui::accesskit::Role::Button, exit)
+                .scroll_to_me();
+            h.try_run_realtime().unwrap();
+            let action = h.get_by_role_and_label(egui::accesskit::Role::Button, exit);
+            assert!(!action.accesskit_node().is_disabled());
+            action.click();
+            h.step();
+            wait_for(&mut h, |editor| {
+                !editor.interaction_blocked() && !editor.cropping()
+            });
+            h.read(|editor| {
+                assert_eq!(editor.document.state.project, expected);
+                assert_eq!(editor.photo_settings().exposure, 0.5);
+                if exit == "Dust repair" {
+                    assert!(editor.dusting());
+                }
+                if exit == "Add linear" {
+                    assert!(editor.creating_mask());
+                }
+            });
+            if exit == "Dust repair" {
+                h.get_by_role_and_label(egui::accesskit::Role::Button, "Done")
+                    .click();
+                h.step();
+            } else if exit == "Add linear" {
+                h.key_press(egui::Key::Escape);
+                h.step();
+            }
+            if exit == "Apply" {
+                h.read(|editor| {
+                    assert_eq!(
+                        editor.history_label(crate::editor::history::Direction::Undo),
+                        Some("Crop")
+                    )
+                });
+                h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+                h.step();
+                wait_for(&mut h, |editor| !editor.interaction_blocked());
+                h.read(|editor| {
+                    assert!(editor.photo_crop().is_none());
+                    assert_eq!(editor.photo_settings().exposure, 0.5);
+                });
+            }
+            h.read(|editor| {
+                assert_eq!(
+                    editor.history_label(crate::editor::history::Direction::Undo),
+                    Some("Photo settings")
+                )
+            });
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+            h.step();
+            wait_for(&mut h, |editor| !editor.interaction_blocked());
+            h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.75));
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+            h.step();
+            wait_for(&mut h, |editor| !editor.interaction_blocked());
+            h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.));
+        });
+    }
+}
+
+#[test]
+fn resize_modifiers_and_continuous_camera_compose_with_navigation_and_apply() {
+    editor_harness(|mut h, capture| {
+        h.update(|editor| {
+            editor.document.project.input = crate::processing::InputSettings::Digital;
+        });
+        h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+        wait_for(&mut h, |editor| {
+            !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+        });
+        stage(&mut h, "Photo");
+        for modifiers in [
+            egui::Modifiers::NONE,
+            egui::Modifiers::ALT,
+            egui::Modifiers::SHIFT,
+            egui::Modifiers {
+                alt: true,
+                shift: true,
+                ..Default::default()
+            },
+        ] {
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")
+                .click();
+            h.step();
+            h.try_run_realtime().unwrap();
+            let fitted = h.read(|editor| editor.document.crop_edit().unwrap().layout.unwrap());
+            assert!(fitted.image.center().distance(fitted.canvas.center()) < 0.01);
+            let accepted = h.read(|editor| editor.document.state.project.clone());
+            h.hover_at(fitted.canvas.center());
+            h.event(egui::Event::Zoom(1.02));
+            h.step();
+            let zoomed = h.read(|editor| editor.document.crop_edit().unwrap().layout.unwrap());
+            assert!(
+                zoomed.scale > fitted.scale * 1.01,
+                "zoom input must reach the crop viewport"
+            );
+            let pan_start = fitted.canvas.center();
+            let pan_end = pan_start + egui::vec2(5., -4.);
+            h.hover_at(pan_start);
+            h.event(egui::Event::PointerButton {
+                pos: pan_start,
+                button: egui::PointerButton::Middle,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+            h.hover_at(pan_end);
+            h.step();
+            h.event(egui::Event::PointerButton {
+                pos: pan_end,
+                button: egui::PointerButton::Middle,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+            let before = h.read(|editor| editor.document.crop_edit().unwrap().layout.unwrap());
+            let offset = before.image.center() - before.canvas.center();
+            assert!(
+                offset.length() > 2.,
+                "pan input must reach the crop viewport"
+            );
+            let start = before.image.max;
+            assert!(
+                before.canvas.contains(start),
+                "the grabbed handle must be reachable"
+            );
+            let end = start - egui::vec2(45., 16.);
+            h.event(egui::Event::ModifiersChanged(modifiers));
+            h.hover_at(start);
+            h.event(egui::Event::PointerButton {
+                pos: start,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers,
+            });
+            h.step();
+            h.hover_at(end);
+            h.step();
+            let draft = h.read(|editor| editor.document.crop_edit().unwrap().draft);
+            assert_ne!(draft.size, before.composition.crop().size);
+            // Geometry stages the next paint; hold the pointer while the live camera catches up.
+            h.step();
+            let after = h.read(|editor| editor.document.crop_edit().unwrap().layout.unwrap());
+            assert_eq!(after.scale, before.scale, "resizing must not zoom");
+            if !modifiers.shift {
+                let error = after.image.max - end;
+                assert!(error.x.abs() <= before.scale * 0.26 + 0.01);
+                assert!(error.y.abs() <= before.scale * 0.26 + 0.01);
+            }
+            assert!((after.image.center() - after.canvas.center() - offset).length() < 0.01);
+            if modifiers.alt {
+                for axis in 0..2 {
+                    assert!(
+                        (draft.center[axis] - before.composition.crop().center[axis]).abs() <= 0.51
+                    );
+                }
+            }
+            let size = after.composition.size().map(f64::from);
+            let initial = before.composition.size().map(f64::from);
+            let ratio_error = (size[0] - size[1] * initial[0] / initial[1]).abs();
+            if modifiers.shift {
+                assert!(ratio_error <= 1.5);
+            } else {
+                assert!(ratio_error > 2., "free-resize control must change aspect");
+            }
+            h.step();
+            h.read(|editor| {
+                assert_eq!(
+                    editor.document.crop_edit().unwrap().draft,
+                    draft,
+                    "holding must not drift"
+                );
+                assert_eq!(editor.document.state.project, accepted);
+            });
+            h.event(egui::Event::PointerButton {
+                pos: end,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers,
+            });
+            h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+            h.step();
+            h.step();
+            let released = h.read(|editor| editor.document.crop_edit().unwrap().layout.unwrap());
+            assert!(released.image.min.distance(after.image.min) < 0.01);
+            assert!(released.image.max.distance(after.image.max) < 0.01);
+            if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
+                h.event(egui::Event::PointerGone);
+                h.step();
+                let png = h.render().unwrap();
+                save_capture(
+                    &png,
+                    &format!(
+                        "crop-resize-alt-{}-shift-{}",
+                        modifiers.alt, modifiers.shift
+                    ),
+                );
+            }
+            if modifiers.alt && modifiers.shift {
+                h.update(|editor| editor.document.crop_edit_mut().unwrap().guides = false);
+                assert_crop_patch_pixels(&mut h, &capture);
+            }
+            h.get_by_label("Apply").click();
+            h.step();
+            h.read(|editor| {
+                assert_eq!(editor.photo_crop(), Some(draft));
+                assert!(editor.document.crop_edit().is_none());
+            });
+        }
+    });
+}
+
+fn painted_frame(h: &Harness<'_, Editor>, canvas: egui::Rect) -> [egui::Pos2; 4] {
+    // The crop shade is a ring mesh: its first four vertices bound the unshaded frame.
+    // Match its canvas clip and contour, not bracket colours or stroke widths.
+    let rings: Vec<_> = h
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            if shape.clip_rect == canvas
+                && let egui::Shape::Mesh(mesh) = &shape.shape
+                && mesh.vertices.len() == 8
+                && mesh.indices.len() == 24
+            {
+                Some(std::array::from_fn(|i| mesh.vertices[i].pos))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        rings.len(),
+        1,
+        "fixture must expose exactly one crop shade ring"
+    );
+    rings[0]
+}
+
+#[test]
+fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes() {
+    for (density, turns, reflected) in [
+        (1., crate::geometry::QuarterTurns::Zero, false),
+        (2., crate::geometry::QuarterTurns::One, true),
+    ] {
+        editor_harness(|mut h, capture| {
+            h.input_mut()
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(density);
+            h.update(|editor| {
+                editor.document.project.input = crate::processing::InputSettings::Digital;
+            });
+            h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+            wait_for(&mut h, |editor| {
+                !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
+            });
+            h.update(|editor| {
+                editor.document.source = false;
+                editor.photo_orientation_mut().turns = turns;
+                editor.document.project.orientation.horizontal = reflected;
+            });
+            stage(&mut h, "Photo");
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")
+                .click();
+            h.step();
+            h.try_run_realtime().unwrap();
+            assert_eq!(h.ctx.pixels_per_point(), density);
+            h.read(|editor| {
+                assert!(
+                    editor.cropping(),
+                    "Crop must be active before gesture setup"
+                )
+            });
+            let (accepted, normal, draft, source_point) = h.update(|editor| {
+                let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+                let draft = Crop {
+                    size: [area.width * 3 / 5, area.height * 3 / 5],
+                    angle: 0.17,
+                    ..Crop::from_region(area)
+                }
+                .constrained(area)
+                .unwrap();
+                editor.document.crop_edit_mut().unwrap().draft = draft;
+                editor.with_tool_viewport(|viewport| viewport.fit());
+                (
+                    editor.document.state.project.clone(),
+                    editor.document.visit.canvas.viewport,
+                    draft,
+                    egui::pos2(draft.center[0] as f32, draft.center[1] as f32),
+                )
+            });
+            h.step();
+            let initial = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+            let frame = [
+                initial.image.min,
+                initial.image.right_top(),
+                initial.image.max,
+                initial.image.left_bottom(),
+            ];
+            let assert_frame = |h: &Harness<'_, Editor>| {
+                for (actual, expected) in painted_frame(h, initial.canvas).into_iter().zip(frame) {
+                    assert!(
+                        actual.distance(expected) * density < 0.01,
+                        "crop frame moved on a painted pass: {actual:?} vs {expected:?}"
+                    );
+                }
+            };
+            assert_frame(&h);
+            let start = initial.image.center();
+            h.event(egui::Event::PointerMoved(start));
+            h.step();
+            h.event(egui::Event::PointerButton {
+                pos: start,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+            assert_frame(&h);
+            let mut end = start;
+            for delta in [
+                egui::vec2(13.25, 9.5),
+                egui::vec2(-17.5, -8.25),
+                egui::vec2(7.75, -14.5),
+            ] {
+                end = start + delta;
+                h.event(egui::Event::PointerMoved(end));
+                h.step();
+                assert_frame(&h); // Inspect the input pass, before any settling repaint.
+                h.read(|editor| {
+                    assert_ne!(
+                        editor.document.crop_edit().unwrap().draft.center,
+                        draft.center
+                    )
+                });
+                for _ in 0..2 {
+                    h.step();
+                    assert_frame(&h);
+                }
+            }
+            let moved = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+            assert!(
+                moved
+                    .screen_point(source_point)
+                    .distance(initial.screen_point(source_point))
+                    > 1.,
+                "the source image must move beneath the stationary frame"
+            );
+            h.event(egui::Event::PointerButton {
+                pos: end,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            for _ in 0..3 {
+                h.step();
+                assert_frame(&h);
+            }
+            h.read(|editor| {
+                assert_eq!(editor.document.state.project, accepted);
+                assert_eq!(editor.document.visit.canvas.viewport, normal);
+            });
+            if density == 1. {
+                h.update(|editor| editor.document.crop_edit_mut().unwrap().guides = false);
+                assert_crop_patch_pixels(&mut h, &capture);
+            }
+            h.get_by_label("Cancel").click();
+            h.step();
+            h.read(|editor| assert_eq!(editor.document.state.project, accepted));
         });
     }
 }

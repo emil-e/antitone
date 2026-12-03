@@ -40,11 +40,9 @@ use crate::{
 use wgpu::util::DeviceExt;
 
 #[cfg(all(test, target_os = "macos"))]
-#[path = "film_tests.rs"]
 mod film_tests;
 
 #[cfg(all(test, target_os = "macos"))]
-#[path = "intent_tests.rs"]
 mod intent_tests;
 
 #[cfg(test)]
@@ -505,13 +503,4 @@ pub(crate) fn execute_blocks(
 }
 
 #[cfg(all(test, target_os = "macos"))]
-#[path = "mask_tests.rs"]
-mod mask_tests;
-
-#[cfg(all(test, target_os = "macos"))]
-#[path = "repair_tests.rs"]
-mod repair_tests;
-
-#[cfg(all(test, target_os = "macos"))]
-#[path = "tests.rs"]
 mod tests;

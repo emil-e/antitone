@@ -9,8 +9,6 @@ use perimeter::Side;
 
 #[cfg(test)]
 mod color_tests;
-#[cfg(test)]
-mod coverage_tests;
 mod directional;
 #[cfg(test)]
 mod directional_controls;
@@ -30,8 +28,6 @@ pub(super) mod rigid;
 mod tests;
 #[cfg(test)]
 mod weak_fixtures;
-#[cfg(test)]
-mod weak_tests;
 
 // The rigid comparison requires available picture material as well as a nominal pose.
 #[cfg(test)]
