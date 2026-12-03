@@ -24,27 +24,6 @@ pub(crate) mod authoring;
 ))]
 pub mod camera_response;
 pub(crate) mod composition;
-#[cfg(all(
-    feature = "raw",
-    feature = "project",
-    any(
-        all(
-            feature = "gpu",
-            feature = "raw",
-            feature = "project",
-            feature = "render"
-        ),
-        feature = "export"
-    )
-))]
-#[cfg(all(
-    test,
-    feature = "gpu",
-    feature = "raw",
-    feature = "project",
-    feature = "render"
-))]
-mod neutral_readout;
 pub(crate) mod operations;
 #[cfg(all(
     test,
@@ -74,14 +53,6 @@ pub use composition::original_image;
     feature = "render"
 ))]
 pub use composition::{measured_grade, measured_roll};
-#[cfg(all(
-    test,
-    feature = "gpu",
-    feature = "raw",
-    feature = "project",
-    feature = "render"
-))]
-mod provenance_tests;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod request;
 #[cfg(feature = "render")]

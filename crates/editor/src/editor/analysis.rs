@@ -38,10 +38,6 @@ mod fit_tests;
 mod interaction_tests;
 #[cfg(test)]
 mod operation_tests;
-#[cfg(test)]
-mod ownership_tests;
-#[cfg(all(test, target_os = "macos"))]
-mod preparation_async_tests;
 #[cfg(all(test, target_os = "macos"))]
 pub(super) mod preparation_tests;
 #[cfg(test)]

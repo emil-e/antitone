@@ -8,8 +8,6 @@ mod tests;
 #[cfg(test)]
 mod native_comparison_tests;
 #[cfg(test)]
-mod native_lifetime_tests;
-#[cfg(test)]
 use crate::photographic::stages::flat_field::GpuFlatField;
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;

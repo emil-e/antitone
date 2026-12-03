@@ -3,8 +3,6 @@ use crate::editor::source::provider_fixture::ProviderFixture;
 use crate::raw_fixture;
 use crate::source::SourceKey;
 
-mod lazy_worker;
-
 const BUDGET: u64 = 8 << 20;
 
 fn document(path: &std::path::Path) -> super::document_scope::DocumentScope {
@@ -539,4 +537,44 @@ fn registered_flat_reference_carries_its_document_native_reuse_key() {
     )
     .unwrap();
     assert!(Arc::ptr_eq(&reused.developed().clone(), &scan));
+}
+
+#[test]
+fn source_readiness_leaves_support_lazy_and_explicit_service_preserves_exact_samples() {
+    pollster::block_on(async {
+        let file = raw_fixture::bayer_dng();
+        let document = document(file.path());
+        let (device, queue) = gpu().await;
+        let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
+        let (_, reference) = prepare(&document, &document.cache, &device, &queue, &renderers);
+        let expected = crate::flat_field::reference::suggest_region(&reference).unwrap();
+        let before = codes(&reference);
+        let scheduler = source_loading::SourceLoader::new();
+        let services = source::Services::fixture(scheduler.clone(), &device, &queue, &renderers);
+        let id = document.project.order[0];
+        let ready = services
+            .prepare(
+                source::Request {
+                    source: document.source_input(id).unwrap(),
+                    correction: Default::default(),
+                    sources: Some(scheduler.provider(Some(document.cache.clone()))),
+                },
+                crate::cancellation::Cancellation::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ready.analysis_support, None);
+        let support = crate::background::run(move |_| {
+            crate::flat_field::reference::suggest_region(&ready.developed)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            support, expected,
+            "service extraction must preserve the existing exact estimator result"
+        );
+        assert_eq!(codes(&reference), before);
+        scheduler.close();
+    });
 }

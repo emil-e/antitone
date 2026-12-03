@@ -15,9 +15,6 @@ use std::sync::Arc;
 
 pub(in crate::editor) const FORWARD_RESIDUAL_FLOOR: f64 = 16. * f32::EPSILON as f64;
 
-#[cfg(test)]
-mod tests;
-
 pub(in crate::editor) struct Samples<'a> {
     context: &'a evaluation::Context,
     queue: &'a crate::gpu::submission::Queue,
@@ -148,5 +145,40 @@ impl<'a> Samples<'a> {
         }
 
         Ok(mean)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn camera_measurements_accept_native_white_through_the_production_query() {
+        let file = crate::raw_fixture::bayer_dng_with_rgb([65535; 3]);
+        let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
+        let services = editor.source_services.as_ref().unwrap();
+        let source = &editor
+            .document
+            .visit
+            .canvas
+            .ready
+            .as_ref()
+            .unwrap()
+            .developed;
+        let coverage = Coverage::rectangle(source.area());
+        let samples = Samples::new(
+            (&services.evaluation, &services.queue),
+            source,
+            None,
+            coverage,
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(
+            samples
+                .mean(samples.camera_light().unwrap(), &|| false)
+                .unwrap(),
+            DVec3::ONE
+        );
     }
 }

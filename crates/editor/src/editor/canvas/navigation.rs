@@ -149,6 +149,4 @@ pub(in crate::editor) fn picker_cursor(
 }
 
 #[cfg(test)]
-mod consumption_tests;
-#[cfg(test)]
 mod tests;

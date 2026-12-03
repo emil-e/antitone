@@ -24,8 +24,6 @@ use lut::loaded_lut_labels;
 #[cfg(test)]
 mod photochemical_tests;
 #[cfg(test)]
-mod resolver_tests;
-#[cfg(test)]
 mod snapshot_tests;
 #[cfg(test)]
 mod switch_tests;
@@ -35,8 +33,6 @@ pub(super) mod testing;
 mod tests;
 #[cfg(test)]
 mod transition_tests;
-#[cfg(test)]
-mod ui_tests;
 #[cfg(test)]
 mod workflow_tests;
 

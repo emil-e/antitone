@@ -1,12 +1,12 @@
 use super::*;
 use crate::{
     application::test_support::with_application,
-    editor::{FailureCase, document::Document, tests::fixture},
-    looks::Lut3D,
+    editor::{FailureCase, document::Document, source, source_loading, tests::fixture},
+    looks::{LookOrigin, Lut3D},
+    photographic::parameters::ProcessingParameters,
+    rendering::preview::PhotographRequest,
 };
 use std::{sync::Mutex, time::Duration};
-
-use crate::editor::{source, source_loading};
 
 pub(super) fn asset(value: f32) -> Arc<LookAsset> {
     Arc::new(
@@ -702,4 +702,141 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
         });
     });
     scheduler.close();
+}
+
+#[test]
+fn exact_cached_spec_and_loaded_assets_reuse_samples_without_a_gpu_baker() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = Cache::at(directory.path().into());
+    let selection = Selection {
+        negative: None,
+        paper: Default::default(),
+    };
+    let make = |size| {
+        LookAsset::new(
+            selection.name(),
+            selection.origin(),
+            Arc::new(
+                Lut3D::new(
+                    size,
+                    [crate::looks::authoring::DOMAIN_MIN as f32; 3],
+                    [crate::looks::authoring::domain_max() as f32; 3],
+                    vec![[0.4; 3]; (size as usize).pow(3)],
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap()
+    };
+    let other = make(3);
+    cache.store_photochemical(selection, &other).unwrap();
+    assert!(
+        cache
+            .load_photochemical(selection, DEFAULT_GRID)
+            .unwrap()
+            .is_none()
+    );
+    let expected = make(DEFAULT_GRID);
+    cache.store_photochemical(selection, &expected).unwrap();
+    let cancel = AtomicBool::new(false);
+    let cached = prepare_asset(
+        Source::Photochemical(selection.into()),
+        &cancel,
+        &wgpu::Limits::default(),
+        Some(&cache),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(*cached, expected);
+    assert_eq!(cache.load_photochemical(selection, 3).unwrap(), Some(other));
+    let selected = asset(0.7);
+    let loaded = prepare_asset(
+        Source::Loaded(selected.clone()),
+        &cancel,
+        &wgpu::Limits::default(),
+        None,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(Arc::ptr_eq(loaded.lut(), selected.lut()));
+    assert_eq!(loaded, selected);
+}
+
+fn identity_asset() -> Arc<LookAsset> {
+    let mut nodes = Vec::new();
+    for b in 0..2 {
+        for g in 0..2 {
+            for r in 0..2 {
+                nodes.push([r as f32, g as f32, b as f32]);
+            }
+        }
+    }
+    Arc::new(
+        LookAsset::new(
+            "Embedded test look".into(),
+            LookOrigin::Imported,
+            Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
+        )
+        .unwrap(),
+    )
+}
+
+#[test]
+fn loaded_menu_names_are_unique_without_relabelling_the_accepted_assets() {
+    let first = identity_asset();
+    let mut nodes = first.lut().nodes().to_vec();
+    nodes[0][0] += 0.01;
+    let second = Arc::new(
+        LookAsset::new(
+            first.name().into(),
+            LookOrigin::Imported,
+            Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        loaded_lut_labels(&[first.clone(), second.clone()]),
+        ["Embedded test look", "Embedded test look (2)"]
+    );
+    assert_eq!(first.name(), "Embedded test look");
+    assert_eq!(second.name(), "Embedded test look");
+    let reserved =
+        Arc::new(LookAsset::new("None".into(), LookOrigin::Imported, first.lut().clone()).unwrap());
+    let collision = Arc::new(
+        LookAsset::new(
+            "None (2)".into(),
+            LookOrigin::Imported,
+            second.lut().clone(),
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        loaded_lut_labels(&[reserved.clone(), collision, reserved]),
+        ["None (2)", "None (2) (2)", "None (3)"]
+    );
+}
+
+#[test]
+fn positive_input_adopts_look_but_source_inspection_cannot() {
+    let (mut editor, _, _) = pollster::block_on(crate::editor::processing::tests::fixture());
+    let capture = |editor: &Editor| {
+        editor
+            .positive_recipe(
+                editor.input(),
+                editor.document.project.roll,
+                editor.photo_settings(),
+            )
+            .unwrap()
+    };
+    let unlooked = capture(&editor);
+    let look = identity_asset();
+    editor.document.project.output.lut = Some(look.clone());
+    let looked = capture(&editor);
+    assert_eq!(looked.luts.lut.as_ref(), Some(&look));
+    assert_eq!(unlooked.neutral, looked.neutral);
+    assert_eq!(unlooked.roll, looked.roll);
+    assert_eq!(unlooked.grade, looked.grade);
+
+    let inspection = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
+    assert!(inspection.luts().is_empty());
 }

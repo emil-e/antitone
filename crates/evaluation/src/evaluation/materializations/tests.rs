@@ -14,7 +14,6 @@ fn generated_layout() -> ImageLayout {
 use super::*;
 use wgpu::util::DeviceExt;
 
-mod allocation;
 mod lookup;
 mod phase_inputs;
 mod recorded_values;
@@ -236,6 +235,37 @@ fn recorded_image_publication_starts_after_submission_and_tracks_independent_liv
         execute::read(&device, &queue, rebuilt.as_buffer().unwrap()),
         expected
     );
+}
+
+#[test]
+fn unsuccessful_allocation_cannot_publish_or_leave_an_initializer() {
+    let (device, _) = crate::evaluation::test_device();
+    let context = Context::new(
+        &device,
+        CachePolicy {
+            generated_bytes: 64,
+        },
+    );
+    let scope = context.materializations();
+    let region = CellRegion::new(
+        [0, 0],
+        [(device.limits().max_buffer_size / 16 + 1) as u32, 1],
+    );
+    let layout = ImageLayout {
+        region,
+        domain: Domain {
+            bounds: Some(region),
+            ..generated_layout().domain
+        },
+        ..generated_layout()
+    };
+    let key = RetainedKey::new("invalid allocation before publication");
+    assert!(matches!(
+        scope.generated_image(&device, &key, layout, false, true),
+        Err(Error::Gpu(_))
+    ));
+    assert!(scope.find::<ImageLayout>(&key, |_| true).is_none());
+    assert_eq!(context.retained_bytes(), 0);
 }
 
 #[test]

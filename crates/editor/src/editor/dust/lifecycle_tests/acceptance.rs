@@ -1,10 +1,11 @@
 use super::*;
+use crate::dust_repair::SearchOutcome;
+use std::time::Duration;
+
 mod departure;
 mod history_tests;
-mod rapid;
 mod roll_changes;
 mod snapshot_tests;
-use crate::dust_repair::SearchOutcome;
 
 fn capture(e: &Editor) -> crate::image_recipe::ImageRecipe {
     e.positive_recipe(
@@ -892,4 +893,139 @@ fn real_search_authors_a_donor_before_dust_reports_a_nonfatal_failed_heal() {
         });
         app.read(|e| assert!(!e.dust_donor_regions().is_empty()));
     });
+}
+
+#[test]
+fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_after_leaving_dust() {
+    let mut e = coherent_editor();
+    e.begin_dust_cleanup();
+    let source = e.document.visit.current_source.unwrap();
+    let area = e.source_context().unwrap().source.area();
+    assert!(
+        area.width >= 80 && area.height >= 80,
+        "fixture needs room for64 separate masks and valid donor exteriors"
+    );
+    with_search(e, |app, gate| {
+        for batch in 0..8 {
+            app.enter(|e, cx| {
+                for within in 0..8 {
+                    let i = batch * 8 + within;
+                    let origin = [
+                        area.x + 16 + (i % 8) * (area.width - 40) / 7,
+                        area.y + 16 + (i / 8) * (area.height - 40) / 7,
+                    ];
+                    queue(e, origin, cx);
+                }
+                assert_eq!(e.pending_dust_strokes().len(), 8);
+            });
+            for _ in 0..8 {
+                gate.next(app)
+                    .complete(Ok(SearchOutcome::Candidate([8, 8])));
+            }
+            settled(app);
+            app.read(|e| {
+                assert_eq!(
+                    e.dust_repairs(source).unwrap().repairs().len(),
+                    (batch + 1) as usize * 8
+                );
+            });
+            // Request the next frame without waiting for the previous frame to finish.
+            paint(app);
+            app.pump();
+        }
+        let wanted = app.enter(|e, _| {
+            let before = capture(e);
+            let exposure = e.photo_settings().exposure;
+            e.end_tool();
+            assert!(!e.dusting());
+            e.photo_settings_mut().exposure += 0.5;
+            assert_eq!(e.photo_settings().exposure, exposure + 0.5);
+            let wanted = capture(e);
+            assert_ne!(
+                wanted, before,
+                "the fixture must request a genuinely new grade"
+            );
+            wanted
+        });
+        paint(app);
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.visit.working_view.support_ready()
+        });
+        app.read(|e| {
+            let completed = e
+                .document
+                .visit
+                .working_view
+                .completed_capture()
+                .unwrap()
+                .recipe()
+                .unwrap();
+            assert_eq!(
+                completed.as_ref(),
+                &capture(e),
+                "an obsolete partial repair list or grade must not replace the latest photograph"
+            );
+            assert_eq!(completed.as_ref(), &wanted);
+            assert_eq!(completed.repairs.len(), 64);
+            assert!(
+                e.dust_repairs(source)
+                    .unwrap()
+                    .repairs()
+                    .iter()
+                    .all(|r| r.offset == [8, 8])
+            );
+        });
+    });
+}
+
+#[test]
+fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry() {
+    for choice in [
+        Ok(SearchOutcome::Candidate([20, 0])),
+        Ok(SearchOutcome::Impossible),
+        Err("authored search failure".to_owned()),
+    ] {
+        let mut editor = crate::editor::tests::fixture();
+        crate::editor::tests::add_ready_fixture(&mut editor);
+        editor.document.source = false;
+        editor.tab = 1;
+        let gate = Gate::install(&mut editor);
+        let expected = match &choice {
+            Ok(SearchOutcome::Candidate(_)) => Ok(Some(RepairId(1))),
+            Ok(_) => Ok(None),
+            Err(error) => Err(error.clone()),
+        };
+        with_application(editor, |app| {
+            app.enter(|editor, cx| {
+                editor.begin_dust_mask(None);
+                editor.document.dust_mask_draft_mut().unwrap().pixels = (80..83)
+                    .flat_map(|y| (80..83).map(move |x| [x, y]))
+                    .collect();
+                editor.commit_dust_mask(cx);
+                assert!(editor.dust_search_pending());
+            });
+            gate.next(app).complete(choice);
+            app.run_until(Duration::from_secs(5), |editor| {
+                !editor.dust_search_pending()
+            });
+            app.update(|editor| {
+                assert!(editor.pending_dust_strokes().is_empty());
+                let actual = {
+                    let mut searches = crate::editor::dust::testing::searches(editor).borrow_mut();
+                    let task = &mut searches.tasks[0].task;
+                    assert!(task.is_finished());
+                    futures_lite::future::block_on(futures_lite::future::poll_once(task))
+                };
+                assert_eq!(actual, Some(expected.clone()));
+                let source = editor.document.visit.current_source.unwrap();
+                assert_eq!(
+                    editor.dust_repairs(source).is_some(),
+                    matches!(expected, Ok(Some(_)))
+                );
+                let mut searches = crate::editor::dust::testing::searches(editor).borrow_mut();
+                searches.prune();
+                assert!(searches.tasks.is_empty());
+            });
+        });
+    }
 }

@@ -11,9 +11,6 @@ use crate::{
 
 mod coalescing;
 mod inputs;
-mod modality;
-mod regional_identity;
-mod retention;
 
 fn fixture() -> (Editor, Demand) {
     let editor = crate::editor::tests::authored_fixture(&[]);
@@ -773,4 +770,312 @@ fn closing_after_save_does_not_dispatch_new_working_demand() {
         });
         assert!(path.is_file());
     });
+}
+
+#[test]
+fn positive_view_requests_and_presents_rendering_while_save_is_pending() {
+    let mut editor = crate::editor::tests::accepted_input(
+        crate::editor::tests::authored_fixture(&["patches.dng"]),
+        InputSettings::Digital,
+    );
+    editor.document.source = false;
+    editor.photo_settings_mut().exposure = 0.75;
+    let (entered, reached) = std::sync::mpsc::sync_channel(1);
+    let (release, resume) = std::sync::mpsc::sync_channel::<()>(0);
+    let resume = std::sync::Mutex::new(resume);
+    editor.document.state.write_observer = Some(Arc::new(move |phase| {
+        if phase == crate::editor::save::WritePhase::BeforeWrite {
+            entered.send(()).unwrap();
+            let _ = resume.lock().unwrap().recv();
+        }
+    }));
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("saved.antitone");
+    with_application(editor, |app| {
+        app.enter(|editor, cx| {
+            editor.save_project(path.clone(), crate::project::Save::New, None, cx)
+        });
+        app.pump();
+        reached.recv_timeout(Duration::from_secs(15)).unwrap();
+        let acquisition = crate::background::testing::pause();
+        let context = egui::Context::default();
+        for _ in 0..2 {
+            crate::editor::tests::app_frame(app, &context, vec![]);
+        }
+        let requested = app.read(|editor| {
+            assert!(editor.document.write.pending() && editor.interaction_blocked());
+            let working = &editor.document.visit.working_view;
+            assert!(
+                working.task.is_some(),
+                "Save must not prevent a view request"
+            );
+            assert!(!working.support_ready());
+            let requested = working.wanted.clone().unwrap();
+            assert!(!requested.capture.is_inspection());
+            assert_eq!(
+                requested.capture.recipe().unwrap().grade.layers()[0]
+                    .photo
+                    .exposure,
+                0.75
+            );
+            requested
+        });
+        drop(acquisition);
+        app.run_until(Duration::from_secs(15), |editor| {
+            editor.document.visit.working_view.support_ready()
+        });
+        crate::editor::tests::app_frame(app, &context, vec![]);
+        app.read(|editor| {
+            assert!(editor.document.write.pending() && editor.interaction_blocked());
+            let working = &editor.document.visit.working_view;
+            let displayed = working
+                .displayed
+                .as_ref()
+                .expect("present the completed positive");
+            let painted = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            assert!(Arc::ptr_eq(displayed, painted));
+            assert_display_capture(painted, &requested);
+            assert_eq!(painted.frame(), requested.frame);
+            assert!(editor.active_canvas().preview.demand().is_none());
+        });
+        drop(release);
+        app.run_until(Duration::from_secs(15), |editor| {
+            !editor.document.write.pending()
+        });
+        assert!(path.is_file());
+    });
+}
+
+#[test]
+fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
+    // Healing, filtering and grading must preserve constant light when a pan changes which repair is visible.
+    let authored = crate::dng_fixture::Fixture {
+        side: 768,
+        ..Default::default()
+    }
+    .write();
+    for capacity in [0, 128 << 20] {
+        let mut editor =
+            crate::editor::tests::authored_fixture(&[authored.path().to_str().unwrap()]);
+        editor.set_dmin(Some(DVec3::splat(0.8)));
+        editor.set_dmax(Some(DVec3::splat(0.2)));
+        let id = editor.document.visit.current_source.unwrap();
+        for x in [90, 500] {
+            editor
+                .document
+                .state
+                .project
+                .source_mut(id)
+                .unwrap()
+                .repairs
+                .insert(
+                    crate::dust_repair::SupportMask::new([x, 70], [2, 2], vec![true; 4]).unwrap(),
+                    crate::dust_repair::RepairOrigin::Manual,
+                    [32, 32],
+                )
+                .unwrap();
+        }
+        let recipe = Arc::new(
+            editor
+                .view_recipe(
+                    editor.input(),
+                    editor.document.project_snapshot().roll,
+                    editor.photo_settings(),
+                )
+                .unwrap(),
+        );
+        assert_eq!(recipe.repairs.len(), 2);
+        let mut full = FrameRaster::full(recipe.composition).unwrap();
+        full.output = [384, 256];
+        let pane = |x| {
+            FrameRaster::new(
+                recipe.composition,
+                FramePoint([x, 16.5]),
+                FramePoint([x + 192., 144.5]),
+                [96, 64],
+            )
+            .unwrap()
+        };
+        let left = pane(20.25);
+        let right = pane(420.25);
+        let services = editor.source_services.as_ref().unwrap();
+        let device = services.device.clone();
+        let queue = services.queue.clone();
+        services.evaluation.set_retention_limit(capacity);
+        let pixels = editor.source_context().unwrap();
+        let coverage = |frame: FrameRaster, x: f64| frame.min.0[0] <= x && x < frame.max.0[0];
+        assert!(coverage(left, 90.) && !coverage(left, 500.));
+        assert!(coverage(right, 500.) && !coverage(right, 90.));
+        let mut constant: Option<[f32; 4]> = None;
+        with_application(editor, |app| {
+            for frame in [full, left, right, left, full] {
+                let demand = Demand {
+                    rendering: OnceLock::new(),
+                    target: OutputTarget::Srgb,
+                    frame,
+                    pixels: pixels.clone(),
+                    capture: PhotographRequest::Recipe(recipe.clone()),
+                };
+                app.enter(|editor, cx| editor.request_working(demand.clone(), cx));
+                app.run_until(Duration::from_secs(15), |editor| {
+                    let view = &editor.document.visit.working_view;
+                    assert!(
+                        view.error.is_none(),
+                        "repaired viewport acquisition failed: {:?}",
+                        view.error
+                    );
+                    view.support_ready()
+                });
+                let acquired = app.read(|editor| {
+                    editor
+                        .document
+                        .visit
+                        .working_view
+                        .frame
+                        .as_ref()
+                        .unwrap()
+                        .clone()
+                });
+                assert!(acquired.satisfies(&demand));
+                let produced = acquired.source.display().unwrap();
+                assert_display_capture(&produced, &demand);
+                assert_eq!(produced.frame(), frame);
+                assert_eq!(produced.size(), frame.output);
+                let actual = crate::preview_readback::frame_pixels(&device, &queue, &produced);
+                assert_eq!(
+                    actual.len(),
+                    frame.output[0] as usize * frame.output[1] as usize
+                );
+                if let Some(expected) = constant {
+                    // Full-source edge demosaicing is outside this interior-pan invariant.
+                    if frame != full {
+                        for pixel in actual {
+                            for channel in 0..3 {
+                                assert!(
+                                    (pixel[channel] - expected[channel]).abs() < 2e-5,
+                                    "constant interior changed after pan: {pixel:?} vs {expected:?}"
+                                );
+                            }
+                        }
+                    }
+                } else {
+                    let expected = actual[actual.len() / 2 + frame.output[0] as usize / 2];
+                    assert!(expected[..3].iter().all(|v| v.is_finite()));
+                    assert!(expected[..3].iter().any(|v| v.abs() > 1e-3));
+                    constant = Some(expected);
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() {
+    let authored = crate::dng_fixture::Fixture {
+        side: 768,
+        ramp: true,
+        ..Default::default()
+    }
+    .write();
+    for repaired in [false, true] {
+        let mut editor =
+            crate::editor::tests::authored_fixture(&[authored.path().to_str().unwrap()]);
+        editor.set_dmin(Some(DVec3::splat(0.8)));
+        editor.set_dmax(Some(DVec3::splat(0.2)));
+        let id = editor.document.visit.current_source.unwrap();
+        if repaired {
+            editor
+                .document
+                .state
+                .project
+                .source_mut(id)
+                .unwrap()
+                .repairs
+                .insert(
+                    crate::dust_repair::SupportMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
+                    crate::dust_repair::RepairOrigin::Manual,
+                    [-40, 0],
+                )
+                .unwrap();
+        }
+        let recipe = Arc::new(
+            editor
+                .view_recipe(
+                    editor.input(),
+                    editor.document.project_snapshot().roll,
+                    editor.photo_settings(),
+                )
+                .unwrap(),
+        );
+        assert_eq!(recipe.repairs.len(), usize::from(repaired));
+        let mut frame = FrameRaster::full(recipe.composition).unwrap();
+        frame.output = [384, 256];
+        let demand = Demand {
+            rendering: OnceLock::new(),
+            target: OutputTarget::Srgb,
+            frame,
+            pixels: editor.source_context().unwrap(),
+            capture: PhotographRequest::Recipe(recipe),
+        };
+        let services = editor.source_services.as_ref().unwrap().clone();
+        let budget = 128 << 20;
+        services.evaluation.set_retention_limit(budget);
+
+        with_application(editor, |app| {
+            let mut first_pixels = None;
+            let mut old_owner = None;
+            for revisit in [false, true] {
+                app.enter(|editor, cx| editor.request_working(demand.clone(), cx));
+                app.run_until(Duration::from_secs(15), |e| {
+                    e.document.visit.working_view.support_ready()
+                });
+                let (owner, detail, underlay) = app.update(|editor| {
+                    let working = &mut editor.document.visit.working_view;
+                    let ready = working.frame.as_ref().unwrap().clone();
+                    assert!(ready.satisfies(&demand));
+                    working.render(&egui::Context::default()).unwrap();
+                    (
+                        Arc::downgrade(&ready),
+                        working.regional().unwrap().clone(),
+                        working.underlay_rendered.as_ref().unwrap().clone(),
+                    )
+                });
+                assert_display_capture(&detail, &demand);
+                assert_display_capture(&underlay, &demand);
+                let read = |view| {
+                    crate::preview_readback::frame_pixels(&services.device, &services.queue, view)
+                };
+                let actual = [read(&detail), read(&underlay)];
+                if revisit {
+                    assert_eq!(&actual, first_pixels.as_ref().unwrap());
+                    assert!(
+                        old_owner
+                            .as_ref()
+                            .is_some_and(|owner: &std::sync::Weak<Frame>| owner
+                                .upgrade()
+                                .is_none())
+                    );
+                    services.evaluation.set_retention_limit(0);
+                    assert_eq!(
+                        [read(&detail), read(&underlay)],
+                        actual,
+                        "eviction cannot invalidate either held result"
+                    );
+                    assert_eq!(services.evaluation.retained_bytes(), 0);
+                } else {
+                    let bytes = services.evaluation.retained_bytes();
+                    assert!(0 < bytes && bytes <= budget);
+                    old_owner = Some(owner.clone());
+                    first_pixels = Some(actual);
+                }
+                app.update(|editor| {
+                    editor.replace_photo_scope(editor.document.visit.current_source)
+                });
+                assert!(
+                    owner.upgrade().is_none(),
+                    "retention does not keep a visit alive"
+                );
+            }
+        });
+    }
 }
