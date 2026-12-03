@@ -7,21 +7,51 @@ use std::sync::Arc;
 pub(crate) const SOURCE_TILE: [u32; 2] = [512, 128];
 const MAX_UNIT_SIDE: u32 = 256;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod affine_tests;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod coverage_tests;
 #[cfg(test)]
 mod fixture;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) mod integration_tests;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod numeric_tests;
 mod phases;
 mod support;
 #[cfg(test)]
 pub(crate) use fixture::{encode_supplied, supplied_mask};
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -596,7 +626,13 @@ impl Reconstruction {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 fn make_plan(value: Value, tile: [u32; 2]) -> Plan {
     let region = value.domain().finite().unwrap();
     Plan::new(value, region, Tiling { tile }).unwrap()

@@ -1,4 +1,4 @@
-#![cfg(all(feature = "ui", feature = "render"))]
+#![cfg(all(feature = "raw", feature = "project", feature = "render"))]
 use crate::acquisition::camera::ProcessingSource;
 use crate::acquisition::camera::SourceGeometry;
 use crate::photographic::graph::test_support::CameraFixture;

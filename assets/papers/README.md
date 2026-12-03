@@ -59,7 +59,7 @@ After inspecting the candidate, promote `components.json.z`, `spectral.f32.z`, `
 
 ```sh
 python3 scripts/spektrafilm/monochrome.py check
-cargo test --locked --release --features ui-tests --lib looks::monochrome
+cargo test --locked --release -p antitone --features gpu,raw,project,render --lib looks::monochrome
 python3 -m unittest scripts.spektrafilm.test_monochrome
 ```
 

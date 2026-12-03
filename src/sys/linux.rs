@@ -1,9 +1,9 @@
-#[cfg(any(feature = "editor", feature = "export"))]
+#[cfg(any(all(feature = "gpu", feature = "project"), feature = "export"))]
 use std::path::Path;
 
 #[cfg(feature = "raw")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MemoryPressure {
+pub enum MemoryPressure {
     Normal,
     Warning,
     Critical,
@@ -19,7 +19,7 @@ fn meminfo_kib(name: &str) -> Option<u64> {
 }
 
 #[cfg(feature = "raw")]
-pub(crate) fn memory_pressure() -> MemoryPressure {
+pub fn memory_pressure() -> MemoryPressure {
     if let Ok(psi) = std::fs::read_to_string("/proc/pressure/memory")
         && let Some(avg10) = psi
             .split_whitespace()
@@ -48,17 +48,17 @@ pub(crate) fn memory_pressure() -> MemoryPressure {
 }
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) fn physical_memory() -> u64 {
+pub fn physical_memory() -> u64 {
     meminfo_kib("MemTotal:").map_or(0, |kib| kib.saturating_mul(1024))
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 struct FileIdentity {
     pub(crate) device: u64,
     pub(crate) inode: u64,
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 fn file_identity(path: &Path) -> std::io::Result<FileIdentity> {
     use std::os::unix::fs::MetadataExt;
     let metadata = std::fs::metadata(path)?;
@@ -68,8 +68,8 @@ fn file_identity(path: &Path) -> std::io::Result<FileIdentity> {
     })
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn same_file(a: &Path, b: &Path) -> bool {
     match (file_identity(a), file_identity(b)) {
         (Ok(a), Ok(b)) => a.device == b.device && a.inode == b.inode,
         _ => false,
@@ -112,26 +112,26 @@ pub(crate) fn backend_options() -> wgpu::BackendOptions {
     wgpu::BackendOptions::default()
 }
 
-#[cfg(all(feature = "gpu", any(test, feature = "ui")))]
-pub(crate) fn allocated_resource_bytes(_device: &wgpu::Device) -> Option<usize> {
+#[cfg(all(feature = "gpu", any(test, feature = "gpu")))]
+pub fn allocated_resource_bytes(_device: &wgpu::Device) -> Option<usize> {
     None
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GpuMemory {
+pub enum GpuMemory {
     Unified,
     Discrete { dedicated_bytes: Option<u64> },
     Unknown,
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn gpu_memory(_device: Option<&wgpu::Device>) -> GpuMemory {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn gpu_memory(_device: Option<&wgpu::Device>) -> GpuMemory {
     GpuMemory::Unknown
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn config_dir(app: &str) -> Option<std::path::PathBuf> {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn config_dir(app: &str) -> Option<std::path::PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| {
@@ -141,7 +141,7 @@ pub(crate) fn config_dir(app: &str) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(feature = "project")]
-pub(crate) fn cache_dir(app: &str) -> Option<std::path::PathBuf> {
+pub fn cache_dir(app: &str) -> Option<std::path::PathBuf> {
     std::env::var_os("XDG_CACHE_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| {

@@ -1,14 +1,14 @@
 //! Device-local heap capacity and live resource allocations are separate measurements.
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 use super::GpuMemory;
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 use ash::vk;
 
 /// Bytes attributed to live Vulkan buffers/textures, including deferred destruction, but excluding
 /// unused allocator blocks and driver residency. Reading counters avoids walking every allocation
 /// in the frame-latency path.
-#[cfg(any(test, feature = "ui"))]
-pub(crate) fn allocated_resource_bytes(device: &wgpu::Device) -> Option<usize> {
+#[cfg(any(test, feature = "gpu"))]
+pub fn allocated_resource_bytes(device: &wgpu::Device) -> Option<usize> {
     // HAL access is read-only; the guard keeps the device alive for the backend check.
     let _native = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }?;
     let counters = device.get_internal_counters().hal;
@@ -17,7 +17,7 @@ pub(crate) fn allocated_resource_bytes(device: &wgpu::Device) -> Option<usize> {
         .checked_add(usize::try_from(counters.texture_memory.read()).ok()?)
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 pub(super) fn memory_capacity(device: &wgpu::Device) -> GpuMemory {
     // The guard owns the lifetime of both instance and physical-device handles. Property queries
     // do not mutate device state or require queue synchronization.
@@ -31,7 +31,7 @@ pub(super) fn memory_capacity(device: &wgpu::Device) -> GpuMemory {
     classify_capacity(properties.device_type, memory.memory_heaps_as_slice())
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 fn classify_capacity(kind: vk::PhysicalDeviceType, heaps: &[vk::MemoryHeap]) -> GpuMemory {
     match kind {
         vk::PhysicalDeviceType::INTEGRATED_GPU => GpuMemory::Unified,
@@ -50,7 +50,7 @@ fn classify_capacity(kind: vk::PhysicalDeviceType, heaps: &[vk::MemoryHeap]) -> 
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(test, feature = "gpu", feature = "project"))]
 mod tests {
     use super::*;
 

@@ -13,37 +13,94 @@ use crate::reconstruction::reconstruct_cells;
 use std::sync::Arc;
 
 pub(crate) mod admission;
+pub use admission::prepare as validate_controls;
 #[cfg(test)]
 pub(crate) mod authoring;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) mod authoring_examples;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub mod camera_response;
 pub(crate) mod composition;
 #[cfg(all(
     feature = "raw",
     feature = "project",
-    any(feature = "editor", feature = "export")
+    any(
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ),
+        feature = "export"
+    )
 ))]
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod neutral_readout;
 pub(crate) mod operations;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod output_tests;
 #[cfg(any(test, all(feature = "render", feature = "raw", feature = "project")))]
 pub(crate) mod sampling;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) mod test_effects;
 #[cfg(feature = "render")]
 pub use composition::display_output;
 pub use composition::original_image;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+pub use composition::{measured_grade, measured_roll};
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod provenance_tests;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod request;
 #[cfg(feature = "render")]
 pub(crate) mod resident;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod view_source;
@@ -89,8 +146,13 @@ pub(crate) fn input_transform(
 }
 
 /// Individually selected original cells, retaining their physical correction coordinates.
-#[cfg(feature = "editor")]
-pub(crate) fn camera_samples(
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+pub fn camera_samples(
     source: Value,
     field: Option<Arc<GpuFlatField>>,
     positions: &[[u32; 2]],
@@ -98,7 +160,12 @@ pub(crate) fn camera_samples(
     camera_patches(source, field, positions, [1, 1])
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 fn camera_patches(
     source: Value,
     field: Option<Arc<GpuFlatField>>,

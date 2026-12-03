@@ -1,7 +1,13 @@
 //! Worker execution capabilities, separate from the image definition and optional retention.
 use super::*;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 #[derive(Clone, Copy)]

@@ -178,8 +178,24 @@ impl AuthoredPhotograph {
     #[cfg(all(
         feature = "project",
         feature = "render",
-        any(feature = "raw", feature = "ui"),
-        any(feature = "editor", test)
+        any(
+            feature = "raw",
+            all(
+                feature = "gpu",
+                feature = "raw",
+                feature = "project",
+                feature = "render"
+            )
+        ),
+        any(
+            all(
+                feature = "gpu",
+                feature = "raw",
+                feature = "project",
+                feature = "render"
+            ),
+            test
+        )
     ))]
     pub(crate) fn from_recipe(
         limits: &wgpu::Limits,
@@ -234,7 +250,7 @@ impl AuthoredPhotograph {
         &self.luts
     }
 
-    pub fn with_definition(
+    pub(crate) fn with_definition(
         mut self,
         pipeline: crate::photographic::graph::authoring::Assembly,
     ) -> Self {
@@ -387,7 +403,15 @@ mod tests {
     #[cfg(all(
         feature = "project",
         feature = "render",
-        any(feature = "raw", feature = "ui")
+        any(
+            feature = "raw",
+            all(
+                feature = "gpu",
+                feature = "raw",
+                feature = "project",
+                feature = "render"
+            )
+        )
     ))]
     #[test]
     fn one_recipe_captures_interpretation_roll_layers_crop_seed_and_look() {
@@ -530,7 +554,12 @@ mod tests {
         );
     }
 
-    #[cfg(all(feature = "ui", feature = "render"))]
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     #[test]
     fn enabled_processing_requires_explicit_crop_context_not_a_source_or_tile_fallback() {
         assert!(Assembly::film(GrainPreset::ThirtyFiveMm.settings(), [0; 2], 17).is_err());

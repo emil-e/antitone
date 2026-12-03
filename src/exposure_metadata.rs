@@ -72,7 +72,7 @@ type Slot = std::sync::Arc<std::sync::OnceLock<ReferenceExposure>>;
 /// Document-owned baseline initialization, independent of optional pixel retention.
 #[cfg(all(feature = "raw", any(feature = "gpu", test)))]
 #[derive(Default)]
-pub(crate) struct Store {
+pub struct Store {
     values: std::sync::Mutex<Vec<(SourceId, std::path::PathBuf, Slot)>>,
 }
 

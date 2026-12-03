@@ -2,6 +2,139 @@ use super::*;
 
 use crate::preview_fixture as fixture;
 
+fn grey_jpeg(width: u32, height: u32, flip: i32) -> crate::raw::EmbeddedThumbnail {
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 95)
+        .encode(
+            &vec![127; width as usize * height as usize * 3],
+            width,
+            height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .unwrap();
+    crate::raw::EmbeddedThumbnail {
+        data: bytes,
+        rgb_dimensions: None,
+        flip,
+        color_space: 1,
+    }
+}
+
+#[test]
+fn authored_dng_extraction_reaches_the_oriented_display_referred_decoder() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/preview.dng");
+    let mut raw = crate::raw::RawFile::open(&path).unwrap();
+    let thumbnail = raw.embedded_thumbnail().unwrap().unwrap();
+    let image = decode(thumbnail)
+        .unwrap()
+        .unwrap()
+        .srgb()
+        .unwrap()
+        .into_owned();
+    assert_eq!([image.width() as usize, image.height() as usize], [8, 16]);
+    for y in 0..16 {
+        let code = if y < 8 { 64 } else { 192 };
+        for x in 0..8 {
+            assert_eq!(image.get_pixel(x, y).0, [code; 3]);
+        }
+    }
+    assert!(
+        raw.camera_image().is_err(),
+        "a camera JPEG is not developed/inverted RAW"
+    );
+}
+
+#[test]
+fn jpeg_decode_is_bounded_oriented_and_display_referred_without_upscaling() {
+    let normal = decode(grey_jpeg(8, 4, 0)).unwrap().unwrap();
+    assert_eq!([normal.rgb.width(), normal.rgb.height()], [8, 4]);
+    for pixel in normal.rgb.pixels() {
+        assert_eq!(pixel.0, [127; 3]);
+    }
+    let rotated = decode(grey_jpeg(8, 4, 6)).unwrap().unwrap();
+    assert_eq!([rotated.rgb.width(), rotated.rgb.height()], [4, 8]);
+    let reduced = decode(grey_jpeg(400, 200, 5)).unwrap().unwrap();
+    assert_eq!([reduced.rgb.width(), reduced.rgb.height()], [128, 256]);
+    assert!(decode(grey_jpeg(2049, 1, 0)).unwrap().is_some());
+    assert!(decode(grey_jpeg(8193, 1, 0)).is_err());
+    assert!(
+        decode(crate::raw::EmbeddedThumbnail {
+            data: vec![1, 2, 3],
+            rgb_dimensions: None,
+            flip: 0,
+            color_space: 1
+        })
+        .is_err()
+    );
+    let mut unknown = grey_jpeg(8, 4, 0);
+    unknown.color_space = 65535;
+    assert!(decode(unknown).unwrap().is_none());
+    assert!(decode(grey_jpeg(8, 4, 9)).unwrap().is_none());
+}
+
+#[test]
+fn cached_camera_pixels_undo_capture_orientation_without_changing_the_decoded_reference() {
+    let upright = image::RgbImage::from_fn(2, 3, |x, y| image::Rgb([(2 * y + x + 1) as u8, 0, 0]));
+    for (capture_flip, size, expected_red) in [
+        (6, [3, 2], [2, 4, 6, 1, 3, 5]),
+        (4, [3, 2], [1, 3, 5, 2, 4, 6]),
+    ] {
+        let preview = crate::embedded_preview::Preview::srgb_fixture(upright.clone(), capture_flip);
+        let image = preview.source_srgb().unwrap();
+        assert_eq!([image.width(), image.height()], size);
+        assert_eq!(
+            image.pixels().map(|pixel| pixel.0[0]).collect::<Vec<_>>(),
+            expected_red
+        );
+        assert_eq!(preview.rgb, upright);
+    }
+}
+
+#[test]
+fn adobe_rgb_camera_placeholder_is_converted_for_display_instead_of_relabelled() {
+    let image = decode(crate::raw::EmbeddedThumbnail {
+        data: vec![64, 128, 192],
+        rgb_dimensions: Some([1, 1]),
+        flip: 0,
+        color_space: 2,
+    })
+    .unwrap()
+    .unwrap();
+    let display = image.source_srgb().unwrap();
+    for (actual, expected) in display.get_pixel(0, 0).0.into_iter().zip([0, 129, 196]) {
+        assert!(actual.abs_diff(expected) <= 1);
+    }
+}
+
+#[test]
+fn embedded_icc_and_exif_are_honoured_without_camera_inversion() {
+    use image::ImageEncoder;
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 95);
+    let icc = lcms2::Profile::new_srgb().icc().unwrap();
+    encoder.set_icc_profile(icc).unwrap();
+    // Little-endian TIFF IFD with explicit EXIF orientation 1: overrides the native fallback flip.
+    encoder
+        .set_exif_metadata(vec![
+            b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+        ])
+        .unwrap();
+    encoder
+        .encode(&[127; 8 * 4 * 3], 8, 4, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    let image = decode(crate::raw::EmbeddedThumbnail {
+        data: bytes,
+        rgb_dimensions: None,
+        flip: 6,
+        color_space: 65535,
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!([image.rgb.width(), image.rgb.height()], [8, 4]);
+    assert_eq!(image.rgb.get_pixel(0, 0).0, [127; 3]);
+}
+
 fn native_rgb(pixels: &[[u8; 3]], color_space: i32) -> Preview {
     decode(crate::raw::EmbeddedThumbnail {
         data: pixels.iter().flatten().copied().collect(),

@@ -2,35 +2,73 @@
 
 use crate::Error;
 use crate::acquisition::camera::ProcessingSource;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use crate::photographic::stages::grain::GrainSettings;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use crate::photographic::test_inputs::AuthoredPhotograph;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use crate::scan::DevelopedSource;
 use crate::{
-    frame_raster::FrameRaster, geometry::TextureMapping, rendering::OutputTarget,
-    rendering::preview::DisplayTexture,
+    frame_raster::FrameRaster,
+    geometry::TextureMapping,
+    rendering::OutputTarget,
+    rendering::preview::{DisplayTexture, Draw, Presentation},
 };
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use wgpu::util::DeviceExt;
 
 mod composite;
-#[cfg(feature = "editor")]
-pub(crate) use composite::Navigation;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod fixtures;
 mod raster;
 pub(crate) mod rendering;
 mod storage;
+mod work;
+pub use work::{NativePreview, PreparedView, ViewImages, ViewProduction, ViewWork};
 
 use crate::photographic::graph::view_source::SourceRequest;
 use storage::uniform;
@@ -62,14 +100,14 @@ fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     Ok(frame)
 }
 
-pub use raster::PreparedRaster;
+pub(crate) use raster::PreparedRaster;
 
 /// Target-linear output for one captured request; writes may still need submitting.
 pub struct DisplayFrame {
-    pub image: Arc<DisplayTexture>,
-    pub spec: SourceRequest,
-    pub capture: PhotographRequest,
-    pub target: OutputTarget,
+    pub(crate) image: Arc<DisplayTexture>,
+    pub(crate) spec: SourceRequest,
+    pub(crate) capture: PhotographRequest,
+    pub(crate) target: OutputTarget,
     product: Option<Arc<PreparedRaster>>,
     recording: Option<crate::evaluation::recorded_image::Texture>,
     composite: Option<composite::Composite>,
@@ -77,24 +115,157 @@ pub struct DisplayFrame {
     complete: Arc<AtomicBool>,
 }
 
+/// A frame bound to the exact texture mapping selected by its caller.
+pub struct FrameDraw {
+    view: Arc<DisplayFrame>,
+    draw: Draw,
+}
+
+/// The binding and physical size handed to a paint pass, not the latest render demand.
+#[derive(Clone)]
+pub struct PaintedFrame {
+    pub(crate) view: Arc<DisplayFrame>,
+    pub(crate) mapping: TextureMapping,
+    pub(crate) size: [u32; 2],
+}
+
+impl FrameDraw {
+    pub fn snapshot(&self, size: [u32; 2]) -> PaintedFrame {
+        PaintedFrame {
+            view: self.view.clone(),
+            mapping: self.draw.mapping(),
+            size,
+        }
+    }
+
+    /// Submit pending work before paint. The wake callback may run under the queue lock;
+    /// signal only, without submitting, configuring a surface, or polling the device.
+    pub fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &crate::gpu::submission::Queue,
+        wake: &(impl Fn() + Clone + Send + 'static),
+    ) {
+        self.view.ensure_submitted(device, queue, wake);
+    }
+
+    pub fn paint(&self, pass: &mut wgpu::RenderPass<'static>) {
+        self.draw.paint(pass);
+    }
+
+    pub fn mapping(&self) -> TextureMapping {
+        self.draw.mapping()
+    }
+}
+
+impl PaintedFrame {
+    /// The frame sampled by this binding, even after the visible demand changes.
+    pub fn view(&self) -> &Arc<DisplayFrame> {
+        &self.view
+    }
+
+    pub fn mapping(&self) -> TextureMapping {
+        self.mapping
+    }
+
+    /// Physical size of the paint, which may differ from the backing raster.
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+}
+
 impl DisplayFrame {
-    #[cfg(all(test, feature = "editor"))]
+    pub fn frame(&self) -> FrameRaster {
+        self.spec.frame()
+    }
+
+    pub fn target(&self) -> OutputTarget {
+        self.target
+    }
+
+    /// Photographic intent that produced these pixels, not the current caller demand.
+    pub fn capture(&self) -> &PhotographRequest {
+        &self.capture
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        self.image.size()
+    }
+
+    pub fn matches_photograph(&self, capture: &PhotographRequest) -> bool {
+        self.capture() == capture
+    }
+
+    pub fn matches_camera(&self, source: &crate::scan::DevelopedSource) -> bool {
+        self.spec.identity
+            == crate::acquisition::camera::identity::Identity::camera(source.identity())
+    }
+
+    pub fn is_inspection(&self) -> bool {
+        self.capture.is_inspection()
+    }
+
+    pub fn bind(
+        self: &Arc<Self>,
+        presentation: &Presentation,
+        mapping: TextureMapping,
+    ) -> Result<FrameDraw, Error> {
+        Ok(FrameDraw {
+            view: self.clone(),
+            draw: self.image.draw(presentation, mapping)?,
+        })
+    }
+
+    pub fn retained_mapping(&self) -> TextureMapping {
+        self.image.retained_mapping()
+    }
+
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub fn has_correction(&self, field: Option<&Arc<GpuFlatField>>) -> bool {
         self.product.as_ref().is_some_and(|graded| {
             crate::photographic::graph::authoring::has_correction(&graded.definition, field)
         })
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub fn processing(&self) -> AuthoredPhotograph {
         self.capture
             .processing(self.image.device_limits())
             .expect("rendered capture was admitted")
     }
 
-    #[cfg(all(test, feature = "ui-tests"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render",
+        feature = "ocio-reference"
+    ))]
     pub fn look_id(&self) -> Option<crate::looks::LookId> {
         self.capture.look_id()
+    }
+
+    pub fn texture(&self) -> &Arc<DisplayTexture> {
+        &self.image
+    }
+
+    pub fn allocation_overhead() -> usize {
+        std::mem::size_of::<PreparedRaster>()
+            + std::mem::size_of::<Self>()
+            + 2 * std::mem::size_of::<PhotographRequest>()
     }
 
     pub fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
@@ -121,8 +292,14 @@ impl DisplayFrame {
             })
     }
 
-    #[cfg(all(test, feature = "editor"))]
-    pub fn new(
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
+    pub(crate) fn new(
         device: &wgpu::Device,
         source: Arc<PreparedRaster>,
         input: &AuthoredPhotograph,
@@ -142,8 +319,14 @@ impl DisplayFrame {
         )
     }
 
-    #[cfg(all(test, feature = "editor"))]
-    pub fn inspection(
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
+    pub(crate) fn inspection(
         device: &wgpu::Device,
         source: Arc<PreparedRaster>,
         input: &AuthoredPhotograph,
@@ -166,7 +349,7 @@ impl DisplayFrame {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn render_from_retained(
+    pub(crate) fn render_from_retained(
         queue: &crate::gpu::submission::Queue,
         source: Arc<PreparedRaster>,
         capture: PhotographRequest,
@@ -195,7 +378,13 @@ impl DisplayFrame {
         Self::from_image(device, image, capture, transform.output_target())
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     fn prepare(
         device: &wgpu::Device,
         source: Arc<PreparedRaster>,
@@ -217,7 +406,7 @@ impl DisplayFrame {
         Self::from_value(device, product, capture, target, endpoint)
     }
 
-    pub fn from_image(
+    pub(crate) fn from_image(
         device: &wgpu::Device,
         product: Arc<PreparedRaster>,
         capture: PhotographRequest,
@@ -258,7 +447,7 @@ impl DisplayFrame {
         }))
     }
 
-    pub fn reference(
+    pub(crate) fn reference(
         image: Arc<DisplayTexture>,
         spec: SourceRequest,
         capture: PhotographRequest,
@@ -277,7 +466,7 @@ impl DisplayFrame {
         })
     }
 
-    pub fn matches_capture(
+    pub(crate) fn matches_capture(
         &self,
         spec: &SourceRequest,
         capture: &PhotographRequest,
@@ -286,8 +475,14 @@ impl DisplayFrame {
         self.spec == *spec && self.target == target && self.capture == *capture
     }
 
-    #[cfg(all(test, feature = "editor"))]
-    pub fn matches(
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
+    pub(crate) fn matches(
         &self,
         spec: &SourceRequest,
         processing: &AuthoredPhotograph,
@@ -304,13 +499,20 @@ impl DisplayFrame {
         self.product.as_ref()
     }
 
-    pub fn uses_image(&self, value: &Arc<PreparedRaster>) -> bool {
+    pub(crate) fn uses_image(&self, value: &Arc<PreparedRaster>) -> bool {
         self.product
             .as_ref()
             .is_some_and(|image| Arc::ptr_eq(image, value))
     }
 
-    #[cfg(all(test, feature = "ui-tests"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render",
+        feature = "ocio-reference"
+    ))]
     pub fn same_source_as(&self, other: &Self) -> bool {
         use crate::evaluation::{BufferImage, ImageLayout, ImageValue};
         if !self.same_source_definition_as(other) {
@@ -358,7 +560,14 @@ impl DisplayFrame {
             .any(|left| b.iter().any(|right| Arc::ptr_eq(left, right)))
     }
 
-    #[cfg(all(test, feature = "ui-tests"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render",
+        feature = "ocio-reference"
+    ))]
     pub fn same_source_definition_as(&self, other: &Self) -> bool {
         self.product
             .as_ref()
@@ -388,7 +597,7 @@ impl DisplayFrame {
     /// Each new submission marks its view complete before invoking `wake`.
     /// The callback may run under the queue lock: signal only, without holding GPU leases
     /// or re-entering submission, surface configuration, or device polling.
-    pub fn ensure_submitted(
+    pub(crate) fn ensure_submitted(
         self: &Arc<Self>,
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,
@@ -458,5 +667,11 @@ impl DisplayFrame {
 
 #[cfg(test)]
 mod headless_tests;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;

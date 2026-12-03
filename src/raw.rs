@@ -18,19 +18,16 @@ use optics::EmbeddedOptics;
 pub use sony::{SonyLensData, SonyLensDataStatus};
 #[cfg(feature = "gpu")]
 pub mod demosaic;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(test, feature = "gpu", feature = "project", feature = "render"))]
 mod highlights_observation;
 mod lens_source;
 #[cfg(all(feature = "gpu", feature = "project"))]
 mod source_preview;
 #[cfg(all(feature = "gpu", feature = "project"))]
-pub(crate) use source_preview::SourcePreview;
-#[cfg(feature = "editor")]
-pub(crate) use source_preview::SourceWhiteBalance;
+pub use source_preview::{SourcePreview, SourceWhiteBalance};
 
 #[cfg(test)]
-#[path = "../tests/support/raw_fixture.rs"]
-pub(crate) mod fixture;
+pub(crate) use crate::raw_fixture as fixture;
 #[cfg(test)]
 #[path = "../tests/support/panasonic_fixture.rs"]
 pub(crate) mod panasonic_fixture;
@@ -1429,7 +1426,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(feature = "project")]
     #[test]
     fn authored_dng_thumbnail_extraction_keeps_sensor_and_development_untouched() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw");
@@ -1470,7 +1467,7 @@ mod tests {
         assert_eq!(std::fs::read(path).unwrap(), original);
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(feature = "project")]
     #[test]
     fn authored_jpeg_selection_prefers_the_smallest_sufficient_preview_or_largest_tiny_fallback() {
         fn u16_at(bytes: &[u8], offset: usize) -> u16 {
@@ -1545,11 +1542,11 @@ mod tests {
         assert_eq!(size_of::<NativeMetadata>(), 520);
         assert_eq!(size_of::<optics::NativeTag>(), 40);
         assert_eq!(size_of::<NativeView>(), 72);
-        #[cfg(feature = "editor")]
+        #[cfg(feature = "project")]
         assert_eq!(size_of::<NativeThumbnail>(), 32);
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(feature = "project")]
     #[test]
     #[ignore = "read-only local RAW embedded extraction and unchanged camera development"]
     fn embedded_jpeg_does_not_unpack_or_change_camera_development() {

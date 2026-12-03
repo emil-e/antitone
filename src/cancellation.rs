@@ -5,7 +5,7 @@ use std::sync::{
 };
 
 #[derive(Clone, Default)]
-pub(crate) struct Cancellation(Arc<Signal>);
+pub struct Cancellation(Arc<Signal>);
 
 #[derive(Default)]
 struct Signal {
@@ -43,7 +43,7 @@ impl Cancellation {
     }
 }
 
-pub(crate) struct CancelOnDrop(Cancellation);
+pub struct CancelOnDrop(Cancellation);
 
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
@@ -51,7 +51,7 @@ impl Drop for CancelOnDrop {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use futures_lite::future::{block_on, poll_once};

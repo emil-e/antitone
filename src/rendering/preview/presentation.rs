@@ -73,8 +73,7 @@ impl Presentation {
         })
     }
 
-    #[cfg(feature = "editor")]
-    pub(crate) fn set_composite(&mut self, linear_srgb_to_composite: DMat3) {
+    pub fn set_composite(&mut self, linear_srgb_to_composite: DMat3) {
         self.linear_srgb_to_composite = linear_srgb_to_composite;
     }
 
@@ -117,8 +116,8 @@ pub struct Draw {
 }
 
 impl Draw {
-    #[cfg(feature = "editor")]
-    pub(crate) fn mapping(&self) -> TextureMapping {
+    #[cfg(all(feature = "raw", feature = "project"))]
+    pub fn mapping(&self) -> TextureMapping {
         self.mapping
     }
 
@@ -170,7 +169,7 @@ impl Bindings {
         Ok(draw)
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(feature = "raw", feature = "project"))]
     pub(super) fn retained_mapping(&self) -> TextureMapping {
         self.mapped
             .as_ref()
@@ -178,7 +177,13 @@ impl Bindings {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn cached_draws_are_rebound_when_the_composite_changes() {
     pollster::block_on(async {

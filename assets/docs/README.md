@@ -17,7 +17,7 @@ and their `SOURCES.txt` record.
    ANTITONE_DOC_PROJECT='/absolute/path/to/Autumn in the mountains.antitone' \
    ANTITONE_DOC_HERO=DSC04294.ARW ANTITONE_DOC_GUIDE_PHOTO=DSC04293.ARW \
    ANTITONE_UI_CAPTURE="$PWD/.cache/doc-shots" \
-     cargo test --locked --release --features ui-tests --lib \
+     cargo test --locked --release -p antitone-editor --lib \
      editor::kittest_tests::guide_shots::documented_states_render
    ```
 

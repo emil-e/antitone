@@ -1,16 +1,16 @@
-#[cfg(any(feature = "editor", feature = "export"))]
+#[cfg(any(all(feature = "gpu", feature = "project"), feature = "export"))]
 use std::path::Path;
 
 #[cfg(feature = "raw")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MemoryPressure {
+pub enum MemoryPressure {
     Normal,
     Warning,
     Critical,
 }
 
 #[cfg(feature = "raw")]
-pub(crate) fn memory_pressure() -> MemoryPressure {
+pub fn memory_pressure() -> MemoryPressure {
     match sysctl::<u32>(c"kern.memorystatus_vm_pressure_level") {
         Some(level) if level >= 4 => MemoryPressure::Critical,
         Some(level) if level >= 2 => MemoryPressure::Warning,
@@ -19,7 +19,7 @@ pub(crate) fn memory_pressure() -> MemoryPressure {
 }
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) fn physical_memory() -> u64 {
+pub fn physical_memory() -> u64 {
     sysctl::<u64>(c"hw.memsize").unwrap_or(0)
 }
 
@@ -40,13 +40,13 @@ fn sysctl<T: Default>(name: &std::ffi::CStr) -> Option<T> {
     (status == 0 && size == std::mem::size_of::<T>()).then_some(value)
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 struct FileIdentity {
     pub(crate) device: u64,
     pub(crate) inode: u64,
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 fn file_identity(path: &Path) -> std::io::Result<FileIdentity> {
     use std::os::unix::fs::MetadataExt;
     let metadata = std::fs::metadata(path)?;
@@ -56,8 +56,8 @@ fn file_identity(path: &Path) -> std::io::Result<FileIdentity> {
     })
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn same_file(a: &Path, b: &Path) -> bool {
     match (file_identity(a), file_identity(b)) {
         (Ok(a), Ok(b)) => a.device == b.device && a.inode == b.inode,
         _ => false,
@@ -90,24 +90,24 @@ pub(crate) fn backend_options() -> wgpu::BackendOptions {
     wgpu::BackendOptions::default()
 }
 
-#[cfg(all(feature = "gpu", any(test, feature = "ui")))]
-pub(crate) fn allocated_resource_bytes(device: &wgpu::Device) -> Option<usize> {
+#[cfg(all(feature = "gpu", any(test, feature = "gpu")))]
+pub fn allocated_resource_bytes(device: &wgpu::Device) -> Option<usize> {
     use objc2_metal::MTLDevice;
     // The HAL guard keeps the device alive; this query neither mutates nor destroys resources.
     let native = unsafe { device.as_hal::<wgpu::hal::api::Metal>() }?;
     Some(native.raw_device().currentAllocatedSize())
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GpuMemory {
+pub enum GpuMemory {
     Unified,
     Discrete { dedicated_bytes: Option<u64> },
     Unknown,
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn gpu_memory(device: Option<&wgpu::Device>) -> GpuMemory {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn gpu_memory(device: Option<&wgpu::Device>) -> GpuMemory {
     device
         .and_then(|device| {
             use objc2_metal::MTLDevice;
@@ -125,8 +125,8 @@ pub(crate) fn gpu_memory(device: Option<&wgpu::Device>) -> GpuMemory {
         .unwrap_or(GpuMemory::Unknown)
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn config_dir(app: &str) -> Option<std::path::PathBuf> {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn config_dir(app: &str) -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(|home| {
         std::path::PathBuf::from(home)
             .join("Library/Application Support")
@@ -135,6 +135,6 @@ pub(crate) fn config_dir(app: &str) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(feature = "project")]
-pub(crate) fn cache_dir(app: &str) -> Option<std::path::PathBuf> {
+pub fn cache_dir(app: &str) -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".cache").join(app))
 }

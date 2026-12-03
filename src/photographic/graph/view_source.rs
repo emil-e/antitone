@@ -11,7 +11,7 @@ use glam::DMat3;
 use std::sync::Arc;
 
 #[derive(Clone)]
-pub struct SourceRequest {
+pub(crate) struct SourceRequest {
     pub identity: crate::acquisition::camera::identity::Identity,
     pub area: crate::raw::Rect,
     #[cfg(test)]

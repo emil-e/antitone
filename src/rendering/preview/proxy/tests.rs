@@ -3,10 +3,20 @@ use crate::acquisition::camera::SourceGeometry;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use crate::render_fixture::RenderFixture;
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_proxy() {
     use crate::photographic::graph::{
@@ -90,7 +100,150 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
     );
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+#[test]
+fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
+    use crate::{
+        evaluation::{Region, Tiling},
+        flat_field::FlatField,
+        geometry::Composition,
+        photographic::{
+            graph::authoring::shares_resident_camera,
+            stages::flat_field::operation::CameraCorrection,
+        },
+    };
+    use glam::DVec3;
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
+    let size = [7, 5];
+    let area = [120, 73, 23, 19];
+    let proxy = GpuProxy::new_continuous(
+        renderer.evaluation().clone(),
+        renderer.looks().clone(),
+        renderer.drt.clone(),
+        size,
+        &[[32000., 22000., 16000., 0.]; 35],
+        DMat3::IDENTITY,
+        SourceGeometry::new(area, size).unwrap(),
+    )
+    .unwrap();
+    let composition =
+        Composition::new(area.into(), Default::default(), Default::default()).unwrap();
+    let mut frame = FrameRaster::full(composition).unwrap();
+    frame.output = size;
+
+    let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
+    let mut products = Vec::new();
+    for gain in [DVec3::new(0.8, 1.1, 1.2), DVec3::new(1.2, 0.9, 1.1)] {
+        let map = Arc::new(FlatField::from_nodes(area, [2, 2], vec![gain; 4]).unwrap());
+        let field = Arc::new(GpuFlatField::new(&device, map).unwrap());
+        let lifetime = Arc::downgrade(&field);
+        let work = proxy
+            .request_frame(
+                kernels.clone(),
+                frame,
+                capture.clone(),
+                Some(field),
+                OutputTarget::Srgb,
+            )
+            .unwrap();
+        let product = pollster::block_on(work.produce(&queue))
+            .unwrap()
+            .unwrap()
+            .display()
+            .unwrap();
+        drop(work);
+        assert!(
+            lifetime.upgrade().is_some(),
+            "the display frame retains its correction"
+        );
+
+        let definition = &product.product().unwrap().definition;
+        let correction = definition
+            .ancestors()
+            .find(|node| (node.operation().as_ref() as &dyn std::any::Any).is::<CameraCorrection>())
+            .expect("the proxy frame uses a camera correction");
+        let domain = correction.domain();
+        let context = renderer.evaluation();
+        let request = context
+            .request(
+                correction.clone(),
+                Region {
+                    bounds: domain.finite().unwrap(),
+                    grid: domain.grid,
+                },
+                Tiling { tile: size },
+            )
+            .unwrap();
+        let expected = DVec3::new(32000., 22000., 16000.) * gain / 65535.;
+        let mut count = 0;
+        context
+            .read(
+                &queue,
+                &request,
+                || false,
+                |_, pixels| {
+                    for pixel in pixels {
+                        let rgb = DVec3::new(pixel[0].into(), pixel[1].into(), pixel[2].into());
+                        assert!(
+                            (rgb - expected).abs().max_element() < 2e-6,
+                            "{rgb:?} != {expected:?}"
+                        );
+                    }
+                    count += pixels.len();
+                    Ok(())
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(count, 35);
+        products.push((product, lifetime));
+    }
+
+    let [(first, first_map), (second, second_map)] = products.try_into().ok().unwrap();
+    assert!(shares_resident_camera(
+        &first.product().unwrap().definition,
+        &second.product().unwrap().definition,
+    ));
+    let read = |view: &Arc<DisplayFrame>| {
+        view.ensure_submitted(&device, &queue, &|| {});
+        crate::rendering::preview::readback::image_pixels(&device, &queue, &view.image)
+    };
+    let before = read(&first);
+    let after = read(&second);
+    assert_eq!(before.len(), 35);
+    assert_eq!(after.len(), 35);
+    assert!(before.iter().zip(&after).any(|(a, b)| {
+        a[3] == 1. && b[3] == 1. && (0..3).any(|channel| (a[channel] - b[channel]).abs() > 0.001)
+    }));
+    assert_eq!(read(&first), before);
+
+    drop(first);
+    assert!(
+        first_map.upgrade().is_none(),
+        "the other frame and live proxy do not retain this map"
+    );
+    assert!(second_map.upgrade().is_some());
+    drop(second);
+    assert!(
+        second_map.upgrade().is_none(),
+        "the live proxy does not retain either correction"
+    );
+    assert_eq!(proxy.size(), size);
+}
+
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -175,7 +328,12 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     }));
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn proxy_view_source_accepts_a_cropped_frame_output() {
     pollster::block_on(async {

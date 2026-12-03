@@ -1148,6 +1148,83 @@ fn closing_the_pair_wakes_waiters_and_stops_both_owners() {
     scheduler.close_and_wait().unwrap();
 }
 
+#[test]
+fn closing_releases_parked_raw_backing_on_its_owner_after_active_work_returns() {
+    struct NotifyDrop(mpsc::Sender<std::thread::ThreadId>);
+
+    impl Drop for NotifyDrop {
+        fn drop(&mut self) {
+            let _ = self.0.send(std::thread::current().id());
+        }
+    }
+
+    let a = fixture::bayer_dng();
+    let b = fixture::bayer_dng();
+    let first_request = request(a.path());
+    let second_request = request(b.path());
+    let (parked, at_park) = mpsc::channel();
+    let (finish_first_step, first_step) = mpsc::channel();
+    let (entered, active) = mpsc::channel();
+    let (finish_active, active_step) = mpsc::channel();
+    let (dropped, cleanup) = mpsc::channel();
+    let first_step = Arc::new(Mutex::new(first_step));
+    let active_step = Arc::new(Mutex::new(active_step));
+    let path_a = first_request.path.clone();
+    let scheduler = SourceLoader::start_workers(1, move |_, _| {
+        let path_a = path_a.clone();
+        let first_step = first_step.clone();
+        let active_step = active_step.clone();
+        let parked = parked.clone();
+        let entered = entered.clone();
+        let dropped = dropped.clone();
+        let mut backing = None;
+
+        Box::new(move |task| {
+            if task.request.path == path_a {
+                assert!(backing.is_none(), "the parked step must not be resumed");
+                let (_, mut raw) = source_metadata::open_source(&path_a, task.request.wb).unwrap();
+                raw.ensure_unpacked().unwrap();
+                backing = Some((raw, NotifyDrop(dropped.clone())));
+                parked.send(std::thread::current().id()).unwrap();
+                first_step
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                Ok(None)
+            } else {
+                assert!(backing.is_some());
+                entered.send(std::thread::current().id()).unwrap();
+                active_step
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                Err("active step returned".into())
+            }
+        })
+    });
+
+    let first = scheduler
+        .submit_request(first_request, Priority::Eager)
+        .unwrap();
+    let owner = at_park.recv_timeout(Duration::from_secs(5)).unwrap();
+    let second = scheduler
+        .submit_request(second_request, Priority::Visible)
+        .unwrap();
+    finish_first_step.send(()).unwrap();
+    assert_eq!(active.recv_timeout(Duration::from_secs(5)).unwrap(), owner);
+    until(&scheduler, |state| state.queue.len() == 1);
+    drop(first);
+    scheduler.close();
+    assert!(matches!(second.result(), Err(Error::UnusableSample(_))));
+    assert!(matches!(cleanup.try_recv(), Err(mpsc::TryRecvError::Empty)));
+
+    finish_active.send(()).unwrap();
+    assert_eq!(cleanup.recv_timeout(Duration::from_secs(5)).unwrap(), owner);
+    scheduler.close_and_wait().unwrap();
+}
+
 #[cfg(feature = "dng-sdk")]
 #[test]
 fn sdk_development_holds_native_execution_exclusive_end_to_end() {

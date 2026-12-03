@@ -6,7 +6,13 @@ use super::*;
 mod copies;
 pub(super) use copies::CopyCover;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 pub(super) const MAX_PARTS: usize = 4;

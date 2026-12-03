@@ -56,7 +56,7 @@ Registered RAWs are treated as immutable across sessions. Keep originals at thei
 
 ## Add photos
 
-[Import](../src/editor/files.rs) owns a scoped document edit while it inspects new RAW headers and validates the private batch. Acceptance adds one undo entry; failure leaves accepted state unchanged. Existing paths are ignored, including repeats within a batch. The source record keeps a valid Exif `DateTimeOriginal` when available, as camera-local time at second precision. Capture Time sorting then works even if the RAW goes missing. Adding photos leaves the active visit and its loading work in place. An empty document selects its first photo through ordinary nonblocking loading; subsequent pixel or GPU failures stay local to that photo.
+[Import](../crates/editor/src/editor/files.rs) owns a scoped document edit while it inspects new RAW headers and validates the private batch. Acceptance adds one undo entry; failure leaves accepted state unchanged. Existing paths are ignored, including repeats within a batch. The source record keeps a valid Exif `DateTimeOriginal` when available, as camera-local time at second precision. Capture Time sorting then works even if the RAW goes missing. Adding photos leaves the active visit and its loading work in place. An empty document selects its first photo through ordinary nonblocking loading; subsequent pixel or GPU failures stay local to that photo.
 
 ## Prepare before replacing
 
@@ -66,6 +66,6 @@ Save captures accepted choices and acquired facts, validates format and data int
 
 ## Working on this area
 
-[Project types](../src/project.rs) own accepted metadata and source admission; [persistence records](../src/project/stored.rs) own format integrity and compatibility identifiers. [Document](../src/editor/document.rs) and [file actions](../src/editor/files.rs) own staged editor transitions. [Preferences](../src/editor/preferences.rs) own independent UI persistence.
+[Project types](../src/project.rs) own accepted metadata and source admission; [persistence records](../src/project/stored.rs) own format integrity and compatibility identifiers. [Document](../crates/editor/src/editor/document.rs) and [file actions](../crates/editor/src/editor/files.rs) own staged editor transitions. [Preferences](../crates/editor/src/editor/preferences.rs) own independent UI persistence.
 
 Exact serialization details belong to those types and [project tests](../tests/project.rs), [repair persistence tests](../tests/dust_project.rs), [source interpretation tests](../tests/camera_project.rs), [film tests](../tests/film_project.rs) and [correction tests](../tests/flat_field_project.rs). Use [development checks](development.md#feature-specific-checks) before proposing recovery or source-identity changes.

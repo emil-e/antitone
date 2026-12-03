@@ -1,7 +1,10 @@
 //! GPU sampling and photographic response for roll analysis.
 
-use super::ForwardModel;
-use crate::{Error, evaluation, processing::NegativeInput};
+use super::{ForwardModel, FrameSamples, Proposal};
+use crate::{
+    Error, evaluation,
+    processing::{InputInterpretation, NegativeInput},
+};
 use glam::DVec3;
 use std::{
     cell::{Cell, RefCell},
@@ -9,25 +12,45 @@ use std::{
 };
 
 mod sampling;
-pub(crate) use sampling::CameraSampler;
+pub use sampling::CameraSampler;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) struct ResponseModel<'a> {
+pub struct ResponseModel<'a> {
     context: &'a evaluation::Context,
     queue: &'a crate::gpu::submission::Queue,
 }
 
 impl<'a> ResponseModel<'a> {
-    pub(crate) fn new(
-        context: &'a evaluation::Context,
-        gpu: &'a crate::gpu::submission::Queue,
-    ) -> Self {
+    pub fn new(context: &'a evaluation::Context, gpu: &'a crate::gpu::submission::Queue) -> Self {
         Self {
             context,
             queue: gpu,
         }
+    }
+
+    pub fn estimate_anchor_spans(
+        &mut self,
+        frames: &[FrameSamples<'_>],
+        input: InputInterpretation,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Option<Proposal>, Error> {
+        super::estimate_anchor_spans(frames, input, self, cancelled)
+    }
+
+    pub fn semantic_refit(
+        &mut self,
+        proposal: &mut Proposal,
+        frames: &[FrameSamples<'_>],
+        cancelled: &mut impl FnMut() -> bool,
+        classify: impl FnMut(
+            usize,
+            &[usize],
+            &mut dyn FnMut() -> bool,
+        ) -> Result<Option<Vec<bool>>, Error>,
+    ) -> Result<bool, Error> {
+        super::semantic_refit(proposal, frames, self, cancelled, classify)
     }
 }
 

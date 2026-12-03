@@ -9,10 +9,16 @@ use crate::{
 use std::sync::Arc;
 use {crate::evaluation, crate::photographic::stages::flat_field::GpuFlatField};
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
-pub(crate) struct Source<'a> {
+pub struct Source<'a> {
     context: &'a evaluation::Context,
     queue: &'a crate::gpu::submission::Queue,
     image: evaluation::Value,
@@ -20,7 +26,7 @@ pub(crate) struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    pub(crate) fn from_recipe(
+    pub fn from_recipe(
         field: Option<Arc<GpuFlatField>>,
         context: &'a evaluation::Context,
         gpu: &'a crate::gpu::submission::Queue,
@@ -49,7 +55,25 @@ impl<'a> Source<'a> {
         })
     }
 
-    pub(crate) fn repair_succeeded(
+    pub fn find_donor(
+        &mut self,
+        support: &super::SupportMask,
+        preferred: Option<[i32; 2]>,
+        active: SourceRegion,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<super::SearchOutcome, Error> {
+        super::search_image(
+            support,
+            preferred,
+            active,
+            self,
+            std::time::Instant::now() + super::SEARCH_BUDGET,
+            super::SEARCH_ACCEPTABLE_SCORE,
+            &mut super::Execution { cancelled },
+        )
+    }
+
+    pub fn repair_succeeded(
         &self,
         repair: &crate::dust_repair::Repair,
         cancelled: &dyn Fn() -> bool,

@@ -1,6 +1,4 @@
 use crate::adjustment_layers::AdjustmentLayerSettings;
-#[cfg(test)]
-use crate::color::Balance;
 use crate::{
     Error, PROCESSING_MODEL_VERSION,
     crop::Crop,
@@ -8,8 +6,6 @@ use crate::{
     processing::{Calibration, RollSettings},
 };
 use glam::DMat3;
-#[cfg(test)]
-use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -298,111 +294,6 @@ pub enum Save {
     Replace,
 }
 
-#[cfg(test)]
-impl Project {
-    // Test ergonomics for reading/writing the active negative interpretation without
-    // repeating the enum match at every fixture. Production code uses `InputSettings` directly.
-
-    pub fn dmin(&self) -> Option<[f64; 3]> {
-        match self.input {
-            crate::processing::InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
-                ..
-            } => dmin.map(|v| v.to_array()),
-            crate::processing::InputSettings::Digital => None,
-        }
-    }
-
-    pub fn set_dmin(&mut self, value: Option<[f64; 3]>) {
-        if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
-            ..
-        } = self.negative_mut()
-        {
-            *dmin = value.map(DVec3::from_array);
-        }
-    }
-
-    pub fn dmax(&self) -> Option<[f64; 3]> {
-        match self.input {
-            crate::processing::InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
-                ..
-            } => dmax.map(|v| v.to_array()),
-            crate::processing::InputSettings::Digital => None,
-        }
-    }
-
-    pub fn set_dmax(&mut self, value: Option<[f64; 3]>) {
-        if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
-            ..
-        } = self.negative_mut()
-        {
-            *dmax = value.map(DVec3::from_array);
-        }
-    }
-
-    pub fn set_balance(&mut self, value: Balance) {
-        if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
-            ..
-        } = self.negative_mut()
-        {
-            *balance = value;
-        }
-    }
-
-    pub fn set_gamma(&mut self, value: f64) {
-        if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
-            ..
-        } = self.negative_mut()
-        {
-            *gamma = value;
-        }
-    }
-
-    pub fn set_response(&mut self, value: crate::processing::Response) {
-        if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
-            ..
-        } = self.negative_mut()
-        {
-            *response = value;
-        }
-    }
-
-    fn negative_mut(&mut self) -> &mut crate::processing::InputSettings {
-        if self.input.is_negative() {
-            return &mut self.input;
-        }
-        self.input = crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative {
-                dmin: None,
-                dmax: None,
-                response: crate::processing::Response::film(),
-                gamma: crate::processing::DEFAULT_GAMMA,
-                balance: crate::color::Balance::default(),
-            },
-            noise_reduction: Default::default(),
-        };
-        &mut self.input
-    }
-
-    pub fn development(&self) -> Option<&Development> {
-        self.sources
-            .first()
-            .map(|source| &source.development.decode)
-    }
-
-    pub fn development_mut(&mut self) -> Option<&mut Development> {
-        self.sources
-            .first_mut()
-            .map(|source| &mut source.development.decode)
-    }
-}
-
 impl Project {
     /// Negative uses unity WB; Digital resolves the source's as-shot WB at acquisition.
     /// Balance policy for a new source or stage change; existing sources retain their resolved WB.
@@ -451,8 +342,7 @@ impl Project {
         Ok(id)
     }
 
-    #[cfg(feature = "editor")]
-    pub(crate) fn reorder_photos(&mut self, order: Vec<SourceId>) -> Result<()> {
+    pub fn reorder_photos(&mut self, order: Vec<SourceId>) -> Result<()> {
         let ids: std::collections::HashSet<_> = order.iter().copied().collect();
         require(
             order.len() == self.order.len()
@@ -503,12 +393,12 @@ impl Project {
         self.write(
             path,
             policy,
-            #[cfg(all(test, feature = "editor"))]
+            #[cfg(test)]
             None,
         )
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(test)]
     pub(crate) fn save_observed(
         &self,
         path: &Path,
@@ -522,7 +412,7 @@ impl Project {
         &self,
         path: &Path,
         policy: Save,
-        #[cfg(all(test, feature = "editor"))] observer: Option<&WriteObserver>,
+        #[cfg(test)] observer: Option<&WriteObserver>,
     ) -> Result<()> {
         let parent = path
             .parent()
@@ -536,7 +426,7 @@ impl Project {
             output.flush().map_err(failure)?;
         }
         temporary.as_file().sync_all().map_err(failure)?;
-        #[cfg(all(test, feature = "editor"))]
+        #[cfg(test)]
         if let Some(observer) = observer {
             observer(WritePhase::TemporarySynced);
         }
@@ -546,7 +436,7 @@ impl Project {
                 temporary.persist(path).map_err(failure)?;
             }
         }
-        #[cfg(all(test, feature = "editor"))]
+        #[cfg(test)]
         if let Some(observer) = observer {
             observer(WritePhase::Published);
         }
@@ -554,14 +444,14 @@ impl Project {
     }
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum WritePhase {
     TemporarySynced,
     Published,
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(test)]
 pub(crate) type WriteObserver = dyn Fn(WritePhase) + Send + Sync;
 
 /// Installs the completed temporary as a new project, never overwriting an

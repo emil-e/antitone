@@ -52,7 +52,7 @@ function Assert-PortableApplication {
 if (-not $SkipBuild) {
     Push-Location $root
     try {
-        & cargo build --locked --release --features editor --bin antitone
+        & cargo build --locked --release --package antitone-editor --bin antitone
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE" }
     } finally {
         Pop-Location

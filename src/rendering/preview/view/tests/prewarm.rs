@@ -1,14 +1,13 @@
 use super::*;
-use crate::paint::ImagePaint;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::rendering::preview::CameraCalculation;
 
 #[test]
-fn fallible_paint_admission_rejects_uncaptured_photos_but_accepts_inspection() {
+fn resident_admission_rejects_uncaptured_photos_but_accepts_inspection() {
     pollster::block_on(async {
-        let (device, _queue, renderer, _kernels) = context().await;
+        let (_device, _queue, renderer, _kernels) = context().await;
         let image = Arc::new(
             CameraCalculation::new_shared(
                 renderer.evaluation().clone(),
@@ -22,32 +21,23 @@ fn fallible_paint_admission_rejects_uncaptured_photos_but_accepts_inspection() {
             .await
             .unwrap(),
         );
-        let presentation = crate::rendering::preview::Presentation::new(&device)
-            .await
-            .unwrap();
         let packed = ProcessingParameters::interpret(
             InputSettings::Digital,
             Default::default(),
             DMat3::IDENTITY,
         )
         .unwrap();
-        let paint = |input: AuthoredPhotograph| {
+        let admit = |input: AuthoredPhotograph| {
             let root = image.legacy_calculation(&input)?;
-            ImagePaint::camera_calculation(
-                &presentation,
-                image.clone(),
-                root,
-                input.luts().clone(),
-                [0., 0., 1., 1.],
-            )
+            image.require_calculation(&root, input.luts())
         };
         assert!(matches!(
-            paint(packed.into()),
+            admit(packed.into()),
             Err(Error::InvalidParameter(
                 "photographic input requires captured interpretation and grading"
             ))
         ));
-        assert!(paint(ProcessingParameters::source().into()).is_ok());
+        assert!(admit(ProcessingParameters::source().into()).is_ok());
     });
 }
 

@@ -1,6 +1,7 @@
 //! Bounded repeated real Editor input/paint/backend exercise. Offscreen, not physical paint.
 use super::observation::{self as calibration, Monitor};
 use super::*;
+use crate::editor::source::provider_fixture::ProviderFixture;
 use std::{
     sync::atomic::{AtomicUsize, Ordering},
     time::Instant,
@@ -64,23 +65,23 @@ impl Paint {
         let ui_seconds = start.elapsed().as_secs_f64();
         for (id, deltas) in &output.textures_delta.set {
             for delta in deltas {
-                queue.update_egui_texture(&mut self.renderer, device, *id, delta);
+                queue.with_upload_queue(|queue| {
+                    self.renderer.update_texture(device, queue, *id, delta);
+                });
             }
         }
-        for id in &output.textures_delta.free {
-            self.renderer.free_texture(id);
-        }
-        output.textures_delta.clear();
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [1100, 800],
-            pixels_per_point: 1.,
+            pixels_per_point: output.pixels_per_point,
         };
         let jobs = self
             .context
             .tessellate(output.shapes.clone(), output.pixels_per_point);
         let mut encoder = device.create_command_encoder(&Default::default());
-        let commands =
-            queue.update_egui_buffers(&mut self.renderer, device, &mut encoder, &jobs, &screen);
+        let commands = queue.with_upload_queue(|queue| {
+            self.renderer
+                .update_buffers(device, queue, &mut encoder, &jobs, &screen)
+        });
         let view = self.target.create_view(&Default::default());
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -99,6 +100,10 @@ impl Paint {
                 .render(&mut pass.forget_lifetime(), &jobs, &screen);
         }
         queue.submit(commands.into_iter().chain([encoder.finish()]));
+        for id in &output.textures_delta.free {
+            self.renderer.free_texture(id);
+        }
+        output.textures_delta.clear();
         calibration::wait(device, queue).map_err(|e| e.to_string())?;
         Ok((output, ui_seconds, start.elapsed().as_secs_f64()))
     }
@@ -153,33 +158,26 @@ fn workload(
     }
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
-    let native_monitor = monitor.clone();
-    let scheduler = source_loading::SourceLoader::new_observed(move |path, phase, metadata| {
-        native_monitor.check()?;
-        if let Some(metadata) = metadata {
-            calibration::source_bound(metadata)?;
-        }
-        if matches!(phase, source_loading::NativePhase::UnpackBegin) {
-            observed.fetch_add(1, Ordering::Relaxed);
-        }
+    let scheduler = source_loading::SourceLoader::new();
+    let backend = ProviderFixture::observing(scheduler.provider(None), move |key, priority| {
+        observed.fetch_add(1, Ordering::Relaxed);
         println!(
-            "switch_native file={} phase={phase:?} seconds={:.6}",
-            path.file_name().unwrap().to_string_lossy(),
+            "switch_source_request file={} priority={priority:?} seconds={:.6}",
+            key.path().file_name().unwrap().to_string_lossy(),
             start.elapsed().as_secs_f64()
         );
-        Ok(())
     });
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(device));
     let mut editor = Editor::state();
     let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
-    editor.document.thumbnails = (thumbnails::Thumbnails::with_developments(
-        device.clone(),
-        queue.clone(),
-        renderers.clone(),
+    editor.document.thumbnails = (thumbnails::Thumbnails::with_provider(
+        device,
+        queue,
+        &renderers,
         Some(thumbnails::disk::DiskCache::at(
             directory.path().join("thumbnails"),
         )),
-        scheduler.clone(),
+        backend.clone(),
     ))
     .with_sources(editor.document.cache.clone());
     editor.memory_pressure = crate::sys::memory_pressure();
@@ -194,15 +192,9 @@ fn workload(
     editor.set_dmax(Some(DVec3::new(0.028, 0.020, 0.014)));
 
     editor.initialize_viewer(device, queue);
-    let services = source::Services::fixture(scheduler.clone(), device, queue, &renderers);
-    editor.source_services = Some(services.clone());
-    editor.output_services = Some(output::Services::new(
-        services.evaluation.clone(),
-        services.looks.clone(),
-        services.display.clone(),
-        queue.clone(),
-        services,
-    ));
+    let services = source::Services::fixture_with_provider(backend, device, queue, &renderers);
+    editor.output_services = Some(output::Services::new(services.clone()));
+    editor.source_services = Some(services);
     let exercise = crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| editor.start_memory_watch(cx));
         let exercise = (|| -> Result<()> {
@@ -217,10 +209,13 @@ fn workload(
             })?;
             let mut all_ui = Vec::new();
             let mut all_frame = Vec::new();
+            let mut accepted: [Option<std::sync::Weak<crate::scan::DevelopedSource>>; 2] =
+                [None, None];
             for step in 0..17 {
+                monitor.check()?;
                 let selected = step % 2;
                 let selection_start = Instant::now();
-                let native_before = count.load(Ordering::Relaxed);
+                let requested_before = count.load(Ordering::Relaxed);
                 if step > 0 {
                     let (output, ui, total) = paint.frame(app, device, queue, vec![])?;
                     all_ui.push(ui);
@@ -313,7 +308,7 @@ fn workload(
                             return Err("latest selection did not replace pending work".into());
                         }
                         println!(
-                            "switch_pending_input step={step} disabled=false departed_retired={} replacement_retired={} returned_source={:?} native_developments={}",
+                            "switch_pending_input step={step} disabled=false departed_retired={} replacement_retired={} returned_source={:?} source_requests={}",
                             request.upgrade().is_none(),
                             replaced.upgrade().is_none(),
                             app.read(|e| e.document.visit.current_source.map(|source| source.0)),
@@ -343,10 +338,33 @@ fn workload(
                 if step == 0 && !pending_probe {
                     return Err("pending replacement input was not exercised".into());
                 }
+                let accepted_view_seconds = selection_start.elapsed().as_secs_f64();
+                let selected_source = app
+                    .read(|e| {
+                        e.document
+                            .visit
+                            .canvas
+                            .ready
+                            .as_ref()
+                            .map(|ready| ready.developed.clone())
+                    })
+                    .ok_or("settled selection has no developed source")?;
+                calibration::source_bound(&selected_source.metadata())?;
+                let lease = Arc::downgrade(&selected_source);
+                if accepted[selected]
+                    .as_ref()
+                    .is_some_and(|earlier| !earlier.ptr_eq(&lease))
+                {
+                    return Err(format!(
+                        "settled source {selected} did not reuse its retained development"
+                    ));
+                }
+                accepted[selected] = Some(lease);
+
                 println!(
-                    "switch_step step={step} selected={selected} ready_seconds={:.6} accepted_view_seconds={:.6} native_before={native_before} native_after={} ui_max_ms={:.6} draw_wait_max_ms={:.6} cpu_optional={} gpu_cached_images={}",
+                    "switch_step step={step} selected={selected} ready_seconds={:.6} accepted_view_seconds={:.6} source_requests_before={requested_before} source_requests_after={} ui_max_ms={:.6} draw_wait_max_ms={:.6} cpu_optional={} gpu_cached_images={}",
                     ready.ok_or("ready boundary missing")?,
-                    selection_start.elapsed().as_secs_f64(),
+                    accepted_view_seconds,
                     count.load(Ordering::Relaxed),
                     per_ui.iter().copied().fold(0., f64::max) * 1000.,
                     per_frame.iter().copied().fold(0., f64::max) * 1000.,
@@ -357,13 +375,22 @@ fn workload(
                         .ready_count(&e.document, e.document.target()))
                 );
             }
-            if count.load(Ordering::Relaxed) != 2 {
-                return Err("retained two-source switching redeveloped a source".into());
+            while app.read(|e| {
+                e.document.thumbnails.work.pending() || e.document.thumbnails.embedded.pending()
+            }) {
+                monitor.check()?;
+                if start.elapsed() > Duration::from_secs(90) {
+                    return Err("bounded thumbnail drain deadline".into());
+                }
+                app.pump();
+                std::thread::sleep(Duration::from_millis(8));
             }
+
             all_ui.sort_by(f64::total_cmp);
             all_frame.sort_by(f64::total_cmp);
             println!(
-                "switch_summary settled_selections=17 pending_replacements=2 native_developments=2 frames={} ui_p50_ms={:.6} ui_p95_ms={:.6} ui_max_ms={:.6} draw_wait_p50_ms={:.6} draw_wait_p95_ms={:.6} draw_wait_max_ms={:.6}",
+                "switch_summary settled_selections=17 pending_replacements=2 retained_sources=2 source_requests={} frames={} ui_p50_ms={:.6} ui_p95_ms={:.6} ui_max_ms={:.6} draw_wait_p50_ms={:.6} draw_wait_p95_ms={:.6} draw_wait_max_ms={:.6}",
+                count.load(Ordering::Relaxed),
                 all_ui.len(),
                 all_ui[all_ui.len() / 2] * 1000.,
                 all_ui[all_ui.len() * 95 / 100] * 1000.,
@@ -384,10 +411,11 @@ fn workload(
         app.close_execution();
         exercise
     });
-    scheduler.close_and_wait()?;
     drop(renderers);
     exercise?;
-    monitor.phase("switch_released", || calibration::wait(device, queue))?;
+    monitor.phase("switch_editor_released_gpu_drained", || {
+        calibration::wait(device, queue)
+    })?;
     Ok(())
 }
 

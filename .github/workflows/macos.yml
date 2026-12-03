@@ -79,16 +79,18 @@ jobs:
         run: cargo xtask setup-native
       - name: Enable compiler cache
         uses: ./.github/actions/compiler-cache
+      - name: Headless RAW and project capability check
+        run: cargo check --locked --package antitone --no-default-features --features raw,project --all-targets
       - name: Direct-SDK adapter tests
         run: cargo test --locked --package antitone-dng-sdk
       - name: Lightroom protocol and CLI tests (no GPU)
         run: |
-          cargo test --locked --features editor --lib editor::integrations::lightroom::tests
-          cargo test --locked --features editor --bin antitone
+          cargo test --locked --package antitone-editor --lib editor::integrations::lightroom::tests
+          cargo test --locked --package antitone-editor --bin antitone
       - name: Production editor and DNG SDK clippy
         run: >-
-          cargo clippy --locked --package antitone --package antitone-dng-sdk
-          --package antitone-native-logging --features antitone/editor --all-targets -- -D warnings
+          cargo clippy --locked --package antitone-editor --package antitone-dng-sdk
+          --package antitone-native-logging --all-targets -- -D warnings
       - name: OCIO tools tests
         run: cargo test --locked --package antitone-ocio-tools
       - name: All-features and OCIO tools clippy

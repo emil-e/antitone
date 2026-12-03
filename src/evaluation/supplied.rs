@@ -1,7 +1,13 @@
 //! Required resident arguments for a complete graph, independent of optional retention.
 use super::*;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 #[derive(Clone)]

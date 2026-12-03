@@ -65,8 +65,8 @@ fn regular_windows_and_statistical_edits_reuse_original_source_positions() {
             + (((2 * (index / width) + 1) as u64 * u64::from(scan.area().height))
                 / (2 * height) as u64) as u32;
         assert_eq!(input.position(index).unwrap(), [x, y]);
-        let expected = scan.camera_image().unwrap().pixel_samples(x, y).unwrap();
-        assert_eq!(input.pixel(index).unwrap(), expected);
+        let [r, g, b, _] = scan.camera_image().unwrap().pixel_samples(x, y).unwrap();
+        assert_eq!(input.pixel(index).unwrap(), [r, g, b, 0.]);
     }
     let area = Rect {
         x: scan.area().x + 37,

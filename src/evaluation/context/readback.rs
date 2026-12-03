@@ -4,7 +4,13 @@ use crate::gpu::allocation::DeviceAllocationExt;
 use super::*;
 use std::{sync::mpsc, time::Duration};
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 impl Context {
@@ -136,7 +142,13 @@ impl Worker<'_> {
             }
 
             if readback.as_ref().is_none_or(|buffer| buffer.size() < bytes) {
-                #[cfg(all(test, feature = "editor"))]
+                #[cfg(all(
+                    test,
+                    feature = "gpu",
+                    feature = "raw",
+                    feature = "project",
+                    feature = "render"
+                ))]
                 crate::evaluation::test_support::evaluation_buffer_created(bytes);
                 readback = Some(self.context.device.try_create_buffer(
                     &wgpu::BufferDescriptor {

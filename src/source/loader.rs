@@ -508,15 +508,6 @@ impl SourceLoader {
     }
 
     #[cfg(test)]
-    pub(crate) fn test_executor(
-        mut step: impl FnMut(&std::path::Path) -> Result<Option<Arc<DevelopedSource>>, String>
-        + Send
-        + 'static,
-    ) -> Self {
-        Self::start(move |shared| run(shared, 0, |task| step(&task.request.path)))
-    }
-
-    #[cfg(test)]
     pub(crate) fn waiter_count(&self) -> usize {
         self.owner
             .0
@@ -552,15 +543,6 @@ impl SourceLoader {
             },
             priority,
         )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn submit(
-        &self,
-        request: Request,
-        priority: Priority,
-    ) -> Result<impl Future<Output = Result<Arc<DevelopedSource>, Error>> + Send, Error> {
-        self.submit_request(request, priority)
     }
 
     fn submit_request(&self, request: Request, priority: Priority) -> Result<LoadFuture, Error> {

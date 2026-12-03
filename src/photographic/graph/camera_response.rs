@@ -11,13 +11,13 @@ use crate::{
 #[cfg(test)]
 mod tests;
 
-pub(crate) fn normalized(camera: Value, negative: NegativeInput) -> Result<Value, Error> {
+pub fn normalized(camera: Value, negative: NegativeInput) -> Result<Value, Error> {
     let program = InputTransform::new(negative, glam::DMat3::IDENTITY)?;
     composition::native_image(camera, Interpretation::Program(program))
 }
 
 /// Provisional positive for semantic sampling: fixed sRGB DRT, no creative output stages.
-pub(crate) fn classifier_image(
+pub fn classifier_image(
     size: [u32; 2],
     camera: &[glam::DVec3],
     negative: NegativeInput,

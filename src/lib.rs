@@ -18,27 +18,23 @@ extern crate self as antitone;
 
 pub mod acquisition;
 pub mod adjustment_layers;
-#[cfg(feature = "ui")]
-pub mod application;
 #[cfg(feature = "project")]
 pub mod auto_crop;
-#[cfg(any(feature = "editor", feature = "gpu"))]
-mod background;
-#[cfg(any(feature = "editor", feature = "gpu"))]
-mod cancellation;
+#[cfg(feature = "gpu")]
+pub mod background;
+#[cfg(feature = "gpu")]
+pub mod cancellation;
 pub mod color;
 pub mod coverage;
 pub mod crop;
 #[cfg(feature = "project")]
 pub mod development_metadata;
-#[cfg(all(test, feature = "dng-sdk", feature = "raw"))]
+#[cfg(all(test, feature = "raw"))]
 #[path = "../tests/support/dng_fixture.rs"]
 mod dng_fixture;
 pub mod dust_repair;
-#[cfg(feature = "editor")]
-pub mod editor;
 #[cfg(all(feature = "raw", feature = "project"))]
-pub(crate) mod embedded_preview;
+pub mod embedded_preview;
 #[cfg(feature = "gpu")]
 pub mod evaluation;
 #[cfg(feature = "export")]
@@ -64,17 +60,11 @@ pub mod lens;
 pub mod logging;
 #[cfg(any(feature = "project", feature = "gpu"))]
 pub mod looks;
-// The paint adapters are also used by UI-only consumers without the full editor.
-#[cfg(all(feature = "ui", feature = "render"))]
-#[path = "editor/paint.rs"]
-pub mod paint;
 #[cfg(all(feature = "raw", feature = "project"))]
-pub(crate) mod photo_preparation;
+pub mod photo_preparation;
 pub mod photographic;
 // Preserve the original public paths for the film-texture models.
 pub use photographic::stages::{grain, halation, image_mtf};
-#[cfg(feature = "ui")]
-pub mod platform;
 pub mod processing;
 pub mod processing_support;
 #[cfg(feature = "render")]
@@ -83,7 +73,12 @@ pub mod profiles;
 pub mod project;
 #[cfg(feature = "raw")]
 pub mod raw;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod refinement;
 #[cfg(feature = "render")]
 pub mod rendering;
@@ -105,19 +100,9 @@ pub mod spatial_metadata;
     feature = "raw",
     feature = "project",
     feature = "export",
-    feature = "gpu",
-    feature = "ui"
+    feature = "gpu"
 ))]
-pub(crate) mod sys;
-#[cfg(all(
-    feature = "gpu",
-    feature = "render",
-    feature = "raw",
-    feature = "project"
-))]
-mod thumbnails;
-#[cfg(feature = "editor")]
-pub mod viewport;
+pub mod sys;
 #[cfg(all(test, feature = "gpu", feature = "raw", feature = "render"))]
 #[path = "../tests/support/working_precision.rs"]
 mod working_precision;
@@ -125,7 +110,8 @@ mod working_precision;
 #[cfg(all(
     feature = "gpu",
     feature = "render",
-    any(feature = "ui", all(feature = "raw", feature = "project"))
+    feature = "raw",
+    feature = "project"
 ))]
 pub mod gpu_scopes;
 #[cfg(feature = "gpu")]
@@ -136,7 +122,14 @@ mod render_fixture;
 #[cfg(feature = "render")]
 pub mod scopes;
 
-#[cfg(all(test, feature = "editor", target_os = "macos"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render",
+    target_os = "macos"
+))]
 #[path = "../native/cache_observation.rs"]
 pub(crate) mod cache_observation;
 #[cfg(all(
@@ -145,7 +138,12 @@ pub(crate) mod cache_observation;
     feature = "project",
     feature = "ocio-reference",
     any(
-        feature = "editor",
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ),
         all(target_os = "macos", feature = "gpu", feature = "export")
     )
 ))]
@@ -157,6 +155,9 @@ mod fixture_path;
 #[cfg(all(test, feature = "raw", feature = "project"))]
 #[path = "../tests/support/preview_fixture.rs"]
 mod preview_fixture;
+#[cfg(all(test, feature = "raw"))]
+#[path = "../tests/support/raw_fixture.rs"]
+mod raw_fixture;
 #[cfg(all(test, feature = "raw", feature = "gpu"))]
 mod raw_test_support;
 

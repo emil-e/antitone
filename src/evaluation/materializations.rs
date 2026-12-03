@@ -17,7 +17,13 @@ mod entries;
 use entries::Entries;
 mod relevance;
 pub(super) use relevance::Relevance;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +85,13 @@ impl PartialEq for ImageStorage {
 impl Eq for ImageStorage {}
 pub struct ImageValue {
     pub(super) storage: ImageStorage,
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     used_inputs: Mutex<Vec<Weak<ImageValue>>>,
 }
 impl std::fmt::Debug for ImageValue {
@@ -100,19 +112,37 @@ impl ImageValue {
     fn stored(storage: ImageStorage) -> Arc<Self> {
         Arc::new(Self {
             storage,
-            #[cfg(all(test, feature = "editor"))]
+            #[cfg(all(
+                test,
+                feature = "gpu",
+                feature = "raw",
+                feature = "project",
+                feature = "render"
+            ))]
             used_inputs: Default::default(),
         })
     }
     pub fn texture(texture: wgpu::Texture) -> Arc<Self> {
         Self::stored(ImageStorage::Texture(texture))
     }
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fn used_inputs(&self) -> Vec<Weak<ImageValue>> {
         self.used_inputs.lock().unwrap().clone()
     }
 
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(super) fn observe_inputs<'a>(
         self: &Arc<Self>,
         inputs: impl IntoIterator<Item = &'a Arc<Self>>,
@@ -448,7 +478,13 @@ impl Materializations {
         sweep(&mut entries);
         entries.len()
     }
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(super) fn pending_consumers<D: Any + Send + Sync>(
         &self,
         key: &RetainedKey,
@@ -487,7 +523,12 @@ impl Materializations {
         self.0.entries.lock().unwrap().clear();
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fn set_retention_limit(&self, bytes: u64) {
         let mut entries = self.0.entries.lock().unwrap();
         self.0.retention.set_limit(bytes);
@@ -614,7 +655,12 @@ impl Materializations {
         images
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     #[cfg(test)]
     pub(crate) fn find_ready<D: Any + Send + Sync>(
         &self,
@@ -628,7 +674,12 @@ impl Materializations {
         self.used(&image.image);
         Some(image)
     }
-    #[cfg(feature = "editor")]
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     #[cfg(test)]
     pub(super) fn release_optional(&self, key: &RetainedKey) {
         let mut entries = self.0.entries.lock().unwrap();

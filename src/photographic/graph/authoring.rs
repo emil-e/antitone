@@ -306,7 +306,15 @@ pub(crate) fn with_suffix<T>(compose: Suffix, author: impl FnOnce() -> T) -> T {
     author()
 }
 
-#[cfg(any(test, feature = "editor"))]
+#[cfg(any(
+    test,
+    all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    )
+))]
 impl crate::acquisition::Plan {
     pub(crate) fn for_definition(&self, definition: &Assembly) -> Result<Self, Error> {
         Self::for_graph(
@@ -544,7 +552,12 @@ impl PhotographTaps {
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) fn shares_resident_camera(a: &Value, b: &Value) -> bool {
     let cameras = |image: &Value| {
         image
@@ -561,7 +574,12 @@ pub(crate) fn shares_resident_camera(a: &Value, b: &Value) -> bool {
     !a.is_empty() && a.len() == b.len() && a.iter().all(|buffer| b.contains(buffer))
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) fn resident_camera_bytes(image: &Value) -> u64 {
     resident_camera_buffers(image)
         .iter()
@@ -569,7 +587,12 @@ pub(crate) fn resident_camera_bytes(image: &Value) -> u64 {
         .sum()
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) fn has_correction(image: &Value, field: Option<&Arc<GpuFlatField>>) -> bool {
     let mut found = false;
     for node in image.ancestors() {

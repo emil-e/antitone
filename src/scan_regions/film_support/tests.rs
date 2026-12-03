@@ -24,4 +24,6 @@ fn safety_band_excludes_perforations_and_cuts_without_inventing_a_camera_edge() 
     assert_eq!(classify(284, 120, 0.), Cell::Clear);
     assert_eq!(classify(170, 120, 4.), Cell::Attenuated); // picture density is allowed
     assert_eq!(classify(120, 120, 4.), Cell::Clear); // undisturbed clear rebate
+    assert_eq!(classify(120, 120, -20.), Cell::Excluded);
+    assert_eq!(classify(120, 120, f64::NAN), Cell::Excluded);
 }

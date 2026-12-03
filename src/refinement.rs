@@ -1,5 +1,9 @@
 use crate::Error;
+#[cfg(all(test, feature = "ocio-reference", target_os = "macos"))]
+mod adjustment_layers;
 mod regional;
+#[cfg(all(test, feature = "ocio-reference", target_os = "macos"))]
+mod tests;
 #[cfg(test)]
 use crate::photographic::stages::flat_field::GpuFlatField;
 #[cfg(test)]

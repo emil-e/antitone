@@ -11,7 +11,7 @@ use wgpu::util::DeviceExt;
 
 pub(crate) mod operation;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-pub(crate) mod resources;
+pub mod resources;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 
@@ -78,7 +78,7 @@ impl GpuFlatField {
         })
     }
 
-    pub(crate) fn validate_matrix(&self, matrix: DMat3, source_gain: f64) -> Result<(), Error> {
+    pub fn validate_matrix(&self, matrix: DMat3, source_gain: f64) -> Result<(), Error> {
         let (_, max) = self.bounds;
         // Camera gains execute before the matrix, so small coefficients cannot rescue overflow.
         if max.max_element() * source_gain > f32::MAX as f64 / 16. {
@@ -103,7 +103,12 @@ pub(crate) fn shader() -> String {
     .join("\n")
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) fn gathered(
     source: crate::evaluation::Value,
     field: Option<&GpuFlatField>,

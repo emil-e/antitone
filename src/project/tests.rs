@@ -24,6 +24,32 @@ fn only_unsupported_publication_errors_select_the_exclusive_copy_fallback() {
 }
 
 #[test]
+fn save_new_leaves_a_file_that_appears_after_the_temporary_is_synced() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let competing_serialization = b"written by another owner";
+    let project = Project::default();
+
+    let competing_path = path.clone();
+    let error = project.save_observed(&path, Save::New, &move |phase| match phase {
+        WritePhase::TemporarySynced => {
+            assert!(
+                !competing_path.exists(),
+                "synced temporary is not the final file"
+            );
+            std::fs::write(&competing_path, competing_serialization).unwrap();
+        }
+        WritePhase::Published => panic!("a no-replace save must not publish over another writer"),
+    });
+    assert!(error.is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), competing_serialization);
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+
+    project.save(&path, Save::Replace).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), project);
+}
+
+#[test]
 fn exclusive_copy_publishes_complete_content_and_never_replaces_an_existing_file() {
     let directory = tempfile::tempdir().unwrap();
     let completed = |name: &str| {

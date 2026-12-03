@@ -31,12 +31,29 @@ pub struct Region {
     pub grid: Grid,
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod batch;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 mod batch_units;
 mod materialize;
-#[cfg(all(feature = "render", any(feature = "raw", feature = "ui")))]
+#[cfg(all(
+    feature = "render",
+    any(
+        feature = "raw",
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        )
+    )
+))]
 mod source_residency;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) use source_residency::EvaluationRun;
@@ -88,8 +105,13 @@ impl Context {
         }
     }
 
-    #[cfg(feature = "editor")]
-    pub(crate) fn set_retention_limit(&self, bytes: u64) {
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
+    pub fn set_retention_limit(&self, bytes: u64) {
         if self.retention.limit() != bytes {
             self.products.set_retention_limit(bytes);
         }
@@ -101,6 +123,10 @@ impl Context {
     }
 
     /// Payload bytes owned by admitted reusable values, not total GPU allocation.
+    pub fn evict_optional(&self) {
+        self.materializations().evict_optional();
+    }
+
     pub fn retained_bytes(&self) -> u64 {
         self.retention.bytes()
     }

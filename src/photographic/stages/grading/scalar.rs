@@ -7,7 +7,7 @@ use crate::{Error, adjustment_layers::AdjustmentLayerSettings, color::oklab};
 use glam::{DMat3, DVec3};
 use std::ops::RangeInclusive;
 
-pub(crate) const CONTRAST_RANGE: RangeInclusive<f64> = 0.4..=2.;
+pub const CONTRAST_RANGE: RangeInclusive<f64> = 0.4..=2.;
 
 fn finite(rgb: DVec3) -> Result<DVec3, Error> {
     if rgb.is_finite() {

@@ -4,6 +4,9 @@ mod cpp_bridge;
 #[cfg(feature = "raw")]
 #[path = "native/build_support/msvc_environment.rs"]
 mod msvc_environment;
+#[cfg(feature = "raw")]
+#[path = "native/build_support/openmp_runtime.rs"]
+mod openmp_runtime;
 
 #[cfg(feature = "raw")]
 use cpp_bridge::cpp_bridge;
@@ -11,14 +14,6 @@ use cpp_bridge::cpp_bridge;
 use msvc_environment::developer_environment;
 
 fn main() {
-    // Explorer and the taskbar take the executable's icon and version details from its resources.
-    #[cfg(windows)]
-    {
-        println!("cargo:rerun-if-changed=native/antitone.rc");
-        embed_resource::compile("native/antitone.rc", embed_resource::NONE)
-            .manifest_required()
-            .expect("Could not embed the Windows application resources");
-    }
     println!("cargo:rerun-if-env-changed=LIBRAW_SOURCE");
     println!("cargo:rerun-if-changed=native/raw_bridge.cpp");
     println!("cargo:rerun-if-changed=native/raw_bridge.h");
@@ -117,6 +112,7 @@ fn build_raw() {
     } else {
         "lib/libomp.dylib"
     });
+    println!("cargo::metadata=OPENMP_RUNTIME={}", runtime.display());
     for file in [
         features,
         root.join("lib").join(libraw),
@@ -151,26 +147,8 @@ fn build_raw() {
         for (key, value) in developer_environment() {
             bridge.env(key, value);
         }
-        // A plain PowerShell cargo test/run must find the same DLL as the release
-        // package. Do not depend on a system-installed or VS-bundled OpenMP runtime.
-        let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-        let profile = out
-            .ancestors()
-            .nth(3)
-            .expect("Cargo profile output directory");
-        let bytes = fs::read(&runtime).expect("Pinned LLVM OpenMP DLL");
-        for directory in [profile.to_owned(), profile.join("deps")] {
-            fs::create_dir_all(&directory).unwrap();
-            let target = directory.join("libomp.dll");
-            if fs::read(&target).ok().as_deref() != Some(bytes.as_slice()) {
-                fs::copy(&runtime, &target).unwrap_or_else(|error| {
-                    panic!(
-                        "Cannot stage pinned {}: {error}; close any running Antitone first",
-                        target.display()
-                    )
-                });
-            }
-        }
+        // Standalone core integration tests do not build the editor.
+        openmp_runtime::stage_windows_runtime(&runtime);
     } else {
         bridge
             .flag("-mmacosx-version-min=14.0")

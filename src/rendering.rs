@@ -2,11 +2,30 @@ use glam::{DMat3, DVec3, Vec3};
 
 use crate::{Error, photographic::stages::display_rendering::validate_channel};
 
-#[cfg(all(feature = "gpu", any(feature = "raw", feature = "ui")))]
+#[cfg(all(
+    feature = "gpu",
+    any(
+        feature = "raw",
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        )
+    )
+))]
 pub(crate) mod execution;
 #[cfg(all(
     feature = "gpu",
-    any(feature = "ui", all(feature = "raw", feature = "project"))
+    any(
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ),
+        all(feature = "raw", feature = "project")
+    )
 ))]
 pub mod preview;
 #[cfg(all(feature = "gpu", feature = "raw"))]

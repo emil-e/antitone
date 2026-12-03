@@ -56,7 +56,10 @@ impl HalationParameters {
 #[cfg(all(
     test,
     target_os = "macos",
-    feature = "editor",
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render",
     feature = "ocio-reference"
 ))]
 mod export_tests;

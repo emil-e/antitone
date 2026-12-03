@@ -2,7 +2,13 @@
 use super::*;
 use crate::gpu::allocation::DeviceAllocationExt;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 pub(super) struct GpuExecution {
@@ -36,7 +42,13 @@ impl GpuExecution {
                         "unit state exceeds GPU storage limits",
                     ));
                 }
-                #[cfg(all(test, feature = "editor"))]
+                #[cfg(all(
+                    test,
+                    feature = "gpu",
+                    feature = "raw",
+                    feature = "project",
+                    feature = "render"
+                ))]
                 crate::evaluation::test_support::evaluation_buffer_created(size);
                 worker
                     .context

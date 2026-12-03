@@ -11,7 +11,12 @@ use crate::{
     rendering::OutputTarget,
     scan::DevelopedSource,
 };
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use crate::{frame_raster::FrameRaster, photographic::test_inputs::AuthoredPhotograph};
 use std::{path::Path, sync::Arc};
 
@@ -158,7 +163,12 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
     }
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
     use std::sync::atomic::AtomicU64;

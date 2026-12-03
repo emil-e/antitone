@@ -140,7 +140,12 @@ fn compare_shared_holder_with_frozen_local_baseline() {
                 serde_json::to_vec_pretty(&report).unwrap(),
             )
             .unwrap();
-            #[cfg(feature = "editor")]
+            #[cfg(all(
+                feature = "gpu",
+                feature = "raw",
+                feature = "project",
+                feature = "render"
+            ))]
             if std::env::var("ANTITONE_REGION_IMAGES")
                 .is_ok_and(|v| v.split(',').any(|s| s == name))
             {
@@ -197,7 +202,12 @@ fn compare_shared_holder_with_frozen_local_baseline() {
     );
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 fn image(c: &Capture, old: &Areas, new: &Areas, path: &Path) {
     let mut image = image::RgbImage::new(c.size[0], c.size[1]);
     for (pixel, rgb) in image.pixels_mut().zip(&c.rgb) {

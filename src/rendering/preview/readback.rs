@@ -1,4 +1,4 @@
-use super::DisplayTexture;
+use crate::rendering::preview::DisplayTexture;
 
 pub(crate) fn image_pixels(
     device: &wgpu::Device,

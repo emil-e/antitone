@@ -37,17 +37,23 @@ pub(crate) mod context;
     feature = "raw",
     feature = "render",
     feature = "project",
-    any(feature = "editor", feature = "export")
+    any(
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ),
+        feature = "export"
+    )
 ))]
-pub(crate) mod image_source;
+pub mod image_source;
 mod matching;
 mod support;
 pub use crate::photographic::stages::healing::{EvaluatedRepair, evaluate, heal_ranked};
 pub(crate) use base_image::BaseImage;
 pub use context::DonorMatch;
 use context::{NearSupport, SearchTarget, build_search_target};
-#[cfg(all(test, feature = "editor"))]
-pub(crate) use support::{MAX_MASK_PIXELS, MAX_MASK_WORK_PIXELS};
 pub use support::{
     SupportMask, donor_target, initial_offset, mask_within_budget, nearest_offset, offset_target,
     validate_offset,
@@ -222,7 +228,7 @@ impl RepairSet {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SearchOutcome {
+pub enum SearchOutcome {
     Candidate([i32; 2]),
     Impossible,
     Cancelled,

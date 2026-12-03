@@ -108,20 +108,27 @@ fn check() -> Result {
     )?;
     cargo(&["test", "--locked", "--package", "xtask"])?;
     cargo(&["test", "--locked", "--no-default-features"])?;
+    cargo(&[
+        "check",
+        "--locked",
+        "--package",
+        "antitone",
+        "--no-default-features",
+        "--features",
+        "raw,project",
+        "--all-targets",
+    ])?;
     cargo(&["test", "--locked", "--package", "antitone-dng-sdk"])?;
-    // Check editor tests both with and without the native reference available.
-    cargo(&["test", "--locked", "--features", "editor"])?;
+    cargo(&["test", "--locked", "--package", "antitone-editor"])?;
     cargo(&[
         "clippy",
         "--locked",
         "--package",
-        "antitone",
+        "antitone-editor",
         "--package",
         "antitone-dng-sdk",
         "--package",
         "antitone-native-logging",
-        "--features",
-        "antitone/editor",
         "--all-targets",
         "--",
         "-D",
@@ -146,8 +153,8 @@ fn check() -> Result {
         "test",
         "--locked",
         "--release",
-        "--features",
-        "ui-tests",
+        "--package",
+        "antitone-editor",
         "--lib",
         "editor::kittest_tests",
     ])
@@ -160,8 +167,8 @@ fn build() -> Result {
         "--release",
         "--target",
         "aarch64-apple-darwin",
-        "--features",
-        "editor",
+        "--package",
+        "antitone-editor",
         "--bin",
         "antitone",
     ])

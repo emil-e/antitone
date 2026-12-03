@@ -1,5 +1,17 @@
 //! Shared geometry/coverage contract for pixel stages; metadata is otherwise opaque.
-#[cfg(all(test, feature = "render", any(feature = "raw", feature = "ui")))]
+#[cfg(all(
+    test,
+    feature = "render",
+    any(
+        feature = "raw",
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        )
+    )
+))]
 use crate::Error;
 use crate::{frame_raster::FrameRaster, geometry::SourceRegion};
 
@@ -92,7 +104,19 @@ impl Raster {
     }
 }
 
-#[cfg(all(test, feature = "render", any(feature = "raw", feature = "ui")))]
+#[cfg(all(
+    test,
+    feature = "render",
+    any(
+        feature = "raw",
+        all(
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        )
+    )
+))]
 pub(crate) fn buffer(
     device: &wgpu::Device,
     size: [u32; 2],

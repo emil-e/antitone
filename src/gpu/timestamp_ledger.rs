@@ -179,7 +179,7 @@ pub(crate) struct Timebase {
 }
 
 impl Timebase {
-    #[cfg(feature = "editor")]
+    #[cfg(feature = "export")]
     pub fn invalid_for_collection_test(&self) -> Arc<Self> {
         Arc::new(Self {
             nanoseconds: f64::NAN,
@@ -269,7 +269,7 @@ impl Timebase {
         Ok(seconds)
     }
 
-    #[cfg(feature = "editor")]
+    #[cfg(feature = "export")]
     pub fn calibrate(
         device: &wgpu::Device,
         queue: &crate::gpu::submission::Queue,

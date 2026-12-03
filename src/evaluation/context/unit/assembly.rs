@@ -1,7 +1,13 @@
 //! Bounded ready-copy ownership, separate from calculating the next work unit.
 use super::*;
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 #[derive(Default)]

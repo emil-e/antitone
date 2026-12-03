@@ -1,7 +1,7 @@
 use super::{DMat3, DVec3, Metadata};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum SourceWhiteBalance {
+pub enum SourceWhiteBalance {
     #[default]
     Daylight,
     AsShot,
@@ -9,13 +9,13 @@ pub(crate) enum SourceWhiteBalance {
 
 /// Display-only AP1 transforms, derived while source headers are already open.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct SourcePreview {
+pub struct SourcePreview {
     daylight: Option<DMat3>,
     as_shot: Option<DMat3>,
 }
 
 impl SourcePreview {
-    pub(crate) fn transform(self, white: SourceWhiteBalance) -> DMat3 {
+    pub fn transform(self, white: SourceWhiteBalance) -> DMat3 {
         match white {
             SourceWhiteBalance::Daylight => self.daylight,
             SourceWhiteBalance::AsShot => self.as_shot.or(self.daylight),
@@ -25,7 +25,7 @@ impl SourcePreview {
 }
 
 impl Metadata {
-    pub(crate) fn source_preview(&self, white_balance: [f64; 4]) -> SourcePreview {
+    pub fn source_preview(&self, white_balance: [f64; 4]) -> SourcePreview {
         let Ok(basis) = self.camera_to_ap1() else {
             return SourcePreview::default();
         };

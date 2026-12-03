@@ -88,7 +88,13 @@ pub(crate) fn inspect_filtered(
     )
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) fn has_filtered_inspection(image: &Value) -> bool {
     image
         .ancestors()

@@ -1,0 +1,403 @@
+use super::workflow_tests::{LIMIT, fixture, fixture_with_provider, preparing, start};
+use super::*;
+use crate::{
+    application::test_support::{TestApplication, with_application},
+    editor::{
+        Document,
+        history::Direction,
+        source::provider_fixture::{HeldSources, ProviderFixture},
+        source_loading,
+    },
+};
+use std::sync::mpsc;
+
+fn review(app: &mut TestApplication<'_, Editor>) {
+    start(app);
+    app.run_until(LIMIT, |e| !preparing(e));
+    app.read(|e| assert!(e.document.analysis_review().is_some(), "{}", e.status));
+}
+
+fn confirm(app: &TestApplication<'_, Editor>) {
+    app.enter(|e, access| {
+        e.confirm_analysis_review(access);
+        assert!(e.analysis_fitting(), "{}", e.status);
+    });
+}
+
+fn gated() -> (Arc<ProviderFixture>, Arc<AtomicBool>, HeldSources) {
+    let enabled = Arc::new(AtomicBool::new(false));
+    let gate = enabled.clone();
+    let (provider, control) = ProviderFixture::holding_after_acquisition(
+        source_loading::SourceLoader::new().provider(None),
+        move |_, _| gate.swap(false, Ordering::Relaxed),
+    );
+    (provider, enabled, control)
+}
+
+#[test]
+fn reviewed_fit_keeps_the_browsed_photo_and_undoes_support_and_grade_together() {
+    reviewed_fit_with_browsing(false);
+}
+
+#[test]
+fn reviewed_fit_accepts_while_the_browsed_photo_is_pending_then_preserves_its_publication() {
+    reviewed_fit_with_browsing(true);
+}
+
+fn reviewed_fit_with_browsing(hold_source: bool) {
+    let (provider, enabled, control) = gated();
+    let mut editor = fixture_with_provider(provider);
+    let first = editor.document.visit.current_source.unwrap();
+    let other = editor.document.state.project.order[1];
+    let next_path = editor.document.source_path(other).unwrap();
+    editor.select_roll_photo(
+        1,
+        egui::Modifiers::COMMAND,
+        &crate::application::UiContext::render_only(),
+    );
+    editor.tab = 2;
+    editor.scopes.visible = true;
+    editor.preferences.scopes_visible = true;
+    editor.document.visit.canvas.viewport.zoom = Some(0.5);
+    let before = editor.document.state.project.clone();
+    with_application(editor, |app| {
+        review(app);
+        enabled.store(hold_source, Ordering::Relaxed);
+        app.enter(|e, access| {
+            e.select_roll_photo(1, egui::Modifiers::NONE, access);
+        });
+        let held = hold_source.then(|| {
+            let held = control.wait_in(app, LIMIT);
+            assert_eq!(held.key.path(), next_path);
+            assert_eq!(held.priority, source_loading::Priority::Foreground);
+            held
+        });
+        app.run_until(LIMIT, |e| !e.interaction_blocked());
+        app.read(|e| {
+            assert_eq!(e.document.visit.current_source, Some(other));
+            assert_eq!(e.document.state.project, before);
+        });
+        app.update(|e| e.select_active_photo_only());
+        let view = app.read(|e| e.visit_lifetime());
+        confirm(app);
+        if let Some(held) = held {
+            app.run_until(LIMIT, |e| !e.analysis_fitting() && !e.interaction_blocked());
+            app.read(|e| {
+                assert_eq!(
+                    e.history_label(Direction::Undo),
+                    Some("Analyze roll"),
+                    "{}",
+                    e.status
+                );
+                assert!(e.document.visit.source.pending());
+                assert!(e.document.visit.canvas.ready.is_none());
+                assert!(view.upgrade().is_some());
+            });
+            assert!(held.resume());
+        }
+        app.run_until(LIMIT, |e| {
+            !e.analysis_fitting() && !e.interaction_blocked() && !e.document.visit.source.pending()
+        });
+        app.read(|e| {
+            assert_eq!(e.document.visit.current_source, Some(other));
+            let ready = e.document.visit.canvas.ready.as_ref().expect(&e.status);
+            assert_eq!(ready.record.id, other);
+            assert!(view.upgrade().is_some());
+            assert!(e.document.analysis_review().is_none());
+            assert_eq!(e.tab, 0);
+            assert!(e.scopes.visible);
+            assert!(
+                !e.document.roll_selection.contains(first)
+                    && e.document.roll_selection.contains(other)
+            );
+            assert_eq!(e.document.state.project.analysis_regions.len(), 2);
+            assert_ne!(e.document.state.project.dmin(), before.dmin());
+            assert_eq!(
+                e.history_label(Direction::Undo),
+                Some("Analyze roll"),
+                "{}",
+                e.status
+            );
+        });
+        app.enter(|e, access| {
+            e.restore_history(Direction::Undo, access);
+        });
+        app.run_until(LIMIT, |e| !e.interaction_blocked());
+        app.read(|e| assert_eq!(e.document.state.project, before));
+    });
+}
+
+#[test]
+fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
+    use crate::{
+        adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings},
+        editor::adjustment_layers::Target,
+    };
+    let scheduler = source_loading::SourceLoader::new();
+    let mut editor = fixture(scheduler.clone());
+    let first = editor.document.visit.current_source.unwrap();
+    let other = editor.document.project.order[1];
+    let old_layer = editor
+        .document
+        .project
+        .source_mut(first)
+        .unwrap()
+        .adjustment_layers
+        .as_mut()
+        .unwrap()
+        .add(
+            "Other".into(),
+            AdjustmentLayer::global(AdjustmentLayerSettings::default()),
+        )
+        .unwrap();
+    editor.select_adjustment_layer(Target::Layer(old_layer));
+    with_application(editor, |app| {
+        review(app);
+        app.enter(|editor, cx| editor.select_roll_photo(1, egui::Modifiers::NONE, cx));
+        app.run_until(LIMIT, |editor| !editor.interaction_blocked());
+        let selected = app.read(|editor| editor.adjustment_layer_target());
+        app.enter(|editor, cx| {
+            editor.tab = 1;
+            editor.document.visit.canvas.viewport.zoom = Some(0.75);
+            editor.finish_pick(cx);
+        });
+        app.read(|editor| {
+            assert_eq!(editor.document.visit.current_source, Some(other));
+            assert_eq!(editor.document.active_index(), Some(1));
+            assert_eq!(editor.adjustment_layer_target(), selected);
+            assert_ne!(selected, Target::Layer(old_layer));
+            assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(0.75));
+            assert_eq!(editor.tab, 1);
+            assert!(editor.document.analysis_review().is_none() && editor.test_pick().is_none());
+        });
+    });
+    scheduler.close();
+}
+
+#[test]
+fn fresh_negative_analysis_measures_both_anchors_and_undo_restores_the_uncalibrated_roll() {
+    let scheduler = source_loading::SourceLoader::new();
+    let mut editor = fixture(scheduler.clone());
+    let crate::processing::InputSettings::Film {
+        interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+        ..
+    } = &mut editor.document.project.input
+    else {
+        panic!("authored scan roll must use Negative");
+    };
+    *dmin = None;
+    *dmax = None;
+
+    let before = editor.document.state.project.clone();
+    assert!(!before.input.ready());
+    assert!(before.input.calibration().is_none());
+    with_application(editor, |app| {
+        review(app);
+        confirm(app);
+        app.run_until(LIMIT, |e| !e.analysis_fitting() && !e.interaction_blocked());
+        app.read(|e| {
+            assert!(e.status.starts_with("Analyzed 2"), "{}", e.status);
+            let calibration = e
+                .document
+                .project
+                .input
+                .calibration()
+                .unwrap()
+                .validate()
+                .unwrap();
+            assert!(
+                (calibration.dmin - glam::DVec3::splat(3000. / 4031.))
+                    .abs()
+                    .max_element()
+                    <= 2. / 65535.
+            );
+            assert!(e.document.project.input.ready());
+            assert_eq!(e.document.state.project.analysis_regions.len(), 2);
+        });
+        app.enter(|e, access| e.restore_history(Direction::Undo, access));
+        app.run_until(LIMIT, |e| !e.interaction_blocked());
+        app.read(|e| assert_eq!(e.document.state.project, before));
+    });
+    scheduler.close();
+}
+
+#[test]
+fn fit_source_cancellation_preserves_accepted_data_without_blocking_unrelated_cpu_work() {
+    let (provider, enabled, control) = gated();
+    let editor = fixture_with_provider(provider);
+    let before = editor.document.state.project.clone();
+    with_application(editor, |app| {
+        review(app);
+        // Exercise the native-acquisition fallback explicitly; normal confirmation uses patches.
+        app.update(|e| e.document.sampling_inputs = Default::default());
+        enabled.store(true, Ordering::Relaxed);
+        confirm(app);
+        let held = control.wait_in(app, LIMIT);
+        app.update(Editor::cancel_analysis);
+        app.run_until(LIMIT, |e| !e.analysis_fitting() && !e.interaction_blocked());
+        app.read(|e| {
+            assert_eq!(e.document.state.project, before);
+            assert!(e.document.analysis_review().is_none());
+            assert!(e.activities.view().is_none());
+            assert!(e.history_label(Direction::Undo).is_none());
+        });
+        assert!(held.is_retired());
+        let (entered, observed) = mpsc::channel();
+        let probe = app
+            .access()
+            .spawn(move |_| async move {
+                crate::background::run(move |_| entered.send(()).unwrap())
+                    .await
+                    .unwrap();
+            })
+            .unwrap();
+        app.run_until(LIMIT, |_| observed.try_recv().is_ok());
+        assert!(!held.resume());
+        drop(probe);
+        app.read(|e| assert_eq!(e.document.state.project, before));
+    });
+}
+
+#[test]
+fn fallback_acquisition_document_and_application_retirement_reject_late_delivery() {
+    for close_application in [false, true] {
+        let (provider, enabled, control) = gated();
+        let editor = fixture_with_provider(provider);
+        with_application(editor, |app| {
+            review(app);
+            app.update(|e| e.document.sampling_inputs = Default::default());
+            enabled.store(true, Ordering::Relaxed);
+            confirm(app);
+            let held = control.wait_in(app, LIMIT);
+            let cancelled =
+                app.read(|e| e.document.analysis_operation().unwrap().cancelled.clone());
+            if close_application {
+                app.close_execution();
+            } else {
+                app.update(|e| e.document = Document::default().into());
+                app.pump();
+                app.read(|e| assert!(e.document.analysis_review().is_none()));
+            }
+            assert!(cancelled.is_cancelled());
+            assert!(held.is_retired());
+            assert!(!held.resume());
+        });
+    }
+}
+
+#[test]
+fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_accepted_data() {
+    let scheduler = source_loading::SourceLoader::new();
+    let editor = fixture(scheduler.clone());
+    let before = editor.document.state.project.clone();
+    with_application(editor, |app| {
+        review(app);
+        scheduler.close();
+        let (entered, starts) = oneshot::channel();
+        let (release, resume) = mpsc::channel();
+        let staged = app
+            .access()
+            .spawn(|_| async move { starts.await.unwrap() })
+            .unwrap();
+        app.update(|e| {
+            let services = e.source_services.as_ref().unwrap();
+            let evaluation = services.evaluation.clone();
+            let queue = services.queue.clone();
+            let display = services.display.clone();
+            let resources = super::fit::Resources {
+                correction: e.correction(),
+                hold_correction: None,
+                sources: e.source_provider().unwrap(),
+                sampling_inputs: e.document.sampling_inputs.clone(),
+                initialization: e.document.initialization.clone(),
+            };
+            e.document.analysis_fit_work = Some(Box::new(move |request, cancelled| {
+                Box::pin(async move {
+                    let targets = display.targets().map_err(|error| error.to_string())?;
+                    let target = targets.get(crate::rendering::OutputTarget::Srgb).clone();
+                    let fit =
+                        super::fit::Fit::acquire(evaluation, queue, request, resources, &cancelled)
+                            .await
+                            .map_err(|error| error.to_string())?
+                            .expect("cached fit can acquire after the loader closes");
+                    let outcome = fit
+                        .run(target, cancelled, |_, _| {})
+                        .await
+                        .map_err(|error| error.to_string())?
+                        .map(Box::new)
+                        .expect("fit completed from cached inputs");
+                    background::run(move |_| {
+                        entered.send(()).unwrap();
+                        resume.recv_timeout(LIMIT).unwrap();
+                        Some(outcome)
+                    })
+                    .await
+                    .map_err(|_| "held fit worker panicked".into())
+                })
+            }));
+        });
+
+        confirm(app);
+        app.run_until(LIMIT, |_| staged.is_finished());
+        pollster::block_on(staged);
+        app.update(Editor::cancel_analysis);
+        assert!(app.read(|e| {
+            e.interaction_blocked()
+                && e.document
+                    .analysis_operation()
+                    .unwrap()
+                    .cancelled
+                    .is_cancelled()
+        }));
+        let (entered, observed) = mpsc::channel();
+        let probe = app
+            .access()
+            .spawn(move |_| async move {
+                crate::background::run(move |_| entered.send(()).unwrap())
+                    .await
+                    .unwrap();
+            })
+            .unwrap();
+        app.run_until(LIMIT, |_| observed.try_recv().is_ok());
+        release.send(()).unwrap();
+        app.run_until(LIMIT, |e| {
+            !e.interaction_blocked() && e.document.analysis_operation().is_none()
+        });
+        app.read(|e| {
+            assert_eq!(e.document.state.project, before);
+            assert!(e.history_label(Direction::Undo).is_none());
+            assert!(e.document.sampling_inputs.retained_bytes() > 0);
+            assert!(e.status.contains("cancelled"));
+        });
+        drop(probe);
+    });
+}
+
+#[test]
+fn new_document_supersedes_a_queued_fit_without_consuming_its_areas_or_history() {
+    let scheduler = source_loading::SourceLoader::new();
+    let editor = fixture(scheduler.clone());
+    with_application(editor, |app| {
+        review(app);
+        let admission = crate::background::testing::pause();
+        confirm(app);
+        app.pump();
+        app.enter(|e, _| {
+            e.new_project();
+        });
+        app.pump();
+        app.read(|e| {
+            assert!(!e.analysis_fitting() && e.document.analysis_review().is_none());
+
+            assert!(e.document.project.sources.is_empty());
+        });
+        drop(admission);
+        app.run_until(LIMIT, |e| !e.interaction_blocked());
+        app.read(|e| {
+            assert!(e.document.state.project.order.is_empty());
+            assert!(e.document.state.project.analysis_regions.is_empty());
+            assert!(e.history_label(Direction::Undo).is_none());
+        });
+    });
+    scheduler.close();
+}

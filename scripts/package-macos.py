@@ -32,17 +32,21 @@ def text(*command):
     return subprocess.check_output(list(map(str, command)), text=True, cwd=ROOT)
 
 
+EDITOR_MANIFEST = ROOT / "crates" / "editor" / "Cargo.toml"
+
+
 def metadata(*, dependencies=False):
     args = ["cargo", "metadata", "--locked", "--offline", "--format-version", "1"]
+    args += ["--manifest-path", str(EDITOR_MANIFEST)]
     if dependencies:
-        args += ["--features", "editor", "--filter-platform", "aarch64-apple-darwin"]
+        args += ["--filter-platform", "aarch64-apple-darwin"]
     else:
         args += ["--no-deps"]
     return json.loads(text(*args))
 
 
 def package_metadata(data):
-    return next(p for p in data["packages"] if Path(p["manifest_path"]) == ROOT / "Cargo.toml")
+    return next(p for p in data["packages"] if Path(p["manifest_path"]) == EDITOR_MANIFEST)
 
 
 def dependencies(output):
@@ -276,7 +280,11 @@ def write_notices(resources):
         if package_id in selected:
             continue
         selected.add(package_id)
-        pending.extend(d["pkg"] for d in nodes[package_id]["deps"])
+        pending.extend(
+            dep["pkg"]
+            for dep in nodes[package_id]["deps"]
+            if any(edge["kind"] is None for edge in dep["dep_kinds"])
+        )
     selected.difference_update(data["workspace_members"])
     inventory = []
     supplements = json.loads((ROOT / "licenses/rust-notices.json").read_text())
@@ -457,7 +465,7 @@ def package(data):
             "libraw_source_override": os.environ.get("LIBRAW_SOURCE"),
             "cmake": text("cmake", "--version"),
             "ninja": text("ninja", "--version").strip(),
-            "build": "cargo build --locked --release --target aarch64-apple-darwin --features editor --bin antitone",
+            "build": "cargo build --locked --release --target aarch64-apple-darwin --package antitone-editor --bin antitone",
             "distribution": "local test package; ad-hoc signed, not Developer ID signed or notarized",
         }
         (resources / "build-info.json").write_text(json.dumps(provenance, indent=2) + "\n")

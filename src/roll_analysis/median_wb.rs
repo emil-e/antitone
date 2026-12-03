@@ -60,7 +60,12 @@ pub(super) fn estimate(
     Ok(Some((wb, counts)))
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) fn semantic_refit(
     proposal: &mut Proposal,
     frames: &[FrameSamples<'_>],

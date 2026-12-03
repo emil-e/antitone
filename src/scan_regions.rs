@@ -7,6 +7,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod film_support;
+pub use film_support::Cell as FilmSample;
 mod lines;
 mod material;
 mod opening;
@@ -14,8 +15,13 @@ mod rectangles;
 mod sampler;
 pub use lines::{Capture, Evidence};
 pub use material::RollModel;
-#[cfg(feature = "editor")]
-pub(crate) use material::framing::SpatialWorkers;
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+pub use material::framing::SpatialWorkers;
 pub use material::framing::{FrameInput, prepare_spatial};
 
 pub type Quad = [[f64; 2]; 4];
@@ -53,7 +59,7 @@ impl Material {
             [Self::nearest(&self.ys, p[1]) * self.xs.len() + Self::nearest(&self.xs, p[0])]
     }
 
-    pub(crate) fn contains_footprint(
+    pub fn contains_footprint(
         &self,
         footprint: SourceRegion,
         active: SourceRegion,
@@ -306,17 +312,16 @@ impl Areas {
         !needs_picture_window || self.picture_contains(corners)
     }
 
-    #[cfg(feature = "editor")]
-    pub(crate) fn contains_picture_sample(&self, footprint: SourceRegion) -> bool {
-        self.picture_contains(sample_corners(footprint))
+    pub fn contains_picture_sample(&self, footprint: SourceRegion) -> bool {
+        footprint.validate().is_ok() && self.picture_contains(sample_corners(footprint))
     }
 
-    #[cfg(feature = "editor")]
-    pub(crate) fn respects_authored_opening(&self, footprint: SourceRegion) -> bool {
-        !self.opening_edited
-            || self
-                .opening
-                .is_some_and(|quad| sample_corners(footprint).iter().all(|&p| inside(p, &quad)))
+    pub fn respects_authored_opening(&self, footprint: SourceRegion) -> bool {
+        footprint.validate().is_ok()
+            && (!self.opening_edited
+                || self.opening.is_some_and(|quad| {
+                    sample_corners(footprint).iter().all(|&p| inside(p, &quad))
+                }))
     }
 
     fn picture_contains(&self, corners: Quad) -> bool {

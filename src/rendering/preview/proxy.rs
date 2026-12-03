@@ -1,28 +1,32 @@
 //! Immutable camera-proxy input; presentation products own their complete endpoints.
-#[cfg(test)]
-use super::CameraCalculation;
+use super::{
+    DisplayFrame, PhotographRequest, ViewKernels,
+    view::{PreparedRaster, rendering::Request},
+};
 use crate::Error;
 use crate::acquisition::camera::ProcessingSource;
 use crate::acquisition::camera::SourceGeometry;
-use crate::evaluation;
-use crate::photographic::stages::{display_rendering as drt, look::Looks};
+use crate::photographic::graph::view_source::SourceRequest;
+use crate::photographic::stages::{
+    display_rendering as drt, flat_field::GpuFlatField, look::Looks,
+};
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::rendering::OutputTarget;
+use crate::{evaluation, frame_raster::FrameRaster, gpu::submission::Queue};
 use glam::DMat3;
 use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
 #[derive(Clone)]
-pub(crate) struct GpuProxy(Arc<ProxyState>);
+pub struct GpuProxy(Arc<ProxyState>);
 
 struct ProxyState {
     evaluation: evaluation::Context,
     looks: Arc<Looks>,
     targets: Arc<drt::Targets>,
     source: Arc<ProcessingSource>,
-    #[cfg(feature = "editor")]
     identity: Option<crate::acquisition::camera::identity::Identity>,
     size: [u32; 2],
 }
@@ -78,13 +82,11 @@ impl GpuProxy {
             looks,
             targets,
             source: Arc::new(source),
-            #[cfg(feature = "editor")]
             identity: None,
             size,
         }))
     }
 
-    #[cfg(feature = "editor")]
     pub(crate) fn with_identity(
         mut self,
         identity: crate::acquisition::camera::identity::Identity,
@@ -96,21 +98,21 @@ impl GpuProxy {
         Ok(self)
     }
 
-    #[cfg(feature = "editor")]
-    pub(crate) fn same_source(&self, other: &Self) -> bool {
+    pub fn same_source(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0.source, &other.0.source)
     }
 
-    pub(crate) fn size(&self) -> [u32; 2] {
+    pub fn size(&self) -> [u32; 2] {
         self.0.size
     }
 
-    #[cfg(all(test, feature = "editor"))]
-    pub(crate) fn matrix(&self) -> DMat3 {
-        self.0.source.camera_matrix()
-    }
-
-    #[cfg(all(test, feature = "editor"))]
+    #[cfg(all(
+        test,
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
     pub(crate) fn view_source(
         &self,
         queue: &crate::gpu::submission::Queue,
@@ -133,7 +135,23 @@ impl GpuProxy {
         )
     }
 
-    #[cfg(feature = "editor")]
+    pub fn request_frame(
+        &self,
+        kernels: Arc<ViewKernels>,
+        frame: FrameRaster,
+        capture: PhotographRequest,
+        field: Option<Arc<GpuFlatField>>,
+        target: OutputTarget,
+    ) -> Result<ProxyFrameWork, Error> {
+        let spec = SourceRequest::for_frame(frame)?;
+        let request = self.preview(kernels, &capture, field, spec, target)?;
+        Ok(ProxyFrameWork {
+            request,
+            capture,
+            target,
+        })
+    }
+
     pub(crate) fn preview(
         &self,
         kernels: Arc<crate::rendering::preview::view::ViewKernels>,
@@ -158,20 +176,50 @@ impl GpuProxy {
         )
     }
 
-    #[cfg(test)]
-    pub(crate) fn image(&self, target: OutputTarget) -> Result<Arc<CameraCalculation>, Error> {
-        Ok(Arc::new(pollster::block_on(
-            CameraCalculation::from_camera(
-                self.0.evaluation.clone(),
-                self.0.looks.clone(),
-                self.0.targets.get(target),
-                self.0.source.clone(),
-                self.0.size,
-            ),
-        )?))
+    pub fn byte_len(&self) -> u64 {
+        self.0.source.byte_len()
+    }
+}
+
+/// One proxy frame request. Its output retains the photograph and target it was produced for.
+pub struct ProxyFrameWork {
+    request: Request,
+    capture: PhotographRequest,
+    target: OutputTarget,
+}
+
+impl ProxyFrameWork {
+    fn prepared(&self, images: Vec<Arc<PreparedRaster>>) -> PreparedProxyFrame {
+        let image = images.into_iter().next().expect("one proxy frame raster");
+        PreparedProxyFrame {
+            image,
+            capture: self.capture.clone(),
+            target: self.target,
+        }
     }
 
-    pub(crate) fn byte_len(&self) -> u64 {
-        self.0.source.byte_len()
+    pub fn ready(&self) -> Option<PreparedProxyFrame> {
+        self.request.ready().map(|images| self.prepared(images))
+    }
+
+    pub async fn produce(&self, queue: &Queue) -> Result<Option<PreparedProxyFrame>, Error> {
+        let images = self
+            .request
+            .produce(queue, &evaluation::EvaluationRun::default(), || false)
+            .await?;
+        Ok(images.map(|images| self.prepared(images)))
+    }
+}
+
+pub struct PreparedProxyFrame {
+    image: Arc<PreparedRaster>,
+    capture: PhotographRequest,
+    target: OutputTarget,
+}
+
+impl PreparedProxyFrame {
+    pub fn display(self) -> Result<Arc<DisplayFrame>, Error> {
+        let device = self.image.context.device().clone();
+        DisplayFrame::from_image(&device, self.image, self.capture, self.target)
     }
 }

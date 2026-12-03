@@ -1,0 +1,285 @@
+//! Original-sample tool reconstruction, independent of normal working-view acceptance.
+use crate::editor::*;
+use crate::rendering::preview::{DisplayFrame, NativePreview, PhotographRequest};
+use std::sync::{Mutex, Weak};
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod workflow_tests;
+
+#[derive(Clone, PartialEq)]
+pub(in crate::editor) struct Demand {
+    pub capture: PhotographRequest,
+    pub target: OutputTarget,
+    pub view: Option<ViewRequest>,
+    pub composition: Composition,
+    pub source: source::Context,
+}
+
+pub(in crate::editor) struct Request {
+    pub demand: Arc<Demand>,
+    completion: Completion,
+}
+
+enum Progress {
+    Waiting,
+    Running(ViewRequest),
+    Ready(ViewRequest, Arc<DisplayFrame>),
+    Failed,
+}
+
+#[derive(Clone)]
+pub(in crate::editor) struct Completion(Weak<Mutex<Progress>>);
+impl std::fmt::Debug for Completion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("OriginalCompletion")
+            .field(&self.0.as_ptr())
+            .finish()
+    }
+}
+impl PartialEq for Completion {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+impl Eq for Completion {}
+impl Completion {
+    pub fn receive(&self, result: Result<Option<Arc<DisplayFrame>>, String>) -> Option<String> {
+        let state = self.0.upgrade()?;
+        let mut state = state.lock().unwrap();
+        let Progress::Running(view) = &*state else {
+            return None;
+        };
+        let view = *view;
+        match result {
+            Ok(Some(image)) => *state = Progress::Ready(view, image),
+            Ok(None) => *state = Progress::Waiting,
+            Err(error) => {
+                *state = Progress::Failed;
+                return Some(format!("Original view failed: {error}"));
+            }
+        }
+        None
+    }
+    pub fn belongs_to(&self, owner: &OriginalView) -> bool {
+        self.0.ptr_eq(&Arc::downgrade(&owner.progress))
+    }
+}
+impl Request {
+    pub async fn prepare(
+        self,
+        services: source::Services,
+    ) -> Result<Option<Arc<DisplayFrame>>, String> {
+        let demand = self.demand;
+        demand.source.correction.clone().acquire().await?;
+        crate::background::run(move |stop| {
+            if stop.is_cancelled() {
+                return Ok(None);
+            }
+            let source = &demand.source;
+            services.display.reconstruct_original(
+                NativePreview {
+                    developed: &source.source,
+                    reference_ev: source.reference.as_ref().map(|reference| reference.ev()),
+                    correction: source.correction.gpu()?,
+                },
+                &demand.capture,
+                demand.target,
+                demand.view.expect("requested original view"),
+                || stop.is_cancelled(),
+            )
+        })
+        .await
+        .map_err(|_| "Original reconstruction worker panicked".to_owned())?
+        .map_err(|error: crate::Error| error.to_string())
+    }
+
+    #[cfg(test)]
+    pub fn completion(&self) -> Completion {
+        self.completion.clone()
+    }
+    pub fn begin(&self) -> Option<Completion> {
+        let state = self.completion.0.upgrade()?;
+        let mut state = state.lock().unwrap();
+        if !matches!(*state, Progress::Waiting) {
+            return None;
+        }
+        *state = Progress::Running(self.demand.view?);
+        Some(self.completion.clone())
+    }
+}
+
+pub(in crate::editor) struct OriginalView {
+    pub wanted: Option<Arc<Demand>>,
+    progress: Arc<Mutex<Progress>>,
+    pub task: Option<async_executor::Task<()>>,
+    pub last_edit: std::time::Instant,
+}
+impl Default for OriginalView {
+    fn default() -> Self {
+        Self {
+            wanted: None,
+            progress: Arc::new(Mutex::new(Progress::Waiting)),
+            task: None,
+            last_edit: std::time::Instant::now(),
+        }
+    }
+}
+impl OriginalView {
+    #[cfg(test)]
+    pub fn continuation(&self) -> Completion {
+        Completion(Arc::downgrade(&self.progress))
+    }
+    #[cfg(test)]
+    pub fn start_fixture(&self, view: ViewRequest) -> Completion {
+        *self.progress.lock().unwrap() = Progress::Running(view);
+        self.continuation()
+    }
+    pub fn settled(&self) -> Option<(ViewRequest, Arc<DisplayFrame>)> {
+        match &*self.progress.lock().unwrap() {
+            Progress::Ready(view, image) => Some((*view, image.clone())),
+            _ => None,
+        }
+    }
+    pub fn refining(&self) -> bool {
+        matches!(*self.progress.lock().unwrap(), Progress::Running(_))
+    }
+    pub fn failed(&self) -> bool {
+        matches!(*self.progress.lock().unwrap(), Progress::Failed)
+    }
+    fn retire_pending(&mut self) {
+        self.task = None;
+        self.progress = Arc::new(Mutex::new(Progress::Waiting));
+    }
+    fn invalidate(&mut self) {
+        self.retire_pending();
+        self.wanted = None;
+    }
+    pub fn observe(&mut self, demand: Demand) {
+        if self.wanted.as_deref() != Some(&demand) {
+            self.invalidate();
+            self.wanted = Some(Arc::new(demand));
+            self.last_edit = std::time::Instant::now();
+        }
+    }
+    pub fn leave(&mut self) {
+        if self.wanted.is_some() || self.settled().is_some() || self.refining() {
+            self.invalidate();
+        } else {
+            self.task = None;
+        }
+    }
+    #[cfg(test)]
+    pub fn idle(&self) -> bool {
+        !self.refining()
+            && (self.wanted.is_none() || self.settled().is_some() || self.failed())
+            && self.last_edit.elapsed() >= Duration::from_millis(250)
+    }
+    pub fn request(&self) -> Option<Request> {
+        let demand = self.wanted.as_ref()?;
+        demand.view?;
+        if !matches!(*self.progress.lock().unwrap(), Progress::Waiting)
+            || self.last_edit.elapsed() < Duration::from_millis(250)
+        {
+            return None;
+        }
+        Some(Request {
+            demand: demand.clone(),
+            completion: Completion(Arc::downgrade(&self.progress)),
+        })
+    }
+}
+
+impl OriginalView {
+    pub(in crate::editor) fn request_with(
+        &mut self,
+        services: source::Services,
+        context: &egui::Context,
+        cx: &UiContext<'_, Editor>,
+    ) {
+        if let Some(request) = self.request() {
+            let Some(completion) = request.begin() else {
+                return;
+            };
+            let stopped = completion.clone();
+            self.task = cx.spawn(move |cx| async move {
+                let result = request.prepare(services).await;
+                cx.update(|editor| {
+                    if let Some(error) = completion.receive(result) {
+                        editor.status = error;
+                    }
+                });
+            });
+            if self.task.is_none() {
+                stopped.receive(Err("Application stopped".into()));
+            }
+        }
+        if self.refining() || self.settled().is_none() && !self.failed() {
+            context.request_repaint_after(Duration::from_millis(50));
+        }
+    }
+
+    /// Present a completed original-sample reconstruction without another image calculation.
+    pub(in crate::editor) fn rendered(&mut self) -> Result<Option<Arc<DisplayFrame>>, Error> {
+        Ok(self.settled().map(|(_, frame)| frame))
+    }
+}
+
+impl Editor {
+    pub(in crate::editor) fn original_rendered(
+        &mut self,
+    ) -> Result<Option<Arc<DisplayFrame>>, Error> {
+        self.active_canvas_mut().original.rendered()
+    }
+
+    pub(in crate::editor) fn observe_original(&mut self, demand: Option<Demand>) {
+        match demand {
+            Some(demand) => self.active_canvas_mut().original.observe(demand),
+            None => self.active_canvas_mut().original.leave(),
+        }
+    }
+
+    pub(in crate::editor) fn request_original(
+        &mut self,
+        context: &egui::Context,
+        cx: &UiContext<'_, Self>,
+    ) {
+        if let Some(request) = self.active_canvas().original.request() {
+            let Some(completion) = request.begin() else {
+                return;
+            };
+            let Some(services) = self.source_services.clone() else {
+                if let Some(error) =
+                    completion.receive(Err("Original reconstruction services unavailable".into()))
+                {
+                    self.status = error;
+                }
+                return;
+            };
+            let completion_on_shutdown = completion.clone();
+            let Some(task) = cx.spawn(move |cx| async move {
+                let result = request.prepare(services).await;
+                cx.update(|editor| {
+                    let visible = completion.belongs_to(&editor.active_canvas().original);
+                    if let Some(error) = completion.receive(result)
+                        && visible
+                    {
+                        editor.status = error;
+                    }
+                });
+            }) else {
+                if let Some(error) =
+                    completion_on_shutdown.receive(Err("Application stopped".into()))
+                {
+                    self.status = error;
+                }
+                return;
+            };
+            self.active_canvas_mut().original.task = Some(task);
+        }
+        let original = &self.active_canvas().original;
+        if original.refining() || original.settled().is_none() && !original.failed() {
+            context.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+    }
+}

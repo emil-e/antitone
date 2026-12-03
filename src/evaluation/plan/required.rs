@@ -2,7 +2,13 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 struct Branch {

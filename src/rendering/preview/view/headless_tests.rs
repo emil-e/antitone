@@ -113,7 +113,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
 
 #[test]
 fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter() {
-    use crate::rendering::preview::{PreviewRenderer, SampledPreview};
+    use crate::rendering::preview::PreviewRenderer;
     use crate::scan::{CameraProxy, DevelopedSource};
 
     let (device, queue) = crate::gpu::test_device();
@@ -167,9 +167,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     let recipe = Arc::new(project.image_recipe(id).unwrap());
     let baseline = renderer
-        .sampled(SampledPreview::Proxy(&proxy), recipe, target, None, &|| {
-            false
-        })
+        .render_camera_proxy(&proxy, recipe, target, None, &|| false)
         .unwrap();
     assert_eq!(baseline.image.size(), proxy.dimensions());
     baseline.ensure_submitted(&device, &queue, &|| {});
@@ -178,13 +176,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     project.roll.exposure = 1.;
     let recipe = Arc::new(project.image_recipe(id).unwrap());
     let changed = renderer
-        .sampled(
-            SampledPreview::Retained(baseline.product().unwrap()),
-            recipe.clone(),
-            target,
-            None,
-            &|| false,
-        )
+        .render_retained_proxy(&baseline, recipe.clone(), target, None, &|| false)
         .unwrap();
     changed.ensure_submitted(&device, &queue, &|| {});
     let after = image_pixels(&device, &queue, &changed.image);

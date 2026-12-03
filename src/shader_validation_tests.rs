@@ -63,7 +63,12 @@ fn photographic_functions_and_masked_composition_validate() {
     );
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 #[test]
 fn composed_working_view_validates() {
     validate(

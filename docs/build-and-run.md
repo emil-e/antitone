@@ -54,11 +54,11 @@ Native setup needs network access and writes ignored `.cache/native-deps/`, plus
 The aliases are ordinary Cargo commands defined in `.cargo/config.toml` and work on both platforms. The equivalent explicit commands are:
 
 ```sh
-cargo build --locked --release --features editor --bin antitone
-cargo run --locked --release --features editor --bin antitone -- /path/to/photo.ARW
+cargo build --locked --release --package antitone-editor --bin antitone
+cargo run --locked --release --package antitone-editor --bin antitone -- /path/to/photo.ARW
 ```
 
-Plain `cargo build --locked` builds the lightweight numerical core, not the editor. Editor features remain opt-in so core development does not require the native libraries or desktop stack.
+Plain `cargo build --locked` builds the lightweight numerical core. The shipping executable belongs to `antitone-editor`, which always includes the UI and depends on Antitone's core library for RAW acquisition, rendering and export.
 
 For an existing compatible native build or a separate worktree, see [reusing native builds](native-development.md#reusing-native-builds).
 

@@ -31,17 +31,19 @@ mod area;
 pub(crate) mod authored;
 #[cfg(feature = "project")]
 pub(crate) mod job;
-#[cfg(all(test, target_os = "macos", feature = "editor"))]
+#[cfg(all(feature = "project", feature = "render"))]
+pub use job::PreparedExport;
+#[cfg(all(test, target_os = "macos", feature = "export"))]
 mod native_resources;
 use crate::{evaluation, rendering::execution::OutputBlock, rendering::rgb16};
 
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) mod observation_clock;
-#[cfg(all(test, target_os = "macos", feature = "editor"))]
+#[cfg(all(test, target_os = "macos", feature = "export"))]
 mod pipeline_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod production_tests;
-#[cfg(all(test, target_os = "macos", feature = "editor"))]
+#[cfg(all(test, target_os = "macos", feature = "export"))]
 mod resource_tests;
 #[cfg(test)]
 pub(crate) mod tests;

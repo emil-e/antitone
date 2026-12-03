@@ -9,7 +9,13 @@ use std::{
 };
 
 mod assembly;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 impl Production<'_> {
@@ -238,7 +244,13 @@ impl Worker<'_> {
             }
         }
         self.working.admit_gpu(self.context.device())?;
-        #[cfg(all(test, feature = "editor"))]
+        #[cfg(all(
+            test,
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ))]
         crate::evaluation::test_support::evaluation_buffer_created(layout.bytes());
         let pixels = self
             .context
@@ -418,7 +430,13 @@ impl Worker<'_> {
             ));
         }
         self.working.admit_gpu(self.context.device())?;
-        #[cfg(all(test, feature = "editor"))]
+        #[cfg(all(
+            test,
+            feature = "gpu",
+            feature = "raw",
+            feature = "project",
+            feature = "render"
+        ))]
         crate::evaluation::test_support::evaluation_buffer_created(bytes);
         let output = self
             .context

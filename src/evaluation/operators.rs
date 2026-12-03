@@ -2,16 +2,34 @@
 
 use super::CellRegion as Rect;
 use super::*;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use crate::photographic::stages::grading::Grading;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 use wgpu::util::DeviceExt;
 
 pub fn source(source: Arc<dyn Source>) -> Value {
     Value::from_operation(source.domain(), None, SourceOp(source))
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 impl Source for crate::scan::DevelopedSource {
     fn domain(&self) -> Domain {
         Domain {
@@ -114,7 +132,13 @@ pub fn pointwise(input: Value, function: Function) -> Value {
         .expect("a pointwise function has pointwise access")
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub fn interpret(device: &wgpu::Device, input: Value, matrix: glam::DMat3) -> Result<Value, Error> {
     if !matrix.is_finite() {
         return Err(Error::InvalidParameter(
@@ -137,7 +161,13 @@ pub fn interpret(device: &wgpu::Device, input: Value, matrix: glam::DMat3) -> Re
     ))
 }
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub fn grade(input: Value, _device: &wgpu::Device, grade: Arc<Grading>) -> Result<Value, Error> {
     grade.for_grid(input.domain.grid.coverage).compose(input)
 }

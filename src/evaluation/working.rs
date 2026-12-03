@@ -3,7 +3,13 @@ use super::*;
 use std::{collections::VecDeque, sync::Mutex};
 
 mod gpu;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 // A bounded live working set, not a bound on an algorithm's required host arrays.

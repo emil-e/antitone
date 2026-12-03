@@ -13,22 +13,60 @@ use crate::{
 
 mod gamma;
 mod gi;
-#[cfg(feature = "editor")]
-pub(crate) mod gpu;
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+pub mod gpu;
 mod grayness;
 mod model;
 #[cfg(feature = "raw")]
 pub mod scalar;
 
-#[cfg(any(feature = "editor", test))]
+#[cfg(any(
+    all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ),
+    test
+))]
 mod anchor_spans;
-#[cfg(any(feature = "editor", test))]
+#[cfg(any(
+    all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ),
+    test
+))]
 mod median_wb;
-#[cfg(feature = "editor")]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 pub(crate) use median_wb::semantic_refit;
 
-#[cfg(feature = "editor")]
-pub(crate) use anchor_spans::{balance_from_anchors, estimate_anchor_spans};
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+pub use anchor_spans::balance_from_anchors;
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+use anchor_spans::estimate_anchor_spans;
 pub use gi::{SpatialFrameSamples, SpatialSamples, estimate_spatial};
 
 /// Current spatial evidence resolution, independent of output/rendering resolution.
@@ -44,8 +82,13 @@ const BALANCE_SAMPLES_PER_FRAME: usize = 2048;
 #[derive(Debug, Default)]
 pub struct AnalysisSamples {
     pub pixels: Vec<DVec3>,
-    #[cfg(feature = "editor")]
-    pub(crate) positions: Vec<[u32; 2]>,
+    #[cfg(all(
+        feature = "gpu",
+        feature = "raw",
+        feature = "project",
+        feature = "render"
+    ))]
+    pub positions: Vec<[u32; 2]>,
     pub attempted: usize,
 }
 

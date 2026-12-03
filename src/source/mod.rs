@@ -2,7 +2,7 @@
 #[cfg(feature = "raw")]
 mod identity;
 #[cfg(feature = "raw")]
-pub(crate) use identity::FileKey;
+pub use identity::FileKey;
 
 #[cfg(all(feature = "raw", feature = "project"))]
 mod development;
@@ -22,26 +22,27 @@ mod preview;
 pub(crate) use preview::PreviewLoader;
 
 #[cfg(all(feature = "raw", feature = "project"))]
-pub(crate) type PreviewResult =
-    Result<Option<std::sync::Arc<crate::embedded_preview::Preview>>, String>;
+pub type PreviewResult = Result<Option<std::sync::Arc<crate::embedded_preview::Preview>>, String>;
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod loader;
-#[cfg(all(test, feature = "editor"))]
-pub(crate) use loader::{NativePhase, Request};
+#[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
+pub(crate) use loader::NativePhase;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub use loader::{Priority, SourceLoader};
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod metadata;
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) use metadata::developed_record;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) use metadata::{open_source, verify_development};
+pub use metadata::open_source;
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
+pub(crate) use metadata::verify_development;
 
 /// Acquires an owning source lease. Dropping the future retires that request;
 /// a native call already in progress keeps its inputs until it finishes.
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) trait SourceProvider: Send + Sync {
+pub trait SourceProvider: Send + Sync {
     fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_>;
 
     #[cfg(test)]
@@ -70,28 +71,28 @@ pub(crate) trait SourceProvider: Send + Sync {
 }
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) type Acquisition<'a, T> =
+pub type Acquisition<'a, T> =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, crate::Error>> + Send + 'a>>;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) type SourceFuture<'a> = Acquisition<'a, std::sync::Arc<crate::scan::DevelopedSource>>;
+pub type SourceFuture<'a> = Acquisition<'a, std::sync::Arc<crate::scan::DevelopedSource>>;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) type PreviewFuture<'a> =
+pub type PreviewFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = PreviewResult> + Send + 'a>>;
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub(crate) mod input;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod provider;
-#[cfg(feature = "editor")]
-pub(crate) use input::CameraSamples;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) use input::Input;
+pub use input::CameraSamples;
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
+pub use input::{Acquired, Input};
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod initialization;
 #[cfg(all(
     feature = "gpu",
     feature = "raw",
     feature = "project",
-    any(feature = "editor", test)
+    any(all(feature = "gpu", feature = "raw", feature = "project"), test)
 ))]
-pub(crate) use initialization::Initialization;
+pub use initialization::Initialization;

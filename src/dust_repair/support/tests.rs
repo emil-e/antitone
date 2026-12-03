@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn mask_aspect_ratio_budget_preserves_original_storage_matching_and_automatic_work_bounds() {
+    assert!(mask_within_budget([512, 512], MAX_MASK_PIXELS));
+    assert!(mask_within_budget([700, 8], 5600));
+    assert!(!mask_within_budget([513, 512], MAX_MASK_PIXELS));
+    assert!(!mask_within_budget([8, 8], MAX_MASK_PIXELS + 1));
+    assert!(!mask_within_budget([u32::MAX, u32::MAX], 1));
+    let context_padding = 2 * u64::from(CONTEXT_PADDING);
+    let padding = context_padding + 2 * u64::from(AUTOMATIC_PADDING);
+    let max_width = MAX_MASK_WORK_PIXELS / (1 + padding) - padding;
+    for width in 1..=max_width {
+        let Some(height) = (MAX_MASK_WORK_PIXELS / (width + padding))
+            .checked_sub(padding)
+            .filter(|h| *h > 0)
+        else {
+            continue;
+        };
+        assert!(mask_within_budget([width as u32, height as u32], 1));
+        assert!(width * height <= 512 * 512);
+        assert!(
+            (width + context_padding) * (height + context_padding)
+                <= (512 + context_padding).pow(2)
+        );
+        assert!((width + padding) * (height + padding) <= MAX_MASK_WORK_PIXELS);
+        const {
+            assert!(MAX_MASK_WORK_PIXELS <= 4_000_000);
+        }
+    }
+}
+
+#[test]
 fn placement_matches_an_exhaustive_independent_overlap_check_on_cramped_sources() {
     let active = SourceRegion {
         x: 3,

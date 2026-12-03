@@ -16,7 +16,12 @@ use std::{
     time::SystemTime,
 };
 
-#[cfg(all(feature = "editor", target_os = "macos"))]
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "render",
+    target_os = "macos"
+))]
 mod inspection;
 mod tests;
 

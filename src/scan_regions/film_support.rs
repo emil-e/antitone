@@ -1,12 +1,12 @@
 //! Bounded preview evidence for sampling film without tracing its perimeter.
 use crate::Error;
-#[cfg(any(feature = "editor", test))]
 use crate::geometry::SourceRegion;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+/// How a measured film footprint can contribute to analysis populations.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Cell {
+pub enum Cell {
     Clear,
     Attenuated,
     Excluded,
@@ -48,14 +48,19 @@ impl FilmSupport {
     /// the mask; it is not evidence of a film edge. Clear and attenuated cells
     /// can both support picture samples, but only clear cells can extend the
     /// film sample population outside the reviewed picture.
-    #[cfg(any(feature = "editor", test))]
     pub(crate) fn classify(
         &self,
         footprint: SourceRegion,
         active: SourceRegion,
         inset: f64,
     ) -> Cell {
-        if !active.contains_region(footprint) {
+        if !inset.is_finite()
+            || inset < 0.
+            || active.validate().is_err()
+            || self.size.iter().any(|&axis| !(16..=768).contains(&axis))
+            || self.cells.len() != (self.size[0] * self.size[1]) as usize
+            || !active.contains_region(footprint)
+        {
             return Cell::Excluded;
         }
         let start = [footprint.x - active.x, footprint.y - active.y];
@@ -74,10 +79,11 @@ impl FilmSupport {
         for y in top..=bottom {
             let row = y * self.size[0] as usize;
             for &cell in &self.cells.as_bytes()[row + left..=row + right] {
-                if cell == b'X' {
-                    return Cell::Excluded;
+                match cell {
+                    b'C' => {}
+                    b'A' => clear = false,
+                    _ => return Cell::Excluded,
                 }
-                clear &= cell == b'C';
             }
         }
         if clear { Cell::Clear } else { Cell::Attenuated }

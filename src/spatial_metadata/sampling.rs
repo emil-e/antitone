@@ -1,4 +1,7 @@
-use crate::scan_regions::{Areas, Material, PictureGeometry, Quad, film_support::FilmSupport};
+use crate::{
+    geometry::SourceRegion,
+    scan_regions::{Areas, FilmSample, Material, PictureGeometry, Quad, film_support::FilmSupport},
+};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -36,6 +39,17 @@ impl SamplingAreas {
             picture_weak: areas.picture_weak,
             film_support: None,
         }
+    }
+
+    /// Qualify original-camera footprints against the captured automatic film evidence.
+    pub fn film_classifier(
+        &self,
+        active: SourceRegion,
+        inset: f64,
+    ) -> Option<impl Fn(SourceRegion) -> FilmSample + '_> {
+        self.film_support
+            .as_ref()
+            .map(move |mask| move |footprint| mask.classify(footprint, active, inset))
     }
 
     pub(super) fn validate(

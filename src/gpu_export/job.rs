@@ -100,5 +100,44 @@ pub(crate) fn write(
     .map(|_| ())
 }
 
+/// One export plan with all required display transforms resolved before file work.
+pub struct PreparedExport<'a> {
+    renderer: &'a crate::rendering::preview::PreviewRenderer,
+    render: Render<'a>,
+}
+
+impl<'a> PreparedExport<'a> {
+    pub fn new(
+        renderer: &'a crate::rendering::preview::PreviewRenderer,
+        plan: Plan,
+    ) -> Result<Self, Error> {
+        let render = Render::resolve(plan, || Ok((renderer.looks.as_ref(), renderer.targets()?)))?;
+        Ok(Self { renderer, render })
+    }
+
+    pub fn write(
+        self,
+        source: &Arc<DevelopedSource>,
+        field: Option<Arc<GpuFlatField>>,
+        recipe: &ImageRecipe,
+        destination: (&Path, Overwrite),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), Error> {
+        write(
+            &self.renderer.evaluation,
+            &self.renderer.queue,
+            Job {
+                source,
+                field,
+                recipe,
+                render: self.render,
+            },
+            destination,
+            &mut Execution { cancelled },
+            || Ok(()),
+        )
+    }
+}
+
 #[cfg(all(test, target_os = "macos"))]
 mod tests;

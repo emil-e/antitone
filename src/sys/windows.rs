@@ -1,9 +1,9 @@
-#[cfg(any(feature = "editor", feature = "export"))]
+#[cfg(any(all(feature = "gpu", feature = "project"), feature = "export"))]
 use std::path::Path;
 
 #[cfg(feature = "raw")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MemoryPressure {
+pub enum MemoryPressure {
     Normal,
     Warning,
     Critical,
@@ -18,7 +18,7 @@ fn memory_status() -> Option<windows_sys::Win32::System::SystemInformation::MEMO
 }
 
 #[cfg(feature = "raw")]
-pub(crate) fn memory_pressure() -> MemoryPressure {
+pub fn memory_pressure() -> MemoryPressure {
     // Windows reports system memory load, not macOS's pressure aggregation.
     match memory_status().map(|status| status.dwMemoryLoad) {
         Some(load) if load >= 90 => MemoryPressure::Critical,
@@ -28,17 +28,17 @@ pub(crate) fn memory_pressure() -> MemoryPressure {
 }
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) fn physical_memory() -> u64 {
+pub fn physical_memory() -> u64 {
     memory_status().map_or(0, |status| status.ullTotalPhys)
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 struct FileIdentity {
     pub(crate) device: u64,
     pub(crate) inode: u64,
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 fn handle_identity(path: &Path) -> std::io::Result<FileIdentity> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -55,8 +55,8 @@ fn handle_identity(path: &Path) -> std::io::Result<FileIdentity> {
     })
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn same_file(a: &Path, b: &Path) -> bool {
     match (handle_identity(a), handle_identity(b)) {
         (Ok(a), Ok(b)) => a.device == b.device && a.inode == b.inode,
         _ => false,
@@ -110,23 +110,23 @@ pub(crate) fn backend_options() -> wgpu::BackendOptions {
 #[cfg(feature = "gpu")]
 mod gpu;
 
-#[cfg(all(feature = "gpu", any(test, feature = "ui")))]
-pub(crate) use gpu::allocated_resource_bytes;
+#[cfg(all(feature = "gpu", any(test, feature = "gpu")))]
+pub use gpu::allocated_resource_bytes;
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GpuMemory {
+pub enum GpuMemory {
     Unified,
     Discrete { dedicated_bytes: Option<u64> },
     Unknown,
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn gpu_memory(device: Option<&wgpu::Device>) -> GpuMemory {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn gpu_memory(device: Option<&wgpu::Device>) -> GpuMemory {
     device.map_or(GpuMemory::Unknown, gpu::memory_capacity)
 }
 
-#[cfg(feature = "editor")]
+#[cfg(all(feature = "gpu", feature = "project"))]
 fn roaming_appdata() -> Option<std::path::PathBuf> {
     std::env::var_os("APPDATA")
         .map(std::path::PathBuf::from)
@@ -136,13 +136,13 @@ fn roaming_appdata() -> Option<std::path::PathBuf> {
         })
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn config_dir(app: &str) -> Option<std::path::PathBuf> {
+#[cfg(all(feature = "gpu", feature = "project"))]
+pub fn config_dir(app: &str) -> Option<std::path::PathBuf> {
     roaming_appdata().map(|directory| directory.join(app))
 }
 
-#[cfg(any(feature = "project", feature = "ui"))]
-pub(crate) fn local_appdata() -> Option<std::path::PathBuf> {
+#[cfg(any(feature = "project", feature = "gpu"))]
+pub fn local_appdata() -> Option<std::path::PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .or_else(|| {
@@ -152,6 +152,6 @@ pub(crate) fn local_appdata() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(feature = "project")]
-pub(crate) fn cache_dir(app: &str) -> Option<std::path::PathBuf> {
+pub fn cache_dir(app: &str) -> Option<std::path::PathBuf> {
     local_appdata().map(|directory| directory.join(app))
 }

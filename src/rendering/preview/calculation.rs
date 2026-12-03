@@ -149,7 +149,7 @@ impl CameraCalculation {
     }
 
     #[cfg(all(feature = "raw", feature = "project"))]
-    pub(crate) fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
+    pub fn look_resources(&self) -> Vec<Arc<crate::photographic::stages::look::Lut>> {
         self.recording
             .lock()
             .unwrap()
@@ -255,8 +255,8 @@ impl CameraCalculation {
         resident::inspection(self.camera(raster)?, &self.source, field, view)
     }
 
-    #[cfg(feature = "editor")]
-    pub(crate) fn capture_calculation(
+    #[cfg(all(feature = "raw", feature = "project"))]
+    pub fn capture_calculation(
         &self,
         capture: &crate::photographic::graph::request::PhotographRequest,
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
@@ -269,21 +269,6 @@ impl CameraCalculation {
             &self.looks,
             &self.transform,
         )
-    }
-
-    #[cfg(all(test, feature = "editor"))]
-    pub(crate) fn processed_prefix(
-        &self,
-        recipe: &crate::image_recipe::ImageRecipe,
-        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
-    ) -> Result<Value, Error> {
-        crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(recipe.clone()))
-            .resident_processed(
-                &self.texture.device_limits,
-                &self.source,
-                self.texture.size(),
-                field,
-            )
     }
 
     #[cfg(test)]

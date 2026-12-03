@@ -16,7 +16,13 @@ use crate::{frame_raster::FrameRaster, image_recipe::quality::PreviewQuality};
 #[cfg(feature = "project")]
 use crate::{image_recipe::ImageRecipe, photographic::stages::denoise};
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod sequence_tests;
 #[cfg(all(test, feature = "project", feature = "render"))]
 mod tests;
@@ -145,8 +151,13 @@ pub(crate) fn original_neutral(
 }
 
 /// Measurement endpoints use unrepaired original cells and stop before film effects.
-#[cfg(feature = "editor")]
-pub(crate) fn measured_roll(
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+pub fn measured_roll(
     codes: Value,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
@@ -154,8 +165,13 @@ pub(crate) fn measured_roll(
     Grading::roll_image(original_unrepaired(codes, field, recipe)?, recipe.roll)
 }
 
-#[cfg(feature = "editor")]
-pub(crate) fn measured_grade(
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+pub fn measured_grade(
     limits: &wgpu::Limits,
     codes: Value,
     field: Option<Arc<GpuFlatField>>,

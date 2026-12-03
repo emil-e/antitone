@@ -6,7 +6,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(all(test, feature = "editor"))]
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
 mod tests;
 
 enum Upload {
@@ -175,7 +181,18 @@ fn upload_source_texture(
 impl Context {
     /// Acquire on the calling worker so a running calculation never waits on
     /// an upload queued to its own pool. The caller owns the transient lease.
-    #[cfg(all(feature = "render", any(feature = "raw", feature = "ui")))]
+    #[cfg(all(
+        feature = "render",
+        any(
+            feature = "raw",
+            all(
+                feature = "gpu",
+                feature = "raw",
+                feature = "project",
+                feature = "render"
+            )
+        )
+    ))]
     pub(crate) fn resident_source_texture(
         &self,
         queue: &crate::gpu::submission::Queue,
