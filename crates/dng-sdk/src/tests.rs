@@ -52,7 +52,6 @@ fn completed_camera_source_retains_crop_orientation_and_fixed_wb() {
     assert_eq!(source.active_origin(), [6, 4]);
     assert_eq!(source.default_crop(), [3, 5, 48, 46]);
     assert_eq!(source.tiff_orientation(), 6);
-    assert_eq!(source.capture_limits(), [64., 4160.]);
     assert_eq!(source.white_balance(), [2., 1., 1.5]);
     assert_eq!(pixel(&source, 20, 20), [0.5, 0.375, 0.75]);
     assert!(source.retained_bytes() >= (56 * 56 * 12) as u64);
@@ -72,6 +71,50 @@ fn completed_camera_source_retains_crop_orientation_and_fixed_wb() {
 }
 
 #[test]
+fn linear_rgb_uses_the_declared_table_for_each_camera_plane_before_fixed_wb() {
+    let mut fixture = Fixture::lossless_linear_rgb();
+    fixture.marker = Some((26, 24, 128));
+    let file = fixture.write();
+    let cancel = Cancellation::default();
+    let options = Options {
+        white_balance: Some([2., 1., 1.5]),
+        ..options()
+    };
+    let header = Header::read(file.path(), options, &cancel).unwrap();
+    let source = Source::develop(file.path(), options, &cancel).unwrap();
+    assert_eq!(source.header(), header);
+    // The marker is at (20, 20) relative to the active raster, and affects just that pixel.
+    assert_eq!(
+        pixel(&source, 20, 20),
+        [384., 192., 288.].map(|v| v / 4096.)
+    );
+    assert_eq!(
+        pixel(&source, 21, 20),
+        [1920., 2240., 6048.].map(|v| v / 4096.)
+    );
+
+    let (_, _, table) = &mut fixture.extra[0];
+    table[512 * 2..][..2].copy_from_slice(&4080_u16.to_le_bytes());
+    let changed = Source::develop(fixture.write().path(), options, &cancel).unwrap();
+    assert_eq!(pixel(&changed, 21, 20)[2], 6024. / 4096.);
+}
+
+#[test]
+fn linear_rgb_rejects_required_bayer_bad_pixel_instructions() {
+    let mut fixture = Fixture::lossless_linear_rgb();
+    fixture.lists[0].push(Opcode::bad_pixels(0, 0));
+    let file = fixture.write();
+    let cancel = Cancellation::default();
+    let Err(Error::Rejected(reason)) = Header::read(file.path(), options(), &cancel) else {
+        panic!("a Bayer opcode must not be used on three-plane LinearRaw");
+    };
+    assert!(
+        reason.contains("Unsupported required DNG opcode 4"),
+        "{reason}"
+    );
+}
+
+#[test]
 fn fixed_basis_does_not_follow_later_as_shot_metadata() {
     let a = Fixture::default();
     let b = Fixture {
@@ -82,7 +125,6 @@ fn fixed_basis_does_not_follow_later_as_shot_metadata() {
     let b = develop(&b);
     assert_eq!(a.camera_rgb(), b.camera_rgb());
     assert_eq!(a.camera_to_xyz_d50(), b.camera_to_xyz_d50());
-    assert_eq!(a.interpretation_id(), b.interpretation_id());
 }
 
 #[test]
@@ -191,7 +233,7 @@ fn packed_fourteen_bit_and_uniform_black_patterns_keep_the_same_camera_basis() {
     fixture.extra.push((50714, 5, black));
     let packed = develop(&fixture);
     assert_eq!(packed.camera_rgb(), base.camera_rgb());
-    assert_eq!(packed.interpretation_id(), base.interpretation_id());
+    assert_eq!(packed.camera_to_xyz_d50(), base.camera_to_xyz_d50());
     fixture.extra.last_mut().unwrap().2[..4].copy_from_slice(&65u32.to_le_bytes());
     assert!(Source::develop(fixture.write().path(), options(), &Cancellation::default()).is_err());
 }
@@ -254,16 +296,14 @@ fn header_inspection_matches_development_without_reading_sensor_payload() {
     let cancel = Cancellation::default();
     let header = Header::read(file.path(), options(), &cancel).unwrap();
     let source = Source::develop(file.path(), options(), &cancel).unwrap();
-    assert_eq!(header.interpretation_id, source.interpretation_id());
-    assert_eq!(header.camera_to_xyz_d50, source.camera_to_xyz_d50());
+    assert_eq!(source.header(), header);
+
     let mut bytes = std::fs::read(file.path()).unwrap();
     bytes.truncate(bytes.len() - 64 * 64 * 2);
     std::fs::write(file.path(), bytes).unwrap();
     assert_eq!(
-        Header::read(file.path(), options(), &cancel)
-            .unwrap()
-            .interpretation_id,
-        header.interpretation_id
+        Header::read(file.path(), options(), &cancel).unwrap(),
+        header
     );
     assert!(Source::develop(file.path(), options(), &cancel).is_err());
 }
@@ -363,22 +403,12 @@ fn admission_rejects_unproved_sensor_domains_and_invalid_options() {
 }
 
 #[test]
-fn interpretation_changes_with_program_and_sensor_layout_but_not_capture_values() {
-    let base = develop(&Fixture::default());
-    let marker = develop(&Fixture {
-        marker: Some((30, 28, 4160)),
-        ..Default::default()
-    });
-    assert_eq!(base.interpretation_id(), marker.interpretation_id());
+fn bggr_samples_develop_in_camera_rgb_order() {
     let bggr = develop(&Fixture {
         pattern: [2, 1, 1, 0],
         ..Default::default()
     });
-    assert_eq!(base.camera_rgb(), bggr.camera_rgb());
-    assert_ne!(base.interpretation_id(), bggr.interpretation_id());
-    let mut gain = Fixture::default();
-    gain.lists[1].push(Opcode::gain(2., 1));
-    assert_ne!(base.interpretation_id(), develop(&gain).interpretation_id());
+    assert_eq!(pixel(&bggr, 20, 20), [0.25, 0.375, 0.5]);
 }
 
 #[test]

@@ -117,18 +117,6 @@ impl Metadata {
         }
     }
 
-    pub fn dng_identity(&self) -> Option<String> {
-        #[cfg(feature = "dng-sdk")]
-        if let Some(header) = self.sdk {
-            return Some(
-                blake3::Hash::from_bytes(header.interpretation_id)
-                    .to_hex()
-                    .to_string(),
-            );
-        }
-        None
-    }
-
     #[cfg(feature = "project")]
     pub fn capture_time(&self) -> Option<crate::project::CaptureTime> {
         crate::project::CaptureTime::from_exif(self.native.capture_time.first_chunk()?)

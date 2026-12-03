@@ -33,11 +33,13 @@ Negative inverts before the camera-to-working-space matrix: a matrix mixes chann
 
 ### Direct DNG development
 
-The SDK backend defines the current bounded integer-Bayer domain: header and opcode inspection establish geometry and colour basis without decoding every offscreen sensor, and required unsupported instructions reject — there is no uncorrected LibRaw fallback. One immutable developed camera-RGB source supplies all consumers. [Project reopening](projects.md#source-interpretation-and-identity) keeps recorded development choices; acquisition checks current decoder observations when the source is needed.
+The SDK backend develops compatible unsigned 8–16-bit Bayer and three-plane LinearRaw files, uncompressed or lossless JPEG. It applies the LinearRaw sample linearization table, when present, without demosaicing. Profile tone curves, profile gain tables and semantic masks are not part of the linear camera-RGB result.
+
+Header and opcode inspection establish geometry and colour basis without decoding every offscreen sensor. Unsupported required opcodes reject without a LibRaw fallback. One immutable developed camera-RGB source supplies all consumers. [Project reopening](projects.md#source-interpretation-and-identity) keeps recorded development choices; acquisition checks current decoder observations when the source is needed.
 
 ### Early highlight handling
 
-Both developers apply shared CPU camera-RGB Blend after LibRaw development or SDK demosaic, before geometric lens correction. Capture balance estimates colour independently of requested output WB and input mode. Missing capture balance, pre-balanced LibRaw clipping, or unsupported numerical headroom retain baseline development.
+Both developers apply shared CPU camera-RGB Blend after LibRaw development or SDK demosaic, before geometric lens correction. SDK LinearRaw bypasses Blend: the RGB samples do not locate original photosite clipping. Capture balance estimates colour independently of requested output WB and input mode. Missing capture balance, pre-balanced LibRaw clipping, or unsupported numerical headroom retain baseline development.
 
 An original developed sample reaching decoded white admits the frame. In capture-balanced units, Blend compares chroma with a common-white-limited signal, mixes channels through quadratic shoulders, then progressively desaturates high lightness. A hue-direction bound keeps the result inside nonnegative camera light for negative inversion. This deliberately trades brightness and colour for smoother clipped highlights; it neither preserves the original RGB sum nor reconstructs missing detail. Below common balanced white the operation is identity, but genuine brighter colour can change even far from clipping. There is no neighbourhood map.
 

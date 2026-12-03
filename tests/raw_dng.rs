@@ -136,14 +136,13 @@ fn authored_dng_automatic_wb_uses_nonunity_as_shot_gains_without_rewriting_metad
 fn authored_dng_explicit_wb_overrides_as_shot_with_the_backend_sample_scale() {
     let path = fixture();
     let mut raw = RawFile::open(&path).unwrap();
+    let automatic = DevelopedSource::open(&path, None).unwrap();
     // LibRaw divides these gains by their maximum (2); source light restores that
     // factor relative to green (1). SDK development already uses the source scale.
-    let (custom, native_to_source) = if raw.metadata.dng_identity().is_some() {
-        ([2., 1., 1.5, 1.], 1.)
-    } else {
-        ([2., 1., 1.5, 0.75], 2.)
+    let (custom, native_to_source) = match automatic.demosaic_backend() {
+        antitone::raw::DemosaicBackend::DngSdk => ([2., 1., 1.5, 1.], 1.),
+        _ => ([2., 1., 1.5, 0.75], 2.),
     };
-    let automatic = DevelopedSource::open(&path, None).unwrap();
     let custom_scan = DevelopedSource::open(&path, Some(custom)).unwrap();
     assert_eq!(custom_scan.white_balance(), custom);
     let direct = raw.develop_camera(custom).unwrap();

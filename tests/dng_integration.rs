@@ -18,10 +18,9 @@ mod ocio;
 mod reference_export;
 
 use antitone::{
-    dng::{Cancellation, Header, Options},
     processing::InputSettings,
     project::{Project, Save, Source, SourceDevelopment, SourceId},
-    raw::{RawFile, Rect},
+    raw::{DemosaicBackend, RawFile, Rect},
     scan::DevelopedSource,
     source::{SourceCache, SourceKey},
 };
@@ -83,25 +82,11 @@ fn sdk_scan_preserves_the_fixed_basis_and_continuous_samples() {
     fixture.lists[2].push(Opcode::warp(&[[1., 0.02, 0., 0., 0., 0.]], [0.5, 0.5]));
     let file = fixture.write();
     let wb = [2., 1., 1.5, 1.];
-    let header = Header::read(
-        file.path(),
-        Options {
-            max_pixels: 4096,
-            white_balance: Some([2., 1., 1.5]),
-        },
-        &Cancellation::default(),
-    )
-    .unwrap();
     let scan = DevelopedSource::open(file.path(), Some(wb)).unwrap();
+    assert_eq!(scan.demosaic_backend(), DemosaicBackend::DngSdk);
     assert_eq!(scan.white_balance(), wb);
     assert_eq!(scan.area(), Rect::from([3, 5, 48, 46]));
     assert!(scan.metadata().lens_identity().unwrap().is_none());
-    assert_eq!(
-        scan.metadata().dng_identity().unwrap(),
-        blake3::Hash::from_bytes(header.interpretation_id)
-            .to_hex()
-            .as_str()
-    );
     let image = scan.camera_image().unwrap();
     assert!(image.is_continuous());
     let actual = image.pixel(12, 12).unwrap();
@@ -145,6 +130,41 @@ fn lossless_jpeg_14bit_preserves_developed_pixels() {
             assert_eq!(a.pixel(x, y).unwrap(), b.pixel(x, y).unwrap());
         }
     }
+}
+
+#[test]
+fn linear_rgb_header_describes_the_admitted_continuous_camera_source() {
+    use antitone::project::Developer;
+
+    let file = Fixture {
+        orientation: 6,
+        ..Fixture::lossless_linear_rgb()
+    }
+    .write();
+    let (raw, expected) = SourceDevelopment::read_header(file.path(), None).unwrap();
+    assert!(raw.camera_image().is_err());
+    assert_eq!(expected.decode.backend, Developer::DngSdk);
+    assert_eq!(expected.dimensions, [56, 56]);
+    assert_eq!(expected.active_area, [3, 5, 48, 46]);
+    assert_eq!(
+        raw.metadata.photo_orientation().unwrap(),
+        antitone::geometry::PhotoOrientation {
+            turns: antitone::geometry::QuarterTurns::One,
+            ..Default::default()
+        }
+    );
+
+    let developed = DevelopedSource::from_raw(raw, Some(expected.decode.white_balance)).unwrap();
+    assert_eq!(
+        SourceDevelopment::from_developed(&developed).unwrap(),
+        expected
+    );
+    let image = developed.camera_image().unwrap();
+    assert!(image.is_continuous());
+    assert_eq!(
+        image.pixel(12, 12).unwrap(),
+        DVec3::new(960., 2240., 4032.) / 4096.
+    );
 }
 
 #[test]
@@ -435,7 +455,7 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
             .unwrap();
         assert!(before.is_finite());
         assert!(scan.camera_image().unwrap().is_continuous());
-        assert!(scan.metadata().dng_identity().is_some());
+        assert_eq!(scan.demosaic_backend(), DemosaicBackend::DngSdk);
         let (w, h, proxy) = scan.preview_source(256).unwrap();
         assert_eq!(proxy.len(), w as usize * h as usize);
         let mut project = Project {

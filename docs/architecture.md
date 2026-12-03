@@ -73,7 +73,7 @@ Synchronous work runs through [the blocking pool](../src/background.rs); each jo
 
 ### Source acquisition and retention
 
-[Source acquisition](../src/source/mod.rs) supplies compatible immutable pixel leases independently of optional retention. The document owns RAM retention and recorded interpretation; jobs own their inputs. Eviction or zero retention preserves active leases. Joined demands share execution at the highest active priority while retaining independent cancellation. Acquisition captures the source locator and development; registered RAWs are treated as immutable across sessions. [Editor retention](editor.md#responsiveness-and-optional-caches) and [native scheduling](native-development.md#editor-scheduling) explain current policy.
+[Source acquisition](../src/source/mod.rs) supplies compatible immutable pixel leases independently of optional retention. The document owns RAM retention and recorded interpretation; jobs own their inputs. Eviction or zero retention preserves active leases. Joined demands share execution at the highest active priority while retaining independent cancellation. Acquisition captures the source locator and development. Registered RAWs are treated as immutable across sessions, so embedded decoder inputs follow the source locator. [Editor retention](editor.md#responsiveness-and-optional-caches) and [native scheduling](native-development.md#editor-scheduling) explain current policy.
 
 ### Cooperative cancellation
 

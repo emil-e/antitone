@@ -26,7 +26,7 @@ The [reference tool](../crates/editor/src/editor/flat.rs) owns preparation, sele
 
 The map is evaluated at original developed-source pixel centres. It interpolates inside its support and gives identity gains outside it — there is no extrapolated correction over the holder. Correction belongs in camera RGB because it compensates the light measured by the scan; inversion is nonlinear, so a gain applied afterward to the positive would mean something different. Crop, turn and straightening do not relocate the illumination pattern in source coordinates, and the retained camera source is unchanged by illumination gains.
 
-Sony embedded shading/geometric development and DNG SDK opcodes run before measured correction. The map therefore estimates residual setup illumination in developed-source coordinates. Reopening reuses the accepted numeric map with the current decoder; lens/opcode fingerprints do not gate its use. Capture the reference with matching optics and illumination, and remeasure when the physical setup changes.
+Sony embedded shading/geometric development and DNG SDK opcodes run before measured correction. The map therefore estimates residual setup illumination in developed-source coordinates. Reopening reuses the accepted numeric map with the current decoder. Capture the reference with matching optics and illumination, and remeasure when the physical setup changes.
 
 ## Correction and measurements
 

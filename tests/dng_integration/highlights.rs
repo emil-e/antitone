@@ -1,5 +1,5 @@
 use super::*;
-use antitone::dng::Source as SdkSource;
+use antitone::dng::{Cancellation, Header, Options, Source as SdkSource};
 
 fn develop(signal: [u16; 3], warp: bool, wb: [f64; 3]) -> SdkSource {
     let mut fixture = Fixture {

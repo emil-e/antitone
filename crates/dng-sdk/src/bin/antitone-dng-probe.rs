@@ -64,8 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             source.tiff_orientation()
         );
         println!(
-            "capture_limits={:?} white_balance={:?} opcodes={:?}",
-            source.capture_limits(),
+            "white_balance={:?} opcodes={:?}",
             source.white_balance(),
             source.opcode_counts()
         );
@@ -75,8 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             source.camera_to_xyz_d50().to_cols_array_2d()
         );
         println!(
-            "interpretation_id={:02x?} retained_bytes={} elapsed_seconds={:.6}",
-            source.interpretation_id(),
+            "retained_bytes={} elapsed_seconds={:.6}",
             source.retained_bytes(),
             start.elapsed().as_secs_f64()
         );

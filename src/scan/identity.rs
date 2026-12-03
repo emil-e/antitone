@@ -1,13 +1,12 @@
 use super::*;
 
-/// Captured developed-camera content, independent of interpretation and publication.
-/// Retaining this value keeps provenance, not a native pixel lease.
+/// Reuse key for camera pixels and their sampling basis. Registered RAWs are immutable,
+/// so embedded decoder inputs follow the source locator. The key does not retain pixels.
 #[derive(Clone)]
 pub struct CameraIdentity {
     capture: crate::source::FileKey,
     white_balance: [f64; 4],
     lens_correction: bool,
-    dng_interpretation: Option<String>,
     area: Rect,
     matrix: DMat3,
     scale: f64,
@@ -18,7 +17,6 @@ impl PartialEq for CameraIdentity {
         self.capture == other.capture
             && self.white_balance == other.white_balance
             && self.lens_correction == other.lens_correction
-            && self.dng_interpretation == other.dng_interpretation
             && self.area == other.area
             && self.matrix == other.matrix
             && self.scale == other.scale
@@ -30,7 +28,6 @@ impl std::hash::Hash for CameraIdentity {
         self.capture.hash(state);
         self.area.hash(state);
         self.lens_correction.hash(state);
-        self.dng_interpretation.hash(state);
         for value in self.white_balance {
             crate::float_hash::f64(value, state);
         }
@@ -41,21 +38,15 @@ impl std::hash::Hash for CameraIdentity {
 impl CameraIdentity {
     pub(super) fn heap_bytes(&self) -> u64 {
         self.capture.path.capacity() as u64
-            + self
-                .dng_interpretation
-                .as_ref()
-                .map_or(0, |v| v.capacity() as u64)
     }
 }
 
 impl DevelopedSource {
     pub fn identity(&self) -> CameraIdentity {
-        let metadata = self.metadata();
         CameraIdentity {
             capture: self.file.clone(),
             white_balance: self.white_balance,
-            lens_correction: metadata.lens_correction_enabled(),
-            dng_interpretation: metadata.dng_identity(),
+            lens_correction: self.metadata().lens_correction_enabled(),
             area: self.area,
             matrix: self.camera_to_ap1,
             scale: self.source_scale,
@@ -74,19 +65,37 @@ mod tests {
     }
 
     #[test]
-    fn camera_identity_is_shared_with_proxies_and_reloads_without_retaining_native_pixels() {
+    fn bayer_identity_is_shared_with_proxies_and_reloads() {
         let file = crate::raw::fixture::bayer_dng();
-        let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let other = crate::raw::fixture::bayer_dng();
+        check_reuse(file.path(), other.path());
+    }
+
+    #[cfg(feature = "dng-sdk")]
+    #[test]
+    fn linear_raw_identity_is_shared_with_proxies_and_reloads() {
+        let fixture = crate::dng_fixture::Fixture::lossless_linear_rgb();
+        let file = fixture.write();
+        let other = fixture.write();
+        check_reuse(file.path(), other.path());
+    }
+
+    fn check_reuse(file: &std::path::Path, other: &std::path::Path) {
+        let scan = DevelopedSource::open(file, Some([1.; 4])).unwrap();
         let identity = scan.identity();
         let native = Arc::downgrade(&scan.raw);
         let proxy = CameraPixels::from_source(&scan).unwrap();
         assert!(proxy.identity() == Some(&identity));
-        let reloaded = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let reloaded = DevelopedSource::open(file, Some([1.; 4])).unwrap();
         let reloaded_identity = reloaded.identity();
         assert!(identity == reloaded_identity);
         assert_eq!(fingerprint(&identity), fingerprint(&reloaded_identity));
-        let other = crate::raw::fixture::bayer_dng();
-        let other = DevelopedSource::open(other.path(), Some([1.; 4])).unwrap();
+        let rebalanced = DevelopedSource::open(file, Some([2., 1., 1., 1.])).unwrap();
+        assert!(
+            identity != rebalanced.identity(),
+            "different development choices cannot reuse the same camera pixels"
+        );
+        let other = DevelopedSource::open(other, Some([1.; 4])).unwrap();
         assert!(
             identity != other.identity(),
             "same development is not the same capture"

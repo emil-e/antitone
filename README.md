@@ -30,7 +30,8 @@ The release includes a `SHA256SUMS` file for checking the download.
 - Input is camera RAW, not developed JPEG, TIFF or EXR. Formats include Sony ARW
   (including lossless-compressed ILCE-1M2 files), Canon CR2/CR3 including CRAW, Nikon NEF,
   Olympus ORF, Panasonic RW2 and Fujifilm RAF. DNG support covers compatible
-  integer Bayer mosaics, not linear DNGs. Support can vary by camera and recording mode.
+  integer Bayer and three-channel LinearRaw files, including compatible Apple ProRAW captures.
+  Support can vary by camera and recording mode.
 - For film, use one project per roll and scanning setup. Antitone has no catalog;
   [the Lightroom Classic plug-in](guide/lightroom.md) can open RAW originals and return TIFFs.
 - Dust repair is manual.
