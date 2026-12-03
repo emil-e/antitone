@@ -104,14 +104,16 @@ public:
 struct Source {
     AntitoneDngView view{};
     std::vector<float> rgb;
-    std::vector<uint8_t> program;
+    bool is_bayer = false;
     double highlight_scale = 1.;
+
+    uint32 capture_planes() const {
+        return is_bayer ? 1 : 3;
+    }
 
     void finish() {
         view.rgb = rgb.data();
-        view.program = program.data();
-        view.program_size = program.size();
-        view.retained_bytes = sizeof(Source) + rgb.capacity() * sizeof(float) + program.capacity();
+        view.retained_bytes = sizeof(Source) + rgb.capacity() * sizeof(float);
     }
 };
 
@@ -129,15 +131,20 @@ public:
 protected:
     void DoBuildStage2(dng_host &host) override {
         auto &info = *fLinearizationInfo.Get();
-        fStage2Image.Reset(host.Make_dng_image(info.fActiveArea.Size(), 1, ttFloat));
+        fStage2Image.Reset(
+            host.Make_dng_image(info.fActiveArea.Size(), source.capture_planes(), ttFloat));
         info.Linearize(host, *this, *fStage1Image.Get(), *fStage2Image.Get());
     }
 
     void DoBuildStage3(dng_host &host, int32 plane, dng_matrix *transforms) override {
         dng_negative::DoBuildStage3(host, plane, transforms);
-        source.highlight_scale = antitone_dng::repair_highlights(
-            host, *fStage3Image.Get(), execution, source.view.as_shot_wb, source.view.wb,
-            OpcodeList3(), kMaximumCameraValue);
+        // In LinearRaw, the RGB values may already be reconstructed or merged;
+        // normalized white is not evidence that individual photosites clipped.
+        if (source.is_bayer) {
+            source.highlight_scale = antitone_dng::repair_highlights(
+                host, *fStage3Image.Get(), execution, source.view.as_shot_wb, source.view.wb,
+                OpcodeList3(), kMaximumCameraValue);
+        }
     }
 };
 
@@ -158,15 +165,17 @@ class Host final : public dng_host {
     void validate_image(const dng_image &image) {
         const auto &v = source.view;
         if (stage == 1) {
-            require(image.PixelType() == ttShort && image.Planes() == 1 &&
+            const bool integer =
+                image.PixelType() == ttShort || (!source.is_bayer && image.PixelType() == ttByte);
+            require(integer && image.Planes() == source.capture_planes() &&
                         image.Bounds() == dng_rect(v.raw_height, v.raw_width),
                     "Opcode changed original sensor geometry");
             return;
         }
-        const auto values = pixels<float>(image, ttFloat);
-        const uint32 planes = stage == 2 ? 1 : 3;
+        const uint32 planes = stage == 2 ? source.capture_planes() : 3;
         require(image.Width() == v.width && image.Height() == v.height && image.Planes() == planes,
                 "Opcode changed the admitted image layout");
+        const auto values = pixels<float>(image, ttFloat);
         for (uint32 y = 0; y < v.height; ++y) {
             SniffForAbort();
             for (uint32 x = 0; x < v.width; ++x) {
@@ -281,20 +290,9 @@ uint32 integral(const dng_urational &value) {
     return value.n / value.d;
 }
 
-void admit(const dng_ifd &ifd, dng_negative &negative, const AntitoneDngOptions &options,
-           Source &source) {
-    require(options.max_pixels > 0 && options.max_pixels <= std::numeric_limits<uint32_t>::max(),
-            "Supply a positive pixel bound no greater than u32::MAX");
-    require(ifd.fImageWidth >= 8 && ifd.fImageLength >= 8 &&
-                uint64_t(ifd.fImageWidth) * ifd.fImageLength <= options.max_pixels,
-            "DNG sensor exceeds the caller's pixel bound or is too small");
-    require(
-        ifd.fPhotometricInterpretation == 32803 && ifd.fSamplesPerPixel == 1 &&
-            ifd.fBitsPerSample[0] >= 8 && ifd.fBitsPerSample[0] <= 16 &&
-            ifd.fSampleFormat[0] == 1 && (ifd.fCompression == 1 || ifd.fCompression == 7) &&
-            ifd.fCFALayout == 1 && ifd.fCFARepeatPatternRows == 2 &&
-            ifd.fCFARepeatPatternCols == 2 && negative.ColorChannels() == 3,
-        "SDK developer requires unsigned 8-16 bit rectangular Bayer, uncompressed or lossless JPEG");
+void admit_bayer(const dng_ifd &ifd) {
+    require(ifd.fCFALayout == 1 && ifd.fCFARepeatPatternRows == 2 && ifd.fCFARepeatPatternCols == 2,
+            "SDK developer requires a rectangular 2x2 Bayer mosaic");
     require(ifd.fCFAPlaneColor[0] == 0 && ifd.fCFAPlaneColor[1] == 1 && ifd.fCFAPlaneColor[2] == 2,
             "Prototype requires RGB CFA plane order");
     std::array<uint32, 3> counts{};
@@ -303,7 +301,6 @@ void admit(const dng_ifd &ifd, dng_negative &negative, const AntitoneDngOptions 
         const uint32 color = ifd.fCFAPattern[i / 2][i % 2];
         require(color < 3, "Unsupported CFA color");
         ++counts[color];
-        source.view.cfa_pattern |= color << (8 * i);
         if (color == 0) {
             red = i;
         }
@@ -313,15 +310,43 @@ void admit(const dng_ifd &ifd, dng_negative &negative, const AntitoneDngOptions 
     }
     require(counts == std::array<uint32, 3>{1, 2, 1} && (red ^ blue) == 3,
             "Unsupported Bayer pattern");
+}
+
+void admit(const dng_ifd &ifd, dng_negative &negative, const AntitoneDngOptions &options,
+           Source &source) {
+    require(options.max_pixels > 0 && options.max_pixels <= std::numeric_limits<uint32_t>::max(),
+            "Supply a positive pixel bound no greater than u32::MAX");
+    require(ifd.fImageWidth >= 8 && ifd.fImageLength >= 8 &&
+                uint64_t(ifd.fImageWidth) * ifd.fImageLength <= options.max_pixels,
+            "DNG sensor exceeds the caller's pixel bound or is too small");
+    const bool bayer = ifd.fPhotometricInterpretation == piCFA && ifd.fSamplesPerPixel == 1;
+    const bool linear_rgb =
+        ifd.fPhotometricInterpretation == piLinearRaw && ifd.fSamplesPerPixel == 3;
+    require((bayer || linear_rgb) && negative.ColorChannels() == 3 &&
+                (ifd.fCompression == ccUncompressed || ifd.fCompression == ccJPEG),
+            "SDK developer requires Bayer or three-plane LinearRaw, uncompressed or lossless JPEG");
+    for (uint32 plane = 0; plane < ifd.fSamplesPerPixel; ++plane) {
+        require(ifd.fSampleFormat[plane] == sfUnsignedInteger && ifd.fBitsPerSample[plane] >= 8 &&
+                    ifd.fBitsPerSample[plane] <= 16,
+                "SDK developer requires unsigned 8-16 bit samples");
+    }
+    if (bayer) {
+        admit_bayer(ifd);
+        require(!ifd.fLinearizationTableCount, "Linearization tables require LinearRaw");
+    }
+    source.is_bayer = bayer;
     require(ifd.fBlackLevelRepeatRows >= 1 && ifd.fBlackLevelRepeatRows <= 2 &&
                 ifd.fBlackLevelRepeatCols >= 1 && ifd.fBlackLevelRepeatCols <= 2 &&
-                !ifd.fBlackLevelDeltaHCount && !ifd.fBlackLevelDeltaVCount &&
-                !ifd.fLinearizationTableCount,
-            "SDK developer requires uniform black with no deltas or linearization table");
-    for (uint32 y = 0; y < ifd.fBlackLevelRepeatRows; ++y) {
-        for (uint32 x = 0; x < ifd.fBlackLevelRepeatCols; ++x) {
-            require(ifd.fBlackLevel[y][x][0] == ifd.fBlackLevel[0][0][0],
-                    "Non-uniform black pattern is outside the supported SDK domain");
+                !ifd.fBlackLevelDeltaHCount && !ifd.fBlackLevelDeltaVCount,
+            "SDK developer requires uniform black with no deltas");
+    for (uint32 plane = 0; plane < ifd.fSamplesPerPixel; ++plane) {
+        require(ifd.fWhiteLevel[plane] == ifd.fWhiteLevel[0],
+                "SDK developer requires a common white level");
+        for (uint32 y = 0; y < ifd.fBlackLevelRepeatRows; ++y) {
+            for (uint32 x = 0; x < ifd.fBlackLevelRepeatCols; ++x) {
+                require(ifd.fBlackLevel[y][x][plane] == ifd.fBlackLevel[0][0][0],
+                        "Non-uniform black pattern is outside the supported SDK domain");
+            }
         }
     }
     require(integral(ifd.fDefaultScaleH) == 1 && integral(ifd.fDefaultScaleV) == 1,
@@ -329,14 +354,13 @@ void admit(const dng_ifd &ifd, dng_negative &negative, const AntitoneDngOptions 
     require(ifd.fDefaultUserCropT.As_real64() == 0 && ifd.fDefaultUserCropL.As_real64() == 0 &&
                 ifd.fDefaultUserCropB.As_real64() == 1 && ifd.fDefaultUserCropR.As_real64() == 1,
             "DefaultUserCrop is outside the prototype domain");
-    require(!negative.TransparencyMask() && !negative.HasDepthMap() && !negative.HasSemanticMask(),
-            "Auxiliary image processing is outside the prototype domain");
-    auto &v = source.view;
-    v.black = ifd.fBlackLevel[0][0][0];
-    v.white = ifd.fWhiteLevel[0];
-    require(std::isfinite(v.black) && std::isfinite(v.white) && v.black >= 0 && v.black < v.white &&
-                v.white <= 65535,
+    const double black = ifd.fBlackLevel[0][0][0];
+    const double white = ifd.fWhiteLevel[0];
+    require(std::isfinite(black) && std::isfinite(white) && black >= 0 && black < white &&
+                white <= 65535,
             "Invalid original capture limits");
+
+    auto &v = source.view;
     const auto area = ifd.fActiveArea;
     require(area.l >= 0 && area.t >= 0 && area.r <= int64_t(ifd.fImageWidth) &&
                 area.b <= int64_t(ifd.fImageLength) && area.W() >= 8 && area.H() >= 8,
@@ -364,22 +388,14 @@ void admit_opcodes(Host &host, dng_negative &negative, Source &source) {
     for (uint32 stage = 0; stage < 3; ++stage) {
         auto &list = *lists[stage];
         require(list.Count() <= 64, "Opcode count exceeds prototype bound");
-        AutoPtr<dng_memory_block> bytes(list.Spool(host));
-        // Frame each canonical list, including ignored optional instructions, for identity.
-        const uint32 length = bytes.Get() ? bytes->LogicalSize() : 0;
-        for (uint32 shift = 0; shift < 32; shift += 8) {
-            source.program.push_back(uint8_t(length >> shift));
-        }
-        if (length) {
-            const auto *data = bytes->Buffer_uint8();
-            source.program.insert(source.program.end(), data, data + length);
-        }
         for (uint32 i = list.Count(); i > 0; --i) {
             auto &opcode = list.Entry(i - 1);
+            const auto id = opcode.OpcodeID();
             const bool supported =
                 opcode.MinVersion() <= dngVersion_Current &&
-                ((opcode.OpcodeID() == 9 && stage < 2) || (opcode.OpcodeID() == 4 && stage == 0) ||
-                 (opcode.OpcodeID() == 1 && stage == 2));
+                ((id == dngOpcode_GainMap && stage < 2) ||
+                 (id == dngOpcode_FixBadPixelsConstant && stage == 0 && source.is_bayer) ||
+                 (id == dngOpcode_WarpRectilinear && stage == 2));
             if (!supported) {
                 if (!opcode.Optional()) {
                     throw std::runtime_error("Unsupported required DNG opcode " +
@@ -390,7 +406,7 @@ void admit_opcodes(Host &host, dng_negative &negative, Source &source) {
                 ++source.view.skipped[stage];
             } else {
                 require((opcode.Flags() & ~uint32(3)) == 0, "Unknown opcode flags");
-                if (opcode.OpcodeID() == 9) {
+                if (id == dngOpcode_GainMap) {
                     const auto *gain = dynamic_cast<const dng_opcode_GainMap *>(&opcode);
                     require(gain, "Unexpected GainMap implementation");
                     const auto &map = gain->GainMap();
@@ -404,7 +420,7 @@ void admit_opcodes(Host &host, dng_negative &negative, Source &source) {
                             }
                         }
                     }
-                } else if (opcode.OpcodeID() == 4) {
+                } else if (id == dngOpcode_FixBadPixelsConstant) {
                     // The SDK casts the marker to u16 and masks the phase without
                     // validating their ranges. Reject truncation/phase reinterpretation.
                     dng_memory_stream data(host.Allocator());
@@ -543,19 +559,24 @@ std::unique_ptr<Source> develop(const char *path, const AntitoneDngOptions &opti
     negative->PostParse(host, stream, info);
     admit(*info.fIFD[info.fMainIndex], *negative.Get(), options, *source);
     color_basis(*negative.Get(), info.fShared->fAsShotNeutral, options, *source);
+    // Camera development uses neither render-profile gain tables/tone curves nor
+    // semantic masks. The SDK reads those masks only if explicitly requested.
     if (inspect_only) {
         negative->ReadOpcodeLists(host, stream, info);
-        admit_opcodes(host, *negative.Get(), *source);
+    } else {
+        negative->ReadStage1Image(host, stream, info);
+        const auto &stage1 = *negative->Stage1Image();
+        require(stage1.Planes() == source->capture_planes() &&
+                    stage1.Bounds() == dng_rect(source->view.raw_height, source->view.raw_width),
+                "Unexpected original capture image");
+    }
+    admit_opcodes(host, *negative.Get(), *source);
+    if (inspect_only) {
         source->view.total_seconds = elapsed(start);
         source->finish();
         return source;
     }
-    negative->ReadStage1Image(host, stream, info);
-    const auto &stage1 = *negative->Stage1Image();
-    require(stage1.Planes() == 1 &&
-                stage1.Bounds() == dng_rect(source->view.raw_height, source->view.raw_width),
-            "Unexpected original capture image");
-    admit_opcodes(host, *negative.Get(), *source);
+
     negative->BuildStage2Image(host);
     require(negative->Stage3BlackLevel() == 0,
             "Preserved-black development is outside the prototype");

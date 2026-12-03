@@ -31,8 +31,9 @@ pub struct Fixture {
     pub clipped_corner: bool,
     pub bits: u16,
     pub lossless_jpeg: bool,
+    pub linear_rgb: bool,
     pub pattern: [u8; 4],
-    /// Per-channel sensor signal above the declared black level, before capture clipping.
+    /// Stored code offsets from 64, before the optional linearization table.
     pub signal: [u16; 3],
     pub extra: Vec<(u16, u16, Vec<u8>)>,
 }
@@ -50,6 +51,7 @@ impl Default for Fixture {
             clipped_corner: false,
             bits: 16,
             lossless_jpeg: false,
+            linear_rgb: false,
             pattern: [0, 1, 1, 2],
             signal: [1024, 1536, 2048],
             extra: Vec::new(),
@@ -58,11 +60,26 @@ impl Default for Fixture {
 }
 
 impl Fixture {
+    pub fn lossless_linear_rgb() -> Self {
+        let table = (0_u32..1024)
+            .flat_map(|code| ((code * code / 64) as u16).to_le_bytes())
+            .collect();
+        Self {
+            bits: 10,
+            lossless_jpeg: true,
+            linear_rgb: true,
+            signal: [192, 320, 448], // Stored codes 256, 384, 512.
+            extra: vec![(50712, 3, table)],
+            ..Default::default()
+        }
+    }
+
     pub fn write(&self) -> FixturePath {
         assert!(self.side >= 32);
         assert!((self.side * u32::from(self.bits)).is_multiple_of(8));
         let short = |v: u16| v.to_le_bytes().to_vec();
         let long = |v: u32| v.to_le_bytes().to_vec();
+        let planes = if self.linear_rgb { 3 } else { 1 };
         let rationals = |v: &[(u32, u32)]| -> Vec<u8> {
             v.iter()
                 .flat_map(|(n, d)| [n.to_le_bytes(), d.to_le_bytes()].concat())
@@ -87,19 +104,19 @@ impl Fixture {
             (254, 4, long(0)),
             (256, 4, long(self.side)),
             (257, 4, long(self.side)),
-            (258, 3, short(self.bits)),
+            (258, 3, short(self.bits).repeat(planes)),
             (259, 3, short(if self.lossless_jpeg { 7 } else { 1 })),
-            (262, 3, short(32803)),
+            (262, 3, short(if self.linear_rgb { 34892 } else { 32803 })),
             (271, 2, b"Antitone\0".to_vec()),
             (272, 2, b"SDK adapter fixture\0".to_vec()),
             (273, 4, long(0)),
             (274, 3, short(self.orientation)),
-            (277, 3, short(1)),
+            (277, 3, short(planes as u16)),
             (278, 4, long(self.side)),
             (
                 279,
                 4,
-                long(self.side * self.side * u32::from(self.bits) / 8),
+                long(self.side * self.side * planes as u32 * u32::from(self.bits) / 8),
             ),
             (284, 3, short(1)),
             (33421, 3, [short(2), short(2)].concat()),
@@ -128,6 +145,15 @@ impl Fixture {
                 [long(4), long(6), long(self.side - 4), long(self.side - 2)].concat(),
             ),
         ];
+        if self.linear_rgb {
+            entries.retain(|(tag, _, _)| !matches!(tag, 33421 | 33422 | 50710 | 50711));
+            entries
+                .iter_mut()
+                .filter(|(tag, _, _)| matches!(tag, 50714 | 50717))
+                .for_each(|(_, _, data)| {
+                    *data = data.repeat(planes);
+                });
+        }
         if self.omit_neutral {
             entries.retain(|(tag, _, _)| *tag != 50728);
         }
@@ -185,31 +211,38 @@ impl Fixture {
         let mut packed_bits = 0u16;
         for y in 0..self.side {
             for x in 0..self.side {
-                let channel = self.pattern[(y % 2 * 2 + x % 2) as usize] as usize;
-                let mut value =
-                    64 + self.signal[channel] + if self.ramp { (4 * x + 2 * y) as u16 } else { 0 };
-                if self.clipped_corner && x < 16 && y < 16 {
-                    value = 4160;
-                }
-                if let Some((mx, my, code)) = self.marker
-                    && x == mx
-                    && y == my
-                {
-                    value = code;
-                }
-                if self.lossless_jpeg {
-                    jpeg_samples.push(value);
-                } else if self.bits == 16 {
-                    bytes.extend(value.to_le_bytes());
-                } else {
-                    // TIFF/DNG packed integer samples are MSB-first, independent of IFD byte order.
-                    packed = (packed << self.bits) | u32::from(value);
-                    packed_bits += self.bits;
-                    while packed_bits >= 8 {
-                        packed_bits -= 8;
-                        bytes.push((packed >> packed_bits) as u8);
+                for plane in 0..planes {
+                    let channel = if self.linear_rgb {
+                        plane
+                    } else {
+                        self.pattern[(y % 2 * 2 + x % 2) as usize] as usize
+                    };
+                    let mut value = 64
+                        + self.signal[channel]
+                        + if self.ramp { (4 * x + 2 * y) as u16 } else { 0 };
+                    if self.clipped_corner && x < 16 && y < 16 {
+                        value = 4160;
                     }
-                    packed &= (1 << packed_bits) - 1;
+                    if let Some((mx, my, code)) = self.marker
+                        && x == mx
+                        && y == my
+                    {
+                        value = code;
+                    }
+                    if self.lossless_jpeg {
+                        jpeg_samples.push(value);
+                    } else if self.bits == 16 {
+                        bytes.extend(value.to_le_bytes());
+                    } else {
+                        // TIFF packed integer samples are MSB-first, independent of IFD byte order.
+                        packed = (packed << self.bits) | u32::from(value);
+                        packed_bits += self.bits;
+                        while packed_bits >= 8 {
+                            packed_bits -= 8;
+                            bytes.push((packed >> packed_bits) as u8);
+                        }
+                        packed &= (1 << packed_bits) - 1;
+                    }
                 }
             }
         }
@@ -218,11 +251,7 @@ impl Fixture {
                 self.side, 64,
                 "authored JPEG encoder supports only 64x64 frames"
             );
-            assert_eq!(
-                self.bits, 14,
-                "authored JPEG encoder supports only 14-bit samples"
-            );
-            let jpeg = lossless_jpeg(&jpeg_samples);
+            let jpeg = lossless_jpeg(&jpeg_samples, self.bits, planes);
             bytes[strip_count_slot..strip_count_slot + 4]
                 .copy_from_slice(&(jpeg.len() as u32).to_le_bytes());
             bytes.extend(jpeg);
@@ -231,22 +260,30 @@ impl Fixture {
     }
 }
 
-// One-component 14-bit lossless JPEG: predictor 1, a fixed canonical DC table,
-// no restarts or point transform. Independent of the SDK's writer/decoder.
-fn lossless_jpeg(samples: &[u16]) -> Vec<u8> {
+// Interleaved lossless JPEG: predictor 1, a fixed canonical DC table, no restarts
+// or point transform. Independent of the SDK's writer/decoder.
+fn lossless_jpeg(samples: &[u16], precision: u16, planes: usize) -> Vec<u8> {
     fn segment(output: &mut Vec<u8>, marker: u8, payload: &[u8]) {
         output.extend([0xff, marker]);
         output.extend((payload.len() as u16 + 2).to_be_bytes());
         output.extend(payload);
     }
-    assert_eq!(samples.len(), 64 * 64);
+    assert!(precision <= 14 && matches!(planes, 1 | 3));
+    assert_eq!(samples.len(), 64 * 64 * planes);
+    let mut frame = vec![precision as u8, 0, 64, 0, 64, planes as u8];
+    let mut scan = vec![planes as u8];
+    for id in 1..=planes as u8 {
+        frame.extend([id, 0x11, 0]);
+        scan.extend([id, 0]);
+    }
+    scan.extend([1, 0, 0]);
     let mut output = vec![0xff, 0xd8];
-    segment(&mut output, 0xc3, &[14, 0, 64, 0, 64, 1, 1, 0x11, 0]);
+    segment(&mut output, 0xc3, &frame);
     let mut table = vec![0; 17];
     table[4] = 15; // Categories 0..14 use the four-bit codes 0000..1110.
     table.extend(0_u8..15);
     segment(&mut output, 0xc4, &table);
-    segment(&mut output, 0xda, &[1, 1, 0, 1, 0, 0]);
+    segment(&mut output, 0xda, &scan);
     let mut bits = Vec::new();
     let mut push = |value: u32, count: u32| {
         for bit in (0..count).rev() {
@@ -254,13 +291,14 @@ fn lossless_jpeg(samples: &[u16]) -> Vec<u8> {
         }
     };
     for (i, value) in samples.iter().copied().enumerate() {
-        assert!(value < 1 << 14);
-        let predictor = if i == 0 {
-            1 << 13
-        } else if i % 64 == 0 {
-            i32::from(samples[i - 64])
+        assert!(value < 1 << precision);
+        let row = 64 * planes;
+        let predictor = if i < planes {
+            1 << (precision - 1)
+        } else if i % row < planes {
+            i32::from(samples[i - row])
         } else {
-            i32::from(samples[i - 1])
+            i32::from(samples[i - planes])
         };
         let difference = i32::from(value) - predictor;
         let category = u32::BITS - difference.unsigned_abs().leading_zeros();

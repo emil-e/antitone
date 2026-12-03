@@ -4,7 +4,7 @@
 
 struct AntitoneDngOptions {
     uint64_t max_pixels;
-    uint32_t threads; // Execution budget 1..8; does not change processing identity.
+    uint32_t threads; // Execution budget 1..8.
     // Zero selects AsShotNeutral. Otherwise positive gains, normalized by their minimum.
     double wb[3];
     // May be invoked concurrently; callback/context must support atomic read-only checks.
@@ -14,16 +14,14 @@ struct AntitoneDngOptions {
 
 struct AntitoneDngView {
     const float *rgb;
-    const uint8_t *program;
-    size_t program_size;
     uint32_t width, height, raw_width, raw_height;
     uint32_t active_left, active_top;
-    uint32_t crop_left, crop_top, crop_width, crop_height, orientation, cfa_pattern;
+    uint32_t crop_left, crop_top, crop_width, crop_height, orientation;
     uint32_t applied[3], skipped[3];
-    double black, white, wb[3], as_shot_wb[3], camera_to_xyz_d50[9];
+    double wb[3], as_shot_wb[3], camera_to_xyz_d50[9];
     double daylight_to_xyz_d50[9], as_shot_to_xyz_d50[9];
     uint64_t retained_bytes;
-    // Wall timings are diagnostic only and do not participate in interpretation identity.
+    // Diagnostic wall timings.
     double sdk_area_seconds, warp_sdk_seconds;
     double total_seconds;
     uint32_t sdk_workers;

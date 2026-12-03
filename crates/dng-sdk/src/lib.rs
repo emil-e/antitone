@@ -53,14 +53,11 @@ pub struct Header {
     pub active_origin: [u32; 2],
     pub default_crop: [u32; 4],
     pub orientation: u32,
-    pub cfa_pattern: u32,
-    pub capture_limits: [f64; 2],
     pub white_balance: [f64; 3],
     pub as_shot_wb: [f64; 3],
     pub camera_to_xyz_d50: DMat3,
     pub daylight_to_xyz_d50: DMat3,
     pub as_shot_to_xyz_d50: DMat3,
-    pub interpretation_id: [u8; 32],
 }
 
 impl Header {
@@ -77,19 +74,16 @@ impl Header {
             active_origin: [v.active_left, v.active_top],
             default_crop: [v.crop_left, v.crop_top, v.crop_width, v.crop_height],
             orientation: v.orientation,
-            cfa_pattern: v.cfa_pattern,
-            capture_limits: [v.black, v.white],
             white_balance: v.wb,
             as_shot_wb: v.as_shot_wb,
             camera_to_xyz_d50: DMat3::from_cols_array(&v.camera_to_xyz_d50).transpose(),
             daylight_to_xyz_d50: DMat3::from_cols_array(&v.daylight_to_xyz_d50).transpose(),
             as_shot_to_xyz_d50: DMat3::from_cols_array(&v.as_shot_to_xyz_d50).transpose(),
-            interpretation_id: hash_interpretation(v),
         }
     }
 }
 
-/// Diagnostic wall times, not processing choices or interpretation identity.
+/// Diagnostic wall times and execution statistics.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Timings {
@@ -113,8 +107,6 @@ struct NativeOptions {
 #[derive(Clone, Copy)]
 struct NativeView {
     rgb: *const f32,
-    program: *const u8,
-    program_size: usize,
     width: u32,
     height: u32,
     raw_width: u32,
@@ -126,11 +118,8 @@ struct NativeView {
     crop_width: u32,
     crop_height: u32,
     orientation: u32,
-    cfa_pattern: u32,
     applied: [u32; 3],
     skipped: [u32; 3],
-    black: f64,
-    white: f64,
     wb: [f64; 3],
     as_shot_wb: [f64; 3],
     camera_to_xyz_d50: [f64; 9],
@@ -179,8 +168,8 @@ impl NativeAllocation {
         let mut owner = std::ptr::null_mut();
         let mut view = std::mem::MaybeUninit::<NativeView>::uninit();
         let mut error = [0 as c_char; 512];
-        // Both entry points publish an owner only on complete success. Header owners
-        // contain metadata/program buffers but deliberately no sensor or RGB allocation.
+        // Both entry points publish an owner only on complete success. Header inspection
+        // has no sensor or RGB allocation.
         let status = unsafe {
             operation(
                 path.as_ptr(),
@@ -214,7 +203,7 @@ impl NativeAllocation {
 
 impl Drop for NativeAllocation {
     fn drop(&mut self) {
-        // The completed owner contains only plain vectors, not SDK state.
+        // The completed owner contains no live SDK state.
         unsafe { antitone_dng_close(self.owner.as_ptr()) };
     }
 }
@@ -278,7 +267,7 @@ impl Source {
     }
 
     /// Bounded synchronous execution (1..8 workers), not another development queue.
-    /// Worker count affects neither interpretation identity nor completed samples.
+    /// Worker count does not affect the completed samples.
     pub fn develop_with_threads(
         path: &Path,
         options: Options,
@@ -292,12 +281,7 @@ impl Source {
     fn call_native(path: &CStr, options: &NativeOptions) -> Result<Self, Error> {
         let allocation = NativeAllocation::call(path, options, antitone_dng_develop)?;
         let v = &allocation.view;
-        if v.width == 0
-            || v.height == 0
-            || v.raw_width == 0
-            || v.raw_height == 0
-            || v.rgb.is_null()
-            || v.program.is_null()
+        if v.width == 0 || v.height == 0 || v.raw_width == 0 || v.raw_height == 0 || v.rgb.is_null()
         {
             return Err(Error::Rejected("invalid completed native view".into()));
         }
@@ -325,9 +309,6 @@ impl Source {
             std::slice::from_raw_parts(self.allocation.view.rgb.cast(), w as usize * h as usize)
         }
     }
-    pub fn capture_limits(&self) -> [f64; 2] {
-        self.header.capture_limits
-    }
     /// [left, top, width, height], relative to the active raster.
     pub fn default_crop(&self) -> [u32; 4] {
         self.header.default_crop
@@ -352,40 +333,6 @@ impl Source {
     pub fn timings(&self) -> Timings {
         self.allocation.view.timings
     }
-    /// Processing content only, not source-file identity or freshness.
-    pub fn interpretation_id(&self) -> [u8; 32] {
-        self.header.interpretation_id
-    }
-}
-
-fn hash_interpretation(v: &NativeView) -> [u8; 32] {
-    let mut hash = blake3::Hasher::new();
-    for field in [
-        v.width,
-        v.height,
-        v.raw_width,
-        v.raw_height,
-        v.active_left,
-        v.active_top,
-        v.crop_left,
-        v.crop_top,
-        v.crop_width,
-        v.crop_height,
-        v.orientation,
-        v.cfa_pattern,
-    ] {
-        hash.update(&field.to_le_bytes());
-    }
-    for field in [v.black, v.white]
-        .into_iter()
-        .chain(v.wb)
-        .chain(v.camera_to_xyz_d50)
-    {
-        hash.update(&field.to_bits().to_le_bytes());
-    }
-    // Both inspected and developed owners retain the same canonical length-framed program.
-    hash.update(unsafe { std::slice::from_raw_parts(v.program, v.program_size) });
-    *hash.finalize().as_bytes()
 }
 
 #[cfg(test)]

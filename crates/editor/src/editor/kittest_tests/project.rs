@@ -2,6 +2,29 @@ use super::workflow::{enter_numeric, wait_settled};
 use super::*;
 
 #[test]
+fn lossless_linear_dng_import_paints_a_developed_photo() {
+    let file = crate::dng_fixture::Fixture::lossless_linear_rgb().write();
+    editor_harness(|mut harness, _| {
+        harness.update(|editor| {
+            editor.document.project.input = crate::processing::InputSettings::Digital
+        });
+        harness.enter(|editor, cx| editor.add_raws(vec![file.path().to_path_buf()], cx));
+        wait_opened_photo(&mut harness);
+        let timing = harness.read(|editor| {
+            let visit = &editor.document.visit;
+            assert!(visit.canvas.ready.is_some(), "{}", editor.status);
+            Arc::new(SelectionTiming::new(visit.current_source, Instant::now()))
+        });
+        wait_settled(&mut harness);
+        harness
+            .update(|editor| editor.document.visit.canvas.selection_timing = Some(timing.clone()));
+        harness.step();
+        harness.render().unwrap();
+        assert!(timing.ready_was_painted());
+    });
+}
+
+#[test]
 fn adding_photos_updates_the_filmstrip_without_revisiting_the_active_photo() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.dng");
