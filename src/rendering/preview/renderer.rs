@@ -201,31 +201,28 @@ mod tests {
             frame: None,
         };
         renderer.targets().unwrap();
-        let (encoded, encoding) = mpsc::channel();
+        let (submitted, submissions) = mpsc::channel();
         let (completed, result) = mpsc::channel();
-        queue.observe_encoded_resources(Arc::new(move || {
-            let _ = encoded.send(());
-        }));
+        let _submissions_observation = queue.observe_submissions(move || {
+            let _ = submitted.send(());
+        });
         std::thread::scope(|scope| {
-            queue.hold_submission_lock(|| {
-                scope.spawn(move || {
-                    completed
-                        .send(renderer.reconstruct_original(
-                            NativePreview {
-                                developed: &developed,
-                                reference_ev: None,
-                                correction: None,
-                            },
-                            &capture,
-                            OutputTarget::Srgb,
-                            view,
-                            || false,
-                        ))
-                        .unwrap();
-                });
-                encoding.recv_timeout(Duration::from_secs(15)).unwrap();
-                assert!(matches!(result.try_recv(), Err(mpsc::TryRecvError::Empty)));
+            scope.spawn(move || {
+                completed
+                    .send(renderer.reconstruct_original(
+                        NativePreview {
+                            developed: &developed,
+                            reference_ev: None,
+                            correction: None,
+                        },
+                        &capture,
+                        OutputTarget::Srgb,
+                        view,
+                        || false,
+                    ))
+                    .unwrap();
             });
+            submissions.recv_timeout(Duration::from_secs(15)).unwrap();
             let frame = result
                 .recv_timeout(Duration::from_secs(15))
                 .unwrap()

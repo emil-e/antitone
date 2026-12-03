@@ -229,9 +229,9 @@ fn original_adapter_rejects_a_different_capture_even_when_program_and_layout_mat
         let gate = queue.clone();
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();
-        gate.observe_submissions(Arc::new(move || {
+        let _submissions_observation = gate.observe_submissions(move || {
             observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }));
+        });
         assert!(
             PreparedRaster::prefix(
                 &device,

@@ -271,9 +271,9 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
     let gate = queue.clone();
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     let invalid =
         AuthoredPhotograph::from(ProcessingParameters::source_preview(0., DMat3::ZERO).unwrap());
     assert!(

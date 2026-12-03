@@ -115,9 +115,9 @@ fn spatial_camera_sites_keep_physical_correction_support_and_omit_reference_expo
     assert!(sampler.spatial(area, inside, || true).unwrap().is_none());
     let stopped = Arc::new(AtomicBool::new(false));
     let signal = stopped.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         signal.store(true, Ordering::SeqCst);
-    }));
+    });
     assert!(
         sampler
             .spatial(area, inside, || stopped.load(Ordering::SeqCst))

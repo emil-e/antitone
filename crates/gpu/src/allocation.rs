@@ -1,8 +1,23 @@
 //! Fallible native GPU allocations. Invalid handles never become usable image resources.
-use crate::Error;
 use futures_util::FutureExt;
 
-pub(crate) fn checked<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> Result<T, Error> {
+#[derive(Clone, Debug)]
+pub enum Error {
+    OutOfMemory(String),
+    Failed(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OutOfMemory(details) | Self::Failed(details) => f.write_str(details),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub fn checked<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> Result<T, Error> {
     let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let value = create();
@@ -14,7 +29,7 @@ pub(crate) fn checked<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> R
         (Some(Some(error)), _) => Err(classify(error)),
         (_, Some(Some(error))) => Err(classify(error)),
         (Some(None), Some(None)) => Ok(value),
-        _ => Err(Error::Gpu(
+        _ => Err(Error::Failed(
             "GPU allocation error reporting did not complete".into(),
         )),
     }
@@ -23,12 +38,12 @@ pub(crate) fn checked<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> R
 fn classify(error: wgpu::Error) -> Error {
     let details = error.to_string();
     match error {
-        wgpu::Error::OutOfMemory { .. } => Error::GpuOutOfMemory(details),
-        _ => Error::Gpu(details),
+        wgpu::Error::OutOfMemory { .. } => Error::OutOfMemory(details),
+        _ => Error::Failed(details),
     }
 }
 
-pub(crate) trait DeviceAllocationExt {
+pub trait DeviceAllocationExt {
     fn try_create_buffer(
         &self,
         descriptor: &wgpu::BufferDescriptor<'_>,
@@ -71,7 +86,7 @@ impl DeviceAllocationExt for wgpu::Device {
         {
             let mut mapped = buffer
                 .get_mapped_range_mut(..)
-                .map_err(|error| Error::Gpu(error.to_string()))?;
+                .map_err(|error| Error::Failed(error.to_string()))?;
             mapped
                 .slice(..descriptor.contents.len())
                 .copy_from_slice(descriptor.contents);
@@ -96,17 +111,17 @@ mod tests {
         let error = wgpu::Error::OutOfMemory {
             source: Box::new(std::io::Error::other("injected allocation failure")),
         };
-        assert!(matches!(classify(error), Error::GpuOutOfMemory(_)));
+        assert!(matches!(classify(error), Error::OutOfMemory(_)));
     }
 
     #[test]
     fn native_scopes_return_valid_allocations_and_reject_invalid_handles_without_waiting() {
         let device = pollster::block_on(async {
-            let adapter = crate::gpu::instance()
+            let adapter = crate::instance()
                 .request_adapter(&Default::default())
                 .await
                 .unwrap();
-            let (device, _) = crate::gpu::submission::request_device(&adapter, &Default::default())
+            let (device, _) = crate::submission::request_device(&adapter, &Default::default())
                 .await
                 .unwrap();
             device
@@ -124,7 +139,10 @@ mod tests {
             usage: wgpu::BufferUsages::empty(),
         };
         assert!(
-            matches!(device.try_create_buffer_init(&bad_init), Err(Error::Gpu(_))),
+            matches!(
+                device.try_create_buffer_init(&bad_init),
+                Err(Error::Failed(_))
+            ),
             "failed initialization must return before attempting to map an invalid handle"
         );
         let init = wgpu::util::BufferInitDescriptor {
@@ -138,7 +156,7 @@ mod tests {
         };
         assert!(matches!(
             device.try_create_buffer(&invalid),
-            Err(Error::Gpu(_))
+            Err(Error::Failed(_))
         ));
         assert!(
             device.try_create_buffer(&descriptor).is_ok(),

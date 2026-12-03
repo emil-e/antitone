@@ -236,9 +236,9 @@ fn nested_production_counts_source_work_submissions_and_allocations() {
         let gate = queue.clone();
         let submissions = Arc::new(AtomicUsize::new(0));
         let observed = submissions.clone();
-        gate.observe_submissions(Arc::new(move || {
+        let _submissions_observation = gate.observe_submissions(move || {
             observed.fetch_add(1, Ordering::Relaxed);
-        }));
+        });
         let pixels = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,

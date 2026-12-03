@@ -91,22 +91,6 @@ pub(crate) fn exclusive_rename(from: &Path, to: &Path) -> std::io::Result<()> {
 #[cfg(all(test, feature = "export"))]
 mod file_tests;
 
-/// Vulkan avoids the DX12 runtime HLSL compiler and is the Windows production backend.
-#[cfg(feature = "gpu")]
-pub(crate) fn backends() -> wgpu::Backends {
-    wgpu::Backends::VULKAN
-}
-
-/// DX12 compiles the translated shaders at runtime. FXC is the built-in fallback and is
-/// pathologically slow on the photographic kernels, so the shipped DXC next to the
-/// executable is required rather than optional.
-#[cfg(feature = "gpu")]
-pub(crate) fn backend_options() -> wgpu::BackendOptions {
-    let mut options = wgpu::BackendOptions::default();
-    options.dx12.shader_compiler = wgpu::Dx12Compiler::default_dynamic_dxc();
-    options
-}
-
 #[cfg(feature = "gpu")]
 mod gpu;
 

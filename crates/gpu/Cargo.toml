@@ -1,0 +1,14 @@
+[package]
+name = "antitone-gpu"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+
+[dependencies]
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "metal", "dx12", "vulkan", "wgsl"] }
+
+[dev-dependencies]
+pollster = "=1.0.1"

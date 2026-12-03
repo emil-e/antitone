@@ -519,11 +519,11 @@ fn source_slices_survive_execution_but_retire_while_completed_outputs_remain_liv
         let active = scope.clone();
         let identity = source.identity().unwrap().clone();
         let gate = queue.clone();
-        gate.observe_submissions(Arc::new(move || {
+        let _submissions_observation = gate.observe_submissions(move || {
             if !active.ready::<ImageLayout>(&identity).is_empty() {
                 seen.store(true, Ordering::Relaxed);
             }
-        }));
+        });
         let bounds: Rect = [0, 0, 1280, 720].into();
         let request = context
             .request(

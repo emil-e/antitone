@@ -171,16 +171,16 @@ fn native_evaluation_resource_comparison() {
     let peak = Arc::new(AtomicU64::new(0));
     let submissions = Arc::new(AtomicU64::new(0));
     let submitted = submissions.clone();
-    queue.observe_submissions(Arc::new(move || {
+    let _submissions_observation = queue.observe_submissions(move || {
         submitted.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     let (observed, observed_device) = (peak.clone(), device.clone());
-    queue.observe_encoded_resources(Arc::new(move || {
+    let _encoded_resources_observation = queue.observe_encoded_resources(move || {
         observed.fetch_max(
             crate::sys::allocated_resource_bytes(&observed_device).unwrap_or(0) as u64,
             Ordering::Relaxed,
         );
-    }));
+    });
     let mut executor = execute::Executor::default();
     let plan = if mode != "regional" {
         let start = std::time::Instant::now();

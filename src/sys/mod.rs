@@ -30,8 +30,6 @@ pub use imp::same_file;
 pub use imp::{GpuMemory, config_dir, gpu_memory};
 #[cfg(feature = "raw")]
 pub use imp::{MemoryPressure, memory_pressure};
-#[cfg(feature = "gpu")]
-pub(crate) use imp::{backend_options, backends};
 
 #[cfg(feature = "raw")]
 pub struct MemoryPressureWatch {

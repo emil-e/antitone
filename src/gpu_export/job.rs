@@ -111,7 +111,9 @@ impl<'a> PreparedExport<'a> {
         renderer: &'a crate::rendering::preview::PreviewRenderer,
         plan: Plan,
     ) -> Result<Self, Error> {
-        let render = Render::resolve(plan, || Ok((renderer.looks.as_ref(), renderer.targets()?)))?;
+        let render = Render::resolve(plan, || -> Result<_, Error> {
+            Ok((renderer.looks.as_ref(), renderer.targets()?))
+        })?;
         Ok(Self { renderer, render })
     }
 

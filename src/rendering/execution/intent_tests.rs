@@ -304,9 +304,9 @@ fn cancellation_after_submission_finishes_private_readback_without_delivering_a_
     let gate = queue.clone();
     let submits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let observed = submits.clone();
-    gate.observe_encoded_resources(std::sync::Arc::new(move || {
+    let _encoded_resources_observation = gate.observe_encoded_resources(move || {
         observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }));
+    });
     let request = request(
         &scan,
         OutputReference::SceneReferred,
@@ -358,9 +358,9 @@ fn oversized_destination_blocks_are_rejected_without_submission_and_do_not_poiso
     let gate = queue.clone();
     let submits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let observed = submits.clone();
-    gate.observe_encoded_resources(std::sync::Arc::new(move || {
+    let _encoded_resources_observation = gate.observe_encoded_resources(move || {
         observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }));
+    });
     let mut request = request(
         &scan,
         OutputReference::SceneReferred,

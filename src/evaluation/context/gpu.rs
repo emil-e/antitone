@@ -61,6 +61,7 @@ impl GpuExecution {
                             | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     })
+                    .map_err(Error::from)
             })
             .collect::<Result<Vec<_>, Error>>()?;
         counts.buffers_allocated(states.len());

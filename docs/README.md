@@ -36,7 +36,7 @@ Where each area's implementation lives — navigation, not specification. Follow
 | Scan correction | [flat-field model](../src/flat_field.rs), [correction stage](../src/photographic/stages/flat_field.rs) | Source-coordinate illumination gains |
 | Image recipe and repairs | [captured recipe](../src/image_recipe.rs), [repair model](../src/dust_repair.rs), [interaction/search](../crates/editor/src/editor/dust.rs), [healing stage](../src/photographic/stages/healing.rs) | Captured intent, donor search, fixed-donor healing |
 | Roll analysis | [spatial support](../src/scan_regions.rs), [estimator](../src/roll_analysis.rs), [fitter](../src/roll_analysis/gamma.rs) | Source-owned sampling hypotheses, sample-derived starting settings |
-| GPU | [setup](../src/gpu.rs), [submission](../src/gpu/submission.rs) | Shared device and queue mechanics |
+| GPU | [runtime](../crates/gpu/src/lib.rs), [submission](../crates/gpu/src/submission.rs), [photographic limits](../src/gpu.rs) | Native device setup, guarded queue and consumer-selected device limits |
 | Image evaluation | [framework](../src/evaluation.rs), [operations and values](../src/evaluation/value.rs) | Graph planning, bounded execution and reuse |
 | Rendering/output | [display rendering](../src/photographic/stages/display_rendering.rs), [preview rendering](../src/rendering/preview.rs), [export](../src/export.rs), [OCIO reference](../crates/ocio-reference/native/rendering_transform.h) | ACES, file encoding and output safety |
 | Film texture | [photographic stages](../src/photographic/stages.rs), [graph composition](../src/photographic/graph/composition.rs) | Coordinated source-scale image MTF and RGB grain, with independent halation |

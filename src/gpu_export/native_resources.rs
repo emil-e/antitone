@@ -68,12 +68,12 @@ fn native_output_resources() {
     let gate = queue.clone();
     let observed = peak.clone();
     let gpu = device.clone();
-    gate.observe_encoded_resources(Arc::new(move || {
+    let _encoded_resources_observation = gate.observe_encoded_resources(move || {
         observed.fetch_max(
             crate::sys::allocated_resource_bytes(&gpu).unwrap_or(0) as u64,
             Ordering::Relaxed,
         );
-    }));
+    });
     for run in 0..6 {
         peak.store(0, Ordering::Relaxed);
         let started = Instant::now();

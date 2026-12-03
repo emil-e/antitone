@@ -1,23 +1,9 @@
-//! Shared GPU device, allocation and submission infrastructure.
+//! GPU policy and presentation utilities for photographic consumers.
 
-pub(crate) mod allocation;
-pub mod submission;
+pub(crate) use antitone_gpu::allocation;
+pub use antitone_gpu::{backends, instance, submission};
 #[cfg(all(test, target_os = "macos", feature = "raw", feature = "export"))]
 pub(crate) mod timestamp_ledger;
-
-/// The graphics API this platform presents and computes with, from the one `sys` selection.
-pub fn backends() -> wgpu::Backends {
-    crate::sys::backends()
-}
-
-/// An instance with this platform's graphics API and shader-compiler policy.
-pub fn instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: crate::sys::backends(),
-        backend_options: crate::sys::backend_options(),
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    })
-}
 
 /// Raise the default GPU limits for Bayer reconstruction and full-source photographic views.
 pub fn photographic_limits(supported: wgpu::Limits) -> wgpu::Limits {

@@ -158,14 +158,14 @@ fn cancelled_upload_keeps_its_producer_through_queued_copy_cleanup() {
     let (started, starts) = std::sync::mpsc::channel();
     let (release, resume) = std::sync::mpsc::channel();
     let resume = Mutex::new(resume);
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         started.send(()).unwrap();
         resume
             .lock()
             .unwrap()
             .recv_timeout(std::time::Duration::from_secs(10))
             .unwrap();
-    }));
+    });
     let region = source.domain().finite().unwrap();
     let mut future = Box::pin(
         context
@@ -223,7 +223,7 @@ fn submitted_consumers_keep_materialized_inputs_after_owner_and_waiter_retire() 
     let resume = Mutex::new(resume);
     let observed = Arc::new(AtomicBool::new(false));
     let first = observed.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         if !first.swap(true, Ordering::SeqCst) {
             started.send(()).unwrap();
             resume
@@ -232,7 +232,7 @@ fn submitted_consumers_keep_materialized_inputs_after_owner_and_waiter_retire() 
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .unwrap();
         }
-    }));
+    });
     let mut future = Box::pin(
         context
             .materialize(

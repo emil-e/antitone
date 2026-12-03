@@ -295,11 +295,11 @@ fn cancellation_inside_a_nested_worker_does_not_publish_parent_pixels_or_read_mo
     let submissions = Arc::new(AtomicUsize::new(0));
     let gate = queue.clone();
     let (stop, count) = (stopped.clone(), submissions.clone());
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         if count.fetch_add(1, Ordering::SeqCst) == 1 {
             stop.store(true, Ordering::SeqCst);
         }
-    }));
+    });
     let budget = Tiling { tile: [1, 1] };
     let evaluation = context
         .request(
@@ -383,9 +383,9 @@ fn a_large_resident_aperture_uses_bounded_contributions_without_reacquiring_sour
     let before = reads.lock().unwrap().len();
     let submissions = Arc::new(AtomicUsize::new(0));
     let observed = submissions.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::SeqCst);
-    }));
+    });
     let map = Mapping {
         start: [0.; 2],
         axes: [[512., 0.], [0., 256.]],

@@ -320,9 +320,9 @@ fn irreducible_and_semantic_description_errors_do_not_execute() {
     let gate = queue.clone();
     let submissions = Arc::new(AtomicUsize::new(0));
     let observed = submissions.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     for invalid in [false, true] {
         let events = Arc::new(Mutex::new(Vec::new()));
         let root = root(&events, 0, 2., invalid);

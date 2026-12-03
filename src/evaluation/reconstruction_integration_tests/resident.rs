@@ -126,9 +126,9 @@ fn related_small_reconstructions_keep_resident_callable_execution() {
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
     let gate = queue.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     let images = pollster::block_on(futures_util::future::try_join_all(
         context
             .materialize_many(&queue, &scope, evaluations)

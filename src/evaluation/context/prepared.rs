@@ -174,14 +174,14 @@ impl Preparation {
 }
 
 fn output_buffer(context: &Context, region: CellRegion) -> Result<wgpu::Buffer, Error> {
-    context.device.try_create_buffer(&wgpu::BufferDescriptor {
+    Ok(context.device.try_create_buffer(&wgpu::BufferDescriptor {
         label: Some("prepared image result"),
         size: u64::from(region.width) * u64::from(region.height) * 16,
         usage: wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
-    })
+    })?)
 }
 
 impl Context {

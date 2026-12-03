@@ -454,9 +454,9 @@ fn retiring_a_queued_materialization_does_not_claim_or_run_its_unit() {
     let encoded = Arc::new(AtomicUsize::new(0));
     let observed = encoded.clone();
     let submissions = queue.clone();
-    submissions.observe_encoded_resources(Arc::new(move || {
+    let _encoded_resources_observation = submissions.observe_encoded_resources(move || {
         observed.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     let root = copy_value(input);
     let evaluation = context
         .request(

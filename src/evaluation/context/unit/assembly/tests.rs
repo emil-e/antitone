@@ -111,9 +111,9 @@ fn cached_units_assemble_partial_nonlocal_regions_as_one_ready_group() {
         let gate = queue.clone();
         let submissions = Arc::new(AtomicUsize::new(0));
         let observed = submissions.clone();
-        gate.observe_encoded_resources(Arc::new(move || {
+        let _encoded_resources_observation = gate.observe_encoded_resources(move || {
             observed.fetch_add(1, Ordering::Relaxed);
-        }));
+        });
         let run = || {
             pollster::block_on(
                 context
@@ -180,14 +180,14 @@ fn mixed_copy_inputs_keep_physical_owners_until_completion_without_optional_rete
         let read_pixels = destination.as_buffer().unwrap().clone();
         // The observer runs after submit and outside the gate. A separate readback
         // observes the pixels actually copied by each group, including host writes.
-        gate.observe_submissions(Arc::new(move || {
+        let _submissions_observation = gate.observe_submissions(move || {
             let pixels =
                 super::super::super::super::execute::read(&read_device, &read_queue, &read_pixels);
             observed
                 .lock()
                 .unwrap()
                 .push(pixels.iter().filter(|pixel| **pixel != [99.; 4]).count());
-        }));
+        });
         let production = Production {
             worker: Worker {
                 context: &context,
@@ -273,14 +273,14 @@ fn cancellation_drops_unsubmitted_copies_and_finishes_committed_host_or_gpu_tran
             let observed = weak.clone();
             let observed_stop = stop.clone();
             let counted = submissions.clone();
-            gate.observe_submissions(Arc::new(move || {
+            let _submissions_observation = gate.observe_submissions(move || {
                 counted.fetch_add(1, Ordering::Relaxed);
                 assert!(
                     observed.upgrade().is_some(),
                     "submitted transfers retain their actual input owner"
                 );
                 observed_stop.store(true, Ordering::Relaxed);
-            }));
+            });
             let mut copies = Copies::default();
             copies.copy(&production, source, region, region).unwrap();
             stop.store(!committed, Ordering::Relaxed);

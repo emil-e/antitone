@@ -155,9 +155,9 @@ fn related_valid_roots_execute_once_without_fractional_working_reserves() {
     let submissions = Arc::new(AtomicUsize::new(0));
     let observed = submissions.clone();
     let gate = queue.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     let working = RunWorkingSet::default();
     let worker = Worker {
         context: &context,
