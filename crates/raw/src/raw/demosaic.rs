@@ -65,7 +65,7 @@ pub(super) unsafe fn develop(
     }
 }
 
-#[cfg(all(test, feature = "project"))]
+#[cfg(test)]
 mod tests;
 
 unsafe extern "C" fn run(

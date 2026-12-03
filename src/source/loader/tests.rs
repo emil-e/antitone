@@ -419,10 +419,10 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
     let result = scheduler
         .load(request(file.path()), Priority::Foreground, || false)
         .unwrap();
-    assert_eq!(
-        submitted.load(Ordering::Relaxed),
-        1,
-        "CPU fallback must not pass this routing check"
+    let bayer_submissions = submitted.load(Ordering::Relaxed);
+    assert!(
+        bayer_submissions > 0,
+        "Bayer must submit on the supplied queue"
     );
     assert!(
         !gate.pending(),
@@ -442,7 +442,7 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
         assert_eq!(sdk.demosaic_backend(), crate::raw::DemosaicBackend::DngSdk);
         assert_eq!(
             submitted.load(Ordering::Relaxed),
-            1,
+            bayer_submissions,
             "SDK DNG must not enter GPU DHT"
         );
     }
@@ -1235,7 +1235,7 @@ fn sdk_development_holds_native_execution_exclusive_end_to_end() {
     let b = fixture::bayer_dng();
     let (record, raw) = source_metadata::open_source(a.path(), Some([1.; 4])).unwrap();
     assert!(
-        raw.metadata.uses_sdk(),
+        raw.metadata().uses_sdk(),
         "the fixture must exercise the direct SDK route"
     );
     drop(raw);

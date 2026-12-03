@@ -29,11 +29,11 @@ fn prebalanced_non_cfa_raw_preserves_camera_light_and_explicit_wb() {
     let path = fixture.path();
     let original = fs::read(path).unwrap();
     let mut raw = RawFile::open(path).unwrap();
-    assert_eq!(raw.metadata.filters, 0);
-    assert_eq!(raw.metadata.colors, 3);
-    assert_eq!(raw.metadata.decoder(), "sony_ycbcr_load_raw()");
-    assert_eq!(raw.metadata.as_shot_wb(), sony_ycc::WB);
-    assert_eq!(raw.metadata.source_dimensions().unwrap(), [128, 64]);
+    assert_eq!(raw.metadata().filters, 0);
+    assert_eq!(raw.metadata().colors, 3);
+    assert_eq!(raw.metadata().decoder(), "sony_ycbcr_load_raw()");
+    assert_eq!(raw.metadata().as_shot_wb(), sony_ycc::WB);
+    assert_eq!(raw.metadata().source_dimensions().unwrap(), [128, 64]);
 
     let unity = DevelopedSource::open(path, Some([1.; 4])).unwrap();
     let automatic = DevelopedSource::open(path, None).unwrap();

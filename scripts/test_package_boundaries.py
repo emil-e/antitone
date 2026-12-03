@@ -1,4 +1,4 @@
-"""Check the evaluator's package boundary without a GPU or native libraries."""
+"""Check RAW development and evaluation boundaries without a GPU or native libraries."""
 
 import json
 from pathlib import Path
@@ -8,18 +8,25 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class EvaluationBoundary(unittest.TestCase):
-    def test_only_the_gpu_runtime_is_shared_with_evaluation(self):
+class PackageBoundaries(unittest.TestCase):
+    def test_dependencies_stay_below_raw_development_and_evaluation(self):
         metadata = subprocess.check_output(
             ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
             cwd=ROOT,
             text=True,
         )
         packages = {package["name"]: package for package in json.loads(metadata)["packages"]}
-        allowed = {"antitone-evaluation": {"antitone-gpu"}, "antitone-gpu": set()}
+        roots = {"antitone-evaluation", "antitone-raw"}
+        allowed = {
+            "antitone-evaluation": {"antitone-gpu"},
+            "antitone-raw": {"antitone-gpu", "antitone-dng-sdk", "antitone-native-logging"},
+            "antitone-gpu": set(),
+            "antitone-dng-sdk": {"antitone-native-logging"},
+            "antitone-native-logging": set(),
+        }
         for name, siblings in allowed.items():
             for dependency in packages[name]["dependencies"]:
-                if name == "antitone-gpu" and dependency["kind"] == "dev":
+                if name not in roots and dependency["kind"] == "dev":
                     continue
                 # Cargo metadata includes renamed, optional and platform-specific declarations,
                 # including test and build dependencies without resolving or compiling them.

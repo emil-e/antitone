@@ -15,7 +15,7 @@ impl SourceDevelopment {
         requested_wb: Option<[f64; 4]>,
     ) -> Result<(RawFile, Self), Error> {
         let raw = RawFile::open_with_wb(path, requested_wb)?;
-        let metadata = &raw.metadata;
+        let metadata = &raw.metadata();
         let wb = raw.white_balance(requested_wb.unwrap_or_else(|| metadata.as_shot_wb()));
         let (dimensions, active_area) = raw.source_layout()?;
 
@@ -77,7 +77,7 @@ mod tests {
         );
         assert_ne!(
             expected.dimensions,
-            [raw.metadata.width, raw.metadata.height]
+            [raw.metadata().width, raw.metadata().height]
         );
         assert_eq!(expected.active_area, [0, 0, 82, 82]);
 

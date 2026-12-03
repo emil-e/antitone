@@ -12,7 +12,7 @@ fn libraw_clipped_colour_keeps_floating_headroom_and_repeats_in_both_output_bala
     let file = fixture::bayer_dng_with_as_shot([58982, 65535, 65535], [2, 1, 2]);
     // Diagnostic uncorrected opening selects LibRaw even in SDK-enabled builds.
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
-    assert_eq!(raw.metadata.as_shot_wb(), [2., 1., 2., 1.]);
+    assert_eq!(raw.metadata().as_shot_wb(), [2., 1., 2., 1.]);
     let expected_mean = (2. * 58982. / 65535. + 1. + 2.) / 3.;
     let mut previous = None;
     for wb in [[2., 1., 2., 1.], [1.; 4], [2., 1., 2., 1.]] {

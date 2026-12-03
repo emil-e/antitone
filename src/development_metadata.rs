@@ -240,7 +240,7 @@ impl Development {
                                 ));
                             }
                             let viewing = raw
-                                .metadata
+                                .metadata()
                                 .source_preview(source.development.decode.white_balance);
                             Ok::<_, Error>((source.development, viewing))
                         })

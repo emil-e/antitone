@@ -2,9 +2,7 @@
 #![cfg_attr(test, recursion_limit = "256")]
 
 #[cfg(feature = "dng-sdk")]
-pub use antitone_dng_sdk as dng;
-#[cfg(feature = "raw")]
-use antitone_native_logging as _;
+pub use antitone_raw::dng;
 
 #[cfg(all(test, feature = "ocio-reference"))]
 #[path = "../tests/support/ocio.rs"]
@@ -255,6 +253,16 @@ impl std::fmt::Display for Error {
             Self::DestinationExists => write!(f, "Export destination already exists"),
             Self::Cancelled => write!(f, "Operation cancelled"),
             Self::Project(message) => write!(f, "Project: {message}"),
+        }
+    }
+}
+
+impl From<antitone_raw::Error> for Error {
+    fn from(error: antitone_raw::Error) -> Self {
+        match error {
+            antitone_raw::Error::Raw(message) => Self::Raw(message),
+            antitone_raw::Error::InvalidParameter(message) => Self::InvalidParameter(message),
+            antitone_raw::Error::NumericalOverflow => Self::NumericalOverflow,
         }
     }
 }

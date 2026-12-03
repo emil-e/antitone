@@ -133,18 +133,15 @@ dependencies = [
 name = "antitone"
 version = "0.2.0"
 dependencies = [
- "antitone-dng-sdk",
  "antitone-evaluation",
  "antitone-gpu",
- "antitone-native-logging",
  "antitone-ocio-reference",
+ "antitone-raw",
  "ash",
  "base64",
  "blake3",
  "blocking",
  "bytemuck",
- "cc",
- "dunce",
  "event-listener",
  "exr",
  "flate2",
@@ -279,6 +276,25 @@ dependencies = [
  "flate2",
  "glam",
  "serde_json",
+]
+
+[[package]]
+name = "antitone-raw"
+version = "0.2.0"
+dependencies = [
+ "antitone-dng-sdk",
+ "antitone-gpu",
+ "antitone-native-logging",
+ "blake3",
+ "bytemuck",
+ "cc",
+ "dunce",
+ "glam",
+ "image",
+ "log",
+ "pollster",
+ "tempfile",
+ "wgpu",
 ]
 
 [[package]]

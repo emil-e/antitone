@@ -63,7 +63,7 @@ jobs:
         # here; warnings are reported rather than gating the job.
         run: >-
           cargo clippy --locked --package antitone-editor --package antitone-dng-sdk
-          --package antitone-evaluation --package antitone-native-logging --all-targets
+          --package antitone-evaluation --package antitone-raw --package antitone-native-logging --all-targets
       - name: Numerical core tests
         run: cargo test --locked --no-default-features
       - name: Headless RAW and project capability check
@@ -75,8 +75,10 @@ jobs:
           $tests | Write-Output
           if (@($tests | Where-Object { $_ -match ': test$' }).Count -eq 0) { throw 'No authored RAW tests discovered' }
           cargo test --locked --features raw --test raw_dng
-      - name: Direct-SDK adapter tests
-        run: cargo test --locked --package antitone-dng-sdk
+      - name: Standalone RAW development and SDK adapter tests (no GPU)
+        run: |
+          cargo test --locked --package antitone-raw --features dng-sdk
+          cargo test --locked --package antitone-dng-sdk
 
   package:
     name: build and package

@@ -152,7 +152,7 @@ fn workload(
         let (source, raw) =
             document::open_source(&samples.join(name), document.project.acquisition_wb())
                 .map_err(|e| e.to_string())?;
-        calibration::source_bound(&raw.metadata)?;
+        calibration::source_bound(&raw.metadata())?;
         drop(raw);
         document.register(source).map_err(|e| e.to_string())?;
     }

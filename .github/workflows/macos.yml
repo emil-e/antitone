@@ -81,8 +81,10 @@ jobs:
         uses: ./.github/actions/compiler-cache
       - name: Headless RAW and project capability check
         run: cargo check --locked --package antitone --no-default-features --features raw,project --all-targets
-      - name: Direct-SDK adapter tests
-        run: cargo test --locked --package antitone-dng-sdk
+      - name: Standalone RAW development and SDK adapter tests (no GPU)
+        run: |
+          cargo test --locked --package antitone-raw --features dng-sdk
+          cargo test --locked --package antitone-dng-sdk
       - name: Lightroom protocol and CLI tests (no GPU)
         run: |
           cargo test --locked --package antitone-editor --lib editor::integrations::lightroom::tests
@@ -90,7 +92,7 @@ jobs:
       - name: Editor, evaluation and native packages clippy
         run: >-
           cargo clippy --locked --package antitone-editor --package antitone-dng-sdk
-          --package antitone-evaluation --package antitone-native-logging --all-targets -- -D warnings
+          --package antitone-evaluation --package antitone-raw --package antitone-native-logging --all-targets -- -D warnings
       - name: OCIO tools tests
         run: cargo test --locked --package antitone-ocio-tools
       - name: All-features and OCIO tools clippy

@@ -23,7 +23,7 @@ impl Input {
     fn new() -> Self {
         let file = fixture::bayer_dng();
         let (raw, development) = SourceDevelopment::read_header(file.path(), Some(WB)).unwrap();
-        assert_eq!(raw.metadata.width, fixture::SIDE);
+        assert_eq!(raw.metadata().width, fixture::SIDE);
         let record = Source {
             capture_time: None,
             development_mode: antitone::project::DevelopmentMode::Unity,

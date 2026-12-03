@@ -1,6 +1,6 @@
 # Native development
 
-Native development uses checkout-local builds of pinned LibRaw/RawSpeed/OpenMP/OCIO/DNG-SDK dependencies. This guide covers how the editor schedules native RAW development, how those builds are reused across worktrees, and their runtime limits.
+The [RAW development package](../crates/raw/src/lib.rs) owns decoder routing, native leases, and embedded optics, with optional Bayer acceleration. Core owns work scheduling, source identity and photographic interpretation. After [native setup](build-and-run.md#build-and-run), `cargo test --locked -p antitone-raw --features dng-sdk` runs authored Bayer and LinearRaw cases without a GPU. Add `gpu` to exercise Bayer acceleration with a real device.
 
 ## Editor scheduling
 
@@ -17,7 +17,7 @@ The editor's direct-DNG route uses that same budget inside one SDK transaction, 
 
 ## Embedded optics capture
 
-During open, the [LibRaw bridge](../native/raw_bridge.cpp) forwards tag callbacks and supplies a bounded copy that restores the stream position. The [Rust optics adapter](../src/raw/optics.rs) collects candidate tags, then matches Sony and Nikon directories to the offset of the sensor image LibRaw selected. Tiled TIFF uses the offset table's location rather than its first tile's location; Panasonic RW2 uses LibRaw's separate Panasonic tag namespace. Source metadata retains one interpreted vendor variant, not the callback stream or the candidate buffers. Direct SDK DNG reads its own opcodes.
+During open, the [LibRaw bridge](../native/raw_bridge.cpp) forwards tag callbacks and supplies a bounded copy that restores the stream position. The [Rust optics adapter](../crates/raw/src/raw/optics.rs) collects candidate tags, then matches Sony and Nikon directories to the offset of the sensor image LibRaw selected. Tiled TIFF uses the offset table's location rather than its first tile's location; Panasonic RW2 uses LibRaw's separate Panasonic tag namespace. Source metadata retains one interpreted vendor variant, not the callback stream or the candidate buffers. Direct SDK DNG reads its own opcodes.
 
 ## RAW unpacking
 
@@ -31,7 +31,7 @@ Normal native setup runs authored sample/curve/ownership checks and actual LibRa
 
 The editor supplies [DHT](../native/dht/README.md) with the host's device and guarded queue. LibRaw lends a prepared Bayer RGBG image only during synchronous development; the callback is cleared before return, including exceptional exits. Successful GPU work replaces the image after completed readback, then native highlight handling and embedded lens reconstruction continue. Unsupported layouts and unavailable acceleration retain LibRaw development. Standalone native APIs without a supplied accelerator remain CPU-only; SDK DNG and non-Bayer paths are unchanged.
 
-One shared loader serializes GPU demosaicing. The [accelerator](../src/raw/demosaic/gpu.rs) runs the compute passes over the whole frame, but batches upload, buffer initialization and readback separately. The worker completes each batch before submitting the next, using callbacks and nonblocking device polls: a blocking wgpu poll can hold a device lock needed by presentation.
+One shared loader serializes GPU demosaicing. The [accelerator](../crates/raw/src/raw/demosaic/gpu.rs) runs the compute passes over the whole frame, but batches upload, buffer initialization and readback separately. The worker completes each batch before submitting the next, using callbacks and nonblocking device polls: a blocking wgpu poll can hold a device lock needed by presentation.
 
 The working allowance is the smaller of one quarter of physical RAM and 3 GiB, including full-frame buffers, readback and one upload staging batch. Pipelines survive calls; scratch is call-owned and independent of optional image retention. Device limits, warning/critical memory pressure or GPU failures select CPU DHT without publishing partial output. `gpu_bayer_demosaic` debug events identify successful acceleration; rejection events explain CPU fallback.
 

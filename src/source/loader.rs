@@ -313,7 +313,9 @@ impl SourceLoader {
         let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
         let demosaicer = Arc::new(
             crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes)
-                .with_system_pressure(),
+                .with_cpu_fallback_when(|| {
+                    crate::sys::memory_pressure() != crate::sys::MemoryPressure::Normal
+                }),
         );
         Self::start_native(
             #[cfg(test)]
@@ -363,7 +365,7 @@ impl SourceLoader {
                     observe(
                         &task.request.path,
                         NativePhase::DevelopBegin,
-                        Some(&input.raw.metadata),
+                        Some(&input.raw.metadata()),
                     )?;
                     let mut raw = input.raw;
                     #[cfg(feature = "gpu")]
@@ -388,7 +390,7 @@ impl SourceLoader {
                             .map_err(|e| e.to_string())?;
                     // The bridge serializes SDK transactions process-wide, so the
                     // develop phase must not share native execution with anything.
-                    task.sdk.store(raw.metadata.uses_sdk(), Ordering::Relaxed);
+                    task.sdk.store(raw.metadata().uses_sdk(), Ordering::Relaxed);
                     if let Some(expected) = &task.request.expected {
                         source_metadata::verify_source(expected, &record)
                             .map_err(|e| e.to_string())?;
@@ -409,14 +411,14 @@ impl SourceLoader {
                     observe(
                         &task.request.path,
                         NativePhase::UnpackBegin,
-                        Some(&raw.metadata),
+                        Some(&raw.metadata()),
                     )?;
                     raw.ensure_unpacked().map_err(|e| e.to_string())?;
                     #[cfg(test)]
                     observe(
                         &task.request.path,
                         NativePhase::UnpackEnd,
-                        Some(&raw.metadata),
+                        Some(&raw.metadata()),
                     )?;
                     unpacked.insert(task.id, Unpacked { record, raw });
                     Ok(None)

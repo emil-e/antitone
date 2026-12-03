@@ -1,0 +1,33 @@
+[package]
+name = "antitone-raw"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+links = "antitone_raw"
+
+[features]
+default = ["native"]
+native = ["dep:antitone-native-logging", "dep:blake3", "dep:cc", "dep:dunce", "dep:log"]
+dng-sdk = ["dep:antitone-dng-sdk"]
+gpu = ["dep:antitone-gpu", "dep:bytemuck", "dep:pollster", "dep:wgpu"]
+
+[dependencies]
+antitone-dng-sdk = { path = "../dng-sdk", optional = true }
+antitone-gpu = { path = "../gpu", optional = true }
+antitone-native-logging = { workspace = true, optional = true }
+blake3 = { workspace = true, optional = true }
+glam.workspace = true
+log = { workspace = true, optional = true }
+bytemuck = { version = "=1.25.2", optional = true }
+pollster = { version = "=1.0.1", optional = true }
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "wgsl"], optional = true }
+
+[build-dependencies]
+cc = { workspace = true, optional = true }
+dunce = { version = "=1.0.5", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }

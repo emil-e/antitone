@@ -27,9 +27,9 @@ const STAGES: &[&str] = &[
 /// Unavailable acceleration leaves the supplied prepared image unchanged.
 pub struct Demosaicer {
     device: wgpu::Device,
-    queue: crate::gpu::submission::Queue,
+    queue: antitone_gpu::submission::Queue,
     working_bytes: u64,
-    pressure: fn() -> crate::sys::MemoryPressure,
+    cpu_fallback: fn() -> bool,
     execution: Mutex<()>,
     programs: OnceLock<Result<Programs, String>>,
 }
@@ -131,21 +131,22 @@ impl Demosaicer {
     /// The allowance bounds one call's buffers, readback and input staging, not image retention.
     pub fn new(
         device: &wgpu::Device,
-        queue: &crate::gpu::submission::Queue,
+        queue: &antitone_gpu::submission::Queue,
         working_bytes: u64,
     ) -> Self {
         Self {
             device: device.clone(),
             queue: queue.clone(),
             working_bytes,
-            pressure: || crate::sys::MemoryPressure::Normal,
+            cpu_fallback: || false,
             execution: Mutex::new(()),
             programs: OnceLock::new(),
         }
     }
 
-    pub(crate) fn with_system_pressure(mut self) -> Self {
-        self.pressure = crate::sys::memory_pressure;
+    /// Allow the host to defer acceleration when its resource policy requires it.
+    pub fn with_cpu_fallback_when(mut self, cpu_fallback: fn() -> bool) -> Self {
+        self.cpu_fallback = cpu_fallback;
         self
     }
 
@@ -162,7 +163,7 @@ impl Demosaicer {
             .execution
             .lock()
             .map_err(|_| "demosaic execution failed")?;
-        if (self.pressure)() != crate::sys::MemoryPressure::Normal {
+        if (self.cpu_fallback)() {
             return Err("demosaic deferred to CPU under memory pressure".into());
         }
         let programs = self

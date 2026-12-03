@@ -80,7 +80,7 @@ fn non_cfa_import_reopen_view_and_bounded_exports() {
     .collect();
     assert!(!paths.is_empty());
     for path in &paths {
-        let header = crate::raw::RawFile::open(path).unwrap().metadata;
+        let header = crate::raw::RawFile::open(path).unwrap().metadata();
         assert_eq!(
             header.filters,
             0,
@@ -97,7 +97,7 @@ fn nikon_z_corrected_import_reopen_view_and_bounded_exports() {
     let path =
         PathBuf::from(std::env::var_os("ANTITONE_NIKON_Z_EDITOR_SAMPLE").expect("set sample path"));
     let raw = crate::raw::RawFile::open(&path).unwrap();
-    assert!(raw.metadata.lens_geometry().unwrap().is_some());
+    assert!(raw.metadata().lens_geometry().unwrap().is_some());
     import_reopen_view_and_bounded_exports(&[path]);
 }
 
@@ -110,7 +110,7 @@ fn raf_import_reopen_view_and_bounded_exports() {
     .collect();
     assert!(!paths.is_empty());
     for path in &paths {
-        let header = crate::raw::RawFile::open(path).unwrap().metadata;
+        let header = crate::raw::RawFile::open(path).unwrap().metadata();
         assert_eq!(
             header.filters,
             9,
@@ -141,7 +141,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
     std::fs::create_dir_all(&output_root).unwrap();
     for (index, path) in paths.iter().enumerate() {
         let before = std::fs::metadata(path).unwrap();
-        let header = crate::raw::RawFile::open(path).unwrap().metadata;
+        let header = crate::raw::RawFile::open(path).unwrap().metadata();
         let mut bases = Vec::new();
         for digital in [false, true] {
             let mode = if digital { "digital" } else { "negative" };

@@ -7,7 +7,7 @@ mod openmp_runtime;
 fn main() {
     // Core provides the pinned path; Cargo does not propagate executable link args.
     let runtime = PathBuf::from(
-        std::env::var_os("DEP_ANTITONE_RAW_OPENMP_RUNTIME")
+        std::env::var_os("DEP_ANTITONE_CORE_OPENMP_RUNTIME")
             .expect("core supplies the pinned OpenMP runtime path"),
     );
     println!("cargo:rerun-if-changed={}", runtime.display());

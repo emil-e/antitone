@@ -11,20 +11,20 @@ fn selected_ifd_shading_is_signed_bounded_independent_and_padding_is_not_data() 
         let file = source(order, vec![vignette(order, &[2, 8192, 8192])], false, true);
         let raw = RawFile::open(file.path()).unwrap();
         assert_eq!(
-            raw.metadata.sony_lens_data().unwrap().vignetting_status(),
+            raw.metadata().sony_lens_data().unwrap().vignetting_status(),
             SonyLensDataStatus::Available {
                 camera_setting: None
             }
         );
         assert_eq!(
-            raw.metadata.sony_lens_data().unwrap().distortion_status(),
+            raw.metadata().sony_lens_data().unwrap().distortion_status(),
             SonyLensDataStatus::Absent
         );
         assert_eq!(
-            raw.metadata.sony_lens_data().unwrap().ca_status(),
+            raw.metadata().sony_lens_data().unwrap().ca_status(),
             SonyLensDataStatus::Absent
         );
-        let geometry = raw.metadata.lens_geometry().unwrap().unwrap();
+        let geometry = raw.metadata().lens_geometry().unwrap().unwrap();
         assert_eq!(geometry.size(), [64, 64]);
         assert_eq!(
             geometry.sample_positions(9, 13).unwrap(),
@@ -35,7 +35,7 @@ fn selected_ifd_shading_is_signed_bounded_independent_and_padding_is_not_data() 
         padded.extend([i16::MAX; 5]);
         let file = source(order, vec![vignette(order, &padded)], false, true);
         let mut raw = RawFile::open(file.path()).unwrap();
-        assert!(raw.metadata.lens_identity().unwrap().is_none());
+        assert!(raw.metadata().lens_identity().unwrap().is_none());
         assert!(!raw.develop_camera([1.; 4]).unwrap().is_continuous());
         for tags in [
             vec![(0x7032, 3, order.signed(&[2, 0, 8192]))],
@@ -52,7 +52,7 @@ fn selected_ifd_shading_is_signed_bounded_independent_and_padding_is_not_data() 
             let mut baseline = RawFile::open_uncorrected(file.path()).unwrap();
             assert!(
                 baseline
-                    .metadata
+                    .metadata()
                     .sony_lens_data()
                     .unwrap()
                     .profile()
@@ -62,7 +62,7 @@ fn selected_ifd_shading_is_signed_bounded_independent_and_padding_is_not_data() 
         }
         let file = source(order, vec![vignette(order, &[2, 8192, 8192])], true, false);
         let raw = RawFile::open(file.path()).unwrap();
-        assert!(raw.metadata.sony_lens_data().is_none());
+        assert!(raw.metadata().sony_lens_data().is_none());
     }
 }
 
@@ -99,7 +99,7 @@ fn gains_are_applied_at_original_sites_before_the_combined_channel_reconstructio
     tags.push(vignette(order, &[3, 0, 8192, 16384]));
     let file = source(order, tags, false, false);
     let mut raw = RawFile::open(file.path()).unwrap();
-    let geometry = raw.metadata.lens_geometry().unwrap().unwrap();
+    let geometry = raw.metadata().lens_geometry().unwrap().unwrap();
     let mut native = RawFile::open_uncorrected(file.path()).unwrap();
     let native = native.develop_camera([1.; 4]).unwrap();
     let image = raw.develop_camera([1.; 4]).unwrap();

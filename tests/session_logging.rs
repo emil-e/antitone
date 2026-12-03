@@ -264,7 +264,7 @@ fn session_child() {
         let fixture =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
         let mut raw = antitone::raw::RawFile::open(&fixture).unwrap();
-        let wb = raw.metadata.as_shot_wb();
+        let wb = raw.metadata().as_shot_wb();
         raw.develop_camera(wb).unwrap();
     }
 

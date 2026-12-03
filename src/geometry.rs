@@ -67,6 +67,18 @@ impl From<[u32; 4]> for SourceRegion {
     }
 }
 
+impl From<antitone_raw::Rect> for SourceRegion {
+    fn from(rect: antitone_raw::Rect) -> Self {
+        [rect.x, rect.y, rect.width, rect.height].into()
+    }
+}
+
+impl From<SourceRegion> for antitone_raw::Rect {
+    fn from(region: SourceRegion) -> Self {
+        [region.x, region.y, region.width, region.height].into()
+    }
+}
+
 #[cfg(feature = "gpu")]
 impl TryFrom<SourceRegion> for crate::evaluation::CellRegion {
     type Error = Error;

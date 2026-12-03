@@ -103,7 +103,7 @@ fn exercise(
         for name in ["DSC04378.ARW", "DSC04397.ARW", "DSC04524.ARW"] {
             let raw =
                 crate::raw::RawFile::open(&root.join(name)).map_err(|error| error.to_string())?;
-            observation::source_bound(&raw.metadata)?;
+            observation::source_bound(&raw.metadata())?;
         }
         monitor.phase("read-only-native-source", || {
             Ok::<_, Error>(crate::raw_test_support::train_raw::load())

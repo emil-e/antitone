@@ -318,7 +318,6 @@ mod tests {
         nef
     }
 
-    #[cfg(feature = "project")]
     #[test]
     fn nikon_capture_resolves_only_the_selected_raw_directory() {
         use crate::raw::{EmbeddedOptics, sony_fixture::nikon_tiff_with_ifd_tags};

@@ -71,15 +71,16 @@ impl DevelopedSource {
 
     /// Develop and freeze a caller-configured, uniquely owned RAW handle.
     pub fn from_raw(mut raw: RawFile, white_balance: Option<[f64; 4]>) -> Result<Self> {
-        let wb = white_balance.unwrap_or_else(|| raw.metadata.as_shot_wb());
+        let wb = white_balance.unwrap_or_else(|| raw.metadata().as_shot_wb());
         raw.develop_camera(wb)?;
 
         // The SDK supplies the basis of the developed pixels with the result.
-        let matrix = raw.metadata.camera_to_ap1()?;
-        let camera_model = raw.metadata.camera_model();
+        let metadata = raw.metadata();
+        let matrix = metadata.camera_to_ap1()?;
+        let camera_model = metadata.camera_model();
         let (_, area) = raw.source_layout()?;
         let wb = raw.white_balance(wb);
-        let source_scale = raw.metadata.source_scale(wb)?;
+        let source_scale = metadata.source_scale(wb)?;
         Ok(Self {
             file: raw.file.clone(),
             raw: Arc::new(raw.freeze()?),
@@ -111,7 +112,7 @@ impl DevelopedSource {
     }
 
     pub fn metadata(&self) -> Metadata {
-        self.raw.metadata()
+        self.raw.metadata().into()
     }
 
     pub fn demosaic_backend(&self) -> crate::raw::DemosaicBackend {
@@ -158,9 +159,11 @@ impl DevelopedSource {
 
     /// Source camera light, with LibRaw's WB-normalization scale already restored.
     pub fn camera_image(&self) -> Result<Developed<'_>> {
-        self.raw
-            .camera_image()?
-            .with_source_scale(self.source_scale)
+        Ok(Developed(
+            self.raw
+                .camera_image()?
+                .with_source_scale(self.source_scale)?,
+        ))
     }
 
     pub fn dimensions(&self) -> Result<(u32, u32)> {

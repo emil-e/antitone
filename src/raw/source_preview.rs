@@ -29,15 +29,19 @@ impl Metadata {
         let Ok(basis) = self.camera_to_ap1() else {
             return SourcePreview::default();
         };
-        #[cfg(feature = "dng-sdk")]
-        if let Some(header) = self.sdk {
+        if let super::CameraBasis::XyzD50 {
+            camera,
+            daylight,
+            as_shot,
+        } = self.camera_basis()
+        {
             // Both SDK matrices map the developed buffer to PCS. Their ratio is
             // the viewing adjustment in the cached source's existing AP1 basis.
-            let pcs_to_ap1 = basis * header.camera_to_xyz_d50.inverse();
+            let pcs_to_ap1 = basis * camera.inverse();
             let transform = |view| valid_transform(pcs_to_ap1 * view * basis.inverse());
             return SourcePreview {
-                daylight: transform(header.daylight_to_xyz_d50),
-                as_shot: transform(header.as_shot_to_xyz_d50),
+                daylight: transform(daylight),
+                as_shot: transform(as_shot),
             };
         }
         let transform = |desired| native_transform(basis, white_balance, desired);

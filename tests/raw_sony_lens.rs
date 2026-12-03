@@ -41,7 +41,8 @@ fn selected_raw_ifd_not_rendered_ifd_supplies_signed_coefficients_in_either_byte
         let file = source(order, profile_tags(order), false, true);
         let bytes = std::fs::read(file.path()).unwrap();
         let raw = RawFile::open(file.path()).unwrap();
-        let metadata = raw.metadata.sony_lens_data().unwrap();
+        let header = raw.metadata();
+        let metadata = header.sony_lens_data().unwrap();
         assert_eq!(
             metadata.distortion_status(),
             SonyLensDataStatus::Available {
@@ -74,7 +75,7 @@ fn tiled_raw_selection_uses_the_offset_table_not_its_first_image_offset() {
         let file = source(order, tags, false, true);
         let raw = RawFile::open(file.path()).unwrap();
         assert!(
-            raw.metadata
+            raw.metadata()
                 .sony_lens_data()
                 .unwrap()
                 .profile()
@@ -93,7 +94,7 @@ fn lens_bypass_preserves_the_uncorrected_camera_pixels() {
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
     let mut plain = RawFile::open_uncorrected(plain_file.path()).unwrap();
     assert!(
-        raw.metadata
+        raw.metadata()
             .sony_lens_data()
             .unwrap()
             .profile()
@@ -136,7 +137,8 @@ fn unavailable_flags_override_leftover_payloads_but_off_does_not() {
         .collect();
     let file = source(order, tags, false, false);
     let raw = RawFile::open(file.path()).unwrap();
-    let lens = raw.metadata.sony_lens_data().unwrap();
+    let metadata = raw.metadata();
+    let lens = metadata.sony_lens_data().unwrap();
     assert_eq!(lens.distortion_status(), SonyLensDataStatus::Unavailable);
     assert_eq!(lens.ca_status(), SonyLensDataStatus::Unavailable);
     assert!(lens.profile().unwrap().is_none());
@@ -153,7 +155,7 @@ fn an_unavailable_component_does_not_disable_the_other_and_zero_profiles_remain_
     let file = source(order, tags, false, false);
     let raw = RawFile::open(file.path()).unwrap();
     let profile = raw
-        .metadata
+        .metadata()
         .sony_lens_data()
         .unwrap()
         .profile()
@@ -169,13 +171,13 @@ fn an_unavailable_component_does_not_disable_the_other_and_zero_profiles_remain_
     );
     let raw = RawFile::open(file.path()).unwrap();
     assert_eq!(
-        raw.metadata.sony_lens_data().unwrap().distortion_status(),
+        raw.metadata().sony_lens_data().unwrap().distortion_status(),
         SonyLensDataStatus::Available {
             camera_setting: None
         }
     );
     let profile = raw
-        .metadata
+        .metadata()
         .sony_lens_data()
         .unwrap()
         .profile()
@@ -212,7 +214,7 @@ fn ambiguous_raw_ifds_with_the_same_storage_do_not_choose_arbitrary_coefficients
     std::fs::write(file.path(), bytes).unwrap();
     assert!(RawFile::open(file.path()).is_err());
     let raw = RawFile::open_uncorrected(file.path()).unwrap();
-    assert!(raw.metadata.sony_lens_data().unwrap().profile().is_err());
+    assert!(raw.metadata().sony_lens_data().unwrap().profile().is_err());
 }
 
 #[test]
@@ -222,7 +224,7 @@ fn missing_data_and_converted_dng_do_not_inherit_rendered_or_sony_profiles() {
         let tags = if dng { profile_tags(order) } else { vec![] };
         let file = source(order, tags, dng, true);
         let raw = RawFile::open(file.path()).unwrap();
-        assert!(raw.metadata.sony_lens_data().is_none());
+        assert!(raw.metadata().sony_lens_data().is_none());
     }
 }
 
@@ -242,7 +244,7 @@ fn malformed_available_profiles_fail_development_but_remain_diagnosable() {
         let file = source(order, tags, false, false);
         assert!(RawFile::open(file.path()).is_err());
         let raw = RawFile::open_uncorrected(file.path()).unwrap();
-        assert!(raw.metadata.sony_lens_data().unwrap().profile().is_err());
+        assert!(raw.metadata().sony_lens_data().unwrap().profile().is_err());
     }
 }
 
@@ -252,8 +254,9 @@ fn automatic_correction_matches_independent_bilinear_camera_samples_and_repeats(
     let file = source(order, profile_tags(order), false, false);
     let mut original = RawFile::open_uncorrected(file.path()).unwrap();
     let mut corrected = RawFile::open(file.path()).unwrap();
-    assert!(corrected.metadata.lens_identity().unwrap().is_some());
-    assert_eq!(corrected.metadata.source_dimensions().unwrap(), [64, 64]);
+    let header = corrected.metadata();
+    assert!(header.lens_identity().unwrap().is_some());
+    assert_eq!(header.source_dimensions().unwrap(), [64, 64]);
     let baseline = original.develop_camera([1.; 4]).unwrap();
     let samples = {
         let image = corrected.develop_camera([1.; 4]).unwrap();
@@ -748,12 +751,12 @@ fn oriented_sources_seed_composition_and_keep_native_rasters() {
             let oriented = fixture::source_oriented(Order::Little, vec![], dng, false, orientation);
             let mut unrotated = RawFile::open(native.path()).unwrap();
             assert_eq!(
-                unrotated.metadata.photo_orientation().unwrap(),
+                unrotated.metadata().photo_orientation().unwrap(),
                 PhotoOrientation::default()
             );
             let mut rotated = RawFile::open(oriented.path()).unwrap();
             assert_eq!(
-                rotated.metadata.photo_orientation().unwrap(),
+                rotated.metadata().photo_orientation().unwrap(),
                 seed,
                 "orientation {orientation} dng={dng}"
             );

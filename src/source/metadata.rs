@@ -24,7 +24,7 @@ pub fn open_source(path: &Path, wb: Option<[f64; 4]>) -> Result<(Source, RawFile
     let (raw, development) = SourceDevelopment::read_header(&path, wb)
         .map_err(|error| failure(format!("{}: {error}", path.display())))?;
     log::debug!(header_seconds = started.elapsed().as_secs_f64(); "source_registration");
-    Ok((source_record(path, &raw.metadata, development)?, raw))
+    Ok((source_record(path, &raw.metadata(), development)?, raw))
 }
 
 #[cfg(test)]
