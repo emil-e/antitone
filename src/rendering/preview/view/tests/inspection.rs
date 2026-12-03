@@ -70,7 +70,7 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
                         * (DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64) / 65535. * gain)
                 })
                 .collect();
-            for (a, b) in read(&device, &queue, &source.pixels).iter().zip(&expected) {
+            for (a, b) in read(&device, &queue, source.pixels()).iter().zip(&expected) {
                 for c in 0..3 {
                     assert!((a[c] as f64 - b[c]).abs() <= 2e-6 * b.abs().max_element().max(1.));
                 }
@@ -152,7 +152,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
             )
             .unwrap()
             .unwrap();
-            let neutral = read(&device, &queue, &source.pixels);
+            let neutral = read(&device, &queue, source.pixels());
             if let Some(old) = &uncorrected {
                 assert_ne!(
                     &neutral, old,
@@ -210,7 +210,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
                         ));
                     }
                     view.ensure_submitted(&device, &queue, &|| {});
-                    let graded = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
+                    let graded = read(&device, &queue, view.product.as_ref().unwrap().pixels());
                     for (pixel, neutral) in graded.iter().zip(&neutral) {
                         assert_eq!(pixel[3], neutral[3]);
                         for c in 0..3 {
@@ -273,7 +273,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
                     previous = Some(view);
                 }
             }
-            assert_eq!(read(&device, &queue, &source.pixels), neutral);
+            assert_eq!(read(&device, &queue, source.pixels()), neutral);
         }
         eprintln!("source_working_view maximum_reference_linear_error={worst_linear}");
     });
@@ -298,7 +298,7 @@ fn source_view_applies_camera_white_balance_after_acquisition_without_changing_s
         )
         .unwrap()
         .unwrap();
-        let neutral = read(&device, &queue, &source.pixels);
+        let neutral = read(&device, &queue, source.pixels());
         let gains = DVec3::new(2., 1., 0.5);
         let transform =
             scan.camera_to_ap1() * DMat3::from_diagonal(gains) * scan.camera_to_ap1().inverse();
@@ -309,7 +309,7 @@ fn source_view_applies_camera_white_balance_after_acquisition_without_changing_s
             let view =
                 DisplayFrame::inspection(&device, source.clone(), &input, target, None).unwrap();
             view.ensure_submitted(&device, &queue, &|| {});
-            let actual = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
+            let actual = read(&device, &queue, view.product.as_ref().unwrap().pixels());
             for (actual, neutral) in actual.iter().zip(&neutral) {
                 let working = DVec3::new(neutral[0] as f64, neutral[1] as f64, neutral[2] as f64);
                 let camera = scan.camera_to_ap1().inverse() * working;
@@ -323,7 +323,7 @@ fn source_view_applies_camera_white_balance_after_acquisition_without_changing_s
                 assert_eq!(actual[3], neutral[3]);
             }
         }
-        assert_eq!(read(&device, &queue, &source.pixels), neutral);
+        assert_eq!(read(&device, &queue, source.pixels()), neutral);
     });
 }
 

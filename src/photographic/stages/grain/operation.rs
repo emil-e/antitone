@@ -1,7 +1,6 @@
 //! Source-anchored grain owns field generation and its photographic application.
 
 use super::GrainParameters;
-use crate::Error;
 use crate::{
     acquisition::raster::Raster,
     evaluation::{
@@ -65,7 +64,7 @@ impl Operation for Field {
         Access::Neighborhood
     }
 
-    fn reads(&self, _: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, _: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(Vec::new())
     }
 
@@ -75,8 +74,8 @@ impl Operation for Field {
         domain: Domain,
         output: CellRegion,
         _: Tiling,
-    ) -> Result<Option<Calculation>, Error> {
-        let footprint = domain.grid.raster(output).footprint();
+    ) -> Result<Option<Calculation>, crate::evaluation::Error> {
+        let footprint = Raster::from_grid(domain.grid, output).footprint();
         let parameters = FieldParameters {
             shape: [self.grain_size as f32, footprint as f32, 0., 0.],
             seed: [pack_seed(self.seed), 0, 0, 0],
@@ -107,7 +106,7 @@ impl Operation for GrainOperation {
         Some(RetainedKey::new(*self))
     }
 
-    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region), Read::new(1, region)])
     }
 
@@ -117,9 +116,9 @@ impl Operation for GrainOperation {
         domain: Domain,
         output: CellRegion,
         _: Tiling,
-    ) -> Result<Option<Calculation>, Error> {
+    ) -> Result<Option<Calculation>, crate::evaluation::Error> {
         let inputs = Calculation::references(inputs);
-        let raster = domain.grid.raster(output);
+        let raster = Raster::from_grid(domain.grid, output);
         let code = [
             include_str!("../../../acquisition/raster.wgsl"),
             include_str!("../working_range.wgsl"),

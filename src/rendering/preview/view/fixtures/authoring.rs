@@ -21,7 +21,7 @@ impl e::Source for ConstantSamples {
             self.pixel.map(f32::to_bits),
         )))
     }
-    fn read(&self, region: e::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: e::CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         Ok(vec![self.pixel; (region.width * region.height) as usize])
     }
@@ -303,7 +303,8 @@ fn complete_graph_precedes_io_and_uses_its_live_neutral_value_without_another_so
             first_reads,
             "the complete downstream graph must consume its live materialized upstream value"
         );
-        let pixels = e::read_buffer(&device, &queue, output.as_buffer().unwrap());
+        let pixels =
+            crate::evaluation_gpu::read_rgba32f(&device, &queue, output.as_buffer().unwrap());
         assert_eq!(pixels.len(), 12);
         for pixel in &pixels {
             for (actual, expected) in pixel[..3].iter().zip([-1., 0.5, 2.]) {
@@ -330,7 +331,7 @@ fn complete_graph_precedes_io_and_uses_its_live_neutral_value_without_another_so
         );
         assert_eq!(
             pixels,
-            e::read_buffer(&device, &queue, rebuilt.as_buffer().unwrap())
+            crate::evaluation_gpu::read_rgba32f(&device, &queue, rebuilt.as_buffer().unwrap())
         );
         drop(native);
     });

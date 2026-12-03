@@ -78,11 +78,11 @@ impl Source for Pixels {
                 .collect::<Vec<_>>(),
         ))
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         if !self.region.contains_region(region) {
-            return Err(Error::InvalidParameter(
-                "fixture image read exceeds declared values",
-            ));
+            return Err(
+                Error::InvalidParameter("fixture image read exceeds declared values").into(),
+            );
         }
         let mut values = Vec::with_capacity(region.width as usize * region.height as usize);
         for y in region.y..region.bottom() {

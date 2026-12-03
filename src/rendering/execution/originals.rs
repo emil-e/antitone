@@ -325,7 +325,8 @@ pub(crate) fn execute_blocks(
     mut check: impl FnMut() -> Result<(), Error>,
 ) -> Result<Stats, Error> {
     check()?;
-    if request.definition.domain().finite()?.source()? != request.composition.area()
+    if crate::geometry::SourceRegion::try_from(request.definition.domain().finite()?)?
+        != request.composition.area()
         || request.definition.domain().grid != evaluation::Grid::axis_aligned([0.; 2], [1.; 2])
     {
         return Err(Error::InvalidParameter(
@@ -351,9 +352,7 @@ pub(crate) fn execute_blocks(
         bounds: Some(crate::evaluation::CellRegion::new([0, 0], size)),
         grid: evaluation::Grid {
             coverage: 8,
-            ..evaluation::Grid::from_frame(crate::frame_raster::FrameRaster::full(
-                request.composition,
-            )?)
+            ..evaluation::Grid::from(crate::frame_raster::FrameRaster::full(request.composition)?)
         },
     };
     let root = crate::reconstruction::reconstruct_complete(original, domain)?;
@@ -365,8 +364,7 @@ pub(crate) fn execute_blocks(
         },
         evaluation::Tiling { tile: block },
     )?;
-    let traversal = context.traversal(queue, evaluation, check)?;
-    let mut executor = context.executor();
+    let mut traversal = context.traversal(queue, evaluation, || check().map_err(Into::into))?;
     #[cfg(all(test, target_os = "macos"))]
     let mut stats = Stats {
         look_payload_bytes,
@@ -375,7 +373,7 @@ pub(crate) fn execute_blocks(
     #[cfg(not(all(test, target_os = "macos")))]
     let stats = Stats::default();
     #[cfg(all(test, target_os = "macos"))]
-    let mut previous_source_size = None;
+    let mut source_layouts = evaluation::SourceLayoutChanges::default();
     #[cfg(all(test, target_os = "macos", feature = "export"))]
     let clock = crate::gpu_export::observation_clock::timebase();
     #[cfg(all(test, target_os = "macos", feature = "export"))]
@@ -386,72 +384,65 @@ pub(crate) fn execute_blocks(
     );
     sink(
         &mut |origin, extent| {
-            check()?;
-            if extent.contains(&0) || (0..2).any(|i| extent[i] > block[i]) {
-                return Err(Error::InvalidParameter(
-                    "invalid processing destination unit",
-                ));
-            }
+            let region = [origin[0], origin[1], extent[0], extent[1]].try_into()?;
+            let probe = evaluation::BlockProbe::default();
+            #[cfg(all(test, target_os = "macos"))]
+            let probe = evaluation::BlockProbe {
+                source_layouts: Some(&mut source_layouts),
+                ..probe
+            };
             #[cfg(all(test, target_os = "macos", feature = "export"))]
             let timing = std::cell::RefCell::new(timestamps.borrow_mut());
-            let plan = timed!(
-                CoveragePlan,
-                traversal.plan([origin[0], origin[1], extent[0], extent[1]].try_into()?)
-            )?;
             #[cfg(all(test, target_os = "macos", feature = "export"))]
-            {
-                executor.timestamps = timing
-                    .borrow()
-                    .as_ref()
-                    .map(|p| {
-                        p.processing_queries()
-                            .map(|(set, base)| (set.clone(), base))
-                    })
-                    .transpose()?;
-            }
-            let interrupted = std::cell::RefCell::new(None);
+            let queries = timing
+                .borrow()
+                .as_ref()
+                .map(|p| {
+                    p.processing_queries()
+                        .map(|(set, begin)| (set.clone(), begin))
+                })
+                .transpose()?;
+            #[cfg(all(test, target_os = "macos", feature = "export"))]
+            let probe = evaluation::BlockProbe {
+                timestamps: queries.as_ref().map(|(queries, begin)| {
+                    evaluation::ComputeTimestamps {
+                        queries,
+                        begin: *begin,
+                    }
+                }),
+                ..probe
+            };
+
             let receiver = std::cell::RefCell::new(None);
-            let executed = context.run_sink(
-                &mut executor,
-                queue,
-                &plan,
-                (
-                    &|| match check() {
-                        Ok(()) => false,
-                        Err(error) => {
-                            *interrupted.borrow_mut() = Some(error);
-                            true
+            let _executed = traversal.deliver(
+                region,
+                evaluation::Sink {
+                    encode: |encoder: &mut wgpu::CommandEncoder,
+                             image: evaluation::CellRegion,
+                             pixels: &wgpu::Buffer| {
+                        reconstruction.encode_pixels(
+                            device,
+                            encoder,
+                            pixels,
+                            image.width * image.height,
+                        )?;
+                        #[cfg(all(test, target_os = "macos", feature = "export"))]
+                        if let Some(probe) = timing.borrow_mut().as_mut() {
+                            probe.resolve(encoder);
+                            probe.submitting();
+                        }
+                        Ok(())
+                    },
+                    submitted: || {
+                        *receiver.borrow_mut() = Some(reconstruction.arm(extent));
+                        #[cfg(all(test, target_os = "macos", feature = "export"))]
+                        if let Some(probe) = timing.borrow_mut().as_mut() {
+                            probe.arm();
                         }
                     },
-                    &|| {},
-                ),
-                (
-                    evaluation::Sink {
-                        encode: |encoder: &mut wgpu::CommandEncoder,
-                                 image: evaluation::PlannedImage,
-                                 pixels: &wgpu::Buffer| {
-                            reconstruction.encode_pixels(device, encoder, pixels, image.cells())?;
-                            #[cfg(all(test, target_os = "macos", feature = "export"))]
-                            if let Some(probe) = timing.borrow_mut().as_mut() {
-                                probe.resolve(encoder);
-                                probe.submitting();
-                            }
-                            Ok(())
-                        },
-                        submitted: || {
-                            *receiver.borrow_mut() = Some(reconstruction.arm(extent));
-                            #[cfg(all(test, target_os = "macos", feature = "export"))]
-                            if let Some(probe) = timing.borrow_mut().as_mut() {
-                                probe.arm();
-                            }
-                        },
-                    },
-                    None,
-                ),
+                },
+                probe,
             )?;
-            let Some(_executed) = executed else {
-                return Err(interrupted.into_inner().unwrap_or(Error::Cancelled));
-            };
             let pixels = timed!(
                 TileAccess,
                 reconstruction.mapped_output(
@@ -474,21 +465,7 @@ pub(crate) fn execute_blocks(
                 stats.submissions += _executed.submissions as u64;
                 stats.buffer_allocations += _executed.buffer_allocations as u64;
                 stats.generated_initializations += _executed.initializations as u64;
-                for work in plan.tiles.iter().flat_map(|t| &t.fragment.work) {
-                    let source_read = match work {
-                        evaluation::Work::Upload { output, .. } => Some(output),
-                        evaluation::Work::Produce { image, output } if image.source().is_some() => {
-                            Some(output)
-                        }
-                        _ => None,
-                    };
-                    if let Some(output) = source_read
-                        && previous_source_size != Some(output.size())
-                    {
-                        stats.planned_source_layout_changes += 1;
-                        previous_source_size = Some(output.size());
-                    }
-                }
+                stats.planned_source_layout_changes = source_layouts.count();
                 stats.readback_bytes +=
                     u64::from(extent[0]) * u64::from(extent[1]) * reconstruction.bytes_per_pixel();
             }

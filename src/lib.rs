@@ -18,6 +18,15 @@ extern crate self as antitone;
 
 pub mod acquisition;
 pub mod adjustment_layers;
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+#[path = "../tests/support/authored_operations.rs"]
+mod authored_operations;
 #[cfg(feature = "project")]
 pub mod auto_crop;
 #[cfg(feature = "gpu")]
@@ -36,7 +45,12 @@ pub mod dust_repair;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub mod embedded_preview;
 #[cfg(feature = "gpu")]
-pub mod evaluation;
+pub use antitone_evaluation::evaluation;
+#[cfg(feature = "gpu")]
+mod evaluation_errors;
+#[cfg(all(test, feature = "gpu"))]
+#[path = "../tests/support/evaluation_gpu.rs"]
+mod evaluation_gpu;
 #[cfg(feature = "export")]
 pub mod export;
 #[cfg(feature = "export")]
@@ -60,9 +74,30 @@ pub mod lens;
 pub mod logging;
 #[cfg(any(feature = "project", feature = "gpu"))]
 pub mod looks;
+#[cfg(all(test, feature = "gpu"))]
+#[path = "../tests/support/numeric_key.rs"]
+mod numeric_fixture;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub mod photo_preparation;
 pub mod photographic;
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+#[path = "../tests/support/streamed_values.rs"]
+mod streamed_values;
+#[cfg(all(
+    test,
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+#[path = "../tests/support/value_plate.rs"]
+mod value_plate;
 // Preserve the original public paths for the film-texture models.
 pub use photographic::stages::{grain, halation, image_mtf};
 pub mod processing;
@@ -190,6 +225,8 @@ pub enum Error {
     Raw(String),
     Gpu(String),
     GpuOutOfMemory(String),
+    #[cfg(feature = "gpu")]
+    EvaluationDependency(evaluation::DependencyFailure),
     Rendering(String),
     Export(String),
     DestinationExists,
@@ -211,6 +248,8 @@ impl std::fmt::Display for Error {
             Self::Raw(message) => write!(f, "RAW development: {message}"),
             Self::Gpu(message) => write!(f, "GPU processing: {message}"),
             Self::GpuOutOfMemory(message) => write!(f, "Not enough graphics memory: {message}"),
+            #[cfg(feature = "gpu")]
+            Self::EvaluationDependency(failure) => std::fmt::Display::fmt(failure.cause(), f),
             Self::Rendering(message) => write!(f, "Output rendering: {message}"),
             Self::Export(message) => write!(f, "Export: {message}"),
             Self::DestinationExists => write!(f, "Export destination already exists"),
@@ -220,7 +259,15 @@ impl std::fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            #[cfg(feature = "gpu")]
+            Self::EvaluationDependency(failure) => Some(failure.cause()),
+            _ => None,
+        }
+    }
+}
 
 #[cfg(feature = "gpu")]
 impl From<antitone_gpu::allocation::Error> for Error {

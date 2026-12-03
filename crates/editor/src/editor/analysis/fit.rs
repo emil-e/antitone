@@ -620,10 +620,10 @@ fn read_classifier_rgb(
         &request,
         || (stop.borrow_mut())(),
         |block, pixels| {
-            let block = block.source()?;
+            let block = antitone::geometry::SourceRegion::try_from(block)?;
             for (i, p) in pixels.iter().enumerate() {
                 if p[3] < 0. || !p.iter().all(|v| v.is_finite()) {
-                    return Err(Error::NumericalOverflow);
+                    return Err(Error::NumericalOverflow.into());
                 }
                 let x = block.x as usize + i % block.width as usize;
                 let y = block.y as usize + i / block.width as usize;

@@ -91,7 +91,7 @@ fn physical_view_colour_matches_scalar_continuous_source_masks() {
             snapshot,
             OutputTarget::Srgb,
         );
-        let actual = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
+        let actual = read(&device, &queue, view.product.as_ref().unwrap().pixels());
         for (i, (input, result)) in values.iter().zip(actual).enumerate() {
             let expected = scalar
                 .apply(
@@ -104,7 +104,7 @@ fn physical_view_colour_matches_scalar_continuous_source_masks() {
             close(expected.rgb, result);
             assert_eq!(result[3], input[3]);
         }
-        assert_eq!(read(&device, &queue, &source.pixels), values);
+        assert_eq!(read(&device, &queue, source.pixels()), values);
     });
 }
 
@@ -174,7 +174,7 @@ fn physical_view_original_footprints_match_scalar_correction_and_signed_hdr() {
             scan.camera_to_ap1(),
         )
         .unwrap();
-        let actual = read(&device, &queue, &source.pixels);
+        let actual = read(&device, &queue, source.pixels());
         for (i, result) in actual.iter().enumerate() {
             let footprint = frame.footprint([(i % 13) as u32, (i / 13) as u32]).unwrap();
             let mut expected = DVec3::ZERO;
@@ -246,22 +246,30 @@ fn physical_view_encoded_versions_survive_owner_release_and_abandoned_encoders_d
         );
         let view =
             DisplayFrame::new(&device, source.clone(), &input, OutputTarget::Srgb, None).unwrap();
-        let mut abandoned = device.create_command_encoder(&Default::default());
         let graded = view.product.as_ref().unwrap();
-        graded.encode(&device, &mut abandoned);
-        drop(abandoned);
-        assert!(graded.recording().is_some());
+        assert!(graded.image.has_pending_work());
+        let rejected = graded.image.submit(
+            &queue,
+            |_| {
+                Err(crate::evaluation::Error::InvalidParameter(
+                    "fixture rejects downstream encoding",
+                ))
+            },
+            || || {},
+        );
+        assert!(rejected.is_err());
+        assert!(graded.image.has_pending_work());
         view.ensure_submitted(&device, &queue, &|| {});
-        let expected = read(&device, &queue, &graded.pixels);
+        let expected = read(&device, &queue, graded.pixels());
         assert!(expected.iter().all(|p| *p == [0.5, 1., 2., 8.]));
         let mut deferred = device.create_command_encoder(&Default::default());
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: graded.pixels.size(),
+            size: graded.pixels().size(),
             usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        deferred.copy_buffer_to_buffer(&graded.pixels, 0, &output, 0, graded.pixels.size());
+        deferred.copy_buffer_to_buffer(graded.pixels(), 0, &output, 0, graded.pixels().size());
         let owner = Arc::downgrade(&view);
         let source_owner = Arc::downgrade(&source);
         drop(view);

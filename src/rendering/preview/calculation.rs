@@ -27,7 +27,7 @@ pub struct CameraCalculation {
     transform: drt::Target,
     source: Arc<ProcessingSource>,
     working: wgpu::Buffer,
-    recording: std::sync::Mutex<Option<crate::evaluation::recorded_image::Texture>>,
+    recording: std::sync::Mutex<Option<crate::rendering::recorded_image::Texture>>,
     camera: std::sync::Mutex<Option<crate::evaluation::Value>>,
     last_calculation: std::sync::Mutex<Option<crate::evaluation::Value>>,
 }
@@ -212,7 +212,7 @@ impl CameraCalculation {
         let mut camera = self.camera.lock().unwrap();
         let domain = crate::evaluation::Domain {
             bounds: Some(crate::evaluation::CellRegion::new([0, 0], raster.size())),
-            grid: crate::evaluation::Grid::from_raster(raster),
+            grid: crate::evaluation::Grid::from(raster),
         };
         if let Some(camera) = camera.as_ref().filter(|camera| camera.domain() == domain) {
             return Ok(camera.clone());
@@ -359,21 +359,21 @@ impl CameraCalculation {
         encoder: &mut wgpu::CommandEncoder,
         root: Value,
     ) -> Result<(), Error> {
-        let raster = root.domain().grid.raster(root.domain().finite()?);
-        let prepared = crate::evaluation::recorded_image::Prepared::from_composition(
+        let raster = Raster::from_grid(root.domain().grid, root.domain().finite()?);
+        let prepared = crate::rendering::recorded_image::Prepared::from_composition(
             device,
             raster,
             root.clone(),
             self.evaluation.clone(),
         )?;
         prepared.encode_result(device, encoder, &self.working)?;
-        let prepared_binding = crate::evaluation::recorded_image::Texture::new(
+        let prepared_binding = crate::rendering::recorded_image::Texture::new(
             &self.evaluation,
             device,
-            crate::evaluation::SuppliedImage::from_buffer(
+            crate::evaluation::SuppliedImage::resident_buffer(
                 root.clone(),
                 root.domain().finite()?,
-                self.working.clone().into(),
+                self.working.clone(),
             )?,
             root,
             &self.texture.linear,

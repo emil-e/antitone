@@ -389,7 +389,9 @@ impl PhotographTaps {
         let program = input.source_transform().ok_or(Error::InvalidParameter(
             "working photograph has no captured source interpretation",
         ))?;
-        if frame.composition.area() != source.domain().finite()?.source()? {
+        if frame.composition.area()
+            != crate::geometry::SourceRegion::try_from(source.domain().finite()?)?
+        {
             return Err(Error::InvalidParameter(
                 "frame belongs to a different source grid",
             ));
@@ -412,7 +414,9 @@ impl PhotographTaps {
             ));
         }
         if let Some(grading) = input.grade() {
-            grading.require_extent(source.domain().finite()?.source()?)?;
+            grading.require_extent(crate::geometry::SourceRegion::try_from(
+                source.domain().finite()?,
+            )?)?;
         }
         Self::fixture(
             limits,
@@ -448,7 +452,7 @@ impl PhotographTaps {
         }
         let domain = Domain {
             bounds: Some(crate::evaluation::CellRegion::new([0, 0], raster.size())),
-            grid: Grid::from_raster(raster),
+            grid: Grid::from(raster),
         };
         let camera = Value::from_operation(
             domain,
@@ -563,8 +567,7 @@ pub(crate) fn shares_resident_camera(a: &Value, b: &Value) -> bool {
         image
             .ancestors()
             .filter_map(|node| {
-                (node.operation().as_ref() as &dyn std::any::Any)
-                    .downcast_ref::<ResidentCamera>()
+                node.operation_as::<ResidentCamera>()
                     .map(|camera| camera.pixels.clone())
             })
             .collect::<Vec<_>>()

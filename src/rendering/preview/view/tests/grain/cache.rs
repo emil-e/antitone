@@ -36,7 +36,7 @@ fn candidate(
     DisplayFrame::new(device, source, &input, OutputTarget::Srgb, previous).unwrap()
 }
 
-fn field(view: &DisplayFrame) -> Arc<crate::evaluation::RetainedBuffer> {
+fn field(view: &DisplayFrame) -> crate::evaluation::Image<crate::evaluation::ImageLayout> {
     cached_field(view).unwrap()
 }
 
@@ -44,10 +44,6 @@ fn field(view: &DisplayFrame) -> Arc<crate::evaluation::RetainedBuffer> {
 fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_support() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        renderer
-            .evaluation()
-            .materializations()
-            .set_test_pressure(crate::sys::MemoryPressure::Normal);
         let base = configured_probe(
             &device,
             &renderer,
@@ -100,18 +96,21 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
         let first = make(0.2, &base);
         let first_field = field(&first);
         first.ensure_submitted(&device, &queue, &|| {});
-        let pixels = read(&device, &queue, &first.product.as_ref().unwrap().pixels);
-        let noise = read(&device, &queue, &first_field.pixels);
-        assert!(first_field.ready());
-        let first_buffer = first_field.pixels.clone();
+        let pixels = read(&device, &queue, first.product.as_ref().unwrap().pixels());
+        let noise = read(&device, &queue, first_field.as_buffer().unwrap());
+        assert!(field_is_ready(&first, &first_field));
+        let first_buffer = first_field.as_buffer().unwrap().clone();
         drop(first_field);
         let changed = make(0.8, &first);
         let changed_field = field(&changed);
-        assert_eq!(first_buffer, changed_field.pixels);
-        assert!(changed_field.ready());
+        assert_eq!(&first_buffer, changed_field.as_buffer().unwrap());
+        assert!(field_is_ready(&changed, &changed_field));
         changed.ensure_submitted(&device, &queue, &|| {});
-        assert_eq!(noise, read(&device, &queue, &changed_field.pixels));
-        let rendered = read(&device, &queue, &changed.product.as_ref().unwrap().pixels);
+        assert_eq!(
+            noise,
+            read(&device, &queue, changed_field.as_buffer().unwrap())
+        );
+        let rendered = read(&device, &queue, changed.product.as_ref().unwrap().pixels());
         assert!(
             pixels
                 .iter()
@@ -126,13 +125,9 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
 fn grain_gpu_encoded_field_survives_owner_retirement_before_submission() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        renderer
-            .evaluation()
-            .materializations()
-            .set_test_pressure(crate::sys::MemoryPressure::Normal);
         let view = probe_view(&device, &queue, &renderer, &kernels, [2., 1.], true, 17);
         let weak_view = Arc::downgrade(&view);
-        let weak_field = Arc::downgrade(&field(&view));
+        let weak_field = Arc::downgrade(&field(&view).image);
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("deferred film result"),
             size: (N * N * 16) as u64,
@@ -140,13 +135,24 @@ fn grain_gpu_encoded_field_survives_owner_retirement_before_submission() {
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
-        {
-            let graded = view.product.as_ref().unwrap();
-            graded.encode(&device, &mut encoder);
-            encoder.copy_buffer_to_buffer(&graded.pixels, 0, &output, 0, output.size());
-        }
+        let graded = view.product.as_ref().unwrap();
+        let context = graded.context();
+        let evaluation = PreparedRaster::evaluation(context, graded.definition.clone()).unwrap();
+        let source = graded.argument.as_ref().unwrap().supplied.clone();
+        let recording = context
+            .record(evaluation, context.materializations(), vec![source])
+            .unwrap();
+        recording
+            .encode_result(&device, &mut encoder, &output)
+            .unwrap();
         drop(view);
-        assert!(weak_view.upgrade().is_none() && weak_field.upgrade().is_none());
+        assert!(weak_view.upgrade().is_none());
+        assert!(
+            weak_field.upgrade().is_some(),
+            "the alternate recording reuses the pending field"
+        );
+        drop(recording);
+        assert!(weak_field.upgrade().is_none());
         queue.submit([encoder.finish()]);
         let pixels = read(&device, &queue, &output);
         assert!(
@@ -171,10 +177,6 @@ fn grain_gpu_encoded_field_survives_owner_retirement_before_submission() {
 fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        renderer
-            .evaluation()
-            .materializations()
-            .set_test_pressure(crate::sys::MemoryPressure::Normal);
         // Keep acquisition layout fixed while changing Size, so the field-key assertion
         // cannot pass merely because insufficient support forced a different raster.
         let base = configured_probe(
@@ -228,26 +230,23 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         assert!(cached_field(&zero).is_none());
         zero.ensure_submitted(&device, &queue, &|| {});
         assert!(
-            !field(&base).ready(),
+            !field_is_ready(&base, &field(&base)),
             "zero Amount must not compute or mark an uninitialized field ready"
         );
         let edited = candidate(&device, source.clone(), settings, photo, Some(&zero));
-        assert_eq!(field(&base).pixels, field(&edited).pixels);
-        assert!(!field(&base).ready());
+        let pending = field(&base);
+        let edited_input = field(&edited);
+        assert_eq!(pending.as_buffer(), edited_input.as_buffer());
+        assert!(!field_is_ready(&base, &pending));
 
         // Encoding alone is not initialization, including when a different photographic view
         // shares the field. A deferred/abandoned UI encoder must not poison later publication.
-        let mut abandoned = device.create_command_encoder(&Default::default());
-        base.product
-            .as_ref()
-            .unwrap()
-            .encode(&device, &mut abandoned);
-        drop(abandoned);
-        assert!(!field(&edited).ready());
-        let edited_field = field(&edited).pixels.clone();
+        reject_view_submission(&queue, &base);
+        assert!(!field_is_ready(&edited, &edited_input));
+        let edited_field = edited_input.as_buffer().unwrap().clone();
         edited.ensure_submitted(&device, &queue, &|| {});
-        assert!(field(&base).ready());
-        let cached = read(&device, &queue, &edited.product.as_ref().unwrap().pixels);
+        assert!(field_is_ready(&base, &pending));
+        let cached = read(&device, &queue, edited.product.as_ref().unwrap().pixels());
         let generated = read(&device, &queue, &edited_field);
         let variance = settings
             .parameters([6000; 2])
@@ -288,24 +287,20 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             AdjustmentLayerSettings::default(),
             Some(&edited),
         );
-        let warm_field = field(&warm).pixels.clone();
+        let warm_field = field(&warm).as_buffer().unwrap().clone();
         assert_eq!(edited_field, warm_field);
         drop(base);
         drop(edited);
         warm.ensure_submitted(&device, &queue, &|| {});
-        let warm_pixels = read(&device, &queue, &warm.product.as_ref().unwrap().pixels);
+        let warm_pixels = read(&device, &queue, warm.product.as_ref().unwrap().pixels());
         let cold_renderer = crate::render_fixture::RenderFixture::new(&device, &queue)
             .await
             .unwrap();
-        cold_renderer
-            .evaluation()
-            .materializations()
-            .set_test_pressure(crate::sys::MemoryPressure::Normal);
         let cold_source = Arc::new(PreparedRaster::from_neutral_samples(
             source.spec.clone(),
             cold_renderer,
             kernels.clone(),
-            (*source.pixels).clone(),
+            source.pixels().clone(),
         ));
         let cold = candidate(
             &device,
@@ -314,9 +309,9 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             AdjustmentLayerSettings::default(),
             None,
         );
-        assert_ne!(warm_field, field(&cold).pixels);
+        assert_ne!(&warm_field, field(&cold).as_buffer().unwrap());
         cold.ensure_submitted(&device, &queue, &|| {});
-        let cold_pixels = read(&device, &queue, &cold.product.as_ref().unwrap().pixels);
+        let cold_pixels = read(&device, &queue, cold.product.as_ref().unwrap().pixels());
         assert_eq!(warm_pixels, cold_pixels);
         assert_ne!(
             warm_pixels, cached,
@@ -334,12 +329,12 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             Some(&warm),
         );
         assert_eq!(
-            warm_field,
-            field(&softer).pixels,
+            &warm_field,
+            field(&softer).as_buffer().unwrap(),
             "independent image softness reuses the selected field"
         );
         softer.ensure_submitted(&device, &queue, &|| {});
-        let softer_pixels = read(&device, &queue, &softer.product.as_ref().unwrap().pixels);
+        let softer_pixels = read(&device, &queue, softer.product.as_ref().unwrap().pixels());
         assert!(
             warm_pixels
                 .iter()
@@ -359,11 +354,11 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             photo,
             Some(&warm),
         );
-        assert_ne!(warm_field, field(&resized).pixels);
+        assert_ne!(&warm_field, field(&resized).as_buffer().unwrap());
         let other_source = independent_image(&source);
         assert!(!Arc::ptr_eq(&source, &other_source));
         let other = candidate(&device, other_source, warm_settings, photo, Some(&warm));
-        let other_field = field(&other).pixels.clone();
+        let other_field = field(&other).as_buffer().unwrap().clone();
         assert_eq!(warm_field, other_field);
         other.ensure_submitted(&device, &queue, &|| {});
         assert_eq!(
@@ -381,7 +376,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             shifted_spec,
             renderer,
             kernels,
-            (*source.pixels).clone(),
+            source.pixels().clone(),
         ));
         let shifted = candidate(
             &device,
@@ -390,7 +385,7 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             AdjustmentLayerSettings::default(),
             Some(&warm),
         );
-        let shifted_field = field(&shifted).pixels.clone();
+        let shifted_field = field(&shifted).as_buffer().unwrap().clone();
         assert_ne!(warm_field, shifted_field);
         shifted.ensure_submitted(&device, &queue, &|| {});
         let a = read(&device, &queue, &warm_field);
@@ -405,18 +400,14 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
 }
 
 #[test]
-fn grain_retention_limits_and_pressure_preserve_rendered_pixels() {
+fn grain_retention_limits_and_budget_reduction_preserve_rendered_pixels() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        renderer
-            .evaluation()
-            .materializations()
-            .set_test_pressure(crate::sys::MemoryPressure::Normal);
         let baseline = configured_probe(&device, &renderer, &kernels, ProbeConfig::default(), 17);
         let baseline_field = field(&baseline);
         baseline.ensure_submitted(&device, &queue, &|| {});
-        let expected = read(&device, &queue, &baseline.product.as_ref().unwrap().pixels);
-        assert!(baseline_field.ready());
+        let expected = read(&device, &queue, baseline.product.as_ref().unwrap().pixels());
+        assert!(field_is_ready(&baseline, &baseline_field));
         let no_grain = configured_probe(
             &device,
             &renderer,
@@ -428,7 +419,7 @@ fn grain_retention_limits_and_pressure_preserve_rendered_pixels() {
             17,
         );
         no_grain.ensure_submitted(&device, &queue, &|| {});
-        let control = read(&device, &queue, &no_grain.product.as_ref().unwrap().pixels);
+        let control = read(&device, &queue, no_grain.product.as_ref().unwrap().pixels());
         assert!(
             expected
                 .iter()
@@ -436,12 +427,21 @@ fn grain_retention_limits_and_pressure_preserve_rendered_pixels() {
                 .any(|(a, b)| (a[0] - b[0]).abs() > 1e-4),
             "fixture must detect omitted grain"
         );
-        for (pressure, bytes) in [
-            (crate::sys::MemoryPressure::Normal, 0),
-            (crate::sys::MemoryPressure::Normal, 1),
-            (crate::sys::MemoryPressure::Warning, 256 << 20),
-            (crate::sys::MemoryPressure::Critical, 256 << 20),
-        ] {
+        renderer.evaluation().set_retention_limit(0);
+        assert_eq!(renderer.evaluation().retained_bytes(), 0);
+        let refreshed = configured_probe(&device, &renderer, &kernels, ProbeConfig::default(), 17);
+        refreshed.ensure_submitted(&device, &queue, &|| {});
+        assert_eq!(
+            read(
+                &device,
+                &queue,
+                refreshed.product.as_ref().unwrap().pixels()
+            ),
+            expected
+        );
+        assert_eq!(renderer.evaluation().retained_bytes(), 0);
+
+        for bytes in [0, 1] {
             let uncached_renderer = crate::render_fixture::RenderFixture::new_with_cache_policy(
                 &device,
                 &queue,
@@ -451,10 +451,6 @@ fn grain_retention_limits_and_pressure_preserve_rendered_pixels() {
             )
             .await
             .unwrap();
-            uncached_renderer
-                .evaluation()
-                .materializations()
-                .set_test_pressure(pressure);
             for _ in 0..2 {
                 let view = configured_probe(
                     &device,
@@ -469,7 +465,7 @@ fn grain_retention_limits_and_pressure_preserve_rendered_pixels() {
                 );
                 view.ensure_submitted(&device, &queue, &|| {});
                 assert_eq!(
-                    read(&device, &queue, &view.product.as_ref().unwrap().pixels),
+                    read(&device, &queue, view.product.as_ref().unwrap().pixels()),
                     expected
                 );
                 assert_eq!(uncached_renderer.evaluation().retained_bytes(), 0);

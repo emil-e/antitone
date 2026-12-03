@@ -22,7 +22,7 @@ impl evaluation::Source for Alternating {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok((region.y..region.bottom())
             .flat_map(|y| {
                 (region.x..region.right()).map(move |x| {

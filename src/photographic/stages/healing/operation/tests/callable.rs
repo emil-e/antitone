@@ -1,5 +1,5 @@
 use super::*;
-use crate::evaluation::numeric_fixture::NumericKey;
+use crate::numeric_fixture::NumericKey;
 mod assembly;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -29,14 +29,14 @@ impl Source for Codes {
     fn storage_format(&self) -> ImageFormat {
         ImageFormat::Rgba16Uint
     }
-    fn read_codes(&self, region: CellRegion) -> Result<Vec<[u16; 4]>, Error> {
+    fn read_u16(&self, region: CellRegion) -> Result<Vec<[u16; 4]>, crate::evaluation::Error> {
         Ok((region.y..region.bottom())
             .flat_map(|y| (region.x..region.right()).map(move |x| Self::value(x, y)))
             .collect())
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok(self
-            .read_codes(region)?
+            .read_u16(region)?
             .into_iter()
             .map(|pixel| pixel.map(f32::from))
             .collect())
@@ -47,7 +47,7 @@ impl Operation for Normalize {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("latency fixture normalization"))
     }
-    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region)])
     }
     fn calculation(
@@ -56,7 +56,7 @@ impl Operation for Normalize {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let function = Function::new(
             "fn normalize(p:vec4f,at:vec2f)->vec4f {return vec4f(p.rgb / 10000.,p.w);}",
@@ -66,7 +66,7 @@ impl Operation for Normalize {
             domain,
             output,
             vec![inputs[0].request(output)?],
-            value::Operation::shader_function(self.key(), function),
+            value::Operation::pointwise_function("raw camera code normalization", (), function),
         )
         .map(Some)
     }
@@ -172,7 +172,7 @@ fn repairing_a_reduced_rotated_view_does_not_materialize_a_source_sized_intermed
         frame.output = [64, 64];
         let domain = Domain {
             bounds: Some([0, 0, 64, 64].into()),
-            grid: Grid::from_frame(frame),
+            grid: Grid::from(frame),
         };
         let damaged = crate::reconstruction::reconstruct(base.clone(), domain).unwrap();
         let control = read_frame(&context, &queue, damaged);
@@ -212,7 +212,7 @@ impl Source for MarkedPlate {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("six separated dark target cells"))
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok((region.y..region.bottom())
             .flat_map(|y| {
                 (region.x..region.right()).map(move |x| {
@@ -238,7 +238,7 @@ impl Operation for WideBase {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new(("wide base arguments", self.0)))
     }
-    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region)])
     }
     fn calculation(
@@ -247,7 +247,7 @@ impl Operation for WideBase {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let mut code = String::new();
         let mut body = String::from("var pixel = p;\n");
@@ -273,7 +273,7 @@ impl Operation for WideBase {
             domain,
             output,
             vec![inputs[0].request(output)?],
-            value::Operation::shader_function(self.key(), function),
+            value::Operation::pointwise_function("wide base arguments", self.0, function),
         )
         .map(Some)
     }
@@ -389,7 +389,7 @@ impl Source for Replacement {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new(("callable replacement", self.0)))
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok(vec![
             [100., 200., 300., 0.99];
             region.width as usize * region.height as usize
@@ -401,7 +401,7 @@ impl Operation for Tint {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new(("fixture tint", NumericKey(self.0))))
     }
-    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, output)])
     }
     fn calculation(
@@ -410,7 +410,7 @@ impl Operation for Tint {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let function=Function::new(
             "@group(0) @binding(6) var<uniform> private_color:vec4f;\n fn private_tint(p:vec4f,at:vec2f)->vec4f {return vec4f(private_color.rgb,p.w);}",
@@ -420,7 +420,7 @@ impl Operation for Tint {
             domain,
             output,
             vec![inputs[0].request(output)?],
-            value::Operation::shader_function(self.key(), function),
+            value::Operation::pointwise_function("fixture tint", NumericKey(self.0), function),
         )
         .map(Some)
     }

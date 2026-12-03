@@ -9,6 +9,9 @@ use std::sync::Arc;
 
 use super::solver::{evaluate_image, input_regions};
 
+#[cfg(test)]
+pub(crate) mod kernel_observation;
+
 pub(crate) fn compose(base: Value, repairs: &[Repair]) -> Result<Value, Error> {
     let replacements = repairs
         .iter()
@@ -27,7 +30,7 @@ pub(crate) fn compose_images(
             "healing requires original neutral cells",
         ));
     }
-    let active = base.domain().finite()?.source()?;
+    let active = crate::geometry::SourceRegion::try_from(base.domain().finite()?)?;
     if replacements.is_empty() {
         return Ok(base);
     }
@@ -69,7 +72,7 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
         ));
     }
     repair.support.validate()?;
-    let active = base.domain().finite()?.source()?;
+    let active = crate::geometry::SourceRegion::try_from(base.domain().finite()?)?;
     let bounds = bounds(&repair.support);
     if !active.contains_region(bounds) {
         return Err(Error::InvalidParameter(
@@ -82,17 +85,19 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
         active,
     };
     let (values, operation) = match calculation.input_regions() {
-        Ok(regions) => (
-            regions
-                .into_iter()
-                .map(|region| base.request(region)?.read(region))
-                .collect::<Result<Vec<_>, Error>>()?,
-            value::Operation::cpu(
-                REPAIR_CONTRACT,
-                calculation.identity(),
-                Arc::new(calculation),
-            ),
-        ),
+        Ok(regions) => {
+            let identity = calculation.identity();
+            let kernel: Arc<dyn CpuKernel> = Arc::new(calculation);
+            #[cfg(test)]
+            let (identity, kernel) = kernel_observation::decorate(identity, kernel);
+            (
+                regions
+                    .into_iter()
+                    .map(|region| base.request(region)?.read(region))
+                    .collect::<Result<Vec<_>, _>>()?,
+                value::Operation::cpu(REPAIR_CONTRACT, identity, kernel),
+            )
+        }
         Err(_) => (
             Vec::new(),
             value::Operation::new(
@@ -113,6 +118,7 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
         values,
         operation,
     )
+    .map_err(Into::into)
 }
 
 fn bounds(support: &SupportMask) -> SourceRegion {
@@ -136,6 +142,8 @@ struct HealingIdentity {
     support: SupportMask,
     offset: [i32; 2],
     active: SourceRegion,
+    #[cfg(test)]
+    observation: Option<u64>,
 }
 impl Heal {
     fn identity(&self) -> HealingIdentity {
@@ -144,6 +152,8 @@ impl Heal {
             support: self.repair.support.clone(),
             offset: self.repair.offset,
             active: self.active,
+            #[cfg(test)]
+            observation: None,
         }
     }
 
@@ -160,7 +170,7 @@ impl CpuKernel for Heal {
         inputs: &[CpuImage],
         output: CellRegion,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<Option<Vec<[f32; 4]>>, Error> {
+    ) -> Result<Option<Vec<[f32; 4]>>, crate::evaluation::Error> {
         let mut base = Inputs(inputs);
         let mut execution = Execution { cancelled };
         let evaluated = evaluate_image(&self.repair, self.active, &mut base, &mut execution);
@@ -272,7 +282,7 @@ impl Operation for Compose {
         output: Output,
         inputs: &[crate::evaluation::value::Value],
         requested: &[CellRegion],
-    ) -> Result<Output, Error> {
+    ) -> Result<Output, crate::evaluation::Error> {
         let selected: Vec<_> = self
             .influencing(output.region)
             .filter(|(_, support, _)| {
@@ -289,23 +299,21 @@ impl Operation for Compose {
         if selected.is_empty() {
             return inputs[0].output(output.region);
         }
-        Ok(Output::calculated(
-            output.domain,
-            output.region,
+        Ok(output.with_dependencies(
             Some(RetainedKey::new(
                 selected
                     .iter()
                     .map(|(_, support, _)| (*support).clone())
                     .collect::<Vec<_>>(),
             )),
-            std::iter::once(inputs[0].content()).chain(
+            std::iter::once(inputs[0].dependency()).chain(
                 selected
                     .iter()
-                    .map(|(index, _, _)| inputs[*index].content()),
+                    .map(|(index, _, _)| inputs[*index].dependency()),
             ),
         ))
     }
-    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(std::iter::once(Read::new(0, output))
             .chain(
                 self.influencing(output)
@@ -319,9 +327,11 @@ impl Operation for Compose {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
-        self.express(&inputs, domain, output).map(Some)
+        self.express(&inputs, domain, output)
+            .map(Some)
+            .map_err(Into::into)
     }
 }
 

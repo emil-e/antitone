@@ -70,7 +70,7 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
         .await
         .unwrap();
         drop(targets);
-        let compiled = evaluation.programs.len();
+        let compiled = evaluation.compiled_program_count();
         for input in [
             AuthoredPhotograph::from(ProcessingParameters::source()),
             AuthoredPhotograph::new(
@@ -88,7 +88,7 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
                 .encode_processing(&device, &mut encoder, &input)
                 .unwrap();
             assert_eq!(
-                evaluation.programs.len(),
+                evaluation.compiled_program_count(),
                 compiled,
                 "camera paint must use the warmed endpoint (positive: {})",
                 input.is_positive()
@@ -140,7 +140,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
         .unwrap()
         .unwrap();
         // This renderer/device has never prepared thumbnails or photographic views.
-        let compiled = renderer.evaluation.programs.len();
+        let compiled = renderer.evaluation.compiled_program_count();
         let complete = |source: Arc<PreparedRaster>, input: &AuthoredPhotograph, target| {
             let capture =
                 crate::photographic::graph::request::PhotographRequest::Fixture(input.clone());
@@ -150,16 +150,14 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             let endpoint = capture
                 .display(prefix, renderer.looks(), renderer.drt(target))
                 .unwrap();
-            let evaluation =
-                PreparedRaster::evaluation(renderer.evaluation(), endpoint.clone()).unwrap();
-            let recorded = renderer
-                .evaluation()
-                .record_supplied(evaluation, vec![source.supplied().unwrap()])
+            let context = renderer.evaluation();
+            let evaluation = PreparedRaster::evaluation(context, endpoint.clone()).unwrap();
+            let recorded = context
+                .record_image(evaluation, vec![source.supplied().unwrap()])
                 .unwrap();
             let spec = source.spec.clone().with_plan(plan);
             let region = endpoint.domain().finite().unwrap();
             let image = PreparedRaster::from_recorded(
-                renderer.evaluation().clone(),
                 source.kernels().clone(),
                 spec,
                 endpoint,
@@ -180,7 +178,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             let view = complete(source.clone(), &input, OutputTarget::Srgb);
             view.ensure_submitted(&device, &queue, &|| {});
             assert_eq!(
-                renderer.evaluation.programs.len(),
+                renderer.evaluation.compiled_program_count(),
                 compiled,
                 "paint must reuse the warmed component programs"
             );
@@ -189,7 +187,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
         let view = complete(inspection, &input, OutputTarget::DisplayP3);
         view.ensure_submitted(&device, &queue, &|| {});
         assert_eq!(
-            renderer.evaluation.programs.len(),
+            renderer.evaluation.compiled_program_count(),
             compiled,
             "first inspection paint must not compile"
         );

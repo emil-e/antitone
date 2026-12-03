@@ -129,9 +129,14 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                     .without_retention();
                 let context = renderer.evaluation();
                 let pixels = context
-                    .materialize_many(&queue, &context.materializations(), vec![evaluation])
+                    .materialize(
+                        &queue,
+                        &context.materializations(),
+                        evaluation,
+                        e::ImageFormat::Rgba32Float,
+                        e::ImageBacking::Buffer,
+                    )
                     .unwrap()
-                    .remove(0)
                     .await
                     .unwrap();
                 let values = read(&device, &queue, pixels.as_buffer().unwrap());

@@ -128,7 +128,7 @@ impl Operation for Display {
         }
     }
 
-    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region)])
     }
 
@@ -138,7 +138,7 @@ impl Operation for Display {
         domain: Domain,
         output: CellRegion,
         _budget: Tiling,
-    ) -> Result<Option<value::Calculation>, Error> {
+    ) -> Result<Option<value::Calculation>, crate::evaluation::Error> {
         let inputs = value::Calculation::references(inputs);
         value::Calculation::new(
             domain,

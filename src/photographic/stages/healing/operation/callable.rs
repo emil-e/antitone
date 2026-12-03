@@ -110,5 +110,6 @@ impl Compose {
             .with_table(records)
             .with_input_access(vec![value::Access::Pointwise, value::Access::Neighborhood]),
         )
+        .map_err(Into::into)
     }
 }

@@ -64,8 +64,11 @@ impl evaluation::Source for CameraSamples {
         self.domain
     }
 
-    fn read(&self, region: evaluation::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
-        let region = region.source()?;
+    fn read(
+        &self,
+        region: evaluation::CellRegion,
+    ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
+        let region = crate::geometry::SourceRegion::try_from(region)?;
         let mut pixels = Vec::with_capacity((region.width * region.height) as usize);
         for y in region.y..region.y + region.height {
             for x in region.x..region.x + region.width {
@@ -78,7 +81,8 @@ impl evaluation::Source for CameraSamples {
                 if !rgb.is_finite() || point.min_element() < 0. {
                     return Err(Error::InvalidParameter(
                         "analysis corrected camera samples exceed the f32 domain",
-                    ));
+                    )
+                    .into());
                 }
                 pixels.push([rgb.x, rgb.y, rgb.z, 0.]);
             }
@@ -134,7 +138,7 @@ impl ForwardModel for ResponseModel<'_> {
                 interrupted.get() || (**predicate)()
             },
             |block, pixels| {
-                let block = block.source()?;
+                let block = crate::geometry::SourceRegion::try_from(block)?;
                 for (index, pixel) in pixels.iter().enumerate() {
                     let mut predicate = cancelled.borrow_mut();
                     if (**predicate)() {
@@ -149,7 +153,7 @@ impl ForwardModel for ResponseModel<'_> {
                         continue;
                     }
                     if !pixel.iter().all(|value| value.is_finite()) || pixel[3] < 0. {
-                        return Err(Error::NumericalOverflow);
+                        return Err(Error::NumericalOverflow.into());
                     }
                     let positive = DVec3::new(
                         f64::from(pixel[0]),

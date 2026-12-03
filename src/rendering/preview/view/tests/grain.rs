@@ -9,14 +9,43 @@ mod model;
 mod order;
 mod reference;
 
-pub(super) fn cached_field(view: &DisplayFrame) -> Option<Arc<crate::evaluation::RetainedBuffer>> {
+pub(super) fn cached_field(
+    view: &DisplayFrame,
+) -> Option<crate::evaluation::Image<crate::evaluation::ImageLayout>> {
     view.product
         .as_ref()
         .unwrap()
-        .recording()
-        .as_ref()?
-        .cached_image_for_operation(crate::photographic::stages::grain::operation::is_field_key)
-        .cloned()
+        .image
+        .pending_generated_input(crate::photographic::stages::grain::operation::is_field_key)
+}
+
+pub(super) fn field_is_ready(
+    view: &DisplayFrame,
+    field: &crate::evaluation::Image<crate::evaluation::ImageLayout>,
+) -> bool {
+    view.product
+        .as_ref()
+        .unwrap()
+        .context()
+        .materializations()
+        .find_ready::<crate::evaluation::ImageLayout>(&field.identity, |layout| {
+            layout == field.descriptor.as_ref()
+        })
+        .is_some_and(|ready| Arc::ptr_eq(&ready.image, &field.image))
+}
+
+pub(super) fn reject_view_submission(queue: &crate::gpu::submission::Queue, view: &DisplayFrame) {
+    let product = view.product.as_ref().unwrap();
+    let rejected = product.image.submit(
+        queue,
+        |_| {
+            Err(crate::evaluation::Error::InvalidParameter(
+                "fixture rejects downstream encoding",
+            ))
+        },
+        || || {},
+    );
+    assert!(rejected.is_err());
 }
 
 #[derive(Clone, Copy)]
@@ -201,7 +230,7 @@ fn render_probe(
         seed,
     );
     rendered.ensure_submitted(device, queue, &|| {});
-    read(device, queue, &rendered.product.as_ref().unwrap().pixels)
+    read(device, queue, rendered.product.as_ref().unwrap().pixels())
 }
 
 fn gradient_bandwidth(values: &[f64]) -> f64 {
@@ -336,7 +365,7 @@ fn grain_gpu_bandwidth_and_zoom_scaling() {
                     17,
                 );
                 view.ensure_submitted(&device, &queue, &|| {});
-                let pixels = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
+                let pixels = read(&device, &queue, view.product.as_ref().unwrap().pixels());
                 let expected = reconstructed_impulse(&view, scale);
                 assert!(pixels.iter().flatten().all(|v| v.is_finite()));
                 assert!(

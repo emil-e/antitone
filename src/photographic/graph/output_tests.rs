@@ -11,18 +11,13 @@ use wgpu::util::DeviceExt;
 fn render_reference(
     renderer: &crate::render_fixture::RenderFixture,
     device: &wgpu::Device,
-    source: SuppliedImage,
+    (definition, source): (Value, SuppliedImage),
     target: OutputTarget,
     luts: &crate::looks::LutChain,
     destination: &wgpu::Texture,
-) -> Result<crate::evaluation::recorded_image::Texture, Error> {
-    let endpoint = display_output(
-        source.definition().clone(),
-        luts,
-        &renderer.looks,
-        renderer.drt.get(target),
-    )?;
-    crate::evaluation::recorded_image::Texture::new(
+) -> Result<crate::rendering::recorded_image::Texture, Error> {
+    let endpoint = display_output(definition, luts, &renderer.looks, renderer.drt.get(target))?;
+    crate::rendering::recorded_image::Texture::new(
         renderer.evaluation(),
         device,
         source,
@@ -147,20 +142,22 @@ fn buffer(device: &wgpu::Device, pixels: &[[f32; 4]]) -> wgpu::Buffer {
     })
 }
 
-fn supplied(source: &wgpu::Buffer, dimensions: [u32; 4]) -> SuppliedImage {
+fn supplied(
+    source: &wgpu::Buffer,
+    [width, height, coverage, _]: [u32; 4],
+) -> (Value, SuppliedImage) {
     let domain = Domain {
-        bounds: Some(CellRegion::new([0, 0], [dimensions[0], dimensions[1]])),
+        bounds: Some(CellRegion::new([0, 0], [width, height])),
         grid: Grid {
-            coverage: dimensions[2],
+            coverage,
             ..Grid::axis_aligned([0.; 2], [1.; 2])
         },
     };
-    SuppliedImage::from_buffer(
-        borrowed_input(domain),
-        domain.finite().unwrap(),
-        source.clone().into(),
-    )
-    .unwrap()
+    let input = borrowed_input(domain);
+    let supplied =
+        SuppliedImage::resident_buffer(input.clone(), domain.finite().unwrap(), source.clone())
+            .unwrap();
+    (input, supplied)
 }
 
 fn texture(device: &wgpu::Device, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -275,24 +272,39 @@ fn display_composition_preserves_coverage_and_applies_look_and_target_without_a_
     let source = buffer(&device, &pixels);
     let look = asset();
     let mut captures = vec![];
-    let programs = renderer.evaluation.programs.len();
+    let programs = renderer.evaluation.compiled_program_count();
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         for coverage in [0, 1] {
             for selected in [None, Some(&look)] {
                 let output = texture(&device, [3, 2], wgpu::TextureFormat::Rgba32Float);
                 let dimensions = [3, 2, coverage, 0];
-                let binding = render_reference(
-                    &renderer,
-                    &device,
-                    supplied(&source, dimensions),
-                    target,
-                    &(selected).cloned().into(),
-                    &output,
-                )
-                .unwrap();
-                let mut encoder = device.create_command_encoder(&Default::default());
-                binding.encode(&device, &mut encoder).unwrap();
-                drop(binding);
+                let (encoder, measurements) = diagnostics::record(|| {
+                    let binding = render_reference(
+                        &renderer,
+                        &device,
+                        supplied(&source, dimensions),
+                        target,
+                        &(selected).cloned().into(),
+                        &output,
+                    )
+                    .unwrap();
+                    let mut encoder = device.create_command_encoder(&Default::default());
+                    binding.encode(&device, &mut encoder).unwrap();
+                    encoder
+                });
+                let work = measurements.encoded_work();
+                assert_eq!(
+                    work.intermediate_textures, 0,
+                    "delivery must use the caller's attachment"
+                );
+                assert_eq!(
+                    work.render_passes, 1,
+                    "the DRT writes directly into the attachment"
+                );
+                assert_eq!(
+                    work.compute_passes, 0,
+                    "the LUT and DRT should compose into the attachment pass"
+                );
                 let submission = queue.submit([encoder.finish()]);
                 device
                     .poll(wgpu::PollType::Wait {
@@ -338,37 +350,6 @@ fn display_composition_preserves_coverage_and_applies_look_and_target_without_a_
                         }
                     }
                 }
-                let domain = Domain {
-                    bounds: Some([0, 0, 3, 2].into()),
-                    grid: Grid {
-                        coverage,
-                        ..Grid::axis_aligned([0.; 2], [1.; 2])
-                    },
-                };
-                let image = display_output(
-                    borrowed_input(domain),
-                    &(selected).cloned().into(),
-                    &renderer.looks,
-                    renderer.drt.get(target),
-                )
-                .unwrap();
-                let plan = Job::new(image, domain.finite().unwrap(), Tiling { tile: [3, 2] })
-                    .unwrap()
-                    .texture_plan(&output)
-                    .unwrap();
-                let fragment = &plan.tiles[0].fragment;
-                assert!(
-                    !fragment
-                        .resources
-                        .iter()
-                        .any(|r| matches!(r, Storage::Texture(_))),
-                    "delivery must use the caller's attachment"
-                );
-                assert_eq!(
-                    fragment.work.len(),
-                    if selected.is_some() { 2 } else { 1 },
-                    "look and target render require no delivery pass"
-                );
                 captures.push(actual);
             }
         }
@@ -387,9 +368,12 @@ fn display_composition_preserves_coverage_and_applies_look_and_target_without_a_
             .any(|(a, b)| (0..3).any(|c| (a[c] - b[c]).abs() > 1e-3)),
         "fixture must expose wrong target"
     );
-    assert_eq!(read_buffer(&device, &queue, &source), pixels);
     assert_eq!(
-        renderer.evaluation.programs.len(),
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, &source),
+        pixels
+    );
+    assert_eq!(
+        renderer.evaluation.compiled_program_count(),
         programs,
         "presentation must reuse initialization's compiled work"
     );
@@ -540,50 +524,47 @@ fn compare_sample_flags(look: Arc<LookAsset>) {
         ],
     );
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-        for policy in [Policy::Materialized, Policy::Composed] {
-            for selected in [None, Some(&look)] {
-                let argument = supplied(&source, [5, 1, 8, 0]);
-                let domain = argument.definition().domain();
-                let image = display_output(
-                    argument.definition().clone(),
-                    &(selected).cloned().into(),
-                    &renderer.looks,
-                    renderer.drt.get(target),
+        for selected in [None, Some(&look)] {
+            let (definition, argument) = supplied(&source, [5, 1, 8, 0]);
+            let domain = definition.domain();
+            let image = display_output(
+                definition,
+                &(selected).cloned().into(),
+                &renderer.looks,
+                renderer.drt.get(target),
+            )
+            .unwrap();
+            let context = renderer.evaluation();
+            let request = context
+                .request(
+                    image,
+                    Region {
+                        bounds: domain.finite().unwrap(),
+                        grid: domain.grid,
+                    },
+                    Tiling { tile: [5, 1] },
                 )
                 .unwrap();
-                let context = renderer.evaluation();
-                let request = context
-                    .request(
-                        image,
-                        Region {
-                            bounds: domain.finite().unwrap(),
-                            grid: domain.grid,
-                        },
-                        Tiling { tile: [5, 1] },
-                    )
-                    .unwrap()
-                    .with_policy(policy);
-                let recorded = context
-                    .record(request, context.materializations(), vec![argument])
-                    .unwrap();
-                let output = buffer(&device, &[[0.; 4]; 5]);
-                let mut encoder = device.create_command_encoder(&Default::default());
-                recorded
-                    .encode_result(&device, &mut encoder, &output)
-                    .unwrap();
-                queue.submit([encoder.finish()]);
-                let actual = read_buffer(&device, &queue, &output);
-                assert_eq!(
-                    actual.iter().map(|p| p[3]).collect::<Vec<_>>(),
-                    [9., 8., 0., -1., -1.]
-                );
-                assert_eq!(
-                    actual[2], [0.; 4],
-                    "uncovered light is not a failed contribution"
-                );
-                assert!(actual[0][..3].iter().all(|v| v.is_finite()));
-                assert!(actual[0][..3].iter().any(|v| *v > 0.));
-            }
+            let recorded = context
+                .record(request, context.materializations(), vec![argument])
+                .unwrap();
+            let output = buffer(&device, &[[0.; 4]; 5]);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            recorded
+                .encode_result(&device, &mut encoder, &output)
+                .unwrap();
+            queue.submit([encoder.finish()]);
+            let actual = crate::evaluation_gpu::read_rgba32f(&device, &queue, &output);
+            assert_eq!(
+                actual.iter().map(|p| p[3]).collect::<Vec<_>>(),
+                [9., 8., 0., -1., -1.]
+            );
+            assert_eq!(
+                actual[2], [0.; 4],
+                "uncovered light is not a failed contribution"
+            );
+            assert!(actual[0][..3].iter().all(|v| v.is_finite()));
+            assert!(actual[0][..3].iter().any(|v| *v > 0.));
         }
     }
 }
@@ -598,7 +579,7 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         fn identity(&self) -> Option<RetainedKey> {
             Some(RetainedKey::new([0.18f32, 0.2, 0.3, 8.].map(f32::to_bits)))
         }
-        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             assert_eq!(region, self.0.finite().unwrap());
             Ok(vec![[0.18, 0.2, 0.3, 8.]])
         }
@@ -619,7 +600,10 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         fn key(&self) -> Option<RetainedKey> {
             Some(RetainedKey::new(Self))
         }
-        fn reads(&self, region: CellRegion) -> Result<Vec<crate::evaluation::Read>, Error> {
+        fn reads(
+            &self,
+            region: CellRegion,
+        ) -> Result<Vec<crate::evaluation::Read>, crate::evaluation::Error> {
             Ok(vec![crate::evaluation::Read::new(0, region)])
         }
         fn calculation(
@@ -628,7 +612,8 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
             domain: Domain,
             output: CellRegion,
             _budget: crate::evaluation::Tiling,
-        ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+        ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error>
+        {
             let inputs = crate::evaluation::value::Calculation::references(inputs);
             let function = Function::new(
                 "fn nonfinite(p: vec4f, xy: vec2f) -> vec4f { return vec4f(bitcast<f32>(0x7fc00000u), p.gba); }",
@@ -638,7 +623,7 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
                 domain,
                 output,
                 vec![inputs[0].request(output)?],
-                value::Operation::shader_function(self.key(), function),
+                value::Operation::pointwise_function("nonfinite look probe", (), function),
             )
             .map(Some)
         }
@@ -653,6 +638,7 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         .unwrap(),
     );
     let context = renderer.evaluation();
+    context.set_retention_limit(0);
     let scope = context.materializations();
     let budget = Tiling { tile: [1, 1] };
     for (fails, paired) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -671,7 +657,7 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
             &[[if fails { f32::NAN } else { 0.18 }, 0.2, 0.3, 8.]],
         );
         let argument =
-            SuppliedImage::from_buffer(input.clone(), domain.finite().unwrap(), pixels.into())
+            SuppliedImage::resident_buffer(input.clone(), domain.finite().unwrap(), pixels)
                 .unwrap();
         let selected = chain(&look);
         let display = renderer.drt.get(OutputTarget::Srgb);
@@ -732,16 +718,35 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
             .apply(looked.clone())
             .unwrap();
         assert!(!displayed.same_definition(&p3));
-        let evaluation = context
-            .request(
-                looked,
-                Region {
-                    bounds: domain.finite().unwrap(),
-                    grid: domain.grid,
-                },
-                budget,
-            )
-            .unwrap();
+        let bounds = domain.finite().unwrap();
+        let region = Region {
+            bounds,
+            grid: domain.grid,
+        };
+        let output = texture(&device, [1, 1], wgpu::TextureFormat::Rgba32Float);
+        let explicit = texture(&device, [1, 1], wgpu::TextureFormat::Rgba32Float);
+        let readout = display_output(input, &selected, &renderer.looks, display).unwrap();
+        assert!(
+            readout.same_definition(&displayed),
+            "a physical attachment is separate from the reusable displayed calculation"
+        );
+        let write = crate::rendering::attachment::pixels(domain.grid);
+        let record = |output, supplied| {
+            let request = context.request(readout.clone(), region, budget).unwrap();
+            context.record_to_texture(request, scope.clone(), supplied, output, write)
+        };
+        let submit = |recording: Recorded| {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            recording.encode_work(&device, &mut encoder, &[]).unwrap();
+            queue.submit([encoder.finish()]);
+        };
+        assert!(
+            record(&output, vec![]).is_err(),
+            "a cold recording cannot acquire its own upstream source"
+        );
+        submit(record(&explicit, vec![argument]).unwrap());
+
+        let evaluation = context.request(looked, region, budget).unwrap();
         let cached = pollster::block_on(
             context
                 .materialize(
@@ -754,47 +759,18 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
                 .unwrap(),
         )
         .unwrap();
-        let output = texture(&device, [1, 1], wgpu::TextureFormat::Rgba32Float);
-        let readout = display_output(input.clone(), &selected, &renderer.looks, display).unwrap();
-        assert!(
-            readout.same_definition(&displayed),
-            "a physical attachment is separate from the reusable displayed calculation"
-        );
-        let request = context
-            .request(
-                readout,
-                Region {
-                    bounds: domain.finite().unwrap(),
-                    grid: domain.grid,
-                },
-                budget,
-            )
-            .unwrap();
-        let recorded = context
-            .record_to_texture(request, scope.clone(), vec![argument.clone()], &output)
-            .unwrap();
-        assert!(
-            recorded
-                .image_inputs()
-                .any(|image| Arc::ptr_eq(image, &cached.image)),
-            "control: readout must actually consume the stored look value"
-        );
-        let binding = render_reference(
-            &renderer,
-            &device,
-            argument.clone(),
-            OutputTarget::Srgb,
-            &chain(&look),
-            &output,
-        )
-        .unwrap();
         for _ in 0..2 {
-            let mut encoder = device.create_command_encoder(&Default::default());
-            binding.encode(&device, &mut encoder).unwrap();
-            queue.submit([encoder.finish()]);
+            submit(record(&output, vec![]).expect("the held Look pixels supply the readout"));
         }
-        // The display transform still handles nonfinite inputs without a Look-specific check.
-        assert_eq!(read_texture(&device, &queue, &output)[0][3] < 0., fails);
+        let actual = read_texture(&device, &queue, &output);
+        assert_eq!(actual, read_texture(&device, &queue, &explicit));
+        assert_eq!(actual[0][3] < 0., fails);
+        drop(cached);
+        assert_eq!(context.retained_bytes(), 0);
+        assert!(
+            record(&output, vec![]).is_err(),
+            "without the held Look pixels the same readout again needs an input"
+        );
     }
 }
 
@@ -802,13 +778,13 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
 fn float_attachment_preserves_scene_linear_rgb_and_converts_coverage_to_alpha() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let pixels = [[-0.125, 0.25, 3.5, 8.], [1.5, -0.25, 0.5, 9.]];
-    let source = supplied(&buffer(&device, &pixels), [2, 1, 8, 0]);
+    let (definition, source) = supplied(&buffer(&device, &pixels), [2, 1, 8, 0]);
     let output = texture(&device, [2, 1], wgpu::TextureFormat::Rgba32Float);
-    let recording = crate::evaluation::recorded_image::Texture::new(
+    let recording = crate::rendering::recorded_image::Texture::new(
         renderer.evaluation(),
         &device,
-        source.clone(),
-        source.definition().clone(),
+        source,
+        definition,
         &output,
     )
     .unwrap();
@@ -828,68 +804,54 @@ fn display_attachment_admission_checks_format_extent_and_complete_grid() {
         bounds: Some([0, 0, 3, 2].into()),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     };
-    let budget = Tiling { tile: [3, 2] };
+    let bounds = domain.finite().unwrap();
+    let context = renderer.evaluation();
+    let source = borrowed_input(domain);
     let image = renderer
         .drt
         .get(OutputTarget::Srgb)
-        .apply(borrowed_input(domain))
+        .apply(source.clone())
         .unwrap();
+    let supplied =
+        SuppliedImage::resident_buffer(source, bounds, buffer(&device, &[[0.; 4]; 6])).unwrap();
+    let write = crate::rendering::attachment::pixels(domain.grid);
+    let record = |output, bounds, tile| {
+        let request = context
+            .request(
+                image.clone(),
+                Region {
+                    bounds,
+                    grid: domain.grid,
+                },
+                Tiling { tile },
+            )
+            .unwrap();
+        context.record_to_texture(
+            request,
+            context.materializations(),
+            vec![supplied.clone()],
+            output,
+            write,
+        )
+    };
     let wrong_size = texture(&device, [2, 2], wgpu::TextureFormat::Rgba32Float);
-    assert!(
-        Job::new(image.clone(), domain.finite().unwrap(), budget)
-            .unwrap()
-            .texture_plan(&wrong_size)
-            .is_err()
-    );
+    assert!(record(&wrong_size, bounds, [3, 2]).is_err());
     let wrong_format = texture(&device, [3, 2], wgpu::TextureFormat::Rgba16Float);
-    assert!(
-        Job::new(image.clone(), domain.finite().unwrap(), budget)
-            .unwrap()
-            .texture_plan(&wrong_format)
-            .is_err()
-    );
+    assert!(record(&wrong_format, bounds, [3, 2]).is_err());
+
     let output = texture(&device, [3, 2], wgpu::TextureFormat::Rgba32Float);
-    let evaluation = renderer
-        .evaluation
-        .request(
-            image.clone(),
-            Region {
-                bounds: domain.finite().unwrap(),
-                grid: domain.grid,
-            },
-            budget,
-        )
-        .unwrap();
-    let recorded = renderer
-        .evaluation
-        .record_to_texture(
-            evaluation,
-            renderer.evaluation.test_materializations(true),
-            Vec::new(),
-            &output,
-        )
-        .unwrap();
+    let recorded = record(&output, bounds, [3, 2]).unwrap();
     let pixels = buffer(&device, &[[0.; 4]; 6]);
     let mut encoder = device.create_command_encoder(&Default::default());
     let error = recorded
-        .encode_into(&device, &mut encoder, &pixels, &pixels)
+        .encode_result(&device, &mut encoder, &pixels)
         .unwrap_err();
     assert_eq!(
         error.to_string(),
         Error::InvalidParameter("buffer sink requires raster storage").to_string()
     );
-    assert!(
-        Job::new(image.clone(), [0, 0, 2, 1].into(), budget)
-            .unwrap()
-            .texture_plan(&output)
-            .is_err()
-    );
-    assert!(
-        Job::new(image, domain.finite().unwrap(), Tiling { tile: [2, 1] })
-            .unwrap()
-            .texture_plan(&output)
-            .is_err()
-    );
+    assert!(record(&output, [0, 0, 2, 1].into(), [3, 2]).is_err());
+    assert!(record(&output, bounds, [2, 1]).is_err());
 }
 
 #[cfg(feature = "ocio-reference")]

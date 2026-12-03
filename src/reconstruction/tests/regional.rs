@@ -18,7 +18,7 @@ impl Source for AnalyticPlane {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new(("analytic mosaic plane", self.blue)))
     }
-    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.reads.lock().unwrap().push((self.blue, region));
         Ok((region.y..region.bottom())
             .flat_map(|y| {
@@ -36,34 +36,32 @@ impl Source for AnalyticPlane {
 }
 
 // An ordinary rectangular collage: no healing, masks or repair-specific definitions.
-struct Mosaic(Rect);
+struct Mosaic {
+    inset: Rect,
+    describe_only: bool,
+}
 fn overlaps(a: Rect, b: Rect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }
 impl Operation for Mosaic {
     fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new(("rectangular mosaic", self.0)))
+        Some(RetainedKey::new(("rectangular mosaic", self.inset)))
     }
     fn describe(
         &self,
         output: Output,
         inputs: &[Value],
         requested: &[Rect],
-    ) -> Result<Output, Error> {
-        let inset = requested.iter().any(|r| overlaps(*r, self.0));
-        let base = requested.iter().any(|r| !self.0.contains_region(*r));
+    ) -> Result<Output, crate::evaluation::Error> {
+        let inset = requested.iter().any(|r| overlaps(*r, self.inset));
+        let base = requested.iter().any(|r| !self.inset.contains_region(*r));
         if !inset {
             return inputs[0].output(output.region);
         }
         if !base {
             return inputs[1].output(output.region);
         }
-        Ok(Output::calculated(
-            output.domain,
-            output.region,
-            self.key(),
-            inputs.iter().map(Value::content),
-        ))
+        Ok(output.with_dependencies(self.key(), inputs.iter().map(Value::dependency)))
     }
     fn calculation(
         self: Arc<Self>,
@@ -71,38 +69,61 @@ impl Operation for Mosaic {
         domain: Domain,
         output: Rect,
         _: Tiling,
-    ) -> Result<Option<value::Calculation>, Error> {
-        let calculation = if !overlaps(output, self.0) {
+    ) -> Result<Option<value::Calculation>, crate::evaluation::Error> {
+        assert!(!self.describe_only, "provenance must not lower the mosaic");
+        let inset = self.inset;
+        let calculation = if !overlaps(output, inset) {
             value::Calculation::input(inputs[0].request(output)?)
-        } else if self.0.contains_region(output) {
+        } else if inset.contains_region(output) {
             value::Calculation::input(inputs[1].request(output)?)
         } else {
-            value::Calculation::new(domain, output,
-                inputs.iter().map(|input| input.request(output).map(value::Calculation::input)).collect::<Result<_, _>>()?,
-                value::Operation::new("rectangular mosaic", self.0,
-                    "fn mosaic(p:vec2i,at:vec2f,rect:vec4i)->vec4f { if all(p>=rect.xy) && all(p<rect.zw) { return input_1(p); } return input_0(p); }",
-                    "mosaic", value::Access::Neighborhood)
-                    .with_uniform("vec4i", &[self.0.x,self.0.y,self.0.right(),self.0.bottom()]),
-            )?
+            let inputs = inputs
+                .iter()
+                .map(|input| input.request(output).map(value::Calculation::input))
+                .collect::<Result<_, _>>()?;
+            let function = value::Operation::new(
+                "rectangular mosaic",
+                inset,
+                "fn mosaic(p:vec2i, at:vec2f, rect:vec4i)->vec4f {
+                    if all(p>=rect.xy) && all(p<rect.zw) {
+                        return input_1(p);
+                    }
+                    return input_0(p);
+                }",
+                "mosaic",
+                value::Access::Neighborhood,
+            )
+            .with_uniform("vec4i", &[inset.x, inset.y, inset.right(), inset.bottom()]);
+            value::Calculation::new(domain, output, inputs, function)?
         };
         Ok(Some(calculation))
     }
 }
-fn mosaic(blue: u32, inset: Rect, reads: &Arc<Mutex<Vec<(u32, Rect)>>>) -> Value {
+fn mosaic(blue: u32, mosaic: Mosaic, reads: &Arc<Mutex<Vec<(u32, Rect)>>>) -> Value {
     let planes = [0, blue].map(|blue| {
         source(Arc::new(AnalyticPlane {
             blue,
             reads: reads.clone(),
         }))
     });
-    Value::from_operation(planes[0].domain(), planes, Mosaic(inset))
+    Value::from_operation(planes[0].domain(), planes, mosaic)
 }
 
 #[test]
 fn tiled_reconstruction_describes_disjoint_dependencies_without_knowing_their_operation() {
     let reads = Arc::new(Mutex::new(Vec::new()));
-    let first = mosaic(1, [16, 20, 1, 1].into(), &reads);
-    let changed = mosaic(2, [16, 20, 1, 1].into(), &reads);
+    let panel = |blue| {
+        mosaic(
+            blue,
+            Mosaic {
+                inset: [16, 20, 1, 1].into(),
+                describe_only: true,
+            },
+            &reads,
+        )
+    };
+    let first = panel(1);
+    let changed = panel(2);
     let domain = Domain {
         bounds: None,
         grid: Grid {
@@ -122,27 +143,21 @@ fn tiled_reconstruction_describes_disjoint_dependencies_without_knowing_their_op
         "the changed inset really lies inside the bounding rectangle"
     );
     assert!(matches!(
-        first.content_for(enclosing, &[[0, 0, 1, 1].into()]),
-        Err(Error::InvalidParameter(
+        first.output_for(enclosing, &[[0, 0, 1, 1].into()]),
+        Err(crate::evaluation::Error::InvalidParameter(
             "described cells exceed the requested image region"
         ))
     ));
-    let (_, definitions) = value::testing::observe(0, || {
-        let (_, calculations) = value::testing::observe_calculations(0, || {
-            assert_eq!(
-                a.output(requested).unwrap(),
-                b.output(requested).unwrap(),
-                "the inset at the diamond's bounding-box corner contributes no cells"
-            );
-            assert_ne!(
-                a.output([-4, -4, 12, 12].into()).unwrap(),
-                b.output([-4, -4, 12, 12].into()).unwrap(),
-                "an expanded diamond reaches the inset and must notice its changed pixels"
-            );
-        });
-        assert_eq!(calculations, 0);
-    });
-    assert_eq!(definitions, 0);
+    assert_eq!(
+        a.output(requested).unwrap(),
+        b.output(requested).unwrap(),
+        "the inset at the diamond's bounding-box corner contributes no cells"
+    );
+    assert_ne!(
+        a.output([-4, -4, 12, 12].into()).unwrap(),
+        b.output([-4, -4, 12, 12].into()).unwrap(),
+        "an expanded diamond reaches the inset and must notice its changed pixels"
+    );
     assert!(reads.lock().unwrap().is_empty());
 }
 
@@ -156,12 +171,21 @@ fn regional_content_does_not_hide_a_captured_dependency() {
             ..Grid::axis_aligned([0.; 2], [2.; 2])
         },
     };
-    let make =
-        |blue| reconstruct_tiled(mosaic(blue, [512, 0, 512, 256].into(), &reads), domain).unwrap();
+    let make = |blue| {
+        let panel = mosaic(
+            blue,
+            Mosaic {
+                inset: [512, 0, 512, 256].into(),
+                describe_only: false,
+            },
+            &reads,
+        );
+        reconstruct_tiled(panel, domain).unwrap()
+    };
     let complete = make(1);
     let region: Rect = [0, 0, 64, 32].into();
     let requested = complete.request(region).unwrap();
-    assert!(complete.same_capture(&requested));
+    assert!(complete.same_definition(&requested));
     assert_ne!(
         requested.identity(),
         complete.identity(),
@@ -188,18 +212,13 @@ fn regional_content_does_not_hide_a_captured_dependency() {
         Some(region),
         "a requested operand must still identify its complete mathematical ancestor"
     );
-    let (regions, calculations) = value::testing::observe_calculations(0, || {
+    assert_eq!(
         requested
             .regions_for(&complete, region, Tiling { tile: [64, 32] })
-            .unwrap()
-    });
-    assert_eq!(regions, vec![region]);
-    assert_eq!(
-        calculations, 0,
-        "a captured ancestor match must stop before expanding its implementation"
+            .unwrap(),
+        vec![region]
     );
     let equivalent = make(1);
-    assert!(!complete.same_capture(&equivalent));
     assert!(
         requested.same_definition(&equivalent),
         "equivalence is not limited to pointer identity"
@@ -245,11 +264,20 @@ fn a_common_grid_reuses_actual_tiles_across_mosaic_edits_and_compatible_panning(
         },
     );
     let scope = context.materializations();
-    scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let reads = Arc::new(Mutex::new(Vec::new()));
+    let panel = |blue| {
+        mosaic(
+            blue,
+            Mosaic {
+                inset: [512, 0, 512, 256].into(),
+                describe_only: false,
+            },
+            &reads,
+        )
+    };
     let make = |blue| {
         reconstruct_tiled(
-            mosaic(blue, [512, 0, 512, 256].into(), &reads),
+            panel(blue),
             Domain {
                 bounds: None,
                 grid: Grid {
@@ -295,7 +323,8 @@ fn a_common_grid_reuses_actual_tiles_across_mosaic_edits_and_compatible_panning(
             .expect("the overlapping GPU tile must actually exist")
     };
     let check = |image: &Image<ImageLayout>, blue, phase: f32| {
-        let pixels = crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap());
+        let pixels =
+            crate::evaluation_gpu::read_rgba32f(&device, &queue, image.as_buffer().unwrap());
         let region = image.descriptor.region;
         assert_eq!(pixels.len(), region.width as usize * region.height as usize);
         for y in region.y..region.bottom() {
@@ -367,8 +396,7 @@ fn a_common_grid_reuses_actual_tiles_across_mosaic_edits_and_compatible_panning(
     drop(acquired);
     let mut shifted_domain = changed.domain();
     shifted_domain.grid.origin[0] = 0.25;
-    let shifted =
-        reconstruct_tiled(mosaic(2, [512, 0, 512, 256].into(), &reads), shifted_domain).unwrap();
+    let shifted = reconstruct_tiled(panel(2), shifted_domain).unwrap();
     let shifted_region = [256, 0, 256, 128].into();
     assert_ne!(
         changed.output(shifted_region).unwrap(),

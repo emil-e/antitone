@@ -147,10 +147,10 @@ fn physical_view_underlay_paired_acquisition_keeps_each_original_footprint_and_c
                 )
                 .unwrap()
                 .unwrap();
-                for (a, b) in read(&device, &queue, &actual.pixels).into_iter().zip(read(
+                for (a, b) in read(&device, &queue, actual.pixels()).into_iter().zip(read(
                     &device,
                     &queue,
-                    &separate.pixels,
+                    separate.pixels(),
                 )) {
                     assert_eq!(a[3], b[3]);
                     for c in 0..3 {
@@ -438,8 +438,8 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                 previous_base = Some(base);
             }
         }
-        assert_eq!(read(&device, &queue, &detail_source.pixels), detail_pixels);
-        assert_eq!(read(&device, &queue, &base_source.pixels), base_pixels);
+        assert_eq!(read(&device, &queue, detail_source.pixels()), detail_pixels);
+        assert_eq!(read(&device, &queue, base_source.pixels()), base_pixels);
         eprintln!("underlay_chart maximum_linear_composition_error={worst}");
     });
 }

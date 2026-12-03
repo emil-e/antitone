@@ -138,9 +138,8 @@ fn processing_input(
 }
 
 fn independent_image(image: &Arc<PreparedRaster>) -> Arc<PreparedRaster> {
-    assert!(image.recording().is_none());
+    assert!(!image.image.has_pending_work());
     PreparedRaster::from_recorded_fixture(
-        image.context.clone(),
         image
             .fixture_display
             .clone()
@@ -149,10 +148,10 @@ fn independent_image(image: &Arc<PreparedRaster>) -> Arc<PreparedRaster> {
         image.spec.clone(),
         image.definition.clone(),
         image.region,
-        crate::evaluation::RecordedImage {
-            pixels: image.pixels.clone(),
-            commands: None,
-        },
+        image
+            .context()
+            .import_buffer(image.pixels().clone())
+            .unwrap(),
     )
     .unwrap()
 }
@@ -321,7 +320,7 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             )
             .unwrap()
             .unwrap();
-            let original = read(&device, &queue, &source.pixels);
+            let original = read(&device, &queue, source.pixels());
             assert!(original.iter().all(|p| (p[3] as u32 & 8) != 0));
             let photo = AdjustmentLayerSettings {
                 exposure: 0.7,
@@ -337,7 +336,7 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             let view = DisplayFrame::new(&device, source.clone(), &input, OutputTarget::Srgb, None)
                 .unwrap();
             assert!(!view.in_flight());
-            let buffer = view.product.as_ref().unwrap().pixels.clone();
+            let buffer = view.product.as_ref().unwrap().pixels().clone();
             let (send, wakes) = std::sync::mpsc::channel();
             let complete = view.complete.clone();
             let wake = move || {
@@ -388,10 +387,10 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
                 Some(&view),
             )
             .unwrap();
-            assert_eq!(buffer, p3.product.as_ref().unwrap().pixels);
+            assert_eq!(&buffer, p3.product.as_ref().unwrap().pixels());
             p3.ensure_submitted(&device, &queue, &|| {});
             image(&device, &queue, &p3.image);
-            assert_eq!(original, read(&device, &queue, &source.pixels));
+            assert_eq!(original, read(&device, &queue, source.pixels()));
             let changed_cal = Calibration {
                 dmin: cal.dmin * 1.01,
                 ..cal
@@ -470,10 +469,17 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             let _submissions_observation = gate.observe_submissions(move || {
                 signal.store(true, std::sync::atomic::Ordering::SeqCst)
             });
+            let cold = crate::render_fixture::RenderFixture::new_with_cache_policy(
+                &device,
+                &queue,
+                crate::evaluation::CachePolicy { generated_bytes: 0 },
+            )
+            .await
+            .unwrap();
             let cancelled = PreparedRaster::prefix(
                 &device,
                 &queue,
-                renderer.clone(),
+                cold,
                 kernels.clone(),
                 &scan,
                 gpu_field,
@@ -482,7 +488,7 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             )
             .unwrap();
             assert!(cancelled.is_none());
-            assert_eq!(original, read(&device, &queue, &source.pixels));
+            assert_eq!(original, read(&device, &queue, source.pixels()));
         }
     });
 }

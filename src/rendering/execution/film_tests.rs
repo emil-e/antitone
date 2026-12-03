@@ -68,7 +68,7 @@ fn processed_pixels(
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    let prepared = crate::evaluation::recorded_image::Prepared::new(
+    let prepared = crate::rendering::recorded_image::Prepared::new(
         device,
         pipeline,
         crate::acquisition::raster::Raster::native(bounds),

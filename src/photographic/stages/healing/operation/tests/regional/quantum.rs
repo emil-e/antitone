@@ -5,7 +5,7 @@ impl Operation for Damage {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("coarse regional dark control"))
     }
-    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region)])
     }
     fn calculation(
@@ -14,7 +14,7 @@ impl Operation for Damage {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let function = Function::new(
             "fn damage(p:vec4f,at:vec2f)->vec4f{if all(vec2i(floor(at))==vec2i(41,41)){return vec4f(0.,0.,0.,p.w);}return p;}",
@@ -24,7 +24,7 @@ impl Operation for Damage {
             domain,
             output,
             vec![inputs[0].request(output)?],
-            value::Operation::shader_function(self.key(), function),
+            value::Operation::pointwise_function("damaged regional sample", (), function),
         )
         .map(Some)
     }
@@ -62,21 +62,18 @@ fn default_regional_quantum_preserves_the_complete_healed_ramp_and_real_edge_ext
         [0.; 3],
         "the fixture must contain a real damaged target"
     );
-    let edge = 256;
+    let edge = 256_u32;
     let region = CellRegion::new([0, 0], [3 * edge, edge]);
     let domain = Domain {
         bounds: Some(region),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     };
-    let root = reconstruct(compose(damaged, &[repair(40, 32)]).unwrap(), domain).unwrap();
+    let healed = compose(damaged, &[repair(40, 32)]).unwrap();
+    let root = reconstruct(healed.clone(), domain).unwrap();
     let budget = Tiling {
         tile: [region.width, region.height],
     };
-    let units = root
-        .operation()
-        .work_units(region, budget)
-        .unwrap()
-        .collect::<Vec<_>>();
+    let units = root.regions_for(&healed, region, budget).unwrap();
     assert!(
         units.len() > 1 && units.iter().any(|unit| unit.width == edge),
         "exercise the default production quantum across multiple units, not only the small-budget fallback"

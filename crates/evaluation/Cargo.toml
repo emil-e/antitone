@@ -1,0 +1,21 @@
+[package]
+name = "antitone-evaluation"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+
+[dependencies]
+antitone-gpu = { path = "../gpu" }
+blocking = "=1.6.1"
+bytemuck = { version = "=1.25.2", features = ["derive"] }
+futures-channel = { version = "=0.3.32", default-features = false, features = ["std"] }
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+log.workspace = true
+naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
+pollster = "=1.0.1"
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "wgsl"] }
+
+[dev-dependencies]
+futures-lite = "=2.6.1"

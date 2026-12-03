@@ -92,7 +92,7 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
             Ok::<_, Error>(read(
                 &device,
                 &queue,
-                &view.product.as_ref().unwrap().pixels,
+                view.product.as_ref().unwrap().pixels(),
             ))
         };
         let a = make(small, true).unwrap();

@@ -36,7 +36,7 @@ pub(crate) fn codes(source: &ProcessingSource, raster: Raster) -> Result<Value, 
     }
     let domain = Domain {
         bounds: Some(CellRegion::new([0, 0], raster.size())),
-        grid: Grid::from_raster(raster),
+        grid: Grid::from(raster),
     };
     Ok(Value::from_operation(
         domain,

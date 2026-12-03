@@ -14,7 +14,7 @@ impl Source for PlanningSource {
         Some(RetainedKey::new("oblique read packing witness"))
     }
 
-    fn read(&self, _: Rect) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, _: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         panic!("planning must not acquire source pixels")
     }
 }
@@ -28,18 +28,11 @@ fn oblique_reconstruction_bounds_read_count_by_source_tiles_instead_of_edge_step
             axes: [[640. * cos, 640. * sin], [-640. * sin, 640. * cos]],
         };
         let region = Rect::new([0, 0], [1, 1]);
-        let root =
-            reconstruct_mapped(source(Arc::new(PlanningSource)), output(map, region), map).unwrap();
-        let mut unit = root.plan_unit(region, Tiling { tile: [1, 1] }).unwrap();
-        let UnitWork::Gpu(work) = &mut unit.work else {
-            panic!("expected a GPU reconstruction");
-        };
-        let phases = work.phases.by_ref().collect::<Result<Vec<_>, _>>().unwrap();
-        let reads = phases
-            .iter()
-            .flat_map(|phase| &phase.reads)
-            .map(|read| read.region)
-            .collect::<Vec<_>>();
+        let input = source(Arc::new(PlanningSource));
+        let root = reconstruct_mapped(input.clone(), output(map, region), map).unwrap();
+        let reads = root
+            .regions_for(&input, region, Tiling { tile: [1, 1] })
+            .unwrap();
 
         assert!(reads.len() > 1, "exercise bounded source partitioning");
         // The ~673-cell-wide footprint fits within two 512-wide columns and

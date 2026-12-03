@@ -10,6 +10,12 @@ pub(crate) type FixtureDisplay = (
     Arc<crate::photographic::stages::display_rendering::Targets>,
 );
 
+pub(super) struct FixtureArgument {
+    pub(super) spec: SourceRequest,
+    pub(super) definition: e::Value,
+    pub(super) supplied: e::SuppliedImage,
+}
+
 impl SourceRequest {
     pub fn underlay(&self) -> Result<Self, Error> {
         self.clone().with_frame(underlay_frame(self.frame())?)
@@ -24,28 +30,25 @@ impl PreparedRaster {
         pixels: wgpu::Buffer,
     ) -> Self {
         let region = spec.input_region().expect("declared sample grid");
-        let definition = e::raster_input(e::Domain {
+        let definition = e::borrowed_input(e::Domain {
             bounds: Some(region),
             grid: e::Grid {
                 coverage: 8,
-                ..e::Grid::from_frame(spec.plan().output())
+                ..e::Grid::from(spec.plan().output())
             },
         });
         Self {
             spec,
-            context: renderer.evaluation().clone(),
             fixture_display: Some((renderer.looks().clone(), renderer.drt.clone())),
             kernels,
             definition,
             region,
-            pixels: pixels.into(),
-            pending: Mutex::new(None),
+            image: renderer.evaluation().import_buffer(pixels).unwrap(),
             argument: None,
         }
     }
 
     pub(crate) fn from_recorded_fixture(
-        context: e::Context,
         display: FixtureDisplay,
         kernels: Arc<ViewKernels>,
         spec: SourceRequest,
@@ -53,63 +56,62 @@ impl PreparedRaster {
         region: e::CellRegion,
         recorded: e::RecordedImage,
     ) -> Result<Arc<Self>, Error> {
-        let mut image = Self::from_recorded(context, kernels, spec, definition, region, recorded)?;
+        let mut image = Self::from_recorded(kernels, spec, definition, region, recorded)?;
         Arc::get_mut(&mut image).unwrap().fixture_display = Some(display);
         Ok(image)
     }
 
     pub(super) fn fixture_input(&self) -> Arc<Self> {
-        let (spec, supplied) = self.argument.as_ref().expect("explicit fixture argument");
+        let input = self.argument.as_ref().expect("explicit fixture argument");
         Self::from_recorded_fixture(
-            self.context.clone(),
             self.fixture_display.clone().expect("authored view fixture"),
             self.kernels.clone(),
-            spec.clone(),
-            supplied.definition().clone(),
-            supplied.layout().region,
-            e::RecordedImage {
-                pixels: supplied.pixels().clone().into(),
-                commands: None,
-            },
+            input.spec.clone(),
+            input.definition.clone(),
+            input.supplied.layout().region,
+            self.context()
+                .import_buffer(input.supplied.pixels().clone())
+                .unwrap(),
         )
         .unwrap()
     }
 
     pub fn same_pixels_as(&self, other: &Self) -> bool {
-        self.pixels == other.pixels
+        self.pixels() == other.pixels()
     }
 
     pub fn cached_neutral(
-        cache: &e::Materializations,
         renderer: Arc<crate::render_fixture::RenderFixture>,
         kernels: Arc<ViewKernels>,
-        wanted: &SourceRequest,
+        spec: &SourceRequest,
         source: &Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
     ) -> Option<Arc<Self>> {
-        if !cache.belongs_to(renderer.evaluation())
-            || wanted.plan().sampling() != crate::acquisition::Sampling::NeutralFootprints
-        {
+        if spec.plan().sampling() != crate::acquisition::Sampling::NeutralFootprints {
             return None;
         }
-        let root = prefix_definitions(source, field, std::slice::from_ref(wanted))
+        let root = prefix_definitions(source, field, std::slice::from_ref(spec))
             .ok()?
             .remove(0);
-        let region = wanted.input_region().ok()?;
-        let found = cache.find_ready::<e::ImageLayout>(root.identity()?, |layout| {
-            layout.domain == root.domain() && layout.region == region
-        })?;
+        let region = spec.input_region().ok()?;
+        let output = root.output(region).ok()?;
+        let wanted = e::ImageLayout {
+            domain: root.domain(),
+            region,
+            format: e::ImageFormat::Rgba32Float,
+            backing: e::ImageBacking::Buffer,
+        };
+        let context = renderer.evaluation();
+        let found = context
+            .materializations()
+            .find_ready::<e::ImageLayout>(output.identity()?, |layout| *layout == wanted)?;
         Self::from_recorded_fixture(
-            renderer.evaluation().clone(),
             (renderer.looks().clone(), renderer.drt.clone()),
             kernels,
-            wanted.clone(),
+            spec.clone(),
             root,
             region,
-            e::RecordedImage {
-                pixels: found.try_into().ok()?,
-                commands: None,
-            },
+            context.adopt_ready_image(found).ok()?,
         )
         .ok()
     }
@@ -145,7 +147,6 @@ impl PreparedRaster {
         input: &AuthoredPhotograph,
         spec: SourceRequest,
     ) -> Result<Arc<Self>, Error> {
-        let device = context.device().clone();
         let capture = PhotographRequest::Fixture(input.clone());
         let spec = Self::proxy_request(&source, &capture, spec)?;
         let root = capture.sampled_prefix(&source, input.field.clone(), &spec)?;
@@ -160,16 +161,9 @@ impl PreparedRaster {
                 tile: [region.width, region.height],
             },
         )?;
-        let image = context.record_supplied(evaluation, Vec::new())?;
-        let image =
-            Self::from_recorded_fixture(context, display, kernels, spec, root, region, image)?;
-        let mut encoder = device.create_command_encoder(&Default::default());
-        image.encode(&device, &mut encoder);
-        queue.submit([encoder.finish()]);
-        if let Some(commands) = image.recording().take() {
-            commands.submitted();
-        }
-        image.pixels.submitted(&image.context.materializations());
+        let image = context.record_image(evaluation, Vec::new())?;
+        let image = Self::from_recorded_fixture(display, kernels, spec, root, region, image)?;
+        image.image.submit(queue, |_| Ok(()), || || {})?;
         Ok(image)
     }
 
@@ -208,9 +202,8 @@ impl PreparedRaster {
         specs: Vec<SourceRequest>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<Vec<Arc<Self>>>, Error> {
-        let scope = renderer.evaluation().test_materializations(false);
         pollster::block_on(Self::original_prefixes(
-            device, queue, renderer, kernels, source, field, specs, &scope, cancelled,
+            device, queue, renderer, kernels, source, field, specs, cancelled,
         ))
     }
 
@@ -223,7 +216,6 @@ impl PreparedRaster {
         source: &Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
         specs: Vec<SourceRequest>,
-        scope: &e::Materializations,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<Vec<Arc<Self>>>, Error> {
         if cancelled() {
@@ -264,40 +256,47 @@ impl PreparedRaster {
             .map(|(root, spec)| {
                 let domain = root.domain();
                 let region = spec.input_region()?;
-                renderer.evaluation().request(
-                    root,
-                    e::Region {
-                        bounds: region,
-                        grid: domain.grid,
-                    },
-                    e::Tiling {
-                        tile: [region.width, region.height],
-                    },
-                )
+                renderer
+                    .evaluation()
+                    .request(
+                        root,
+                        e::Region {
+                            bounds: region,
+                            grid: domain.grid,
+                        },
+                        e::Tiling {
+                            tile: [region.width, region.height],
+                        },
+                    )
+                    .map_err(Error::from)
             })
             .collect::<Result<Vec<_>, Error>>()?;
         let definitions = requests
             .iter()
             .map(|request| request.image().clone())
             .collect::<Vec<_>>();
-        let futures = renderer
-            .evaluation()
-            .materialize_many(queue, scope, requests)?;
-        let mut pending = Box::pin(futures_util::future::try_join_all(futures));
-        let result = futures_util::future::poll_fn(|cx| {
-            if cancelled() {
-                return std::task::Poll::Ready(None);
+        let images = match renderer.evaluation().request_images(requests)? {
+            e::ImageDelivery::Drawable(images) => {
+                for image in &images {
+                    if cancelled() {
+                        return Ok(None);
+                    }
+                    if image.has_pending_work() {
+                        image.submit(queue, |_| Ok(()), || || {})?;
+                    }
+                }
+                images
             }
-            std::future::Future::poll(pending.as_mut(), cx).map(Some)
-        })
-        .await;
-        let Some(result) = result else {
-            return Ok(None);
-        };
-        let images = match result {
-            Ok(images) => images,
-            Err(error) if matches!(error.as_ref(), Error::Cancelled) => return Ok(None),
-            Err(error) => return Err(Error::Gpu(error.to_string())),
+            e::ImageDelivery::Pending(pending) => {
+                match pending
+                    .finish(queue, &e::EvaluationRun::default(), &cancelled)
+                    .await
+                {
+                    Ok(images) => images,
+                    Err(e::Error::Cancelled) => return Ok(None),
+                    Err(error) => return Err(error.into()),
+                }
+            }
         };
         if cancelled() {
             return Ok(None);
@@ -307,17 +306,14 @@ impl PreparedRaster {
             .zip(definitions)
             .zip(images)
             .map(|((spec, root), image)| {
+                let region = spec.input_region()?;
                 Self::from_recorded_fixture(
-                    renderer.evaluation().clone(),
                     (renderer.looks().clone(), renderer.drt.clone()),
                     kernels.clone(),
                     spec,
                     root,
-                    image.descriptor.region,
-                    e::RecordedImage {
-                        pixels: image.try_into()?,
-                        commands: None,
-                    },
+                    region,
+                    image,
                 )
             })
             .collect::<Result<Vec<_>, _>>()
@@ -331,7 +327,7 @@ impl PreparedRaster {
     ) -> Result<Arc<Self>, Error> {
         let capture = PhotographRequest::Fixture(input.clone());
         let (root, plan) = capture.filtered(
-            &source.context.device().limits(),
+            &source.context().device().limits(),
             &source.spec,
             source.definition.clone(),
         )?;
@@ -343,25 +339,23 @@ impl PreparedRaster {
                 (Some(a), Some(b)) => a == b,
                 _ => {
                     old.same_value(&wanted)
-                        && (previous.pixels == source.pixels
+                        && (previous.pixels() == source.pixels()
                             || previous
                                 .argument
                                 .as_ref()
-                                .is_some_and(|(_, input)| input.pixels() == &*source.pixels))
+                                .is_some_and(|input| input.supplied.pixels() == source.pixels()))
                 }
             };
             if same {
                 return Ok(previous.clone());
             }
         }
-        let context = &source.context;
-        let image = context.record_supplied(
-            Self::evaluation(context, root.clone())?,
-            vec![source.supplied()?],
-        )?;
+        let context = source.context();
+        let supplied = source.supplied()?;
+        let evaluation = Self::evaluation(context, root.clone())?;
+        let image = context.record_image(evaluation, vec![supplied.clone()])?;
         let spec = source.spec.clone().with_plan(plan);
         let mut image = Self::from_recorded_fixture(
-            source.context.clone(),
             source
                 .fixture_display
                 .clone()
@@ -372,8 +366,11 @@ impl PreparedRaster {
             region,
             image,
         )?;
-        Arc::get_mut(&mut image).unwrap().argument =
-            Some((source.spec.clone(), source.supplied()?));
+        Arc::get_mut(&mut image).unwrap().argument = Some(FixtureArgument {
+            spec: source.spec.clone(),
+            definition: source.definition.clone(),
+            supplied,
+        });
         Ok(image)
     }
 }

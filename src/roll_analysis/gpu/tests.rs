@@ -63,7 +63,7 @@ fn response_batches_keep_sample_order_signed_hdr_values_and_reuse_parameterized_
         signed && hdr,
         "the response fixture must exercise both continuations"
     );
-    let programs = context.programs.len();
+    let programs = context.compiled_program_count();
     let changed = NegativeInput {
         balance: Balance {
             warmth: 0.1,
@@ -99,9 +99,9 @@ fn response_batches_keep_sample_order_signed_hdr_values_and_reuse_parameterized_
         difference > 0.01,
         "the fixture must distinguish candidate parameters"
     );
-    assert_eq!(context.programs.len(), programs);
+    assert_eq!(context.compiled_program_count(), programs);
     assert_eq!(read(negative, &points[..3]), first);
-    assert_eq!(context.programs.len(), programs);
+    assert_eq!(context.compiled_program_count(), programs);
     let reordered = [points[4], points[2], points[0]];
     let expected = Inversion::new(changed).unwrap();
     for (actual, point) in read(changed, &reordered).into_iter().zip(reordered) {
@@ -243,7 +243,7 @@ fn response_batches_stop_before_acquisition_or_during_delivery_and_can_be_reused
             ))
             .unwrap()
     );
-    assert_eq!(context.programs.len(), 0);
+    assert_eq!(context.compiled_program_count(), 0);
     let stopped = Cell::new(false);
     let mut delivered = 0;
     assert!(

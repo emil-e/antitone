@@ -14,7 +14,7 @@ pub(super) fn frame_input(
     let requested = CellRegion::new([0, 0], output.output).validate()?;
     let input = borrowed_input(Domain {
         bounds: matches!(sampling, Sampling::CameraCells { .. }).then_some(requested),
-        grid: Grid::from_frame(output),
+        grid: Grid::from(output),
     });
     let required = dependency_bounds(&input, compose, requested)?;
     let low = [required.x, required.y];
@@ -34,7 +34,11 @@ pub(super) fn original_input(
         bounds: Some(source.try_into()?),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     });
-    dependency_bounds(&input, compose, requested.try_into()?)?.source()
+    crate::geometry::SourceRegion::try_from(dependency_bounds(
+        &input,
+        compose,
+        requested.try_into()?,
+    )?)
 }
 
 #[cfg(feature = "gpu")]
@@ -63,7 +67,9 @@ fn dependency_bounds(
         u32::try_from(i64::from(high[axis]) - i64::from(low[axis]))
             .map_err(|_| Error::InvalidParameter("view dependency exceeds cell coordinates"))
     };
-    CellRegion::new(low, [extent(0)?, extent(1)?]).validate()
+    CellRegion::new(low, [extent(0)?, extent(1)?])
+        .validate()
+        .map_err(Into::into)
 }
 
 impl Plan {

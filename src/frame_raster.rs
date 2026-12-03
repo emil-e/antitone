@@ -1,4 +1,8 @@
 //! Destination raster footprints; resolution is separate from accepted composition.
+
+#[cfg(all(test, feature = "gpu"))]
+mod tests;
+
 use crate::{
     Error,
     coverage::Coverage,
@@ -11,6 +15,25 @@ pub struct FrameRaster {
     pub min: FramePoint,
     pub max: FramePoint,
     pub output: [u32; 2],
+}
+
+#[cfg(feature = "gpu")]
+impl From<FrameRaster> for crate::evaluation::Grid {
+    fn from(frame: crate::frame_raster::FrameRaster) -> Self {
+        let origin = frame.source_point([0.; 2]).0;
+        let axes = [[1., 0.], [0., 1.]].map(|point| {
+            let next = frame.source_point(point).0;
+            std::array::from_fn(|i| next[i] - origin[i])
+        });
+        Self {
+            origin,
+            axes,
+            pitch: std::array::from_fn(|i| {
+                (frame.max.0[i] - frame.min.0[i]) / f64::from(frame.output[i])
+            }),
+            coverage: 0,
+        }
+    }
 }
 
 impl FrameRaster {

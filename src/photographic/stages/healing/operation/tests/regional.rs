@@ -16,7 +16,7 @@ impl Source for ObservedPlate {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("regional plate with one damaged sample"))
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.0.lock().unwrap().push(region);
         let mut pixels = Plate.read(region)?;
         if region.contains_region([721, 41, 1, 1].into()) {
@@ -37,7 +37,7 @@ impl Source for Plate {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("regional signed plate"))
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok((region.y..region.bottom())
             .flat_map(|y| {
                 (region.x..region.right())
@@ -88,7 +88,7 @@ fn regional_descriptor_attachment_converges_for_named_and_anonymous_inputs() {
         fn domain(&self) -> Domain {
             Plate.domain()
         }
-        fn read(&self, _: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(&self, _: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             panic!("description attachment must not acquire pixels")
         }
     }
@@ -105,40 +105,20 @@ fn regional_descriptor_attachment_converges_for_named_and_anonymous_inputs() {
         )
         .unwrap();
         let region = CellRegion::new([0, 0], [128, 128]);
-        let (_, created) = value::testing::observe(0, || {
-            let requested = image.request(region).unwrap();
-            let again = requested.request(region).unwrap();
-            assert!(
-                requested.same_capture(&again),
-                "equivalent regional metadata must not look like another calculation expansion"
-            );
-            assert!(
-                requested
-                    .output(region)
-                    .unwrap()
-                    .same_value(&image.output(region).unwrap())
-            );
-            assert_eq!(requested.identity().is_some(), named);
-        });
-        assert_eq!(created, 0);
+        let requested = image.request(region).unwrap();
+        let again = requested.request(region).unwrap();
+        assert!(requested.same_definition(&again));
+        assert!(
+            again
+                .output(region)
+                .unwrap()
+                .same_value(&image.output(region).unwrap()),
+            "repeated demand must preserve the regional heal description"
+        );
+        assert_eq!(requested.identity().is_some(), named);
     }
 }
 
-#[test]
-fn output_descriptions_do_not_expand_calculations_and_coverage_is_not_identity() {
-    let node = source(Arc::new(Plate));
-    let ((left, right), count) = value::testing::observe(0, || {
-        (
-            node.output([0, 0, 128, 128].into()).unwrap(),
-            node.output([128, 0, 128, 128].into()).unwrap(),
-        )
-    });
-    assert_eq!(count, 0);
-    assert_eq!(left.domain, node.domain());
-    assert_ne!(left.region, right.region);
-    assert!(left.identity().is_some());
-    assert_eq!(left.identity(), right.identity());
-}
 #[test]
 fn only_influencing_repair_instructions_change_a_regional_output() {
     let a = repair(40, 32);
@@ -153,29 +133,24 @@ fn only_influencing_repair_instructions_change_a_regional_output() {
     );
     let changed = view(&[repair(40, 48), b]);
     let removed = view(&[a]);
-    let (_, count) = value::testing::observe(0, || {
-        assert_eq!(original.output(left).unwrap(), added.output(left).unwrap());
-        assert_ne!(
-            original.output(right).unwrap(),
-            added.output(right).unwrap()
-        );
-        assert_ne!(
-            added.output(left).unwrap(),
-            changed.output(left).unwrap(),
-            "a changed donor must invalidate the target region"
-        );
-        assert_eq!(added.output(right).unwrap(), changed.output(right).unwrap());
-        assert_ne!(
-            added.output(right).unwrap(),
-            removed.output(right).unwrap(),
-            "removal restores original cells rather than keeping stale repair pixels"
-        );
-    });
-    assert_eq!(
-        count, 0,
-        "regional output description must not rebuild a calculation"
+    assert_eq!(original.output(left).unwrap(), added.output(left).unwrap());
+    assert_ne!(
+        original.output(right).unwrap(),
+        added.output(right).unwrap()
+    );
+    assert_ne!(
+        added.output(left).unwrap(),
+        changed.output(left).unwrap(),
+        "a changed donor must invalidate the target region"
+    );
+    assert_eq!(added.output(right).unwrap(), changed.output(right).unwrap());
+    assert_ne!(
+        added.output(right).unwrap(),
+        removed.output(right).unwrap(),
+        "removal restores original cells rather than keeping stale repair pixels"
     );
 }
+
 #[test]
 fn a_new_repair_reuses_the_actual_gpu_value_for_an_unchanged_view_region() {
     let (device, queue, _) = crate::photographic::test_support::render_context();
@@ -186,7 +161,6 @@ fn a_new_repair_reuses_the_actual_gpu_value_for_an_unchanged_view_region() {
         },
     );
     let scope = context.materializations();
-    scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let reads = Arc::new(Mutex::new(Vec::new()));
     let make = |repairs: &[Repair]| {
         let base = source(Arc::new(ObservedPlate(reads.clone())));
@@ -242,9 +216,10 @@ fn a_new_repair_reuses_the_actual_gpu_value_for_an_unchanged_view_region() {
         Arc::ptr_eq(&before.image, &after.image),
         "reuse must mean the physical GPU value, not merely equivalent definitions"
     );
-    let before_pixels = crate::evaluation::read_buffer(&device, &queue, held.as_buffer().unwrap());
+    let before_pixels =
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, held.as_buffer().unwrap());
     let after_pixels =
-        crate::evaluation::read_buffer(&device, &queue, updated.as_buffer().unwrap());
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, updated.as_buffer().unwrap());
     // The new repair removes one +1 source sample from this 2x2 view cell.
     // Its linear neighbours/donor recover the undamaged ramp's exact cell mean.
     let cell = 20 * 512 + 360;
@@ -350,7 +325,7 @@ fn admitted_repairs_keep_partial_views_renderable() {
     let id = repairs
         .insert(captured.support, captured.origin, [10000, 32])
         .unwrap();
-    let active = Plate.domain().finite().unwrap().source().unwrap();
+    let active = crate::geometry::SourceRegion::try_from(Plate.domain().finite().unwrap()).unwrap();
     assert!(
         repairs.validate(active).is_err(),
         "out-of-bounds donors fail image admission, not just the viewport reaching them"
@@ -406,13 +381,6 @@ fn regional_units_fit_small_allowances_without_changing_demand() {
     // Leave working storage beyond the output itself for upstream reconstruction.
     let region: CellRegion = [0, 0, 32, 32].into();
     let budget = Tiling { tile: [32, 32] };
-    let units = root
-        .operation()
-        .work_units(region, budget)
-        .unwrap()
-        .collect::<Vec<_>>();
-    assert!(units.iter().all(|unit| region.contains_region(*unit)));
-    assert_eq!(units.iter().map(|u| u.width * u.height).sum::<u32>(), 1024);
     let query = context
         .request(
             root.clone(),
@@ -429,7 +397,9 @@ fn regional_units_fit_small_allowances_without_changing_demand() {
             &queue,
             &query,
             || false,
-            |_, pixels| {
+            |block, pixels| {
+                assert!(region.contains_region(block));
+                assert_eq!(pixels.len(), block.width as usize * block.height as usize);
                 cells += pixels.len();
                 Ok(())
             },

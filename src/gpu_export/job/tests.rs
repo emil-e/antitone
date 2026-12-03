@@ -202,7 +202,7 @@ fn repair_demand(
         photo.processed.clone(),
         Domain {
             bounds: Some(region),
-            grid: Grid::from_frame(frame),
+            grid: Grid::from(frame),
         },
     )
     .unwrap();

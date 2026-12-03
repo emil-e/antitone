@@ -9,10 +9,6 @@ use crate::{
 fn complete_ordered_grade_precedes_image_mtf_and_unblurred_grain() {
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
-        renderer
-            .evaluation()
-            .materializations()
-            .set_test_pressure(crate::sys::MemoryPressure::Normal);
         let base = probe_view(&device, &queue, &renderer, &kernels, [1.8, 1.], true, 17);
         let source = base.product.as_ref().unwrap().fixture_input();
         let layers = vec![
@@ -56,10 +52,10 @@ fn complete_ordered_grade_precedes_image_mtf_and_unblurred_grain() {
             .unwrap(),
         );
         let view = DisplayFrame::new(&device, source, &input, OutputTarget::Srgb, None).unwrap();
-        let field = cached_field(&view).unwrap().pixels.clone();
+        let field = cached_field(&view).unwrap().as_buffer().unwrap().clone();
         view.ensure_submitted(&device, &queue, &|| {});
         let graded = view.product.as_ref().unwrap();
-        let actual = read(&device, &queue, &graded.pixels);
+        let actual = read(&device, &queue, graded.pixels());
         let field = read(&device, &queue, &field);
         assert_eq!(
             field.len(),

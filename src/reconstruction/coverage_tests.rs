@@ -1,4 +1,7 @@
 use super::*;
+
+#[cfg(all(feature = "raw", feature = "project", feature = "render"))]
+mod axis;
 use crate::{
     frame_raster::FrameRaster,
     geometry::{Composition, FramePoint},
@@ -10,16 +13,14 @@ fn verify(frame: FrameRaster, exterior: bool) {
         bounds: Some(area.try_into().unwrap()),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     };
-    let mut grid = Grid::from_frame(frame);
+    let mut grid = Grid::from(frame);
     grid.coverage = 8;
     let output = Domain {
         bounds: Some(crate::evaluation::CellRegion::new([0, 0], frame.output)),
         grid,
     };
     let node = reconstruct(borrowed_input(input), output).unwrap();
-    let op = (node.operation().as_ref() as &dyn std::any::Any)
-        .downcast_ref::<Reconstruction>()
-        .unwrap();
+    let op = node.operation_as::<Reconstruction>().unwrap();
     let demand = op.reads(output.finite().unwrap()).unwrap()[0].region;
     let mut units = Vec::new();
     for y in (demand.y..demand.bottom()).step_by(5) {

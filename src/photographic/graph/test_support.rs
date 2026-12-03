@@ -96,7 +96,7 @@ impl CameraFixture {
         let raster = Self::raster(source);
         let domain = Domain {
             bounds: Some(crate::evaluation::CellRegion::new([0, 0], raster.size())),
-            grid: Grid::from_raster(raster),
+            grid: Grid::from(raster),
         };
         let camera = Value::from_operation(
             domain,
@@ -114,7 +114,7 @@ impl CameraFixture {
         let image =
             composition::interpret_camera(corrected, Interpretation::Packed(parameters), matrix)
                 .unwrap();
-        self.record(device, encoder, source, output, image).unwrap();
+        self.record(device, encoder, output, image).unwrap();
     }
 
     /// Whole-photograph recording uses application assembly and common evaluation.
@@ -133,14 +133,13 @@ impl CameraFixture {
             Self::raster(source),
         )?
         .processed;
-        self.record(device, encoder, source, output, image)
+        self.record(device, encoder, output, image)
     }
 
     fn record(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        source: &ProcessingSource,
         output: &wgpu::Buffer,
         image: Value,
     ) -> Result<(), Error> {
@@ -159,7 +158,8 @@ impl CameraFixture {
             },
         )?;
         self.context
-            .record(plan, self.context.test_materializations(true), Vec::new())?
-            .encode_into(device, encoder, &source.input, output)
+            .record(plan, self.context.materializations(), Vec::new())?
+            .encode_result(device, encoder, output)
+            .map_err(Into::into)
     }
 }

@@ -141,7 +141,7 @@ impl BaseImage for Source<'_> {
         let result = self
             .context
             .read(self.queue, &evaluation, cancelled, |block, values| {
-                let block = block.source()?;
+                let block = crate::geometry::SourceRegion::try_from(block)?;
                 for (index, pixel) in values.iter().enumerate() {
                     let x = block.x + index as u32 % block.width - region.x;
                     let y = block.y + index as u32 / block.width - region.y;
@@ -150,7 +150,7 @@ impl BaseImage for Source<'_> {
                     if needed.is_none_or(|mask| mask[destination]) {
                         let rgb = [pixel[0], pixel[1], pixel[2]];
                         if !rgb.iter().all(|value| value.is_finite()) {
-                            return Err(Error::NumericalOverflow);
+                            return Err(Error::NumericalOverflow.into());
                         }
                         pixels[destination] = rgb;
                     }

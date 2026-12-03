@@ -7,10 +7,10 @@ use crate::acquisition::Sampling;
 use crate::acquisition::camera::ProcessingSource;
 use crate::acquisition::raster::Raster;
 use crate::evaluation::Context;
-use crate::evaluation::recorded_image::Prepared;
 use crate::frame_raster::FrameRaster;
 use crate::geometry::Composition;
 use crate::photographic::test_inputs::AuthoredPhotograph;
+use crate::rendering::recorded_image::Prepared;
 
 #[cfg(all(test, target_os = "macos", feature = "render"))]
 #[path = "raster_tests.rs"]

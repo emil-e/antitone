@@ -2,12 +2,11 @@
 
 use super::*;
 use crate::acquisition::camera::SourceGeometry;
-use crate::evaluation::{self as e, BufferImage, Recorded, RecordedImage, Value};
+use crate::evaluation::{self as e, RecordedImage, Value};
 use crate::geometry::Composition;
 
 pub(crate) struct PreparedRaster {
     pub spec: SourceRequest,
-    pub(crate) context: e::Context,
     #[cfg(all(
         test,
         feature = "gpu",
@@ -19,8 +18,7 @@ pub(crate) struct PreparedRaster {
     pub(super) kernels: Arc<ViewKernels>,
     pub definition: Value,
     pub region: e::CellRegion,
-    pub pixels: BufferImage,
-    pub(super) pending: Mutex<Option<Recorded>>,
+    pub(super) image: RecordedImage,
     #[cfg(all(
         test,
         feature = "gpu",
@@ -28,7 +26,7 @@ pub(crate) struct PreparedRaster {
         feature = "project",
         feature = "render"
     ))]
-    pub(super) argument: Option<(SourceRequest, e::SuppliedImage)>,
+    pub(super) argument: Option<super::fixtures::FixtureArgument>,
 }
 
 impl PreparedRaster {
@@ -122,20 +120,21 @@ impl PreparedRaster {
     pub(crate) fn evaluation(context: &e::Context, root: Value) -> Result<e::Evaluation, Error> {
         let domain = root.domain();
         let bounds = domain.finite()?;
-        context.request(
-            root,
-            e::Region {
-                bounds,
-                grid: domain.grid,
-            },
-            e::Tiling {
-                tile: [bounds.width, bounds.height],
-            },
-        )
+        context
+            .request(
+                root,
+                e::Region {
+                    bounds,
+                    grid: domain.grid,
+                },
+                e::Tiling {
+                    tile: [bounds.width, bounds.height],
+                },
+            )
+            .map_err(Into::into)
     }
 
     pub(crate) fn from_recorded(
-        context: e::Context,
         kernels: Arc<ViewKernels>,
         spec: SourceRequest,
         definition: Value,
@@ -143,7 +142,6 @@ impl PreparedRaster {
         image: RecordedImage,
     ) -> Result<Arc<Self>, Error> {
         let image = Arc::new(Self {
-            context,
             #[cfg(all(
                 test,
                 feature = "gpu",
@@ -156,8 +154,7 @@ impl PreparedRaster {
             spec,
             definition,
             region,
-            pixels: image.pixels,
-            pending: Mutex::new(image.commands),
+            image,
             #[cfg(all(
                 test,
                 feature = "gpu",
@@ -172,7 +169,9 @@ impl PreparedRaster {
     }
 
     pub(crate) fn supplied(&self) -> Result<e::SuppliedImage, Error> {
-        e::SuppliedImage::from_buffer(self.definition.clone(), self.region, self.pixels.clone())
+        self.image
+            .supplied(&self.definition, self.region)
+            .map_err(Into::into)
     }
 
     /// Existing workers can fulfil missing production without queueing another worker.
@@ -190,37 +189,29 @@ impl PreparedRaster {
             cancelled,
         )?;
         let region = definition.domain().finite()?;
-        Self::from_recorded(context, kernels, spec, definition, region, image)
+        Self::from_recorded(kernels, spec, definition, region, image)
+    }
+
+    pub(crate) fn context(&self) -> &e::Context {
+        self.image.context()
     }
 
     pub(crate) fn byte_len(&self) -> u64 {
         let mut allocations = e::Allocations::default();
-        allocations.buffer(&self.pixels);
+        self.image.allocations(&mut allocations);
         for camera in crate::photographic::graph::resident_camera_buffers(&self.definition) {
             allocations.buffer(&camera);
-        }
-        if let Some(commands) = self.recording().as_ref() {
-            commands.allocations(&mut allocations);
         }
         allocations.bytes()
     }
 
-    pub(crate) fn recording(&self) -> std::sync::MutexGuard<'_, Option<Recorded>> {
-        self.pending.lock().unwrap()
+    #[cfg(test)]
+    pub(crate) fn pixels(&self) -> &wgpu::Buffer {
+        self.image.buffer()
     }
 
-    #[cfg(all(
-        test,
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render"
-    ))]
-    pub(crate) fn encode(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
-        if let Some(commands) = self.recording().as_ref() {
-            commands
-                .encode_result(device, encoder, &self.pixels)
-                .expect("validated image recording");
-        }
+    #[cfg(test)]
+    pub(crate) fn has_pending_work(&self) -> bool {
+        self.image.has_pending_work()
     }
 }

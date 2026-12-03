@@ -1,8 +1,8 @@
 use super::*;
 use crate::adjustment_layers::AdjustmentLayerStack;
-use crate::evaluation::numeric_fixture::NumericKey;
 use crate::geometry::SourcePoint;
 use crate::geometry::SourceRegion;
+use crate::numeric_fixture::NumericKey;
 use crate::photographic::graph::authoring::PhotographTaps;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -33,8 +33,11 @@ impl Source for Codes {
         }
     }
 
-    fn read(&self, r: crate::evaluation::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
-        let r = r.source()?;
+    fn read(
+        &self,
+        r: crate::evaluation::CellRegion,
+    ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
+        let r = crate::geometry::SourceRegion::try_from(r)?;
         Ok((r.y..r.bottom())
             .flat_map(|y| {
                 (r.x..r.right()).map(move |x| {
@@ -46,31 +49,34 @@ impl Source for Codes {
 }
 
 fn evaluate(
-    device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    renderer: &crate::render_fixture::RenderFixture,
+    context: &Context,
     root: Value,
     region: SourceRegion,
-    policy: Policy,
-) -> (Vec<[f32; 4]>, usize) {
-    let plan = Plan::with_policy(
-        root,
-        region.try_into().unwrap(),
-        Tiling { tile: [17, 13] },
-        policy,
-    )
-    .unwrap();
-    let computes = plan
-        .tiles
-        .iter()
-        .flat_map(|t| &t.fragment.work)
-        .filter(|w| matches!(w, Work::Compute { .. }))
-        .count();
-    let pixels = Executor::with_programs(renderer.evaluation.programs.clone())
-        .run(device, queue, &plan, || false)
-        .unwrap()
+    tile: [u32; 2],
+) -> (Vec<[f32; 4]>, u64) {
+    let bounds: CellRegion = region.try_into().unwrap();
+    let grid = root.domain().grid;
+    let request = context
+        .request(root, Region { bounds, grid }, Tiling { tile })
         .unwrap();
-    (read_buffer(device, queue, &pixels.pixels), computes)
+    let mut pixels = vec![[0.; 4]; bounds.width as usize * bounds.height as usize];
+    let (result, measurements) = diagnostics::record(|| {
+        context.read(
+            queue,
+            &request,
+            || false,
+            |block, values| {
+                for (row, values) in values.chunks_exact(block.width as usize).enumerate() {
+                    let start = bounds.index([block.x, block.y + row as i32]);
+                    pixels[start..start + values.len()].copy_from_slice(values);
+                }
+                Ok(())
+            },
+        )
+    });
+    result.unwrap().unwrap();
+    (pixels, measurements.encoded_work().compute_passes)
 }
 
 #[test]
@@ -160,7 +166,11 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
                     .unwrap(),
             )
             .unwrap();
-            return crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap())[0];
+            return crate::evaluation_gpu::read_rgba32f(
+                &device,
+                &queue,
+                image.as_buffer().unwrap(),
+            )[0];
         }
         let mut pixels = Vec::new();
         context
@@ -339,7 +349,7 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
             &evaluation,
             || false,
             |block, actual| {
-                let block = block.source()?;
+                let block = crate::geometry::SourceRegion::try_from(block)?;
                 for (index, pixel) in actual.iter().enumerate() {
                     let point = [
                         block.x + index as u32 % block.width,
@@ -379,7 +389,9 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
 #[test]
 fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composition() {
     use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
-    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let tile = [17, 13];
     let area = SourceRegion::from([11, 17, 81, 67]);
     let pixels: Vec<_> = (0..area.width * area.height)
         .map(|i| {
@@ -454,15 +466,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
             matrix,
         )
         .unwrap();
-        let camera = evaluate(
-            &device,
-            &queue,
-            &renderer,
-            photo.codes.clone(),
-            region,
-            Policy::Composed,
-        )
-        .0;
+        let camera = evaluate(&queue, &context, photo.codes.clone(), region, tile).0;
         assert_eq!(camera, codes.read(region.try_into().unwrap()).unwrap());
         let mut expected = vec![Vec::new(); 4];
         let mut signed_hdr = [false; 2];
@@ -515,9 +519,8 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
         .zip(expected)
         {
             let mut counts = Vec::new();
-            for policy in [Policy::Materialized, Policy::Composed] {
-                let (actual, count) =
-                    evaluate(&device, &queue, &renderer, root.clone(), region, policy);
+            for tile in [tile, [region.width, region.height]] {
+                let (actual, count) = evaluate(&queue, &context, root.clone(), region, tile);
                 counts.push(count);
                 assert_eq!(actual.len(), expected.len());
                 for (actual, expected) in actual.iter().zip(&expected) {
@@ -541,8 +544,8 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
             work.push(counts);
         }
         assert_eq!(
-            work[0][1],
-            region.width.div_ceil(17) as usize * region.height.div_ceil(13) as usize,
+            work[0][0],
+            u64::from(region.width.div_ceil(tile[0])) * u64::from(region.height.div_ceil(tile[1])),
             "correction, interpretation and working conversion share one pass per tile"
         );
         let grading = input.grade().unwrap().for_grid(0);
@@ -560,34 +563,10 @@ fn double(p: vec4f, pos: vec2f) -> vec4f {
             },
         );
         let changed = grading.compose(doubled).unwrap();
-        let actual = evaluate(
-            &device,
-            &queue,
-            &renderer,
-            changed,
-            region,
-            Policy::Composed,
-        )
-        .0;
-        let neutral = evaluate(
-            &device,
-            &queue,
-            &renderer,
-            photo.neutral,
-            region,
-            Policy::Composed,
-        )
-        .0;
+        let actual = evaluate(&queue, &context, changed, region, tile).0;
+        let neutral = evaluate(&queue, &context, photo.neutral, region, tile).0;
         let mut insertion_effect = 0_f64;
-        let original = evaluate(
-            &device,
-            &queue,
-            &renderer,
-            photo.graded,
-            region,
-            Policy::Composed,
-        )
-        .0;
+        let original = evaluate(&queue, &context, photo.graded, region, tile).0;
         for (i, (actual, neutral)) in actual.iter().zip(neutral).enumerate() {
             let position = SourcePoint([
                 f64::from(region.x + i as u32 % region.width) + 0.5,
@@ -654,7 +633,7 @@ fn keeping_a_neutral_image_does_not_retain_its_downstream_grade() {
         grade.upgrade().is_none(),
         "a source-side image must not own the downstream photographic recipe"
     );
-    let actual = evaluate(&device, &queue, &renderer, neutral, area, Policy::Composed).0;
+    let actual = evaluate(&queue, renderer.evaluation(), neutral, area, [17, 13]).0;
     for pixel in actual {
         for (actual, expected) in pixel.into_iter().zip([0.25, 0.5, 1.5, 0.]) {
             assert!((actual - expected).abs() < 1e-6);

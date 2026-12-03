@@ -44,7 +44,7 @@ impl Operation for Recombine {
         Some(RetainedKey::new(self.0))
     }
 
-    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, output), Read::new(1, output)])
     }
 
@@ -54,7 +54,7 @@ impl Operation for Recombine {
         domain: Domain,
         output: CellRegion,
         _budget: Tiling,
-    ) -> Result<Option<Calculation>, Error> {
+    ) -> Result<Option<Calculation>, crate::evaluation::Error> {
         let inputs = Calculation::references(inputs);
         let alpha = self.0.fractions().map(|value| value as f32);
         let operation = value::Operation::new(

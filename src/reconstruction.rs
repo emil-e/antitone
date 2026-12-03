@@ -301,7 +301,7 @@ struct Reconstruction {
 }
 impl Reconstruction {
     #[cfg(test)]
-    fn code(input: &Sampled, masked: bool) -> Arc<str> {
+    fn code(masked: bool) -> Arc<str> {
         let support = if masked {
             r#"@group(0) @binding(25) var<storage,read> reconstruction_support:array<u32>;
 fn reconstruction_admitted(p:vec2i, geometry: Geometry)->bool {
@@ -313,14 +313,13 @@ fn reconstruction_admitted(p:vec2i, geometry: Geometry)->bool {
             "fn reconstruction_admitted(p:vec2i, geometry: Geometry)->bool {return true;}"
         };
         format!(
-            "{}\n{}\nfn reconstruction_sample(p: vec2i) -> vec4f {{ return {}(p); }}\n{}\n{}",
+            "{}\n{}\nfn reconstruction_sample(p: vec2i) -> vec4f {{ return supplied_sample(p); }}\n{}\n{}",
             [
                 include_str!("reconstruction/reconstruction_geometry.wgsl"),
                 include_str!("reconstruction/footprint.wgsl")
             ]
             .join("\n"),
-            input.code,
-            input.symbol,
+            include_str!("reconstruction/supplied_sample.wgsl"),
             support,
             [
                 include_str!("reconstruction/reconstruction_status.wgsl"),
@@ -334,26 +333,13 @@ fn reconstruction_admitted(p:vec2i, geometry: Geometry)->bool {
         .into()
     }
 
-    #[cfg(test)]
-    fn support_binding(
-        &self,
-        fragment: &mut Fragment,
-        output: Rect,
-        samples: Rect,
-    ) -> Option<Binding> {
-        let mask = self.support_mask(output, samples)?;
-        Some(Binding::Read(
-            fragment.resource(Storage::Data(bytemuck::cast_slice(&mask).into())),
-        ))
-    }
-
     fn support_mask(&self, output: Rect, samples: Rect) -> Option<Vec<u32>> {
         let support = self.support?;
         let b = support.output;
         if self
             .input
             .bounds
-            .and_then(|bounds| bounds.source().ok())
+            .and_then(|bounds| crate::geometry::SourceRegion::try_from(bounds).ok())
             .is_some_and(|bounds| support.coverage.exact_rectangle(bounds) == Some(bounds))
         {
             return None;
@@ -405,17 +391,6 @@ fn reconstruction_admitted(p:vec2i, geometry: Geometry)->bool {
             }
         }
         Some(mask)
-    }
-
-    #[cfg(test)]
-    fn geometry(
-        &self,
-        fragment: &mut Fragment,
-        output: Rect,
-        whole: Rect,
-        samples: Rect,
-    ) -> Binding {
-        fragment.uniform(&self.geometry_parameters(output, whole, samples))
     }
 
     fn geometry_parameters(&self, output: Rect, whole: Rect, samples: Rect) -> Geometry {
@@ -471,21 +446,23 @@ impl Operation for Reconstruction {
         output: Output,
         inputs: &[crate::evaluation::value::Value],
         _requested: &[Rect],
-    ) -> Result<Output, Error> {
+    ) -> Result<Output, crate::evaluation::Error> {
         if !self.tiled {
             return Ok(output);
         }
         let demand = self.input_demand(output.region)?;
         let contributing = self.source_parts(demand, output.region);
-        Ok(Output::calculated(
-            output.domain,
-            output.region,
+        Ok(output.with_dependencies(
             self.key(),
-            [inputs[0].content_for(demand, &contributing)?],
+            [inputs[0].output_for(demand, &contributing)?.dependency()],
         ))
     }
 
-    fn work_units(&self, region: Rect, _budget: Tiling) -> Result<WorkUnits, Error> {
+    fn work_units(
+        &self,
+        region: Rect,
+        _budget: Tiling,
+    ) -> Result<WorkUnits, crate::evaluation::Error> {
         if self.tiled {
             region.validate()?;
             let side = i64::from(MAX_UNIT_SIDE);
@@ -519,10 +496,11 @@ impl Operation for Reconstruction {
         domain: Domain,
         output: Rect,
         _tiling: Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         self.express(inputs[0].clone(), domain, output, None)
             .map(Some)
+            .map_err(Into::into)
     }
     fn calculation_with_limits(
         self: Arc<Self>,
@@ -531,13 +509,17 @@ impl Operation for Reconstruction {
         output: Rect,
         _tiling: Tiling,
         limits: &wgpu::Limits,
-    ) -> Result<Option<value::Calculation>, Error> {
+    ) -> Result<Option<value::Calculation>, crate::evaluation::Error> {
         let inputs = value::Calculation::references(inputs);
         self.express(inputs[0].clone(), domain, output, Some(limits))
             .map(Some)
+            .map_err(Into::into)
     }
 
-    fn reads(&self, region: Rect) -> Result<Vec<crate::evaluation::Read>, Error> {
+    fn reads(
+        &self,
+        region: Rect,
+    ) -> Result<Vec<crate::evaluation::Read>, crate::evaluation::Error> {
         let demand = self.input_demand(region)?;
         let slices = self.tiled;
         if !slices {
@@ -562,10 +544,11 @@ impl Operation for Reconstruction {
             if self.source_parts(slice, region).is_empty() {
                 continue;
             }
-            if reads.len() >= value::MAX_UNIT_VALUES {
+            if !value::unit_description_fits(reads.len() + 1) {
                 return Err(Error::EvaluationLimit(
                     "reconstruction exceeds the input-slice capacity",
-                ));
+                )
+                .into());
             }
             reads.push(Read::new(0, slice));
         }
@@ -623,17 +606,6 @@ impl Reconstruction {
             ],
         )
         .validate()
+        .map_err(Into::into)
     }
-}
-
-#[cfg(all(
-    test,
-    feature = "gpu",
-    feature = "raw",
-    feature = "project",
-    feature = "render"
-))]
-fn make_plan(value: Value, tile: [u32; 2]) -> Plan {
-    let region = value.domain().finite().unwrap();
-    Plan::new(value, region, Tiling { tile }).unwrap()
 }

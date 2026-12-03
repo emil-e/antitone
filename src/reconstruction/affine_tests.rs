@@ -25,7 +25,7 @@ impl Source for Pattern {
         Some(RetainedKey::new("affine coverage test pattern"))
     }
 
-    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         assert!(self.0.contains_region(region));
         Ok((region.y..region.bottom())
             .flat_map(|y| {
@@ -81,7 +81,7 @@ fn rotated_graph_footprints_match_scalar_coverage_across_output_blocks() {
             let region = Rect::new([0; 2], output);
             let grid = Grid {
                 coverage: 8,
-                ..Grid::from_frame(frame)
+                ..Grid::from(frame)
             };
             let root = reconstruct_complete(
                 input.clone(),
@@ -116,8 +116,11 @@ fn rotated_graph_footprints_match_scalar_coverage_across_output_blocks() {
                         .unwrap(),
                 )
                 .unwrap();
-                let pixels =
-                    crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap());
+                let pixels = crate::evaluation_gpu::read_rgba32f(
+                    &device,
+                    &queue,
+                    image.as_buffer().unwrap(),
+                );
                 for y in block.y..block.bottom() {
                     for x in block.x..block.right() {
                         actual[region.index([x, y])] = pixels[block.index([x, y])];

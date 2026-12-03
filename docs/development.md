@@ -52,7 +52,7 @@ The numerical core needs no native libraries or GPU:
 cargo test --locked --no-default-features
 ```
 
-Use the committed lockfile; add `--offline` when dependencies are already available. For application work, run the owning library/integration cases and relevant production/all-feature checks. Check production separately so reference-feature unification cannot conceal a runtime dependency. `cargo xtask check` is the broader maintained workflow; [CI](build-and-delivery.md#continuous-integration) covers only its hardware-independent subset.
+Use the committed lockfile; add `--offline` when dependencies are already available. Run `cargo test --locked -p antitone-evaluation` for the evaluator's GPU suite without building RAW development or the editor. The [package-boundary check](../scripts/test_evaluation_boundary.py) inspects Cargo declarations, including test, build and target-specific dependencies, without a GPU. For application work, run the owning library/integration cases and relevant production/all-feature checks. Check production separately so reference-feature unification cannot conceal a runtime dependency. `cargo xtask check` is the broader maintained workflow; [CI](build-and-delivery.md#continuous-integration) covers only its hardware-independent subset.
 
 ### Source formatting
 

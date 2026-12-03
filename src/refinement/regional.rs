@@ -31,7 +31,7 @@ pub(crate) fn definition(
     root: evaluation::Value,
     demand: Demand,
 ) -> Result<evaluation::Value, Error> {
-    let area = root.domain().finite()?.source()?;
+    let area = crate::geometry::SourceRegion::try_from(root.domain().finite()?)?;
     if !root
         .domain()
         .finite()?
@@ -43,7 +43,7 @@ pub(crate) fn definition(
     }
     validate_demand(area, demand)?;
     let mut grid = if let Some(frame) = demand.frame {
-        evaluation::Grid::from_frame(frame)
+        evaluation::Grid::from(frame)
     } else {
         evaluation::Grid::axis_aligned(
             [f64::from(demand.area.x), f64::from(demand.area.y)],
@@ -115,7 +115,6 @@ pub(crate) fn execute(
         usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let scope = context.materializations();
     for y in (0..size[1]).step_by(tile_size[1] as usize) {
         for x in (0..size[0]).step_by(tile_size[0] as usize) {
             if cancelled() {
@@ -148,33 +147,14 @@ pub(crate) fn execute(
                 },
                 budget,
             )?;
-            let worker = evaluation::Production {
-                worker: evaluation::Worker {
-                    context,
-                    queue,
-                    scope: &scope,
-                    working: &evaluation::RunWorkingSet::default(),
-                    cancelled: &cancelled,
-                    progress: &|| {},
-                },
-                layout: evaluation::ImageLayout {
-                    domain,
-                    region: cells,
-                    format: evaluation::ImageFormat::Rgba32Float,
-                    backing: evaluation::ImageBacking::Buffer,
-                },
-                pixels: &pixels,
-            };
-            match worker.produce(&request) {
-                Ok(_) => {}
-                Err(Error::Cancelled) => return Ok(None),
-                Err(error) => return Err(error),
-            }
-            if cancelled() {
+            if context
+                .produce_into(queue, &request, &pixels, &cancelled)?
+                .is_none()
+            {
                 return Ok(None);
             }
             let mut encoder = device.create_command_encoder(&Default::default());
-            evaluation::acquire::present_sized(
+            crate::rendering::attachment::present_sized(
                 context,
                 &mut encoder,
                 &pixels,

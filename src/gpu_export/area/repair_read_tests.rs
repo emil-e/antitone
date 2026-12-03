@@ -8,7 +8,7 @@ fn masked_replacement_declares_only_its_requested_original_cells_without_reading
         fn domain(&self) -> e::Domain {
             self.0
         }
-        fn read(&self, _: e::CellRegion) -> Result<Vec<[f32; 4]>, crate::Error> {
+        fn read(&self, _: e::CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             panic!("describing reads must not acquire pixels")
         }
     }

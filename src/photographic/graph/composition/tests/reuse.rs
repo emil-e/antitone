@@ -50,10 +50,12 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
         &plain_recipe,
     )
     .unwrap();
-    let scope = renderer.evaluation().test_materializations(false);
+    renderer.evaluation().set_retention_limit(0);
+    let scope = renderer.evaluation().materializations();
     let bounds = plain.processed.domain().finite().unwrap();
     let first = materialize(&renderer, &queue, &scope, plain.processed.clone(), bounds);
-    let initial_pixels = evaluation::read_buffer(&device, &queue, first.as_buffer().unwrap());
+    let initial_pixels =
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, first.as_buffer().unwrap());
 
     let lut = Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
     project.output.lut = Some(Arc::new(
@@ -98,7 +100,8 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     assert!(plain.neutral.same_definition(&changed.neutral));
     let changed = materialize(&renderer, &queue, &scope, changed.processed, bounds);
     assert!(!Arc::ptr_eq(&first.image, &changed.image));
-    let changed_pixels = evaluation::read_buffer(&device, &queue, changed.as_buffer().unwrap());
+    let changed_pixels =
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, changed.as_buffer().unwrap());
     for (initial, changed) in initial_pixels.iter().zip(changed_pixels) {
         for channel in 0..3 {
             assert!((changed[channel] - 2. * initial[channel]).abs() < 2e-6);
@@ -119,7 +122,8 @@ fn disabled_effect_edits_are_captured_without_replacing_an_unchanged_gpu_calcula
         &before_recipe,
     )
     .unwrap();
-    let scope = renderer.evaluation().test_materializations(false);
+    renderer.evaluation().set_retention_limit(0);
+    let scope = renderer.evaluation().materializations();
     let bounds = before.processed.domain().finite().unwrap();
     let before = materialize(&renderer, &queue, &scope, before.processed, bounds);
     project.output.halation.strength = 0.4;

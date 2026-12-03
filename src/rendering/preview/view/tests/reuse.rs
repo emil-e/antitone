@@ -29,7 +29,7 @@ fn equal_acquired_calculations_share_inspection_work_across_independent_view_han
         let independent = independent_image(&source);
         assert!(!Arc::ptr_eq(&source, &independent));
         assert!(source.spec == independent.spec);
-        assert_eq!(source.pixels, independent.pixels);
+        assert_eq!(source.pixels(), independent.pixels());
         assert!(first.matches(&independent.spec, &input, OutputTarget::Srgb));
         let next = DisplayFrame::inspection(
             &device,
@@ -199,7 +199,7 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
         other.ensure_submitted(&device, &queue, &|| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         for (view, expected) in [(&first, [0.25, 0.5, 1.]), (&other, [0.75, 1., 1.5])] {
-            let pixels = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
+            let pixels = read(&device, &queue, view.product.as_ref().unwrap().pixels());
             assert_eq!(
                 pixels.len(),
                 (spec.frame().output[0] * spec.frame().output[1]) as usize

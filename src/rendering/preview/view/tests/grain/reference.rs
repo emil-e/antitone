@@ -10,7 +10,7 @@ fn render_configured(
 ) -> Vec<[f32; 4]> {
     let view = configured_probe(device, renderer, kernels, config, seed);
     view.ensure_submitted(device, queue, &|| {});
-    read(device, queue, &view.product.as_ref().unwrap().pixels)
+    read(device, queue, view.product.as_ref().unwrap().pixels())
 }
 
 fn centred(values: &[f64]) -> (Vec<f64>, f64) {

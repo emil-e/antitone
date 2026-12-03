@@ -10,6 +10,9 @@ use crate::{
 };
 use std::sync::Arc;
 
+#[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
+mod tests;
+
 /// Blur on the input grid, with sigma in source-coordinate units.
 pub fn blur(input: Value, sigma: f64) -> Result<Value, Error> {
     if !sigma.is_finite() || sigma <= 0. {
@@ -117,7 +120,7 @@ impl Operation for Gaussian {
         Some(RetainedKey::new(("Gaussian group v1", Sigma(self.sigma))))
     }
 
-    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, self.regions(output)?.1)])
     }
 
@@ -127,7 +130,7 @@ impl Operation for Gaussian {
         domain: Domain,
         output: CellRegion,
         _budget: Tiling,
-    ) -> Result<Option<Calculation>, Error> {
+    ) -> Result<Option<Calculation>, crate::evaluation::Error> {
         let inputs = Calculation::references(inputs);
         let (horizontal_region, source_region) = self.regions(output)?;
         let source = inputs[0].request(source_region)?;

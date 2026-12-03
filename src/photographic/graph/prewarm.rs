@@ -20,13 +20,14 @@ pub fn output(context: &Context, targets: &[&Target]) -> Result<(), Error> {
         bounds: Some(CellRegion::new([0, 0], [1, 1])),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     });
-    context.prewarm_texture(input.clone())?;
+    let write = crate::rendering::attachment::pixels(input.domain().grid);
+    context.prewarm_texture(input.clone(), write)?;
 
     let looked = look::prewarm_value(input.clone())?;
     context.prewarm_image(looked.clone())?;
     for target in targets {
-        context.prewarm_texture(target.apply(input.clone())?)?;
-        context.prewarm_texture(target.apply(looked.clone())?)?;
+        context.prewarm_texture(target.apply(input.clone())?, write)?;
+        context.prewarm_texture(target.apply(looked.clone())?, write)?;
     }
     Ok(())
 }
@@ -113,14 +114,18 @@ mod tests {
 
             let check = |name, warm: fn(&Context, &[&Target]) -> Result<(), Error>| {
                 let context = Context::new(&device, Default::default());
-                assert_eq!(context.programs.len(), 0);
+                assert_eq!(context.compiled_program_count(), 0);
 
                 warm(&context, &chosen).unwrap();
-                let warmed = context.programs.len();
+                let warmed = context.compiled_program_count();
                 assert!(warmed > 0, "{name} did not prepare any programs");
 
                 warm(&context, &chosen).unwrap();
-                assert_eq!(context.programs.len(), warmed, "{name} recompiled programs");
+                assert_eq!(
+                    context.compiled_program_count(),
+                    warmed,
+                    "{name} recompiled programs"
+                );
             };
             check("output", output);
             check("filtered view", filtered_view);

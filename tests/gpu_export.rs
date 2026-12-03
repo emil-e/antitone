@@ -27,7 +27,7 @@ impl Source for Linear {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, antitone::Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, antitone::evaluation::Error> {
         assert_eq!(region.y, 0);
         assert_eq!(region.height, 1);
         let start = usize::try_from(region.x).unwrap();
@@ -226,7 +226,7 @@ fn gpu_tiff_preserves_codes_across_full_blocks_and_partial_edges() {
             }
         }
 
-        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, antitone::Error> {
+        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, antitone::evaluation::Error> {
             Ok((region.y..region.bottom())
                 .flat_map(|y| (region.x..region.right()).map(move |x| code(x as u32, y as u32)))
                 .map(|rgb| {

@@ -70,8 +70,8 @@ fn batched_fixture_demands_keep_their_own_captured_neutral_arguments() {
                 .same_definition(&sources[1].definition)
         );
         assert_ne!(
-            read(&device, &queue, &sources[0].pixels),
-            read(&device, &queue, &sources[1].pixels),
+            read(&device, &queue, sources[0].pixels()),
+            read(&device, &queue, sources[1].pixels()),
             "each demand must execute its own effective replacement, not the first batch member's capture"
         );
     });
@@ -89,7 +89,7 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
         let (repairs, _) = repaired(&scan);
         let spec =
             SourceRequest::new(frame(&scan), calibration(), scan.camera_to_ap1(), None).unwrap();
-        let scope = renderer.evaluation().test_materializations(false);
+        renderer.evaluation().set_retention_limit(0);
         let gate = queue.clone();
         let base = PreparedRaster::original_prefixes(
             &device,
@@ -99,7 +99,6 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             &scan,
             None,
             vec![spec],
-            &scope,
             || false,
         )
         .await
@@ -128,7 +127,6 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             &scan,
             None,
             vec![repaired_spec.clone()],
-            &scope,
             || departed.load(Ordering::SeqCst),
         ));
         let waker = futures_util::task::noop_waker();
@@ -145,7 +143,6 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             &scan,
             None,
             vec![repaired_spec.clone()],
-            &scope,
             || false,
         ));
         let mut second = Box::pin(PreparedRaster::original_prefixes(
@@ -156,7 +153,6 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             &scan,
             None,
             vec![repaired_spec.clone()],
-            &scope,
             || false,
         ));
         assert!(std::future::Future::poll(first.as_mut(), &mut cx).is_pending());
@@ -176,8 +172,8 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
             "independent live consumers join one repaired value"
         );
         assert_ne!(
-            read(&device, &queue, &first.pixels),
-            read(&device, &queue, &base.pixels),
+            read(&device, &queue, first.pixels()),
+            read(&device, &queue, base.pixels()),
             "fixture must execute an effective repair"
         );
         assert_eq!(renderer.evaluation().retained_bytes(), 0);
@@ -189,7 +185,6 @@ fn render_repaired(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
     scan: &Arc<DevelopedSource>,
-    scope: &crate::evaluation::Materializations,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     base: Arc<PreparedRaster>,
     replacements: &[Replacement],
@@ -208,7 +203,6 @@ fn render_repaired(
         scan,
         None,
         vec![spec],
-        scope,
         || false,
     ))
     .unwrap()
@@ -233,7 +227,7 @@ fn filter_authored_repairs(
         bounds: Some(area.try_into().unwrap()),
         grid: e::Grid::axis_aligned([0.; 2], [1.; 2]),
     };
-    let base = fixtures::image(domain, read(device, queue, &source.pixels)).unwrap();
+    let base = fixtures::image(domain, read(device, queue, source.pixels())).unwrap();
     let repaired = crate::photographic::stages::healing::operation::compose_images(
         base,
         replacements.to_vec(),
@@ -246,13 +240,13 @@ fn filter_authored_repairs(
             bounds: Some(spec.input_region().unwrap()),
             grid: e::Grid {
                 coverage: 8,
-                ..e::Grid::from_frame(frame)
+                ..e::Grid::from(frame)
             },
         },
     )
     .unwrap();
     let bounds = root.domain().finite().unwrap();
-    let evaluation = &source.context;
+    let evaluation = &source.context();
     let request = evaluation
         .request(
             root.clone(),
@@ -278,8 +272,8 @@ fn filter_authored_repairs(
             .unwrap(),
     )
     .unwrap();
+    let image = evaluation.adopt_ready_image(value).unwrap();
     PreparedRaster::from_recorded_fixture(
-        source.context.clone(),
         source
             .fixture_display
             .clone()
@@ -288,10 +282,7 @@ fn filter_authored_repairs(
         spec,
         root,
         bounds,
-        e::RecordedImage {
-            pixels: value.try_into().unwrap(),
-            commands: None,
-        },
+        image,
     )
     .unwrap()
 }
@@ -344,7 +335,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
         reduced.output = [17, 13];
         let filtered =
             filter_authored_repairs(&device, &queue, original_source.clone(), reduced, &patches);
-        let reduced_values = read(&device, &queue, &filtered.pixels);
+        let reduced_values = read(&device, &queue, filtered.pixels());
         let mut alternative = values.clone();
         for p in evaluated.support().selected_points() {
             alternative[((p[1] - area.y) * area.width + p[0] - area.x) as usize] =
@@ -363,7 +354,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
                 .iter()
                 .map(|p| p.map(f32::to_bits))
                 .collect::<Vec<_>>(),
-            read(&device, &queue, &alternative.pixels)
+            read(&device, &queue, alternative.pixels())
                 .iter()
                 .map(|p| p.map(f32::to_bits))
                 .collect::<Vec<_>>()
@@ -417,7 +408,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
         let actual = read(
             &device,
             &queue,
-            &view.product.as_ref().unwrap().fixture_input().pixels,
+            view.product.as_ref().unwrap().fixture_input().pixels(),
         );
         for (i, (pixel, base)) in actual.iter().zip(&values).enumerate() {
             let point = [area.x + i as u32 % 64, area.y + i as u32 / 64];
@@ -440,7 +431,6 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
     pollster::block_on(async {
         let (device, queue, renderer, kernels) =
             context_with_cache_policy(crate::evaluation::CachePolicy { generated_bytes: 0 }).await;
-        let scope = renderer.evaluation().test_materializations(false);
         let scan = scan();
         let (patches, evaluated) = repaired(&scan);
         let scalar = crate::processing::Pipeline::new(
@@ -475,19 +465,17 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 &scan,
                 None,
                 vec![spec],
-                &scope,
                 || false,
             )
             .await
             .unwrap()
             .unwrap()
             .remove(0);
-            let baseline = read(&device, &queue, &source.pixels);
+            let baseline = read(&device, &queue, source.pixels());
             let first = render_repaired(
                 &device,
                 &queue,
                 &scan,
-                &scope,
                 &renderer,
                 source.clone(),
                 &patches,
@@ -512,7 +500,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 acquired.definition.same_definition(&definition.neutral),
                 "sparse production supplies the native value named by the complete graph"
             );
-            let actual = read(&device, &queue, &acquired.pixels);
+            let actual = read(&device, &queue, acquired.pixels());
             let mut touched = 0;
             for (i, pixel) in actual.iter().enumerate() {
                 let footprint = frame
@@ -545,7 +533,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 }
             }
             assert!(touched > 0);
-            assert_eq!(read(&device, &queue, &source.pixels), baseline);
+            assert_eq!(read(&device, &queue, source.pixels()), baseline);
             let roll = RollSettings {
                 exposure: 0.7,
                 wb: Balance {
@@ -563,7 +551,6 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 &device,
                 &queue,
                 &scan,
-                &scope,
                 &renderer,
                 source.clone(),
                 &patches,
@@ -581,7 +568,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                     .definition
                     .same_definition(&same_acquired.definition)
             );
-            let values = read(&device, &queue, &graded.product.as_ref().unwrap().pixels);
+            let values = read(&device, &queue, graded.product.as_ref().unwrap().pixels());
             let post = wb_matrix(photo.wb).unwrap()
                 * wb_matrix(roll.wb).unwrap()
                 * (roll.exposure + photo.exposure).exp2();
@@ -602,7 +589,6 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 &device,
                 &queue,
                 &scan,
-                &scope,
                 &renderer,
                 source.clone(),
                 &patches,
@@ -618,7 +604,6 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 &device,
                 &queue,
                 &scan,
-                &scope,
                 &renderer,
                 source.clone(),
                 &[],
@@ -634,7 +619,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                     .fixture_input()
                     .same_pixels_as(&source)
             );
-            assert_eq!(read(&device, &queue, &source.pixels), baseline);
+            assert_eq!(read(&device, &queue, source.pixels()), baseline);
         }
         assert_eq!(renderer.evaluation().retained_bytes(), 0);
     });
@@ -663,7 +648,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         let mut frame = frame(&scan);
         frame.output = [31, 23];
         let clean = SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap();
-        let scope = renderer.evaluation().test_materializations(false);
+        renderer.evaluation().set_retention_limit(0);
         let build = |repairs: Vec<Repair>, cancelled: bool| {
             let mut input = clean.processing_fixture();
             input.repairs = repairs;
@@ -675,15 +660,14 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
                 &scan,
                 None,
                 vec![SourceRequest::for_processing(frame, &input).unwrap()],
-                &scope,
                 || cancelled,
             ))
             .map(|values| values.map(|mut values| values.remove(0)))
         };
         let base = build(Vec::new(), false).unwrap().unwrap();
-        let baseline = read(&device, &queue, &base.pixels);
+        let baseline = read(&device, &queue, base.pixels());
         let one = build(vec![first.clone()], false).unwrap().unwrap();
-        let one_pixels = read(&device, &queue, &one.pixels);
+        let one_pixels = read(&device, &queue, one.pixels());
         assert_ne!(
             one_pixels, baseline,
             "the first repair must affect actual sampled values"
@@ -693,14 +677,14 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
                 .unwrap()
                 .is_none()
         );
-        assert_eq!(read(&device, &queue, &one.pixels), one_pixels);
+        assert_eq!(read(&device, &queue, one.pixels()), one_pixels);
         let both = build(vec![first.clone(), second.clone()], false)
             .unwrap()
             .unwrap();
         let reversed = build(vec![second.clone(), first], false).unwrap().unwrap();
         assert_eq!(
-            read(&device, &queue, &both.pixels),
-            read(&device, &queue, &reversed.pixels)
+            read(&device, &queue, both.pixels()),
+            read(&device, &queue, reversed.pixels())
         );
         let without_first = build(vec![second.clone()], false).unwrap().unwrap();
         let scalar =
@@ -713,7 +697,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
                 .to_array())
         })
         .unwrap();
-        let removal = read(&device, &queue, &without_first.pixels);
+        let removal = read(&device, &queue, without_first.pixels());
         let mut effective_second = 0;
         let mut restored_first = 0;
         for (i, pixel) in removal.iter().enumerate() {
@@ -764,7 +748,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         let mut shrunk = second;
         shrunk.support = SupportMask::new([135, 46], [1, 1], vec![true]).unwrap();
         let updated = build(vec![shrunk.clone()], false).unwrap().unwrap();
-        let actual = read(&device, &queue, &updated.pixels);
+        let actual = read(&device, &queue, updated.pixels());
         let evaluated = crate::dust_repair::evaluate(&shrunk, scan.area(), |point| {
             Ok(scalar
                 .apply(scan.pixel(point[0], point[1])?)?
@@ -810,8 +794,8 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
             reset.same_pixels_as(&base),
             "the held clean graph value remains reusable"
         );
-        assert_eq!(read(&device, &queue, &base.pixels), baseline);
-        assert_eq!(read(&device, &queue, &one.pixels), one_pixels);
+        assert_eq!(read(&device, &queue, base.pixels()), baseline);
+        assert_eq!(read(&device, &queue, one.pixels()), one_pixels);
     });
 }
 

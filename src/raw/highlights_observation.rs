@@ -90,10 +90,7 @@ fn supplied_early_highlights_source_observation() {
     let output = Path::new(".cache/raw-highlights/photographs");
     std::fs::create_dir_all(output).unwrap();
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    renderer
-        .evaluation()
-        .materializations()
-        .set_retention_enabled(false);
+    renderer.evaluation().set_retention_limit(0);
     for (name, relative) in [
         (
             "zv1",

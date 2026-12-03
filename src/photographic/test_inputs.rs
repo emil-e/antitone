@@ -24,6 +24,12 @@ pub struct AuthoredPhotograph {
     pub(crate) field: Option<Arc<super::stages::flat_field::GpuFlatField>>,
 }
 
+#[test]
+fn authored_photographs_can_be_shared_with_a_worker() {
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<AuthoredPhotograph>();
+}
+
 #[derive(Clone)]
 enum Processing {
     Parameters(Arc<ProcessingParameters>),

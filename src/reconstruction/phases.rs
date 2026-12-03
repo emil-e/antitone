@@ -63,7 +63,8 @@ impl Reconstruction {
         let height = (source_cells / u64::from(width))
             .min(u64::from(preferred[1]))
             .min(u64::from(extent[1])) as u32;
-        let whole = if footprint <= 65_536. && demand.height as usize <= value::MAX_UNIT_VALUES {
+        let whole = if footprint <= 65_536. && value::unit_description_fits(demand.height as usize)
+        {
             match self.source_window(demand, output) {
                 Some(part) => {
                     let fetched = if aligned_inputs {
@@ -123,8 +124,7 @@ impl Reconstruction {
         };
         for chunk in chunks {
             partitions += 1;
-            if partitions > value::MAX_UNIT_VALUES {
-                value::retire_gpu_graph(sum, &[source]);
+            if !value::unit_description_fits(partitions) {
                 return Err(Error::EvaluationLimit(
                     "calculation exceeds the unit graph capacity",
                 ));
@@ -148,8 +148,7 @@ impl Reconstruction {
                     continue;
                 };
                 values += 2;
-                if values > value::MAX_UNIT_VALUES {
-                    value::retire_gpu_graph(sum, &[source]);
+                if !value::unit_description_fits(values) {
                     return Err(Error::EvaluationLimit(
                         "calculation exceeds the unit graph capacity",
                     ));

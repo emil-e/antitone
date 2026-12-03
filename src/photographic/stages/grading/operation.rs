@@ -129,7 +129,10 @@ impl Grading {
             layer.strength = 0.;
         }
 
-        let parameters = AdjustmentLayerParameters::new(layer, input.domain().finite()?.source()?)?;
+        let parameters = AdjustmentLayerParameters::new(
+            layer,
+            crate::geometry::SourceRegion::try_from(input.domain().finite()?)?,
+        )?;
         let code = format!("{}\n{}", Self::shader(), include_str!("layer_weight.wgsl"));
 
         Ok(pointwise(

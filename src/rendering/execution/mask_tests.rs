@@ -25,7 +25,7 @@ fn edge_masks_share_exact_whole_frame_relevance_with_repair_preparation() {
         crate::evaluation::borrowed_input(input),
         crate::evaluation::Domain {
             bounds: Some(crate::evaluation::CellRegion::new([0, 0], frame.output)),
-            grid: crate::evaluation::Grid::from_frame(frame),
+            grid: crate::evaluation::Grid::from(frame),
         },
     )
     .unwrap();

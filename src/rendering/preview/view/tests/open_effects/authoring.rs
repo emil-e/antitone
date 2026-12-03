@@ -1,8 +1,8 @@
 use super::*;
 use crate::acquisition::camera::SourceGeometry;
 use crate::{
+    authored_operations::{SignedCurve, TentConvolution},
     frame_raster::FrameRaster,
-    photographic::graph::authoring_examples::{SignedCurve, TentConvolution},
     rendering::preview::view::{DisplayFrame, PreparedRaster, SourceRequest, ViewKernels},
 };
 

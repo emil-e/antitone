@@ -91,14 +91,14 @@ impl Source for DustyPhoto {
     fn storage_format(&self) -> ImageFormat {
         ImageFormat::Rgba16Uint
     }
-    fn read_codes(&self, region: CellRegion) -> Result<Vec<[u16; 4]>, Error> {
+    fn read_u16(&self, region: CellRegion) -> Result<Vec<[u16; 4]>, crate::evaluation::Error> {
         Ok((region.y..region.bottom())
             .flat_map(|y| (region.x..region.right()).map(move |x| self.value(x, y)))
             .collect())
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok(self
-            .read_codes(region)?
+            .read_u16(region)?
             .into_iter()
             .map(|p| p.map(f32::from))
             .collect())
@@ -109,7 +109,7 @@ impl Operation for Signed {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("dusty signed normalization"))
     }
-    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region)])
     }
     fn calculation(
@@ -118,7 +118,7 @@ impl Operation for Signed {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let function = Function::new(
             "fn normalized(p:vec4f,at:vec2f)->vec4f {return vec4f(p.rgb / 10000. * vec3f(1.,-1.,1.),p.w);}",
@@ -128,7 +128,7 @@ impl Operation for Signed {
             domain,
             output,
             vec![inputs[0].request(output)?],
-            value::Operation::shader_function(self.key(), function),
+            value::Operation::pointwise_function("dusty signed normalization", (), function),
         )
         .map(Some)
     }
@@ -174,7 +174,6 @@ fn exercise(
         },
     );
     let scope = context.materializations();
-    scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let gate = queue.clone();
     let camera = source(Arc::new(photo));
     let query = context
@@ -208,7 +207,7 @@ fn exercise(
             image,
             Domain {
                 bounds: Some(bounds),
-                grid: Grid::from_frame(frame),
+                grid: Grid::from(frame),
             },
         )
         .unwrap();
@@ -217,7 +216,7 @@ fn exercise(
                 root,
                 Region {
                     bounds,
-                    grid: Grid::from_frame(frame),
+                    grid: Grid::from(frame),
                 },
                 Tiling { tile: frame.output },
             )

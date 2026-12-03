@@ -196,7 +196,10 @@ fn straightened_sdr_block_keeps_a_nearly_zero_channel_encodable() {
             self.0
         }
 
-        fn read(&self, region: evaluation::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(
+            &self,
+            region: evaluation::CellRegion,
+        ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             Ok((region.y..region.bottom())
                 .flat_map(|y| (region.x..region.right()).map(move |x| [x, y]))
                 .map(|position| {
@@ -269,7 +272,10 @@ fn straightened_original_samples_are_independent_of_block_partition() {
             self.0
         }
 
-        fn read(&self, region: evaluation::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(
+            &self,
+            region: evaluation::CellRegion,
+        ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             Ok((region.y..region.bottom())
                 .flat_map(|y| (region.x..region.right()).map(move |x| [x as u32, y as u32]))
                 .map(sample)

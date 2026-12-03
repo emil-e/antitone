@@ -67,7 +67,7 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
                 grid: e::Grid::axis_aligned([0.; 2], [1.; 2]),
             }
         }
-        fn read(&self, _: e::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(&self, _: e::CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             panic!("provenance inspection must not acquire pixels")
         }
     }
@@ -183,7 +183,7 @@ impl Source for Pixels {
         self.domain
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok((region.x..region.right())
             .map(|x| self.values[(x - self.domain.finite().unwrap().x) as usize])
             .collect())
@@ -371,7 +371,7 @@ fn filtered_output_keeps_upstream_nodes_and_explicit_reconstruction_order() {
             ..Default::default()
         })])
         .unwrap(),
-        domain.finite().unwrap().source().unwrap(),
+        crate::geometry::SourceRegion::try_from(domain.finite().unwrap()).unwrap(),
     )
     .unwrap();
     let effects = {

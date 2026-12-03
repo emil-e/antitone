@@ -219,7 +219,7 @@ pub struct PreparedProxyFrame {
 
 impl PreparedProxyFrame {
     pub fn display(self) -> Result<Arc<DisplayFrame>, Error> {
-        let device = self.image.context.device().clone();
+        let device = self.image.context().device().clone();
         DisplayFrame::from_image(&device, self.image, self.capture, self.target)
     }
 }

@@ -174,7 +174,9 @@ impl SourceRequest {
         let y = -offset[1]
             .as_ref()
             .map_err(|_| Error::InvalidParameter("view padding exceeds cell coordinates"))?;
-        crate::evaluation::CellRegion::new([x, y], self.plan.input().size()).validate()
+        crate::evaluation::CellRegion::new([x, y], self.plan.input().size())
+            .validate()
+            .map_err(Into::into)
     }
 
     #[cfg(test)]
