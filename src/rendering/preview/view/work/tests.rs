@@ -378,13 +378,13 @@ fn cancelled_view_keeps_native_lease_until_in_flight_submission_can_finish() {
     let (submitted, observe) = mpsc::sync_channel(1);
     let (release, resume) = mpsc::channel::<()>();
     let once = Mutex::new(Some(resume));
-    queue.observe_submissions(Arc::new(move || {
+    let _submissions_observation = queue.observe_submissions(move || {
         let gate = once.lock().unwrap().take();
         if let Some(gate) = gate {
             submitted.send(()).unwrap();
             let _ = gate.recv_timeout(Duration::from_secs(15));
         }
-    }));
+    });
     let stop = AtomicBool::new(false);
     let production = work.fill();
     let mut pending = Box::pin(production.produce(&queue, || stop.load(Ordering::Acquire)));

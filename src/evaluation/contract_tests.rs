@@ -138,10 +138,10 @@ fn cancellation_at_submission_does_not_read_or_submit_another_source_tile() {
     let stop = Arc::new(AtomicBool::new(false));
     let (changed, submissions) = (stop.clone(), Arc::new(AtomicUsize::new(0)));
     let observed = submissions.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
         changed.store(true, Ordering::Relaxed);
-    }));
+    });
     let mut executor = execute::Executor::default();
     assert!(
         executor

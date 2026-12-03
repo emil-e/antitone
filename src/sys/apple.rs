@@ -78,18 +78,6 @@ pub(crate) fn exclusive_rename(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The graphics API this platform presents and computes with.
-#[cfg(feature = "gpu")]
-pub(crate) fn backends() -> wgpu::Backends {
-    wgpu::Backends::METAL
-}
-
-/// Native drivers compile the translated shaders; no runtime compiler choice applies.
-#[cfg(feature = "gpu")]
-pub(crate) fn backend_options() -> wgpu::BackendOptions {
-    wgpu::BackendOptions::default()
-}
-
 #[cfg(all(feature = "gpu", any(test, feature = "gpu")))]
 pub fn allocated_resource_bytes(device: &wgpu::Device) -> Option<usize> {
     use objc2_metal::MTLDevice;

@@ -230,9 +230,9 @@ fn exercise(
     );
     let counter = Arc::new(AtomicUsize::new(0));
     let observed = counter.clone();
-    gate.observe_encoded_resources(Arc::new(move || {
+    let _encoded_resources_observation = gate.observe_encoded_resources(move || {
         observed.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     let mut repairs = Vec::new();
     let mut previous = None;
     let mut latest = None;

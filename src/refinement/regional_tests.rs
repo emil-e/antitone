@@ -92,10 +92,10 @@ fn regional_cancellation_observes_the_actual_submission_boundary_without_finishi
     let count = Arc::new(AtomicUsize::new(0));
     let gate = queue.clone();
     let (changed, observed) = (generation.clone(), count.clone());
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
         changed.store(8, Ordering::Relaxed);
-    }));
+    });
     let demand = Demand {
         area: scan.area(),
         output: [37, 29],

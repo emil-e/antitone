@@ -1,10 +1,15 @@
 //! One submission lane per device, shared by the host and workers.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-#[cfg(test)]
-type Observer = Arc<dyn Fn() + Send + Sync>;
+type Observer = dyn Fn() + Send + Sync;
+
+/// Keeps a queue diagnostic subscribed. An already-running notification may finish after drop.
+#[must_use]
+pub struct Observation {
+    _observer: Arc<Observer>,
+}
 
 /// Request a device with a queue whose submission and surface configuration share one lock.
 pub async fn request_device(
@@ -17,34 +22,37 @@ pub async fn request_device(
         device: device.clone(),
         exclusive: Mutex::new(()),
         pending: Arc::default(),
+        observers: OnceLock::new(),
     };
     Ok((
         device,
-        Queue(
-            Arc::new(lane),
-            #[cfg(test)]
-            Some(Arc::default()),
-        ),
+        Queue {
+            lane: Arc::new(lane),
+            observed: true,
+        },
     ))
 }
 
 /// Clones share submission authority. Encoding, uploads and polling remain outside the lock.
 /// Device callbacks must not submit or configure: wgpu can invoke them inside either operation.
 #[derive(Clone)]
-pub struct Queue(Arc<Lane>, #[cfg(test)] Option<Arc<Observers>>);
+pub struct Queue {
+    lane: Arc<Lane>,
+    observed: bool,
+}
 
 struct Lane {
     queue: wgpu::Queue,
     device: wgpu::Device,
     exclusive: Mutex<()>,
     pending: Arc<AtomicUsize>,
+    observers: OnceLock<Observers>,
 }
 
-#[cfg(test)]
 #[derive(Default)]
 struct Observers {
-    encoded: Mutex<Option<Observer>>,
-    submitted: Mutex<Option<Observer>>,
+    encoded: Mutex<Option<Weak<Observer>>>,
+    submitted: Mutex<Option<Weak<Observer>>>,
 }
 
 /// Keeps the host polling through asynchronous readback, including after queue completion.
@@ -61,15 +69,9 @@ impl Queue {
         &self,
         commands: impl IntoIterator<Item = wgpu::CommandBuffer>,
     ) -> wgpu::SubmissionIndex {
-        #[cfg(test)]
-        if let Some(observers) = &self.1 {
-            observe(&observers.encoded);
-        }
-        let index = self.exclusive(|| self.0.queue.submit(commands));
-        #[cfg(test)]
-        if let Some(observers) = &self.1 {
-            observe(&observers.submitted);
-        }
+        self.observe(|events| &events.encoded);
+        let index = self.exclusive(|| self.lane.queue.submit(commands));
+        self.observe(|events| &events.submitted);
         index
     }
 
@@ -79,23 +81,17 @@ impl Queue {
         commands: impl IntoIterator<Item = wgpu::CommandBuffer>,
         completion: impl FnOnce() + Send + 'static,
     ) -> wgpu::SubmissionIndex {
-        #[cfg(test)]
-        if let Some(observers) = &self.1 {
-            observe(&observers.encoded);
-        }
+        self.observe(|events| &events.encoded);
         let index = self.exclusive(|| {
             let pending = self.track();
-            let index = self.0.queue.submit(commands);
-            self.0.queue.on_submitted_work_done(move || {
+            let index = self.lane.queue.submit(commands);
+            self.lane.queue.on_submitted_work_done(move || {
                 completion();
                 drop(pending);
             });
             index
         });
-        #[cfg(test)]
-        if let Some(observers) = &self.1 {
-            observe(&observers.submitted);
-        }
+        self.observe(|events| &events.submitted);
         index
     }
 
@@ -103,11 +99,11 @@ impl Queue {
     /// The callback may write uploads or encode commands. It must not retain this handle or
     /// submit work; submit returned command buffers through this lane instead.
     pub fn with_upload_queue<R>(&self, upload: impl FnOnce(&wgpu::Queue) -> R) -> R {
-        upload(&self.0.queue)
+        upload(&self.lane.queue)
     }
 
     pub fn write_buffer(&self, buffer: &wgpu::Buffer, offset: u64, data: &[u8]) {
-        self.0.queue.write_buffer(buffer, offset, data);
+        self.lane.queue.write_buffer(buffer, offset, data);
     }
 
     pub fn write_texture(
@@ -117,62 +113,81 @@ impl Queue {
         layout: wgpu::TexelCopyBufferLayout,
         size: wgpu::Extent3d,
     ) {
-        self.0.queue.write_texture(texture, data, layout, size);
+        self.lane.queue.write_texture(texture, data, layout, size);
     }
 
     pub fn get_timestamp_period(&self) -> f32 {
-        self.0.queue.get_timestamp_period()
+        self.lane.queue.get_timestamp_period()
     }
 
     pub fn configure(&self, surface: &wgpu::Surface<'_>, config: &wgpu::SurfaceConfiguration) {
-        self.exclusive(|| surface.configure(&self.0.device, config));
+        self.exclusive(|| surface.configure(&self.lane.device, config));
     }
 
     pub fn present(&self, frame: wgpu::SurfaceTexture) {
-        self.0.queue.present(frame);
+        self.lane.queue.present(frame);
     }
 
     pub fn track(&self) -> PendingWork {
-        self.0.pending.fetch_add(1, Ordering::Relaxed);
-        PendingWork(self.0.pending.clone())
+        self.lane.pending.fetch_add(1, Ordering::Relaxed);
+        PendingWork(self.lane.pending.clone())
     }
 
     pub fn pending(&self) -> bool {
-        self.0.pending.load(Ordering::Acquire) != 0
+        self.lane.pending.load(Ordering::Acquire) != 0
     }
 
-    /// Keeps fixture readbacks off the workload's counters without bypassing its lock.
-    #[cfg(test)]
-    pub(crate) fn unobserved(&self) -> Self {
-        Self(self.0.clone(), None)
+    /// Leave diagnostic work out of observation without bypassing the submission lock.
+    pub fn unobserved(&self) -> Self {
+        Self {
+            lane: self.lane.clone(),
+            observed: false,
+        }
     }
 
-    #[cfg(test)]
-    pub(crate) fn observe_encoded_resources(&self, observer: Observer) {
-        *self.1.as_ref().unwrap().encoded.lock().unwrap() = Some(observer);
+    /// Observe encoded resources immediately before this lane takes the submission lock.
+    pub fn observe_encoded_resources(
+        &self,
+        observer: impl Fn() + Send + Sync + 'static,
+    ) -> Observation {
+        self.subscribe(|events| &events.encoded, Arc::new(observer))
     }
 
-    #[cfg(test)]
-    pub(crate) fn observe_submissions(&self, observer: Observer) {
-        *self.1.as_ref().unwrap().submitted.lock().unwrap() = Some(observer);
+    /// Observe submissions after the lane releases its lock, not after GPU completion.
+    pub fn observe_submissions(&self, observer: impl Fn() + Send + Sync + 'static) -> Observation {
+        self.subscribe(|events| &events.submitted, Arc::new(observer))
     }
 
-    #[cfg(test)]
-    pub(crate) fn hold_submission_lock<R>(&self, operation: impl FnOnce() -> R) -> R {
-        self.exclusive(operation)
+    fn subscribe(
+        &self,
+        phase: impl FnOnce(&Observers) -> &Mutex<Option<Weak<Observer>>>,
+        observer: Arc<Observer>,
+    ) -> Observation {
+        let events = self.lane.observers.get_or_init(Observers::default);
+        *phase(events).lock().unwrap() = Some(Arc::downgrade(&observer));
+        Observation {
+            _observer: observer,
+        }
+    }
+
+    fn observe(&self, phase: impl FnOnce(&Observers) -> &Mutex<Option<Weak<Observer>>>) {
+        if self.observed
+            && let Some(events) = self.lane.observers.get()
+        {
+            let observer = phase(events)
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(Weak::upgrade);
+            if let Some(observer) = observer {
+                observer();
+            }
+        }
     }
 
     fn exclusive<R>(&self, operation: impl FnOnce() -> R) -> R {
-        let _guard = self.0.exclusive.lock().unwrap();
+        let _guard = self.lane.exclusive.lock().unwrap();
         operation()
-    }
-}
-
-#[cfg(test)]
-fn observe(slot: &Mutex<Option<Observer>>) {
-    let observer = slot.lock().unwrap().clone();
-    if let Some(observer) = observer {
-        observer();
     }
 }
 
@@ -183,7 +198,7 @@ mod tests {
 
     fn queue() -> (wgpu::Device, Queue) {
         pollster::block_on(async {
-            let instance = crate::gpu::instance();
+            let instance = crate::instance();
             let adapter = instance.request_adapter(&Default::default()).await.unwrap();
             request_device(&adapter, &Default::default()).await.unwrap()
         })
@@ -211,10 +226,14 @@ mod tests {
         let fixture = queue.unobserved();
         let calls = Arc::new(AtomicUsize::new(0));
         let observed = calls.clone();
-        queue.observe_submissions(Arc::new(move || {
+        let observer = queue.observe_submissions(move || {
             observed.fetch_add(1, Ordering::Relaxed);
             fixture.submit([device.create_command_encoder(&Default::default()).finish()]);
-        }));
+        });
+        queue.submit([]);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+
+        drop(observer);
         queue.submit([]);
         assert_eq!(calls.load(Ordering::Relaxed), 1);
     }
@@ -228,9 +247,9 @@ mod tests {
             let (ready, started) = mpsc::channel();
             let (finished, submitted) = mpsc::channel();
             let (completed, completion) = mpsc::channel();
-            let worker = queue.hold_submission_lock(|| {
+            let worker = queue.exclusive(|| {
                 let worker = std::thread::spawn(move || {
-                    assert!(worker_queue.0.exclusive.try_lock().is_err());
+                    assert!(worker_queue.lane.exclusive.try_lock().is_err());
                     ready.send(()).unwrap();
                     let index = if observed {
                         worker_queue.submit_with_completion(commands, move || {

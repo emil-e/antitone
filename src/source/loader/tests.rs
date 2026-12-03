@@ -403,9 +403,9 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
     let gate = queue.clone();
     let submitted = Arc::new(AtomicUsize::new(0));
     let observed = submitted.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     let demosaicer = Arc::new(crate::raw::demosaic::Demosaicer::new(
         &device,
         &queue,

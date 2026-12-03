@@ -382,12 +382,12 @@ fn resident_camera_execution_resources() {
         let peak = Arc::new(AtomicU64::new(0));
         let observed = peak.clone();
         let gpu = device.clone();
-        gate.observe_encoded_resources(Arc::new(move || {
+        let _encoded_resources_observation = gate.observe_encoded_resources(move || {
             observed.fetch_max(
                 crate::sys::allocated_resource_bytes(&gpu).unwrap() as u64,
                 Ordering::Relaxed,
             );
-        }));
+        });
         let outputs = [false, true].map(|_| {
             crate::acquisition::raster::buffer(device, [side; 2], "resident comparison output").unwrap()
         });

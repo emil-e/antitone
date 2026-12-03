@@ -154,9 +154,9 @@ fn awaiting_a_composed_image_submits_its_gpu_work_without_a_consumer_submission(
     let gate = queue.clone();
     let submits = Arc::new(AtomicUsize::new(0));
     let observed = submits.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::SeqCst);
-    }));
+    });
     let image = pollster::block_on(
         context
             .materialize(

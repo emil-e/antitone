@@ -119,9 +119,9 @@ fn repairing_a_reduced_rotated_view_does_not_materialize_a_source_sized_intermed
         let gate = queue.clone();
         let count = Arc::new(AtomicUsize::new(0));
         let observed = count.clone();
-        gate.observe_encoded_resources(Arc::new(move || {
+        let _encoded_resources_observation = gate.observe_encoded_resources(move || {
             observed.fetch_add(1, Ordering::Relaxed);
-        }));
+        });
         let camera = source(Arc::new(Codes));
         let query = context
             .request(

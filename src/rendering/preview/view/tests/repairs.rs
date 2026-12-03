@@ -113,12 +113,12 @@ fn repaired_materialization_joins_live_consumers_after_one_waiter_retires() {
         let (release_tx, release_rx) = mpsc::sync_channel(1);
         let release = std::sync::Mutex::new(release_rx);
         let first_submission = AtomicBool::new(true);
-        gate.observe_encoded_resources(Arc::new(move || {
+        let _encoded_resources_observation = gate.observe_encoded_resources(move || {
             if first_submission.swap(false, Ordering::SeqCst) {
                 entered_tx.send(()).unwrap();
                 release.lock().unwrap().recv().unwrap();
             }
-        }));
+        });
         let departed = AtomicBool::new(false);
         let mut leaving = Box::pin(PreparedRaster::original_prefixes(
             &device,

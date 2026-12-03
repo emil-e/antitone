@@ -88,11 +88,11 @@ fn cancellation_after_a_contribution_prevents_final_output_writes_and_more_sourc
     let stopped = Arc::new(AtomicBool::new(false));
     let gate = queue.clone();
     let (stop, accumulating) = (stopped.clone(), armed.clone());
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         if accumulating.load(Ordering::SeqCst) {
             stop.store(true, Ordering::SeqCst);
         }
-    }));
+    });
     let scope = context.test_materializations(false);
     let working = RunWorkingSet::default();
     let cancelled = || stopped.load(Ordering::SeqCst);

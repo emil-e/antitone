@@ -467,9 +467,9 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             assert_eq!(gpu.reduction_count(), 1);
             let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let signal = stopped.clone();
-            gate.observe_submissions(Arc::new(move || {
+            let _submissions_observation = gate.observe_submissions(move || {
                 signal.store(true, std::sync::atomic::Ordering::SeqCst)
-            }));
+            });
             let cancelled = PreparedRaster::prefix(
                 &device,
                 &queue,

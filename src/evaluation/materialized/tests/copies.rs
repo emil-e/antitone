@@ -406,7 +406,7 @@ fn frozen_upload_reuse_preserves_queued_inputs_after_cancellation_on_submission(
     working.finish_gpu().unwrap();
     let observed_inputs = inputs.clone();
     let observed_stop = stop.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         held.lock().unwrap().take();
         assert!(
             observed_inputs
@@ -415,7 +415,7 @@ fn frozen_upload_reuse_preserves_queued_inputs_after_cancellation_on_submission(
             "second submission owns its cached input"
         );
         observed_stop.store(true, Ordering::Relaxed);
-    }));
+    });
     assert!(matches!(
         production(second, &second_pixels).deliver(&mut executor, second_plan),
         Err(Error::Cancelled)

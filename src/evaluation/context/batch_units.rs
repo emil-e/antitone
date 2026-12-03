@@ -236,7 +236,7 @@ fn run(
             }) {
             Ok(output) => output,
             Err(error) => {
-                failed[i] = Some(error);
+                failed[i] = Some(Error::from(error));
                 running.push(None);
                 continue;
             }

@@ -21,9 +21,9 @@ fn traversal_hints_do_not_change_the_completed_reconstruction_identity() {
     let gate = queue.clone();
     let submissions = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let observed = submissions.clone();
-    gate.observe_submissions(Arc::new(move || {
+    let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }));
+    });
     let acquire = |tile| {
         pollster::block_on(
             context

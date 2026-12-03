@@ -128,9 +128,9 @@ fn standalone_host_materialization_submits_before_publishing_a_gpu_value() {
     let counter = Arc::new(AtomicUsize::new(0));
     let observed = counter.clone();
     let gate = queue.clone();
-    gate.observe_encoded_resources(Arc::new(move || {
+    let _encoded_resources_observation = gate.observe_encoded_resources(move || {
         observed.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
     let domain = Domain {
         bounds: Some([0, 0, 2, 2].into()),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),

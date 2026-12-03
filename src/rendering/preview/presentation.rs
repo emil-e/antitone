@@ -249,7 +249,7 @@ fn make_presentation_group(
         contents: bytemuck::bytes_of(&parameters),
         usage: wgpu::BufferUsages::UNIFORM,
     })?;
-    crate::gpu::allocation::checked(device, || {
+    Ok(crate::gpu::allocation::checked(device, || {
         let view = linear.create_view(&Default::default());
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("managed image presentation"),
@@ -265,7 +265,7 @@ fn make_presentation_group(
                 },
             ],
         })
-    })
+    })?)
 }
 
 fn pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {

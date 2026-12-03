@@ -33,12 +33,12 @@ fn acquisition_execution_resources() {
         let gate = queue.clone();
         let peak = Arc::new(AtomicU64::new(0));
         let (observed, observed_device) = (peak.clone(), device.clone());
-        gate.observe_encoded_resources(Arc::new(move || {
+        let _encoded_resources_observation = gate.observe_encoded_resources(move || {
             observed.fetch_max(
                 crate::sys::allocated_resource_bytes(&observed_device).unwrap() as u64,
                 Ordering::Relaxed,
             );
-        }));
+        });
         let checkpoint = |name: &str, started: Instant| {
             let [creations, bytes] = crate::evaluation::test_support::take_evaluation_buffer_creations();
             println!(
@@ -232,7 +232,7 @@ fn neutral_image_retention_resources() {
         let spec=SourceRequest::new(frame,InputSettings::Digital,InputSettings::Digital.positive_matrix(scan.camera_to_ap1(), None).unwrap(),None).unwrap().with_identity(crate::acquisition::camera::identity::Identity::camera(scan.identity()));
         let gate=queue.clone();
         let peak=Arc::new(AtomicU64::new(0));let observed=peak.clone();let observed_device=device.clone();
-        gate.observe_encoded_resources(Arc::new(move||{observed.fetch_max(crate::sys::allocated_resource_bytes(&observed_device).unwrap() as u64,Ordering::Relaxed);}));
+        let _encoded_resources_observation = gate.observe_encoded_resources(move ||{observed.fetch_max(crate::sys::allocated_resource_bytes(&observed_device).unwrap() as u64,Ordering::Relaxed);});
         let mut reference=None;
         for run in 0..4 {
             monitor.check()?;

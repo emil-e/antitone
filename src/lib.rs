@@ -221,3 +221,13 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+#[cfg(feature = "gpu")]
+impl From<antitone_gpu::allocation::Error> for Error {
+    fn from(error: antitone_gpu::allocation::Error) -> Self {
+        match error {
+            antitone_gpu::allocation::Error::OutOfMemory(details) => Self::GpuOutOfMemory(details),
+            antitone_gpu::allocation::Error::Failed(details) => Self::Gpu(details),
+        }
+    }
+}
