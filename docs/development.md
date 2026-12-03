@@ -28,7 +28,7 @@ Run `python3 scripts/check-docs.py --base HEAD`. Fix broken links and judge its 
 
 ### Meaningful tests
 
-Put an owner-local Rust test in the owner’s existing suite. If it has none, start with an inline `#[cfg(test)] mod tests`. Give a group its own file when its scenarios or fixtures are easier to understand together than interleaved with the owner. Composed editor workflows can stay inside the crate when they need private application fixtures.
+Keep related cases together in the owner’s existing test file, even as the suite grows. Use test names to distinguish regressions rather than making readers open a file for each one. Split out a group when a distinct workflow or substantial shared fixture makes it easier to navigate separately. For a new owner-local Rust suite, start with an inline `#[cfg(test)] mod tests`. Composed editor workflows can stay inside the crate when they need private application fixtures.
 
 Use `tests/` to exercise the crate from the outside. Each top-level `tests/*.rs` normally builds a separate executable. Add related public-API cases to the existing target, using submodules when useful; split targets for a distinct consumer or execution requirement, such as a custom native harness.
 
