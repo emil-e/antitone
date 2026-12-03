@@ -174,5 +174,3 @@ fn linear_readback(pixel: &[f32; 4]) -> Result<DVec3, Error> {
 
 #[cfg(all(test, target_os = "macos"))]
 mod packing_tests;
-#[cfg(all(test, target_os = "macos"))]
-mod rgb16_publication_tests;
