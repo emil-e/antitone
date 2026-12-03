@@ -91,6 +91,36 @@ fn non_cfa_import_reopen_view_and_bounded_exports() {
     import_reopen_view_and_bounded_exports(&paths);
 }
 
+#[test]
+#[ignore = "requires a Nikon Z NEF with supported optics in ANTITONE_NIKON_Z_EDITOR_SAMPLE and a GPU"]
+fn nikon_z_corrected_import_reopen_view_and_bounded_exports() {
+    let path =
+        PathBuf::from(std::env::var_os("ANTITONE_NIKON_Z_EDITOR_SAMPLE").expect("set sample path"));
+    let raw = crate::raw::RawFile::open(&path).unwrap();
+    assert!(raw.metadata.lens_geometry().unwrap().is_some());
+    import_reopen_view_and_bounded_exports(&[path]);
+}
+
+#[test]
+#[ignore = "requires ANTITONE_XTRANS_SAMPLES (path-separated RAF files) and a GPU"]
+fn raf_import_reopen_view_and_bounded_exports() {
+    let paths: Vec<_> = std::env::split_paths(
+        &std::env::var_os("ANTITONE_XTRANS_SAMPLES").expect("set ANTITONE_XTRANS_SAMPLES"),
+    )
+    .collect();
+    assert!(!paths.is_empty());
+    for path in &paths {
+        let header = crate::raw::RawFile::open(path).unwrap().metadata;
+        assert_eq!(
+            header.filters,
+            9,
+            "{} must actually be X-Trans",
+            path.display()
+        );
+    }
+    import_reopen_view_and_bounded_exports(&paths);
+}
+
 pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
     let (device, queue) = gpu();
     let renderer = crate::editor::display::DisplayFixture::for_device(&device).renderer(&queue);

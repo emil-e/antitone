@@ -1,4 +1,3 @@
-#![cfg(feature = "project")]
 use antitone::{
     processing::{DEFAULT_GAMMA, InputSettings, Response},
     project::{Development, Project, Save, Source, SourceDevelopment, SourceId},

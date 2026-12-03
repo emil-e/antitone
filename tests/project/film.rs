@@ -1,4 +1,3 @@
-#![cfg(feature = "project")]
 use antitone::{
     color::Balance,
     processing::{DEFAULT_GAMMA, InputSettings, Response},
