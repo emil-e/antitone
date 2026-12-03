@@ -40,8 +40,11 @@ impl evaluation::Source for CameraSites {
         self.domain
     }
 
-    fn read(&self, region: evaluation::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
-        let region = region.source()?;
+    fn read(
+        &self,
+        region: evaluation::CellRegion,
+    ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
+        let region = crate::geometry::SourceRegion::try_from(region)?;
         let pixels = (region.y..region.y + region.height)
             .map(|y| self.input.pixel(self.indices[y as usize]))
             .collect::<Result<Vec<_>, _>>()?;
@@ -187,15 +190,15 @@ impl<'a> CameraSampler<'a> {
             &request,
             || interrupted.get() || (**cancelled.borrow_mut())(),
             |block, pixels| {
-                let block = block.source()?;
+                let block = crate::geometry::SourceRegion::try_from(block)?;
                 if block.x != 0
                     || block.width != 1
                     || block.y as usize != output.len()
                     || pixels.len() != block.height as usize
                 {
-                    return Err(Error::InvalidParameter(
-                        "camera sample response changed order",
-                    ));
+                    return Err(
+                        Error::InvalidParameter("camera sample response changed order").into(),
+                    );
                 }
                 for pixel in pixels {
                     if (**cancelled.borrow_mut())() {
@@ -208,7 +211,7 @@ impl<'a> CameraSampler<'a> {
                         f64::from(pixel[2]),
                     );
                     if !rgb.is_finite() {
-                        return Err(Error::NumericalOverflow);
+                        return Err(Error::NumericalOverflow.into());
                     }
                     output.push(rgb);
                 }

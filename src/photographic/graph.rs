@@ -17,14 +17,6 @@ pub use admission::prepare as validate_controls;
 #[cfg(test)]
 pub(crate) mod authoring;
 #[cfg(all(
-    test,
-    feature = "gpu",
-    feature = "raw",
-    feature = "project",
-    feature = "render"
-))]
-pub(crate) mod authoring_examples;
-#[cfg(all(
     feature = "gpu",
     feature = "raw",
     feature = "project",
@@ -115,8 +107,7 @@ pub mod test_support;
 pub(crate) fn resident_camera_buffers(image: &Value) -> Vec<wgpu::Buffer> {
     let mut buffers = Vec::new();
     for node in image.ancestors() {
-        if let Some(camera) =
-            (node.operation().as_ref() as &dyn std::any::Any).downcast_ref::<ResidentCamera>()
+        if let Some(camera) = node.operation_as::<ResidentCamera>()
             && !buffers.contains(&&camera.pixels)
         {
             buffers.push(&camera.pixels);
@@ -208,7 +199,7 @@ fn view_domain(frame: crate::frame_raster::FrameRaster, coverage: u32) -> Domain
         bounds: Some(CellRegion::new([0, 0], frame.output)),
         grid: Grid {
             coverage,
-            ..Grid::from_frame(frame)
+            ..Grid::from(frame)
         },
     }
 }
@@ -217,11 +208,9 @@ fn view_domain(frame: crate::frame_raster::FrameRaster, coverage: u32) -> Domain
 fn resident_camera_argument(image: &Value) -> Result<(&Value, Mapping, bool), Error> {
     let mut argument: Option<(&crate::evaluation::value::Value, Mapping, bool)> = None;
     for current in image.ancestors() {
-        if let Some(camera) =
-            (current.operation().as_ref() as &dyn std::any::Any).downcast_ref::<CameraCorrection>()
+        if let Some(camera) = current.operation_as::<CameraCorrection>()
             && let Some(input) = current.unary_input()
-            && let Some(resident) =
-                (input.operation().as_ref() as &dyn std::any::Any).downcast_ref::<ResidentCamera>()
+            && let Some(resident) = input.operation_as::<ResidentCamera>()
         {
             if argument.is_some_and(|(prior, _, _)| !prior.same_definition(input)) {
                 return Err(Error::InvalidParameter(

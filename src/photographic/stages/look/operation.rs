@@ -69,9 +69,7 @@ pub(crate) fn applied_luts(image: &Value) -> Vec<Arc<Lut>> {
     let mut luts = Vec::new();
     let mut node = Some(image);
     while let Some(image) = node {
-        if let Some(operation) =
-            (image.operation().as_ref() as &dyn std::any::Any).downcast_ref::<LookOperation>()
-        {
+        if let Some(operation) = image.operation_as::<LookOperation>() {
             luts.push(operation.look.clone());
         }
         node = image.unary_input();
@@ -95,7 +93,7 @@ impl Operation for LookOperation {
         }
     }
 
-    fn reads(&self, r: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, r: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, r)])
     }
 
@@ -105,7 +103,7 @@ impl Operation for LookOperation {
         domain: Domain,
         output: CellRegion,
         _budget: Tiling,
-    ) -> Result<Option<value::Calculation>, Error> {
+    ) -> Result<Option<value::Calculation>, crate::evaluation::Error> {
         let inputs = value::Calculation::references(inputs);
         value::Calculation::new(
             domain,
@@ -166,7 +164,7 @@ fn prewarm_calculation(coverage: bool) -> crate::evaluation::value::Operation {
 #[cfg(feature = "render")]
 pub(crate) fn prewarm_value(input: Value) -> Result<Value, Error> {
     let domain = input.domain();
-    value::pointwise(input, prewarm_calculation(domain.grid.coverage != 0))
+    value::pointwise(input, prewarm_calculation(domain.grid.coverage != 0)).map_err(Into::into)
 }
 
 pub struct Lut {

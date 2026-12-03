@@ -1,6 +1,6 @@
 use super::*;
 use crate::acquisition::camera::{ProcessingSource, SourceGeometry};
-use crate::evaluation::{BufferImage, ImageDelivery};
+use crate::evaluation::ImageDelivery;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::PhotographRequest;
 
@@ -24,12 +24,10 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     let recipe = Arc::new(project.image_recipe(id).unwrap());
     let area: crate::raw::Rect = recipe.neutral.source_development.active_area().into();
     let size = [128, 96];
+    let mut expected = None;
     for produce in [false, true] {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
-        renderer
-            .evaluation()
-            .materializations()
-            .set_retention_enabled(false);
+        renderer.evaluation().set_retention_limit(0);
         let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
         let camera = ProcessingSource::new_continuous(
             &device,
@@ -78,27 +76,32 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
             .unwrap();
         let context = renderer.evaluation();
         let evaluation = PreparedRaster::evaluation(context, definition.clone()).unwrap();
-        crate::evaluation::test_support::take_evaluation_buffer_creations();
-        let recorded = if produce {
-            context.produce_image_on_worker(evaluation, &queue).unwrap()
-        } else {
-            let ImageDelivery::Drawable(mut images) =
-                context.request_images(vec![evaluation]).unwrap()
-            else {
-                panic!("control: exercise deferred recording");
-            };
-            images.remove(0)
-        };
-        let BufferImage::Produced(output) = &recorded.pixels else {
-            panic!("captured endpoint");
-        };
-        let final_bytes = output.as_buffer().unwrap().size() + camera.input.size();
-        let dependencies = output.image.used_inputs();
+        let (recorded, measurement) = crate::evaluation::diagnostics::record(|| {
+            if produce {
+                let pixels =
+                    crate::acquisition::raster::buffer(&device, frame.output, "thumbnail result")
+                        .unwrap();
+                assert!(
+                    context
+                        .produce_into(&queue, &evaluation, &pixels, || false)
+                        .unwrap()
+                        .is_some()
+                );
+                context.import_buffer(pixels).unwrap()
+            } else {
+                let ImageDelivery::Drawable(mut images) =
+                    context.request_images(vec![evaluation]).unwrap()
+                else {
+                    panic!("control: exercise deferred recording");
+                };
+                images.remove(0)
+            }
+        });
+        let final_bytes = recorded.buffer().size() + camera.input.size();
+        let dependencies = recorded.pending_image_inputs();
         if produce {
-            let [_, allocated_bytes] =
-                crate::evaluation::test_support::take_evaluation_buffer_creations();
             assert!(
-                allocated_bytes > 0,
+                measurement.buffer_allocations().bytes > 0,
                 "control: the worker allocated evaluation scratch"
             );
         } else {
@@ -108,15 +111,8 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
             );
         }
         let region = definition.domain().finite().unwrap();
-        let image = PreparedRaster::from_recorded(
-            renderer.evaluation().clone(),
-            kernels,
-            spec,
-            definition,
-            region,
-            recorded,
-        )
-        .unwrap();
+        let image =
+            PreparedRaster::from_recorded(kernels, spec, definition, region, recorded).unwrap();
         if produce {
             assert_eq!(image.byte_len(), final_bytes);
         } else {
@@ -131,6 +127,19 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         assert_eq!(image.byte_len(), final_bytes);
         assert!(dependencies.iter().all(|input| input.upgrade().is_none()));
+        let pixels =
+            crate::rendering::preview::readback::image_pixels(&device, &queue, &view.image);
+        assert_eq!(pixels.len(), size[0] * size[1]);
+        assert!(
+            pixels
+                .iter()
+                .all(|p| p[3] == 1. && p[..3].iter().all(|v| v.is_finite()))
+        );
+        if let Some(expected) = &expected {
+            assert_eq!(expected, &pixels);
+        } else {
+            expected = Some(pixels);
+        }
         assert_eq!(renderer.evaluation().retained_bytes(), 0);
     }
 }

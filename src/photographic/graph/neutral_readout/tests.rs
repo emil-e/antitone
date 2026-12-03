@@ -13,7 +13,7 @@ impl Source for Codes {
     fn domain(&self) -> Domain {
         self.domain
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok(vec![self.value; (region.width * region.height) as usize])
     }
 }

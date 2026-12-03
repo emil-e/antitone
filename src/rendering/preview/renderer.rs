@@ -258,6 +258,6 @@ mod tests {
         }
         let targets = renderer.targets().unwrap();
         assert!(Arc::ptr_eq(&targets, &renderer.targets().unwrap()));
-        assert_eq!(evaluation.programs.len(), 0);
+        assert_eq!(evaluation.compiled_program_count(), 0);
     }
 }

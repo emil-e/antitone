@@ -1,3 +1,4 @@
+use super::integration_tests::{read_pixels, test_context};
 use super::*;
 mod regional;
 
@@ -32,9 +33,7 @@ fn complete_crop_mask_matches_cell_clipping_across_full_and_partial_rows() {
             },
         )
         .unwrap();
-        let reconstruction = (root.operation().as_ref() as &dyn std::any::Any)
-            .downcast_ref::<Reconstruction>()
-            .unwrap();
+        let reconstruction = root.operation_as::<Reconstruction>().unwrap();
         let mask = reconstruction.support_mask(output, samples).unwrap();
         let coverage = reconstruction.support.unwrap().coverage;
         for y in samples.y..samples.bottom() {
@@ -59,7 +58,7 @@ impl Source for Pixels {
     fn domain(&self) -> Domain {
         self.domain
     }
-    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         let b = self.domain.finite().unwrap();
         Ok((region.y..region.bottom())
             .flat_map(|y| (region.x..region.right()).map(move |x| self.values[b.index([x, y])]))
@@ -73,7 +72,7 @@ fn evaluate(
     output: [u32; 2],
     tile: [u32; 2],
 ) -> Vec<[f32; 4]> {
-    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let (context, queue) = test_context();
     let input = Domain {
         bounds: Some(crate::evaluation::CellRegion::new([11, 17], size)),
         grid: Grid::axis_aligned([123.25, -81.5], [1.; 2]),
@@ -99,17 +98,12 @@ fn evaluate(
         domain,
     )
     .unwrap();
-    let plan = make_plan(root, tile);
-    let result = Executor::default()
-        .run(&device, &queue, &plan, || false)
-        .unwrap()
-        .unwrap();
-    crate::evaluation::read_buffer(&device, &queue, &result.pixels)
+    read_pixels(&context, &queue, root, tile)
 }
 
 #[test]
 fn signed_grid_origins_preserve_sample_addressing_and_mean_placement_across_tiles() {
-    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let (context, queue) = test_context();
     let input = Domain {
         bounds: Some([-4, -2, 4, 2].into()),
         grid: Grid {
@@ -138,13 +132,8 @@ fn signed_grid_origins_preserve_sample_addressing_and_mean_placement_across_tile
     )
     .unwrap();
     for tile in [[2, 1], [1, 1]] {
-        let plan = make_plan(root.clone(), tile);
-        let result = Executor::default()
-            .run(&device, &queue, &plan, || false)
-            .unwrap()
-            .unwrap();
         assert_eq!(
-            crate::evaluation::read_buffer(&device, &queue, &result.pixels),
+            read_pixels(&context, &queue, root.clone(), tile),
             vec![[6., 7., 8., 8.], [10., 11., 12., 8.]]
         );
     }

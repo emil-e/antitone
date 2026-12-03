@@ -77,7 +77,7 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
     assert!(
         shared
             .ancestors()
-            .filter(|node| (node.operation().as_ref() as &dyn std::any::Any).is::<ResidentCamera>())
+            .filter(|node| node.operation_as::<ResidentCamera>().is_some())
             .count()
             > 1,
         "the charge control must include distinct nodes over one allocation"

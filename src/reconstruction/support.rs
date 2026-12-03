@@ -24,7 +24,7 @@ impl Reconstruction {
 
     /// Cover demand with disjoint slices anchored to the input lattice, not the viewport.
     pub(super) fn input_slices(&self, demand: Rect, size: [u32; 2]) -> Result<WorkUnits, Error> {
-        tiled_units(self.covering_slices(demand, size)?, size)
+        tiled_units(self.covering_slices(demand, size)?, size).map_err(Into::into)
     }
 
     pub(super) fn covering_slices(&self, demand: Rect, size: [u32; 2]) -> Result<Rect, Error> {
@@ -55,6 +55,7 @@ impl Reconstruction {
             std::array::from_fn(|axis| (i64::from(last[axis]) - i64::from(first[axis])) as u32),
         )
         .validate()
+        .map_err(Into::into)
     }
 
     pub(super) fn source_parts(&self, part: Rect, output: Rect) -> Vec<Rect> {

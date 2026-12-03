@@ -17,7 +17,7 @@ impl Source for Pixels {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         let bounds = self.domain().finite()?;
         assert!(bounds.contains_region(region));
         Ok((region.y..region.bottom())
@@ -52,7 +52,7 @@ fn denoise_preserves_orthogonal_detail_and_tiles() {
         region,
         values: data.clone(),
     }));
-    assert!(input.same_capture(&apply(input.clone(), Default::default()).unwrap()));
+    assert!(input.same_definition(&apply(input.clone(), Default::default()).unwrap()));
     let read = |root, tile| read(&context, &queue, root, tile, region);
     let with = |luminance, chroma| {
         apply(
@@ -227,8 +227,9 @@ fn large_denoise_requests_use_bounded_units_with_one_input_halo_each() {
     )
     .unwrap();
     let view = CellRegion::new([123, 234], [3073, 1137]);
+    let denoised = denoised.operation_as::<Denoise>().unwrap();
+    let luminance_only = luminance_only.operation_as::<Denoise>().unwrap();
     let units = denoised
-        .operation()
         .work_units(view, Tiling { tile: [4096; 2] })
         .unwrap();
     let mut covered = 0;
@@ -241,11 +242,11 @@ fn large_denoise_requests_use_bounded_units_with_one_input_halo_each() {
         let height = unit.bottom().min(view.bottom()) - unit.y.max(view.y);
         assert!(width > 0 && height > 0);
         assert_eq!(
-            denoised.operation().reads(unit).unwrap(),
+            denoised.reads(unit).unwrap(),
             [Read::new(0, unit.expanded([127; 2], Some(bounds)).unwrap())]
         );
         assert_eq!(
-            luminance_only.operation().reads(unit).unwrap(),
+            luminance_only.reads(unit).unwrap(),
             [Read::new(0, unit.expanded([126; 2], Some(bounds)).unwrap())]
         );
         covered += (width * height) as u32;

@@ -21,9 +21,7 @@ impl Grading {
     pub(crate) fn captured_bytes(image: &Value) -> u64 {
         let mut bytes = 0;
         for node in image.ancestors() {
-            if let Some(grade) =
-                (node.operation().as_ref() as &dyn std::any::Any).downcast_ref::<Grade>()
-            {
+            if let Some(grade) = node.operation_as::<Grade>() {
                 bytes += grade
                     .function
                     .bindings
@@ -81,7 +79,10 @@ impl Operation for Grade {
         Some(RetainedKey::new(self.definition.clone()))
     }
 
-    fn reads(&self, region: CellRegion) -> Result<Vec<crate::evaluation::Read>, Error> {
+    fn reads(
+        &self,
+        region: CellRegion,
+    ) -> Result<Vec<crate::evaluation::Read>, crate::evaluation::Error> {
         Ok(vec![crate::evaluation::Read::new(0, region)])
     }
 
@@ -91,7 +92,7 @@ impl Operation for Grade {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let operation = if let Some(geometry) = self.coordinates() {
             let code = Grading::camera_shader(&self.function.code);
@@ -236,5 +237,55 @@ impl Grading {
 
     pub fn compose(&self, input: Value) -> Result<Value, Error> {
         self.layers(self.roll(input)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adjustment_layers::{
+        AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
+    };
+
+    #[test]
+    fn roll_and_layers_capture_argument_data_without_gpu_storage() {
+        let area = [0, 0, 3, 2].into();
+        let domain = Domain {
+            bounds: Some(CellRegion::new([0, 0], [3, 2])),
+            grid: Grid::axis_aligned([0.; 2], [1.; 2]),
+        };
+        let grading = Grading::new(
+            &wgpu::Limits::default(),
+            Default::default(),
+            AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
+                exposure: 1.,
+                ..Default::default()
+            })])
+            .unwrap(),
+            area,
+        )
+        .unwrap();
+        let roll = grading.roll(borrowed_input(domain)).unwrap();
+        let layers = grading.layers(roll.clone()).unwrap();
+        let roll = roll.operation_as::<Grade>().unwrap();
+        let layers = layers.operation_as::<Grade>().unwrap();
+        assert!(!roll.function.bindings.is_empty());
+        assert!(
+            roll.function
+                .bindings
+                .iter()
+                .all(|(_, binding)| matches!(binding, FunctionBinding::Uniform(_)))
+        );
+        assert!(
+            layers
+                .function
+                .bindings
+                .iter()
+                .any(|(_, binding)| matches!(binding, FunctionBinding::Storage(_)))
+        );
+        assert!(layers.function.bindings.iter().all(|(_, binding)| matches!(
+            binding,
+            FunctionBinding::Uniform(_) | FunctionBinding::Storage(_)
+        )));
     }
 }

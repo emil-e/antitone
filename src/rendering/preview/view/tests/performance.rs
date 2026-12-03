@@ -95,8 +95,8 @@ fn cost_and_retirement(with_underlay: bool) {
         let underlay = sources.pop();
         eprintln!(
             "physical_view_gpu retained_source_bytes={} underlay_source_bytes={}",
-            source.pixels.size(),
-            underlay.as_ref().map_or(0, |u| u.pixels.size())
+            source.pixels().size(),
+            underlay.as_ref().map_or(0, |u| u.pixels().size())
         );
         eprintln!(
             "physical_view_gpu acquired milliseconds={} native_bytes={:?}",

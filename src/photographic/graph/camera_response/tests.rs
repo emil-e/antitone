@@ -12,9 +12,15 @@ impl Source for CameraLight {
         self.domain
     }
 
-    fn read(&self, region: crate::evaluation::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
-        let region = region.source()?;
-        assert_eq!(region, self.domain.finite().unwrap().source().unwrap());
+    fn read(
+        &self,
+        region: crate::evaluation::CellRegion,
+    ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
+        let region = crate::geometry::SourceRegion::try_from(region)?;
+        assert_eq!(
+            region,
+            crate::geometry::SourceRegion::try_from(self.domain.finite().unwrap()).unwrap()
+        );
 
         Ok(self.pixels.clone())
     }
@@ -183,7 +189,7 @@ fn classifier_endpoint_applies_the_provisional_grade_then_srgb_without_a_rendere
             &request,
             || false,
             |region, pixels| {
-                let region = region.source()?;
+                let region = crate::geometry::SourceRegion::try_from(region)?;
                 assert_eq!(pixels.len(), 1);
                 actual[(region.x + 2 * region.y) as usize].copy_from_slice(&pixels[0][..3]);
                 Ok(())

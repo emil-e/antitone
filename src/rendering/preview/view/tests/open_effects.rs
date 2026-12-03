@@ -1,4 +1,4 @@
-use crate::evaluation::read_buffer;
+use crate::evaluation_gpu::read_rgba32f as read_buffer;
 
 mod asymmetric;
 
@@ -340,7 +340,7 @@ fn the_same_effect_uses_affine_source_coordinates_and_declared_support_in_physic
     )
     .unwrap();
     view.ensure_submitted(&device, &queue, &|| {});
-    let actual = read_buffer(&device, &queue, &view.product.as_ref().unwrap().pixels);
+    let actual = read_buffer(&device, &queue, view.product.as_ref().unwrap().pixels());
     let expected: Vec<_> = (0..frame.output[1])
         .flat_map(|y| (0..frame.output[0]).map(move |x| [x, y]))
         .map(|[x, y]| {

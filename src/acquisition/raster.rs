@@ -25,7 +25,48 @@ pub(crate) struct Raster {
     pub axis_y: [f32; 4],
 }
 
+impl From<Raster> for crate::evaluation::Grid {
+    fn from(raster: Raster) -> Self {
+        let axes = [
+            raster.axis_x[..2].try_into().unwrap(),
+            raster.axis_y[..2].try_into().unwrap(),
+        ]
+        .map(|axis: [f32; 2]| axis.map(f64::from));
+        Self {
+            origin: std::array::from_fn(|i| {
+                f64::from(raster.origin[i]) - 0.5 * (axes[0][i] + axes[1][i])
+            }),
+            axes,
+            pitch: raster.pitch().map(f64::from),
+            coverage: raster.dimensions[2],
+        }
+    }
+}
+
 impl Raster {
+    pub(crate) fn from_grid(
+        grid: crate::evaluation::Grid,
+        region: crate::evaluation::CellRegion,
+    ) -> Self {
+        let origin = grid.point([f64::from(region.x) + 0.5, f64::from(region.y) + 0.5]);
+        Self {
+            dimensions: [region.width, region.height, grid.coverage, 0],
+            origin: [origin[0] as f32, origin[1] as f32, 0., 0.],
+            axis_x: [
+                grid.axes[0][0] as f32,
+                grid.axes[0][1] as f32,
+                grid.pitch[0] as f32,
+                0.,
+            ],
+            axis_y: [
+                grid.axes[1][0] as f32,
+                grid.axes[1][1] as f32,
+                grid.pitch[1] as f32,
+                0.,
+            ],
+        }
+    }
+
     pub fn planned(plan: &crate::acquisition::Plan) -> Self {
         let mut raster =
             if let crate::acquisition::Sampling::CameraCells { region, size } = plan.sampling() {

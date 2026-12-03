@@ -1,4 +1,3 @@
-use crate::Error;
 use crate::evaluation::*;
 use crate::reconstruction::reconstruct_tiled;
 use CellRegion as Rect;
@@ -18,7 +17,7 @@ impl Source for Plane {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("fractional-pan source plane"))
     }
-    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.reads.lock().unwrap().push(region);
         Ok((region.y..region.bottom())
             .flat_map(|y| {
@@ -62,7 +61,7 @@ fn render(
     queue: &crate::gpu::submission::Queue,
     input: Value,
     origin: [f64; 2],
-) -> Image<ImageLayout> {
+) -> SuppliedImage {
     render_root(context, queue, view(input, origin), [0, 0, 64, 32].into())
 }
 
@@ -71,7 +70,7 @@ fn render_root(
     queue: &crate::gpu::submission::Queue,
     root: Value,
     bounds: Rect,
-) -> Image<ImageLayout> {
+) -> SuppliedImage {
     let request = context
         .request(
             root.clone(),
@@ -84,13 +83,34 @@ fn render_root(
             },
         )
         .unwrap();
-    crate::evaluation::test_support::produce_image(context, queue, request)
+    let mut images = match context.request_images(vec![request]).unwrap() {
+        ImageDelivery::Pending(work) => {
+            let run = EvaluationRun::default();
+            pollster::block_on(work.finish(queue, &run, || false)).unwrap()
+        }
+        ImageDelivery::Drawable(images) => {
+            images[0].submit(queue, |_| Ok(()), || || {}).unwrap();
+            images
+        }
+    };
+    assert_eq!(images.len(), 1);
+    images.pop().unwrap().supplied(&root, bounds).unwrap()
+}
+
+fn ready(
+    context: &Context,
+    value: &Value,
+    matches: impl Fn(&ImageLayout) -> bool,
+) -> Option<Image<ImageLayout>> {
+    context
+        .materializations()
+        .find_ready(value.identity().unwrap(), matches)
 }
 
 fn check(
     device: &wgpu::Device,
     queue: &crate::gpu::submission::Queue,
-    image: &Image<ImageLayout>,
+    image: &SuppliedImage,
     origin: [f64; 2],
 ) {
     // Integrate the squared unit-cell staircase, not the square of its reconstructed mean.
@@ -104,7 +124,7 @@ fn check(
             })
             .sum::<f64>()
     };
-    let pixels = crate::evaluation::read_buffer(device, queue, image.as_buffer().unwrap());
+    let pixels = crate::evaluation_gpu::read_rgba32f(device, queue, image.pixels());
     assert_eq!(pixels.len(), 64 * 32);
     for (i, pixel) in pixels.iter().enumerate() {
         let expected = [
@@ -131,8 +151,6 @@ fn fractional_pans_reuse_source_pixels_without_materializing_a_cheap_pointwise_p
             generated_bytes: 8 << 20,
         },
     );
-    let scope = context.materializations();
-    scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let reads = Arc::new(Mutex::new(Vec::new()));
     let source = source(Arc::new(Plane {
         reads: reads.clone(),
@@ -145,24 +163,20 @@ fn fractional_pans_reuse_source_pixels_without_materializing_a_cheap_pointwise_p
         !acquired.is_empty(),
         "the cold view must acquire source pixels"
     );
-    let stored = scope.ready::<ImageLayout>(source.identity().unwrap());
-    let original = stored
-        .iter()
-        .find(|image| {
-            acquired
-                .iter()
-                .all(|region| image.descriptor.region.contains_region(*region))
-        })
-        .expect(
-            "the acquired source slice must be discoverable independently of upload partitions",
-        );
-    let original = Arc::downgrade(&original.image);
-    drop(stored);
+    let covers_reads = |layout: &ImageLayout| {
+        acquired
+            .iter()
+            .all(|region| layout.region.contains_region(*region))
+    };
+    let original = ready(&context, &source, covers_reads)
+        .map(|image| Arc::downgrade(&image.image))
+        .expect("the source slice must be discoverable independently of upload partitions");
 
     let panned = render(&context, &queue, input.clone(), [181.375, 125.625]);
     check(&device, &queue, &panned, [181.375, 125.625]);
     assert_ne!(
-        first.image, panned.image,
+        first.pixels(),
+        panned.pixels(),
         "the new sampling phase must actually execute"
     );
     assert_eq!(
@@ -170,19 +184,13 @@ fn fractional_pans_reuse_source_pixels_without_materializing_a_cheap_pointwise_p
         acquired,
         "covered pans must not reacquire source pixels"
     );
-    let ready = scope.ready::<ImageLayout>(source.identity().unwrap());
+    let reused = ready(&context, &source, covers_reads).unwrap();
+    assert_eq!(original.as_ptr(), Arc::as_ptr(&reused.image));
     assert!(
-        ready
-            .iter()
-            .any(|image| original.as_ptr() == Arc::as_ptr(&image.image))
-    );
-    assert!(
-        scope
-            .ready::<ImageLayout>(input.identity().unwrap())
-            .is_empty(),
+        ready(&context, &input, |_| true).is_none(),
         "ordinary fusion can keep the inexpensive prefix unstored"
     );
-    drop(ready);
+    drop(reused);
     drop(first);
 
     let exposed = render(&context, &queue, input.clone(), [300.125, 126.375]);
@@ -233,10 +241,7 @@ fn fractional_pans_keep_their_exact_apertures_with_zero_optional_retention() {
     assert!(!reads.lock().unwrap().is_empty());
     drop(previous);
     assert!(
-        context
-            .materializations()
-            .ready::<ImageLayout>(source.identity().unwrap())
-            .is_empty(),
+        ready(&context, &source, |_| true).is_none(),
         "source leases retire with their last live frame"
     );
 }
@@ -258,7 +263,7 @@ impl Source for Diamond {
             self.ramp,
         )))
     }
-    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.reads.lock().unwrap().push(region);
         Ok((region.y..region.bottom())
             .flat_map(|y| {
@@ -304,7 +309,7 @@ fn rotated_slice_padding_does_not_contribute_pixels_or_flags() {
         )
         .unwrap();
         let image = render_root(&context, &queue, root, [0, 0, 1, 1].into());
-        let pixels = crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap());
+        let pixels = crate::evaluation_gpu::read_rgba32f(&device, &queue, image.pixels());
         assert_eq!(pixels.len(), 1);
         let expected = if ramp {
             // Reflection about x=y=128 pairs source cells i and 255-i. Their
@@ -350,7 +355,7 @@ impl Source for WidePlane {
     fn acquisition_tile(&self) -> Option<[u32; 2]> {
         Some([256, 256])
     }
-    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.0.lock().unwrap().push(region);
         Ok(vec![
             [1., -2., 3., 1.];
@@ -367,8 +372,9 @@ fn source_prefetch_preserves_renderability_without_reserving_a_consumer_byte_all
         let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
         let source = source(Arc::new(WidePlane(Arc::new(Mutex::new(Vec::new())))));
         let root = view(source, [1536.25, 1152.375]);
-        let image = if prepared {
-            render_root(&context, &queue, root, bounds)
+        let pixels = if prepared {
+            let image = render_root(&context, &queue, root, bounds);
+            crate::evaluation_gpu::read_rgba32f(&device, &queue, image.pixels())
         } else {
             let request = context
                 .request(
@@ -382,20 +388,9 @@ fn source_prefetch_preserves_renderability_without_reserving_a_consumer_byte_all
                     },
                 )
                 .unwrap();
-            pollster::block_on(
-                context
-                    .materialize(
-                        &queue,
-                        &context.materializations(),
-                        request,
-                        ImageFormat::Rgba32Float,
-                        ImageBacking::Buffer,
-                    )
-                    .unwrap(),
-            )
-            .expect("ordinary bounded execution must admit the control")
+            let image = super::materialize(&context, &queue, request, ImageBacking::Buffer);
+            crate::evaluation_gpu::read_rgba32f(&device, &queue, image.as_buffer().unwrap())
         };
-        let pixels = crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap());
         assert!(pixels.iter().all(|pixel| *pixel == [1., -2., 3., 9.]));
     }
 }
@@ -413,15 +408,17 @@ fn a_large_view_acquires_source_slices_once_and_reuses_ordinary_retention_across
             generated_bytes: 64 << 20,
         },
     );
-    let scope = context.materializations();
-    scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let reads = Arc::new(Mutex::new(Vec::new()));
     let source = source(Arc::new(WidePlane(reads.clone())));
     let bounds: Rect = [0, 0, 1280, 720].into();
     let origin = [1536.25, 1152.375];
     let input = squared(source.clone());
     let root = view(input.clone(), origin);
-    let declared = root.operation().reads(bounds).unwrap();
+    let declared = root
+        .operation_as::<crate::reconstruction::Reconstruction>()
+        .unwrap()
+        .reads(bounds)
+        .unwrap();
     let first = render_root(&context, &queue, root, bounds);
     let acquired = reads.lock().unwrap().clone();
     assert!(!acquired.is_empty());
@@ -446,7 +443,7 @@ fn a_large_view_acquires_source_slices_once_and_reuses_ordinary_retention_across
     let mut previous = first;
     for origin in [[1537.125, 1152.625], [1567.875, 1152.875]] {
         let next = render_root(&context, &queue, view(input.clone(), origin), bounds);
-        assert_ne!(previous.image, next.image);
+        assert_ne!(previous.pixels(), next.pixels());
         assert_eq!(
             *reads.lock().unwrap(),
             acquired,
@@ -468,24 +465,16 @@ fn a_large_view_acquires_source_slices_once_and_reuses_ordinary_retention_across
             .all(|new| acquired.iter().all(|old| !overlaps(*new, *old))),
         "crossing a source-slice edge must acquire new slices, not reread the viewport interior"
     );
-    let pixels = crate::evaluation::read_buffer(&device, &queue, exposed.as_buffer().unwrap());
+    let pixels = crate::evaluation_gpu::read_rgba32f(&device, &queue, exposed.pixels());
     assert!(pixels.iter().all(|pixel| *pixel == [1., 4., 9., 9.]));
     assert!(
-        context
-            .materializations()
-            .ready::<ImageLayout>(input.identity().unwrap())
-            .is_empty(),
+        ready(&context, &input, |_| true).is_none(),
         "viewport-wide source acquisition must preserve pointwise fusion"
     );
-    let sources = scope
-        .ready::<ImageLayout>(source.identity().unwrap())
-        .iter()
-        .map(|image| Arc::downgrade(&image.image))
-        .collect::<Vec<_>>();
-    assert!(!sources.is_empty());
+    assert!(ready(&context, &source, |_| true).is_some());
     context.set_retention_limit(0);
     assert!(
-        sources.iter().all(|image| image.upgrade().is_none()),
+        ready(&context, &source, |_| true).is_none(),
         "completed frames must not pin prefetched source slices after ordinary eviction"
     );
     let reacquired = render_root(&context, &queue, view(input, [1700.25, 1152.875]), bounds);
@@ -494,9 +483,7 @@ fn a_large_view_acquires_source_slices_once_and_reuses_ordinary_retention_across
         "the next sampling phase must reacquire evicted source slices"
     );
     assert!(
-        scope
-            .ready::<ImageLayout>(source.identity().unwrap())
-            .is_empty(),
+        ready(&context, &source, |_| true).is_none(),
         "zero optional retention must not keep completed source acquisitions alive"
     );
     drop((previous, exposed, reacquired));
@@ -520,30 +507,20 @@ fn source_slices_survive_execution_but_retire_while_completed_outputs_remain_liv
         let identity = source.identity().unwrap().clone();
         let gate = queue.clone();
         let _submissions_observation = gate.observe_submissions(move || {
-            if !active.ready::<ImageLayout>(&identity).is_empty() {
+            if active
+                .find_ready::<ImageLayout>(&identity, |_| true)
+                .is_some()
+            {
                 seen.store(true, Ordering::Relaxed);
             }
         });
-        let bounds: Rect = [0, 0, 1280, 720].into();
-        let request = context
-            .request(
-                root.clone(),
-                Region {
-                    bounds,
-                    grid: root.domain().grid,
-                },
-                Tiling { tile: [1280, 720] },
-            )
-            .unwrap();
-        let image = crate::evaluation::test_support::produce_image(&context, &queue, request);
+        let image = render_root(&context, &queue, root, [0, 0, 1280, 720].into());
         assert!(during_execution.load(Ordering::Relaxed));
         assert!(
-            scope
-                .ready::<ImageLayout>(source.identity().unwrap())
-                .is_empty(),
+            ready(&context, &source, |_| true).is_none(),
             "the independently completed output must not extend source-slice residency"
         );
-        let pixels = crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap());
+        let pixels = crate::evaluation_gpu::read_rgba32f(&device, &queue, image.pixels());
         let expected = if downstream {
             [1., 16., 81., 9.]
         } else {

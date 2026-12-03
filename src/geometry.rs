@@ -67,6 +67,24 @@ impl From<[u32; 4]> for SourceRegion {
     }
 }
 
+#[cfg(feature = "gpu")]
+impl TryFrom<SourceRegion> for crate::evaluation::CellRegion {
+    type Error = Error;
+
+    fn try_from(region: SourceRegion) -> Result<Self, Error> {
+        Self::try_from([region.x, region.y, region.width, region.height]).map_err(Into::into)
+    }
+}
+
+#[cfg(feature = "gpu")]
+impl TryFrom<crate::evaluation::CellRegion> for SourceRegion {
+    type Error = Error;
+
+    fn try_from(region: crate::evaluation::CellRegion) -> Result<Self, Error> {
+        Ok(Self::from(<[u32; 4]>::try_from(region)?))
+    }
+}
+
 /// A continuous position in original developed-source pixel-edge units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]

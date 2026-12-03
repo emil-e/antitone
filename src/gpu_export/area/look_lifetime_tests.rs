@@ -7,10 +7,7 @@ use crate::processing::Calibration;
 fn cold_job_retains_one_look_across_source_sizes_and_releases_it_on_success_or_stop() {
     let (device, queue, renderer) = super::super::tests::context();
     // Exercise changing production layouts rather than reuse of retained source images.
-    renderer
-        .evaluation()
-        .materializations()
-        .set_test_pressure(crate::sys::MemoryPressure::Warning);
+    renderer.evaluation().set_retention_limit(0);
     let fixture = crate::dng_fixture::Fixture {
         // Cross the source acquisition lattice as well as destination blocks.
         side: 1248,

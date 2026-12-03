@@ -1,5 +1,4 @@
 use super::*;
-use crate::evaluation::numeric_fixture::NumericKey;
 
 mod failures;
 use crate::evaluation as e;
@@ -18,7 +17,7 @@ impl e::Source for Coordinates {
         Some(e::RetainedKey::new("described view coordinates"))
     }
 
-    fn read(&self, region: e::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: e::CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.0.fetch_add(1, Ordering::Relaxed);
         Ok((region.y..region.bottom())
             .flat_map(|y| (region.x..region.right()).map(move |x| [x as f32, y as f32, -2., 8.]))
@@ -30,7 +29,7 @@ fn endpoint(input: e::Value, delta: f32) -> e::Value {
     e::value::pointwise(
         input,
         e::value::Operation::new(
-            "selected view stage", NumericKey(delta),
+            "selected view stage", delta.to_bits(),
             "struct Parameters { delta:vec4f } fn pixel(p:vec2i,position:vec2f,a:vec4f,v:Parameters)->vec4f { return vec4f(a.rgb+v.delta.xyz,a.w); }",
             "pixel", e::value::Access::Pointwise,
         ).with_uniform("Parameters", &[delta, 0., 0., 0.]),
@@ -55,14 +54,17 @@ fn view_records_from_a_transient_native_source() {
         fn storage_format(&self) -> e::ImageFormat {
             self.0
         }
-        fn read_codes(&self, region: e::CellRegion) -> Result<Vec<[u16; 4]>, Error> {
+        fn read_u16(
+            &self,
+            region: e::CellRegion,
+        ) -> Result<Vec<[u16; 4]>, crate::evaluation::Error> {
             assert_eq!(self.0, Rgba16Uint);
             Ok(vec![
                 [65535, 41, 7, 3];
                 (region.width * region.height) as usize
             ])
         }
-        fn read(&self, region: e::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(&self, region: e::CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             assert_eq!(self.0, Rgba32Float);
             Ok(vec![
                 [80000.5, -1.25, 7.125, 3.];
@@ -92,14 +94,33 @@ fn view_records_from_a_transient_native_source() {
                 generated_bytes: 1 << 20,
             },
         );
-        let scope = context.materializations();
-        scope.set_retention_enabled(true);
-        scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
         let input = e::source(Arc::new(Samples(format)));
-        let lease = context
-            .resident_source_texture(&queue, &input, |_| true, false, &|| false)
+        let region = input.domain().finite().unwrap();
+        let evaluation = context
+            .request(
+                input.clone(),
+                e::Region {
+                    bounds: region,
+                    grid: input.domain().grid,
+                },
+                e::Tiling {
+                    tile: [region.width, region.height],
+                },
+            )
             .unwrap()
-            .unwrap();
+            .without_retention();
+        let lease = pollster::block_on(
+            context
+                .materialize(
+                    &queue,
+                    &context.materializations(),
+                    evaluation,
+                    format,
+                    e::ImageBacking::Texture,
+                )
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(context.retained_bytes(), 0, "the upload is only leased");
         let request = Request::new(
             context.clone(),
@@ -116,13 +137,10 @@ fn view_records_from_a_transient_native_source() {
         let product = request.ready().unwrap().remove(0);
         drop(lease);
 
-        let mut encoder = device.create_command_encoder(&Default::default());
-        product.encode(&device, &mut encoder);
-        queue.submit([encoder.finish()]);
-        product.recording().take().unwrap().submitted();
-        product.pixels.submitted(&scope);
+        assert!(product.image.has_pending_work());
+        product.image.submit(&queue, |_| Ok(()), || || {}).unwrap();
         assert_eq!(
-            e::read_buffer(&device, &queue, &product.pixels),
+            crate::evaluation_gpu::read_rgba32f(&device, &queue, product.pixels()),
             vec![expected; 32]
         );
     }
@@ -136,7 +154,7 @@ fn view_records_from_a_transient_native_source() {
     feature = "ocio-reference"
 ))]
 #[test]
-fn source_reuse_observation_rejects_independently_recomputed_equal_pixels() {
+fn live_view_buffers_are_reused_without_retaining_unused_source_inputs() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
@@ -152,10 +170,7 @@ fn source_reuse_observation_rejects_independently_recomputed_equal_pixels() {
     .unwrap();
     let spec = SourceRequest::for_frame(frame).unwrap();
     let make = |renderer: Arc<crate::render_fixture::RenderFixture>, delta| {
-        renderer
-            .evaluation()
-            .materializations()
-            .set_retention_enabled(false);
+        renderer.evaluation().set_retention_limit(0);
         let request = Request::new(
             renderer.evaluation().clone(),
             kernels.clone(),
@@ -184,21 +199,28 @@ fn source_reuse_observation_rejects_independently_recomputed_equal_pixels() {
         )
         .unwrap()
     };
+    let buffer = |view: &crate::rendering::preview::view::DisplayFrame| {
+        view.product().unwrap().pixels().clone()
+    };
     let first = make(renderer.clone(), 3.);
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
     let independent =
         pollster::block_on(crate::render_fixture::RenderFixture::new(&device, &queue)).unwrap();
     let recomputed = make(independent, 3.);
     assert!(first.same_source_definition_as(&recomputed));
-    assert!(!first.same_source_as(&recomputed));
+    assert_ne!(buffer(&first), buffer(&recomputed));
+    assert_eq!(reads.load(Ordering::Relaxed), 2);
     let reused = make(renderer.clone(), 3.);
-    assert!(reused.same_source_as(&first));
+    assert_eq!(buffer(&reused), buffer(&first));
+    assert_eq!(reads.load(Ordering::Relaxed), 2);
     let edited = make(renderer, 5.);
     assert!(edited.same_source_definition_as(&first));
-    assert!(
-        !edited.same_source_as(&first),
+    assert_ne!(buffer(&edited), buffer(&first));
+    assert_eq!(
+        reads.load(Ordering::Relaxed),
+        3,
         "completed frames do not pin source inputs at zero retention"
     );
-    assert_eq!(reads.load(Ordering::Relaxed), 3);
 }
 
 #[test]
@@ -220,8 +242,6 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     );
     let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
     let scope = context.materializations();
-    scope.set_retention_enabled(true);
-    scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let count = Arc::new(AtomicUsize::new(0));
     let input = e::source(Arc::new(Coordinates(count.clone())));
     let frame = FrameRaster::full(
@@ -249,7 +269,7 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
         .unwrap()
         .remove(0);
     assert_eq!(
-        e::read_buffer(&device, &queue, &first.pixels)[0],
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, first.pixels())[0],
         [3., 0., -2., 8.]
     );
     assert_eq!(count.load(Ordering::Relaxed), 1);
@@ -270,13 +290,10 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
             .is_none(),
         "abandoned preparation cannot publish pixels"
     );
-    let mut encoder = device.create_command_encoder(&Default::default());
-    next.encode(&device, &mut encoder);
-    queue.submit([encoder.finish()]);
-    next.recording().take().unwrap().submitted();
-    next.pixels.submitted(&scope);
+    assert!(next.image.has_pending_work());
+    next.image.submit(&queue, |_| Ok(()), || || {}).unwrap();
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let pixels = e::read_buffer(&device, &queue, &next.pixels);
+    let pixels = crate::evaluation_gpu::read_rgba32f(&device, &queue, next.pixels());
     assert_eq!(pixels[0], [5., 0., -2., 8.]);
     assert_eq!(pixels[31], [12., 3., -2., 8.]);
     assert_eq!(
@@ -313,7 +330,10 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
         .unwrap()
         .unwrap();
     assert_eq!(detail.len(), 1);
-    assert_eq!(e::read_buffer(&device, &queue, &detail[0].pixels)[0][0], 7.);
+    assert_eq!(
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, detail[0].pixels())[0][0],
+        7.
+    );
     assert_eq!(reads.load(Ordering::Relaxed), 1);
     assert!(
         view.underlay_pending(),
@@ -323,7 +343,10 @@ fn arbitrary_image_endpoints_share_the_recorded_and_produced_view_request() {
     let ready = view.ready().unwrap();
     assert_eq!(ready.len(), 2);
     assert!(Arc::ptr_eq(&detail[0], &ready[0]));
-    assert_eq!(e::read_buffer(&device, &queue, &ready[1].pixels)[0][0], 9.);
+    assert_eq!(
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, ready[1].pixels())[0][0],
+        9.
+    );
     assert!(
         scope
             .find_ready::<e::ImageLayout>(&identity, |_| true)

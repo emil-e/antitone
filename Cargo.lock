@@ -134,6 +134,7 @@ name = "antitone"
 version = "0.2.0"
 dependencies = [
  "antitone-dng-sdk",
+ "antitone-evaluation",
  "antitone-gpu",
  "antitone-native-logging",
  "antitone-ocio-reference",
@@ -225,6 +226,22 @@ dependencies = [
  "wgpu",
  "windows-sys 0.59.0",
  "winit",
+]
+
+[[package]]
+name = "antitone-evaluation"
+version = "0.2.0"
+dependencies = [
+ "antitone-gpu",
+ "blocking",
+ "bytemuck",
+ "futures-channel",
+ "futures-lite",
+ "futures-util",
+ "log",
+ "naga",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]

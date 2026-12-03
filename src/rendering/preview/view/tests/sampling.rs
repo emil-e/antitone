@@ -49,7 +49,7 @@ fn ready_source(
     let phase = std::f64::consts::PI * frequency * pitch / width;
     let aperture = if phase == 0. { 1. } else { phase.sin() / phase };
     let reference = frame.source_point([0.; 2]).0;
-    let x_axis = crate::evaluation::Grid::from_frame(frame).axes[0];
+    let x_axis = crate::evaluation::Grid::from(frame).axes[0];
     let length2 = x_axis.iter().map(|v| v * v).sum::<f64>();
     let size = upstream.output;
     let values: Vec<_> = (0..size[1])
@@ -89,7 +89,7 @@ fn render(
     let input = input(device, source.spec.frame(), pipeline);
     let view = DisplayFrame::new(device, source, &input, OutputTarget::Srgb, None).unwrap();
     view.ensure_submitted(device, queue, &|| {});
-    read(device, queue, &view.product.as_ref().unwrap().pixels)
+    read(device, queue, view.product.as_ref().unwrap().pixels())
 }
 
 fn modulation(pixels: &[[f32; 4]], size: [u32; 2], frequency: f64) -> [f64; 3] {
@@ -169,15 +169,13 @@ fn padded_f32_grids_near_zero_origins_preserve_valid_composed_mappings() {
                 [0, 0],
                 source.spec.input_frame().unwrap().output,
             )),
-            grid: crate::evaluation::Grid::from_raster(
-                crate::acquisition::raster::Raster::planned(source.spec.plan()),
-            ),
+            grid: crate::evaluation::Grid::from(crate::acquisition::raster::Raster::planned(
+                source.spec.plan(),
+            )),
         };
         let output = crate::evaluation::Domain {
             bounds: Some([0, 0, 50, 50].into()),
-            grid: crate::evaluation::Grid::from_raster(crate::acquisition::raster::Raster::frame(
-                frame,
-            )),
+            grid: crate::evaluation::Grid::from(crate::acquisition::raster::Raster::frame(frame)),
         };
         let offset = source.spec.plan().output_offset().unwrap().map(f64::from);
         let scale = std::array::from_fn(|i| f64::from(source.spec.plan().output().output[i]) / 50.);
@@ -250,10 +248,6 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
             ))
             .unwrap()
         };
-        renderer
-            .evaluation()
-            .materializations()
-            .set_test_pressure(crate::sys::MemoryPressure::Normal);
         let p = pipeline(film.amount, film.colour, 0.2);
         let source = ready_source(&device, &renderer, &kernels, frame, p.clone(), 5.);
         assert!(source.spec.plan().output().output[0] > frame.output[0]);
@@ -265,27 +259,23 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
             None,
         )
         .unwrap();
-        let first_field = super::grain::cached_field(&view).unwrap().pixels.clone();
+        let field = super::grain::cached_field(&view).unwrap();
+        let first_field = field.as_buffer().unwrap().clone();
         if budget > 1 {
-            let field = super::grain::cached_field(&view).unwrap();
-            assert!(!field.ready());
+            assert!(!super::grain::field_is_ready(&view, &field));
             assert_eq!(
-                field.pixels.size(),
+                first_field.size(),
                 u64::from(frame.output[0] * frame.output[1]) * 16
             );
-            let mut abandoned = device.create_command_encoder(&Default::default());
-            view.product
-                .as_ref()
-                .unwrap()
-                .encode(&device, &mut abandoned);
-            drop(abandoned);
+            super::grain::reject_view_submission(&queue, &view);
             assert!(
-                !field.ready(),
+                !super::grain::field_is_ready(&view, &field),
                 "recording alone must not initialize a generated value"
             );
         }
+        drop(field);
         view.ensure_submitted(&device, &queue, &|| {});
-        let initial = read(&device, &queue, &view.product.as_ref().unwrap().pixels);
+        let initial = read(&device, &queue, view.product.as_ref().unwrap().pixels());
         let p = pipeline(0.09, 0.8, 0.8);
         let edited = DisplayFrame::new(
             &device,
@@ -299,10 +289,9 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
             .product
             .as_ref()
             .unwrap()
-            .recording()
-            .as_ref()
-            .unwrap()
-            .scheduled_bytes();
+            .image
+            .pending_work_bytes()
+            .expect("an edit needs new GPU work");
         if budget <= 1 {
             if let Some(expected) = uncached_scratch {
                 assert_eq!(scratch, expected, "both budgets reject the field");
@@ -312,14 +301,14 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
         }
         let edited_field = super::grain::cached_field(&edited).unwrap();
         if budget > 1 {
-            assert_eq!(first_field, edited_field.pixels);
-            assert!(edited_field.ready());
+            assert_eq!(&first_field, edited_field.as_buffer().unwrap());
+            assert!(super::grain::field_is_ready(&edited, &edited_field));
         } else {
-            assert_ne!(first_field, edited_field.pixels);
-            assert!(!edited_field.ready());
+            assert_ne!(&first_field, edited_field.as_buffer().unwrap());
+            assert!(!super::grain::field_is_ready(&edited, &edited_field));
         }
         edited.ensure_submitted(&device, &queue, &|| {});
-        let pixels = read(&device, &queue, &edited.product.as_ref().unwrap().pixels);
+        let pixels = read(&device, &queue, edited.product.as_ref().unwrap().pixels());
         assert!(
             pixels
                 .iter()
@@ -439,7 +428,7 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
             )
             .unwrap();
             view.ensure_submitted(&device, &queue, &|| {});
-            read(&device, &queue, &view.product.as_ref().unwrap().pixels)
+            read(&device, &queue, view.product.as_ref().unwrap().pixels())
         };
         let source = acquire(frame, pipeline.clone());
         assert!(source.spec.plan().output().output[0] > frame.output[0]);

@@ -109,7 +109,7 @@ pub struct DisplayFrame {
     pub(crate) capture: PhotographRequest,
     pub(crate) target: OutputTarget,
     product: Option<Arc<PreparedRaster>>,
-    recording: Option<crate::evaluation::recorded_image::Texture>,
+    recording: Option<crate::rendering::recorded_image::Texture>,
     composite: Option<composite::Composite>,
     submitted: Mutex<bool>,
     complete: Arc<AtomicBool>,
@@ -358,7 +358,7 @@ impl DisplayFrame {
         transform: &crate::photographic::stages::display_rendering::Target,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Arc<Self>, Error> {
-        let device = source.context.device();
+        let device = source.context().device();
         let (definition, spec) = capture.retained_output(
             &device.limits(),
             &source.definition,
@@ -368,7 +368,7 @@ impl DisplayFrame {
             transform,
         )?;
         let image = PreparedRaster::on_worker(
-            source.context.clone(),
+            source.context().clone(),
             source.kernels().clone(),
             spec,
             definition,
@@ -427,8 +427,8 @@ impl DisplayFrame {
         let image = Arc::new(pollster::block_on(DisplayTexture::new(
             device, width, height, target,
         ))?);
-        let recording = crate::evaluation::recorded_image::Texture::new(
-            &product.context,
+        let recording = crate::rendering::recorded_image::Texture::new(
+            product.context(),
             device,
             product.supplied()?,
             endpoint,
@@ -513,61 +513,6 @@ impl DisplayFrame {
         feature = "render",
         feature = "ocio-reference"
     ))]
-    pub fn same_source_as(&self, other: &Self) -> bool {
-        use crate::evaluation::{BufferImage, ImageLayout, ImageValue};
-        if !self.same_source_definition_as(other) {
-            return false;
-        }
-        let Some((a, b)) = self.product.as_ref().zip(other.product.as_ref()) else {
-            return false;
-        };
-        if a.pixels == b.pixels
-            || crate::photographic::graph::authoring::shares_resident_camera(
-                &a.definition,
-                &b.definition,
-            )
-        {
-            return true;
-        }
-        let inputs = |view: &PreparedRaster| -> Vec<Arc<ImageValue>> {
-            let BufferImage::Produced(pixels) = &view.pixels else {
-                return Vec::new();
-            };
-            let scope = view.context.materializations();
-            let observed = pixels.image.used_inputs();
-            view.definition
-                .ancestors()
-                .filter(|node| {
-                    // A common generated field alone cannot establish source reuse.
-                    node.ancestors().any(|input| input.source().is_some())
-                })
-                .filter_map(|node| {
-                    node.output(node.domain().bounds.unwrap_or(pixels.descriptor.region))
-                        .ok()
-                })
-                .filter_map(|output| output.identity().cloned())
-                .flat_map(|key| scope.ready::<ImageLayout>(&key))
-                .filter(|stored| {
-                    let candidate = Arc::downgrade(&stored.image);
-                    observed.iter().any(|input| input.ptr_eq(&candidate))
-                })
-                .map(|stored| stored.image)
-                .collect()
-        };
-        let a = inputs(a);
-        let b = inputs(b);
-        a.iter()
-            .any(|left| b.iter().any(|right| Arc::ptr_eq(left, right)))
-    }
-
-    #[cfg(all(
-        test,
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render",
-        feature = "ocio-reference"
-    ))]
     pub fn same_source_definition_as(&self, other: &Self) -> bool {
         self.product
             .as_ref()
@@ -579,9 +524,11 @@ impl DisplayFrame {
                     return false;
                 }
                 a.definition.ancestors().any(|left| {
-                    let operation = left.operation().as_ref() as &dyn std::any::Any;
                     (left.source().is_some()
-                        || operation.is::<crate::photographic::graph::operations::ResidentCamera>())
+                        || left
+                            .operation_as::<crate::photographic::graph::operations::ResidentCamera>(
+                            )
+                            .is_some())
                         && b.definition
                             .ancestors()
                             .any(|right| left.same_definition(right))
@@ -608,53 +555,47 @@ impl DisplayFrame {
             return;
         }
 
-        let mut pending = self.product.as_ref().map(|image| image.recording());
-        let mut encoder = device.create_command_encoder(&Default::default());
-        if let Some(composite) = &self.composite {
-            composite.ensure_parents(device, queue, wake);
-            composite.encode(&mut encoder, &self.image);
-        } else {
-            let graded = self.product.as_ref().expect("unsubmitted working view");
-            if let Some(commands) = pending.as_ref().and_then(|recording| recording.as_ref()) {
-                commands
-                    .encode_result(device, &mut encoder, &graded.pixels)
-                    .expect("validated image recording");
-            }
-            let binding = self.recording.as_ref().unwrap();
-            binding
-                .encode(device, &mut encoder)
-                .expect("validated physical-view reference composition");
-        }
-
-        // Submitted bindings own their native versions until completion.
         let complete = self.complete.clone();
-        let started = std::time::Instant::now();
+        let submitted_wake = wake.clone();
         let repairs = self
             .capture
             .recipe()
             .map_or(0, |recipe| recipe.repairs.len());
-        if repairs > 0 {
-            log::info!(repairs = repairs; "working_colour_submitted");
-        }
-        let wake = wake.clone();
-        queue.submit_with_completion([encoder.finish()], move || {
-            complete.store(true, Ordering::Release);
+        let notification = move || {
+            // Submitted bindings own their native versions until completion.
+            let started = std::time::Instant::now();
             if repairs > 0 {
-                log::info!(
-                    repairs = repairs,
-                    seconds = started.elapsed().as_secs_f64();
-                    "working_colour_complete"
-                );
+                log::info!(repairs = repairs; "working_colour_submitted");
             }
-            wake();
-        });
+            move || {
+                complete.store(true, Ordering::Release);
+                if repairs > 0 {
+                    log::info!(
+                        repairs = repairs,
+                        seconds = started.elapsed().as_secs_f64();
+                        "working_colour_complete"
+                    );
+                }
+                submitted_wake();
+            }
+        };
 
-        // Submission, not encoder creation, initializes the cache.
-        if let Some(graded) = &self.product {
-            if let Some(commands) = pending.as_mut().and_then(|recording| recording.take()) {
-                commands.submitted();
-            }
-            graded.pixels.submitted(&graded.context.materializations());
+        if let Some(composite) = &self.composite {
+            composite.ensure_parents(device, queue, wake);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            composite.encode(&mut encoder, &self.image);
+            queue.submit_with_completion([encoder.finish()], notification());
+        } else {
+            let graded = self.product.as_ref().expect("unsubmitted working view");
+            let binding = self.recording.as_ref().unwrap();
+            graded
+                .image
+                .submit(
+                    queue,
+                    |encoder| binding.encode(device, encoder).map_err(Into::into),
+                    notification,
+                )
+                .expect("validated physical-view reference composition");
         }
         *submitted = true;
     }

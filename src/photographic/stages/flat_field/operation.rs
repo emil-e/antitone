@@ -1,7 +1,6 @@
 //! Camera-light normalization and source-coordinate illumination correction.
 
 use super::{GpuFlatField, shader};
-use crate::Error;
 use crate::{
     acquisition::camera::{Mapping, SourceGeometry},
     evaluation::*,
@@ -60,7 +59,7 @@ impl Operation for CameraCorrection {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new(self.identity()))
     }
-    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region)])
     }
     fn calculation(
@@ -69,7 +68,7 @@ impl Operation for CameraCorrection {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let code = [shader().as_str(), include_str!("apply.wgsl")].join("\n");
         let entry = match self.mapping {

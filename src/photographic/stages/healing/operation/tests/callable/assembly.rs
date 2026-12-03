@@ -8,7 +8,7 @@ impl Source for Background {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("repair index background"))
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok(vec![
             [2., -0.5, 0.25, 0.75];
             region.width as usize * region.height as usize
@@ -94,7 +94,7 @@ impl Operation for HostValue {
         domain: Domain,
         output: CellRegion,
         _: Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         Ok(Some(value::Calculation::new(
             domain,
             output,
@@ -109,7 +109,7 @@ impl CpuKernel for HostValue {
         _: &[CpuImage],
         output: CellRegion,
         _: &dyn Fn() -> bool,
-    ) -> Result<Option<Vec<[f32; 4]>>, Error> {
+    ) -> Result<Option<Vec<[f32; 4]>>, crate::evaluation::Error> {
         assert_eq!(
             self.0.load(Ordering::Relaxed),
             0,

@@ -362,7 +362,7 @@ impl PhotographRequest {
                 bounds: None,
                 grid: Grid {
                     coverage: 8,
-                    ..Grid::from_frame(spec.plan().output())
+                    ..Grid::from(spec.plan().output())
                 },
             },
         };
@@ -468,7 +468,7 @@ impl PhotographRequest {
     ) -> Result<Value, Error> {
         let neutral =
             self.original_neutral(camera_source(developed)?, field, developed.camera_to_ap1())?;
-        let mut grid = Grid::from_frame(spec.plan().output());
+        let mut grid = Grid::from(spec.plan().output());
         grid.coverage = 8;
         crate::reconstruction::reconstruct(neutral, Domain { bounds: None, grid })
     }

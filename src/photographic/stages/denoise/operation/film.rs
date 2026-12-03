@@ -113,5 +113,6 @@ impl FilmChroma {
             ])
             .with_sampling_work(12),
         )
+        .map_err(Into::into)
     }
 }

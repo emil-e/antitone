@@ -28,7 +28,7 @@ impl Source for Indexed {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, antitone::Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, antitone::evaluation::Error> {
         Ok((region.y..region.bottom())
             .flat_map(|y| {
                 (region.x..region.right()).map(move |x| {
@@ -53,7 +53,8 @@ fn gpu_export_permutes_original_cells_by_roll_then_photo_orientation() {
             .unwrap()
     });
     let context = evaluation::Context::new(&device, Default::default());
-    let area = Indexed.domain().finite().unwrap().source().unwrap();
+    let area =
+        antitone::geometry::SourceRegion::try_from(Indexed.domain().finite().unwrap()).unwrap();
     let source = evaluation::source(Arc::new(Indexed));
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("oriented.tif");

@@ -21,3 +21,6 @@ pub(crate) mod test_support;
 
 #[cfg(all(test, feature = "raw", target_os = "macos"))]
 mod photographic_tests;
+
+#[cfg(all(test, feature = "raw", feature = "project"))]
+mod production_tests;

@@ -23,7 +23,10 @@ fn regional_delivery_uses_the_authored_signed_grid_and_places_it_at_texture_orig
         fn domain(&self) -> evaluation::Domain {
             self.0
         }
-        fn read(&self, region: evaluation::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(
+            &self,
+            region: evaluation::CellRegion,
+        ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             assert!(self.0.contains_region(region));
             Ok(vec![
                 [0., 0., 0., 8.];
@@ -365,7 +368,7 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
                 .unwrap();
                 let domain = crate::evaluation::Domain {
                     bounds: Some([0, 0, 1, 1].into()),
-                    grid: crate::evaluation::Grid::from_frame(frame),
+                    grid: crate::evaluation::Grid::from(frame),
                 };
                 let root = crate::reconstruction::reconstruct(original, domain).unwrap();
                 let cold = crate::evaluation::Context::new(

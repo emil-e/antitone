@@ -1,4 +1,4 @@
-//! Explicit diagnostic recording only; normal builds expand markers to the original expression.
+//! Explicit output diagnostic recording, combining encoding and evaluation timings.
 macro_rules! timed {
     ($stage:ident, $body:expr) => {{
         #[cfg(test)]
@@ -84,6 +84,27 @@ mod recording {
     }
 
     impl Timings {
+        #[cfg(feature = "gpu")]
+        fn with_evaluation(
+            mut self,
+            evaluation: crate::evaluation::diagnostics::Measurements,
+        ) -> Self {
+            for (phase, timing) in evaluation.phases() {
+                use crate::evaluation::diagnostics::Phase;
+                let stage = match phase {
+                    Phase::Plan => Stage::CoveragePlan,
+                    Phase::Compile => Stage::Setup,
+                    Phase::SourceRead => Stage::SourcePrepare,
+                    Phase::SourceUpload => Stage::SourceUpload,
+                    Phase::Submit => Stage::Submit,
+                    Phase::DeviceWait => Stage::DeviceWait,
+                } as usize;
+                self.elapsed[stage] += timing.elapsed;
+                self.calls[stage] += timing.calls;
+            }
+            self
+        }
+
         pub(crate) fn report(&self, total: Duration) {
             for stage in Stage::ALL {
                 let i = stage as usize;
@@ -149,8 +170,13 @@ mod recording {
             }
         }
         let _reset = Reset;
+        #[cfg(feature = "gpu")]
+        let (result, evaluation) = crate::evaluation::diagnostics::record(run);
+        #[cfg(not(feature = "gpu"))]
         let result = run();
         let timings = ACTIVE.with(|active| active.borrow_mut().take().unwrap());
+        #[cfg(feature = "gpu")]
+        let timings = timings.with_evaluation(evaluation);
         (result, timings)
     }
 

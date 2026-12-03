@@ -53,7 +53,7 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
                 spec,
             )
             .unwrap();
-            let actual = read(&device, &queue, &image.pixels);
+            let actual = read(&device, &queue, image.pixels());
             // The two source values are the fixed 0/1 calibration anchors. Only area weights vary.
             for value in &actual[0][..3] {
                 assert!(
@@ -103,7 +103,7 @@ fn digital_source_marks_neutral_coverage() {
             spec,
         )
         .unwrap();
-        let neutral = read(&device, &queue, &source.pixels);
+        let neutral = read(&device, &queue, source.pixels());
         assert!(neutral.iter().all(|pixel| (pixel[3] as u32) & 8 != 0));
     });
 }
@@ -196,7 +196,7 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
                         settings,
                         roll,
                     );
-                    let actual = read(&device, &queue, &rendered.product.as_ref().unwrap().pixels);
+                    let actual = read(&device, &queue, rendered.product.as_ref().unwrap().pixels());
                     let cpu = crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
                         crate::adjustment_layers::AdjustmentLayer::global(photo),
                     ])
@@ -263,7 +263,7 @@ fn straightening_preserves_coverage_with_rounded_proxy_dimensions() {
                 spec,
             )
             .unwrap();
-            let values = read(&device, &queue, &composed.pixels);
+            let values = read(&device, &queue, composed.pixels());
             assert_eq!(values.len(), (size[0] * size[1]) as usize);
             for pixel in values {
                 assert!(
@@ -332,7 +332,7 @@ fn crops_sample_both_source_halves_with_a_nonzero_active_origin() {
                 spec,
             )
             .unwrap();
-            let values = read(&device, &queue, &composed.pixels);
+            let values = read(&device, &queue, composed.pixels());
             for pixel in values {
                 assert!(
                     (pixel[0] - code / 65535.).abs() < 1e-6,

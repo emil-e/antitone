@@ -23,7 +23,7 @@ struct Shift {
     domain: Domain,
 }
 impl Operation for Shift {
-    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, crate::Error> {
+    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         let mut read = CellRegion {
             width: output.width + 3,
             height: output.height + 2,
@@ -41,7 +41,7 @@ impl Operation for Shift {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let read = self.reads(output)?[0].region;
         let bounds = self.domain.bounds.unwrap_or(read);
@@ -150,7 +150,7 @@ fn asymmetric_frame_reads_acquire_real_neighbours_and_preserve_output_addressing
         Ok(read_buffer(
             &device,
             &queue,
-            &view.product.as_ref().unwrap().pixels,
+            view.product.as_ref().unwrap().pixels(),
         ))
     };
     let actual = make(true).unwrap();

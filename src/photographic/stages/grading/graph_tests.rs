@@ -12,6 +12,8 @@ use glam::DVec3;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
+mod supplied_capture;
+
 #[test]
 fn retained_grading_arguments_follow_branches_and_count_each_shared_definition_once() {
     let region = CellRegion::new([0, 0], [8, 4]);
@@ -58,7 +60,6 @@ fn retained_grading_arguments_follow_branches_and_count_each_shared_definition_o
 
     let independent = make();
     assert!(graded.same_definition(&independent));
-    assert!(!graded.same_capture(&independent));
     let combined = value::Value::new(
         graded.domain(), region,
         vec![graded.request(region).unwrap(), independent.request(region).unwrap()],
@@ -92,24 +93,20 @@ fn record(
     root: Value,
     region: CellRegion,
     input: &wgpu::Buffer,
-) -> (Vec<[f32; 4]>, usize) {
-    let plan = Plan::with_policy(
-        root,
-        region,
-        Tiling {
-            tile: [region.width, region.height],
-        },
-        Policy::Composed,
-    )
-    .unwrap();
-    let computes = plan.tiles[0]
-        .fragment
-        .work
-        .iter()
-        .filter(|work| matches!(work, Work::Compute { .. }))
-        .count();
-    let recorded = Executor::with_programs(renderer.evaluation.programs.clone())
-        .prepare(device, plan)
+) -> (Vec<[f32; 4]>, u64) {
+    let context = renderer.evaluation();
+    let domain = root.domain();
+    let evaluation = context
+        .request(
+            root,
+            Region {
+                bounds: region,
+                grid: domain.grid,
+            },
+            Tiling {
+                tile: [region.width, region.height],
+            },
+        )
         .unwrap();
     let destination = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("requested photographic region"),
@@ -119,16 +116,27 @@ fn record(
             | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    assert!(
-        recorded.encode(device, &mut encoder, input).is_err(),
-        "a borrowed source cannot be repurposed as writable storage"
-    );
-    recorded
-        .encode_into(device, &mut encoder, input, &destination)
-        .unwrap();
+    let (encoder, metrics) = diagnostics::record(|| {
+        let recorded = context
+            .record(evaluation, context.materializations(), vec![])
+            .unwrap();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(
+            recorded
+                .encode_into(device, &mut encoder, input, input)
+                .is_err(),
+            "a borrowed source cannot be repurposed as writable storage"
+        );
+        recorded
+            .encode_into(device, &mut encoder, input, &destination)
+            .unwrap();
+        encoder
+    });
     queue.submit([encoder.finish()]);
-    (read_buffer(device, queue, &destination), computes)
+    (
+        crate::evaluation_gpu::read_rgba32f(device, queue, &destination),
+        metrics.encoded_work().compute_passes,
+    )
 }
 
 #[test]
@@ -157,7 +165,7 @@ fn vibrance_changes_muted_colours_more_without_rotating_hue_or_reordering_chroma
             &device.limits(),
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
-            region.source().unwrap(),
+            crate::geometry::SourceRegion::try_from(region).unwrap(),
         )
         .unwrap();
         let image = grade.compose(borrowed_input(domain)).unwrap();
@@ -564,7 +572,7 @@ fn extreme_grading_stays_finite_through_actual_grain_generation_and_application(
             ..Default::default()
         })])
         .unwrap(),
-        region.source().unwrap(),
+        crate::geometry::SourceRegion::try_from(region).unwrap(),
     )
     .unwrap();
     let base = grading.compose(borrowed_input(domain)).unwrap();
@@ -677,18 +685,12 @@ fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     });
     let grade = input.grade().unwrap().compose(source.clone()).unwrap();
-    let weights = Grading::weight_image(source, layer).unwrap();
+    let weights = Grading::weight_image(source.clone(), layer).unwrap();
+    assert!(Grading::captured_bytes(&grade) > 0);
     for node in [grade, weights] {
-        let value = node.request(node.domain().finite().unwrap()).unwrap();
-        let bindings = value.described_bindings().unwrap();
-        assert!(!bindings.is_empty());
-        assert!(
-            bindings.iter().all(|(_, binding)| matches!(
-                binding,
-                FunctionBinding::Uniform(_) | FunctionBinding::Storage(_)
-            )),
-            "logical operations capture data, not allocated GPU buffers"
-        );
+        let region = node.domain().finite().unwrap();
+        assert!(!node.same_definition(&source));
+        assert_eq!(node.region_for(&source, region).unwrap(), Some(region));
     }
 }
 
@@ -720,7 +722,10 @@ fn a_borrowed_source_can_deliver_a_whole_or_partial_region_without_processing() 
             .collect();
         assert_eq!(actual, expected);
     }
-    assert_eq!(read_buffer(&device, &queue, &input), pixels);
+    assert_eq!(
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, &input),
+        pixels
+    );
 }
 
 #[test]
@@ -773,17 +778,7 @@ fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_s
     let root = borrowed_input(domain);
     let roll_image = grading.roll(root.clone()).unwrap();
     let full_image = grading.compose(root).unwrap();
-    let roll_value = roll_image
-        .request(roll_image.domain().finite().unwrap())
-        .unwrap();
-    let bindings = roll_value.described_bindings().unwrap();
-    assert!(!bindings.is_empty());
-    assert!(
-        bindings
-            .iter()
-            .all(|(_, binding)| matches!(binding, FunctionBinding::Uniform(_))),
-        "Roll constants stay captured data until GPU planning"
-    );
+    assert!(Grading::captured_bytes(&roll_image) > 0);
     let region: CellRegion = [2, 1, 5, 4].into();
     let (roll_pixels, roll_work) = record(&device, &queue, &renderer, roll_image, region, &source);
     let (full_pixels, full_work) = record(&device, &queue, &renderer, full_image, region, &source);
@@ -792,7 +787,7 @@ fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_s
         "compatible Roll and layer functions do not require another traversal"
     );
     assert_eq!(
-        read_buffer(&device, &queue, &source),
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, &source),
         pixels,
         "prefix and full requests preserve the captured neutral samples"
     );

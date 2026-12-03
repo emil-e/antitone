@@ -52,7 +52,7 @@ impl Operation for ResidentCamera {
             self.continuous,
         )))
     }
-    fn reads(&self, _: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, _: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![])
     }
     fn calculation(
@@ -61,7 +61,7 @@ impl Operation for ResidentCamera {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let (element, value) = if self.continuous {
             ("vec4f", "return resident_codes[index];")
         } else {

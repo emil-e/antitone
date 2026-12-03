@@ -49,14 +49,8 @@ fn photographic_functions_and_masked_composition_validate() {
         crate::dust_repair::SupportMask::new([1, 1], [2, 2], vec![true, false, false, false])
             .unwrap();
     let root = operation::compose_images(base, vec![(mask, replacement)]).unwrap();
-    let plan = Plan::with_policy(root, region, Tiling { tile: [4, 4] }, Policy::Composed).unwrap();
-    let mut computes = 0;
-    for work in plan.tiles.iter().flat_map(|tile| &tile.fragment.work) {
-        if let Work::Compute { code, entry, .. } = work {
-            validate("masked composition", code, &[entry]);
-            computes += 1;
-        }
-    }
+    let computes = diagnostics::validate_compute_shaders(root, region, Tiling { tile: [4, 4] })
+        .expect("masked composition compute shader");
     assert!(
         computes > 0,
         "the fixture must validate actual compiler-generated composition code"
@@ -78,7 +72,10 @@ fn composed_working_view_validates() {
     );
     validate(
         "acquisition copy",
-        include_str!("evaluation/copy_texture.wgsl"),
+        concat!(
+            include_str!("rendering/attachment_pixel.wgsl"),
+            include_str!("rendering/copy_texture.wgsl")
+        ),
         &["main"],
     );
     validate(

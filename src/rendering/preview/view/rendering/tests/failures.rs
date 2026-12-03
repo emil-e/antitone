@@ -10,10 +10,8 @@ fn worker_production_preserves_memory_failure_without_publishing_a_view() {
         fn identity(&self) -> Option<e::RetainedKey> {
             Some(e::RetainedKey::new("failing view allocation"))
         }
-        fn read(&self, _: e::CellRegion) -> Result<Vec<[f32; 4]>, Error> {
-            Err(Error::GpuOutOfMemory(
-                "injected source upload failure".into(),
-            ))
+        fn read(&self, _: e::CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
+            Err(Error::GpuOutOfMemory("injected source upload failure".into()).into())
         }
     }
     let (device, queue, renderer) = crate::photographic::test_support::render_context();

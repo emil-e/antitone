@@ -56,11 +56,11 @@ impl Source for ProvisionalPositive {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         if !self.domain().contains_region(region) {
-            return Err(Error::InvalidParameter("read exceeds classifier raster"));
+            return Err(Error::InvalidParameter("read exceeds classifier raster").into());
         }
-        let region = region.source()?;
+        let region = crate::geometry::SourceRegion::try_from(region)?;
         let stride = self.size[0] as usize;
         let mut pixels = Vec::with_capacity(region.width as usize * region.height as usize);
         for y in region.y..region.bottom() {
@@ -70,7 +70,8 @@ impl Source for ProvisionalPositive {
                 if !rgb.is_finite() {
                     return Err(Error::InvalidParameter(
                         "analysis corrected camera samples exceed the f32 domain",
-                    ));
+                    )
+                    .into());
                 }
                 pixels.push([rgb.x, rgb.y, rgb.z, 0.]);
             }

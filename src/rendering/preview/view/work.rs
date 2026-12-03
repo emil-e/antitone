@@ -142,7 +142,7 @@ impl PreparedView {
 
     pub fn display(&self) -> Result<Arc<DisplayFrame>, Error> {
         DisplayFrame::from_image(
-            self.raster.context.device(),
+            self.raster.context().device(),
             self.raster.clone(),
             self.capture.clone(),
             self.target,
@@ -161,7 +161,7 @@ impl PreparedView {
         display: (&Looks, &drt::Target),
     ) -> Result<ViewWork, Error> {
         ViewWork::new(
-            self.raster.context.clone(),
+            self.raster.context().clone(),
             self.raster.kernels().clone(),
             source,
             capture,
@@ -172,6 +172,6 @@ impl PreparedView {
     }
 
     pub fn evict_optional(&self) {
-        self.raster.context.evict_optional();
+        self.raster.context().evict_optional();
     }
 }

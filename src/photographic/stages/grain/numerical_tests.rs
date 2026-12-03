@@ -1,5 +1,5 @@
 use super::GrainParameters;
-use crate::evaluation::{CellRegion, Domain, Executor, Grid, Plan, Tiling, read_buffer};
+use crate::evaluation::{CachePolicy, CellRegion, Context, Domain, Grid, Region, Tiling};
 use crate::photographic::{stages::healing::fixtures::image, test_support::render_context};
 
 fn grain_plate(
@@ -17,12 +17,30 @@ fn grain_plate(
         grid,
     };
     let source = image(domain, vec![pixel; (size[0] * size[1]) as usize]).unwrap();
-    let plan = Plan::new(model.compose(source, seed), bounds, Tiling { tile: size }).unwrap();
-    let value = Executor::default()
-        .run(device, queue, &plan, || false)
+    let context = Context::new(device, CachePolicy { generated_bytes: 0 });
+    let request = context
+        .request(
+            model.compose(source, seed),
+            Region { bounds, grid },
+            Tiling { tile: size },
+        )
+        .unwrap();
+    let mut output = Vec::new();
+    context
+        .read(
+            queue,
+            &request,
+            || false,
+            |block, values| {
+                assert_eq!(block, bounds);
+                output.extend_from_slice(values);
+                Ok(())
+            },
+        )
         .unwrap()
         .unwrap();
-    read_buffer(device, queue, &value.pixels)
+    assert_eq!(output.len(), bounds.width as usize * bounds.height as usize);
+    output
 }
 
 #[test]

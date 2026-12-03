@@ -1,171 +1,14 @@
 use crate::Error;
-use crate::evaluation::numeric_fixture::NumericKey;
 use crate::evaluation::*;
 use crate::gaussian::operation as gaussian;
 use crate::reconstruction::{Mapping, SOURCE_TILE, reconstruct_complete, reconstruct_mapped};
 use CellRegion as Rect;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 mod packing;
 mod values;
 
-struct Pixels {
-    domain: Domain,
-    values: Arc<Vec<[f32; 4]>>,
-    reads: Arc<Mutex<Vec<Rect>>>,
-}
-impl Source for Pixels {
-    fn domain(&self) -> Domain {
-        self.domain
-    }
-    fn identity(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new(NumericKey(self.values.clone())))
-    }
-    fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, Error> {
-        self.reads.lock().unwrap().push(region);
-        let mut values = Vec::new();
-        for y in region.y..region.bottom() {
-            let first = self.domain.finite().unwrap().index([region.x, y]);
-            values.extend_from_slice(&self.values[first..first + region.width as usize]);
-        }
-        Ok(values)
-    }
-}
-pub(crate) fn fixture(size: [u32; 2], values: Vec<[f32; 4]>) -> (Value, Arc<Mutex<Vec<Rect>>>) {
-    let reads = Arc::new(Mutex::new(Vec::new()));
-    (
-        source(Arc::new(Pixels {
-            domain: Domain {
-                bounds: Some(crate::evaluation::CellRegion::new([0, 0], size)),
-                grid: Grid::axis_aligned([0.; 2], [1.; 2]),
-            },
-            values: Arc::new(values),
-            reads: reads.clone(),
-        })),
-        reads,
-    )
-}
-#[derive(Debug, PartialEq, Hash)]
-pub(crate) struct Square;
-impl Operation for Square {
-    fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new(Square))
-    }
-    fn reads(&self, region: Rect) -> Result<Vec<crate::evaluation::Read>, Error> {
-        Ok(vec![crate::evaluation::Read::new(0, region)])
-    }
-    fn calculation(
-        self: std::sync::Arc<Self>,
-        inputs: &[crate::evaluation::value::Value],
-        domain: Domain,
-        output: CellRegion,
-        _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
-        let inputs = crate::evaluation::value::Calculation::references(inputs);
-        let function = Function {
-            code:
-                "fn square(p: vec4f, position: vec2f) -> vec4f { return vec4f(p.rgb*p.rgb,p.w); }"
-                    .into(),
-            symbol: "square",
-            bindings: vec![],
-        };
-        value::Calculation::new(
-            domain,
-            output,
-            vec![inputs[0].request(output)?],
-            value::Operation::shader_function(self.key(), function),
-        )
-        .map(Some)
-    }
-}
-
-// The same square with explicit natural units exercises producer assembly and sharing.
-pub(crate) struct TiledSquare;
-impl Operation for TiledSquare {
-    fn key(&self) -> Option<RetainedKey> {
-        Square.key()
-    }
-    fn work_units(&self, region: Rect, _: Tiling) -> Result<WorkUnits, Error> {
-        tiled_units(region, [32, 32])
-    }
-    fn calculation(
-        self: Arc<Self>,
-        inputs: &[Value],
-        domain: Domain,
-        region: Rect,
-        tiling: Tiling,
-    ) -> Result<Option<value::Calculation>, Error> {
-        Arc::new(Square).calculation(inputs, domain, region, tiling)
-    }
-}
-
-struct GpuIdentity;
-impl Operation for GpuIdentity {
-    fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new("test GPU worker boundary"))
-    }
-    fn calculation(
-        self: Arc<Self>,
-        inputs: &[Value],
-        domain: Domain,
-        region: Rect,
-        _: Tiling,
-    ) -> Result<Option<value::Calculation>, Error> {
-        value::Calculation::new(
-            domain,
-            region,
-            vec![value::Calculation::input(inputs[0].request(region)?)],
-            value::Operation::new(
-                "test GPU worker boundary",
-                (),
-                "fn pixel(p:vec2i,at:vec2f,value:vec4f)->vec4f { return value; }",
-                "pixel",
-                value::Access::Pointwise,
-            ),
-        )
-        .map(Some)
-    }
-}
-struct CpuIdentity;
-impl Operation for CpuIdentity {
-    fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new("test CPU worker boundary"))
-    }
-    fn calculation(
-        self: Arc<Self>,
-        inputs: &[Value],
-        domain: Domain,
-        region: Rect,
-        _: Tiling,
-    ) -> Result<Option<value::Calculation>, Error> {
-        value::Calculation::new(
-            domain,
-            region,
-            vec![value::Calculation::input(inputs[0].request(region)?)],
-            value::Operation::cpu("test CPU worker boundary", self.key(), self),
-        )
-        .map(Some)
-    }
-}
-impl CpuKernel for CpuIdentity {
-    fn run(
-        &self,
-        inputs: &[CpuImage],
-        _: Rect,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Option<Vec<[f32; 4]>>, Error> {
-        if cancelled() {
-            return Ok(None);
-        }
-        Ok(Some(inputs[0].pixels.clone()))
-    }
-}
-// GPU -> CPU -> GPU exercises real worker production and readback without changing samples.
-pub(crate) fn cpu_boundary(input: Value) -> Value {
-    let input = Value::from_operation(input.domain(), [input], GpuIdentity);
-    Value::from_operation(input.domain(), [input], CpuIdentity)
-}
+pub(crate) use crate::streamed_values::{Square, TiledSquare, cpu_boundary, fixture};
 
 pub(crate) fn output(mapping: Mapping, region: Rect) -> Domain {
     Domain {
@@ -181,31 +24,32 @@ pub(crate) fn output(mapping: Mapping, region: Rect) -> Domain {
 pub(crate) fn materialize(root: Value, tile: [u32; 2]) -> Vec<[f32; 4]> {
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let scope = context.test_materializations(false);
-    let domain = root.domain();
-    let image = pollster::block_on(
-        context
-            .materialize(
-                &queue,
-                &scope,
-                context
-                    .request(
-                        root,
-                        Region {
-                            bounds: domain.finite().unwrap(),
-                            grid: domain.grid,
-                        },
-                        Tiling { tile },
-                    )
-                    .unwrap(),
-                ImageFormat::Rgba32Float,
-                ImageBacking::Buffer,
-            )
-            .unwrap(),
-    )
-    .unwrap();
+    let request = super::request(&context, root, tile);
+    let image = super::materialize(&context, &queue, request, ImageBacking::Buffer);
     assert_eq!(context.retained_bytes(), 0);
-    crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap())
+    crate::evaluation_gpu::read_rgba32f(&device, &queue, image.as_buffer().unwrap())
+}
+
+fn produce_batch(
+    context: &Context,
+    queue: &crate::gpu::submission::Queue,
+    evaluations: Vec<Evaluation>,
+) -> Vec<SuppliedImage> {
+    let ImageDelivery::Pending(work) = context.request_images(evaluations.clone()).unwrap() else {
+        panic!("the cold batch must need source production before it can draw");
+    };
+    let run = EvaluationRun::default();
+    let images = pollster::block_on(work.finish(queue, &run, || false)).unwrap();
+    assert_eq!(images.len(), evaluations.len());
+    images
+        .iter()
+        .zip(&evaluations)
+        .map(|(image, request)| {
+            image
+                .supplied(request.image(), request.region().bounds)
+                .unwrap()
+        })
+        .collect()
 }
 
 #[test]
@@ -220,42 +64,18 @@ fn nested_workers_execute_without_a_parent_residual_byte_allowance() {
     let root = Value::from_operation(inner.domain(), Some(inner), Square);
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let scope = context.test_materializations(false);
-    let request = context
-        .request(
-            root.clone(),
-            Region {
-                bounds: root.domain().finite().unwrap(),
-                grid: root.domain().grid,
-            },
-            Tiling { tile: [1, 1] },
-        )
-        .unwrap();
-    let plan = request.plans().next().unwrap().unwrap();
-    assert!(
-        plan.tiles
-            .iter()
-            .flat_map(|tile| &tile.fragment.work)
-            .any(|work| matches!(work, Work::Produce { .. }))
-    );
+    let request = super::request(&context, root, [1, 1]);
+    assert!(matches!(
+        context.request_images(vec![request.clone()]).unwrap(),
+        ImageDelivery::Pending(_)
+    ));
     assert!(
         reads.lock().unwrap().is_empty(),
         "planning remains metadata-only"
     );
-    let result = pollster::block_on(
-        context
-            .materialize(
-                &queue,
-                &scope,
-                request,
-                ImageFormat::Rgba32Float,
-                ImageBacking::Buffer,
-            )
-            .unwrap(),
-    );
-    let image = result.unwrap();
+    let image = super::materialize(&context, &queue, request, ImageBacking::Buffer);
     assert_eq!(
-        crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap()),
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, image.as_buffer().unwrap()),
         vec![[1., 1., 1., 9.]]
     );
     assert_eq!(
@@ -293,28 +113,13 @@ fn shared_neighbourhoods_preserve_individual_results_without_reacquiring_the_sam
     reads.lock().unwrap().clear();
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let scope = context.test_materializations(false);
     let requests = roots
         .into_iter()
-        .map(|root| {
-            context
-                .request(
-                    root.clone(),
-                    Region {
-                        bounds: root.domain().finite().unwrap(),
-                        grid: root.domain().grid,
-                    },
-                    budget,
-                )
-                .unwrap()
-        })
+        .map(|root| super::request(&context, root, budget.tile))
         .collect();
-    let images = pollster::block_on(futures_util::future::try_join_all(
-        context.materialize_many(&queue, &scope, requests).unwrap(),
-    ))
-    .unwrap();
+    let images = produce_batch(&context, &queue, requests);
     for (image, expected) in images.iter().zip(expected) {
-        let actual = crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap());
+        let actual = crate::evaluation_gpu::read_rgba32f(&device, &queue, image.pixels());
         assert_eq!(actual.len(), 1);
         for (a, b) in actual[0].iter().zip(expected[0]) {
             assert!(
@@ -357,33 +162,21 @@ fn disjoint_reconstruction_targets_skip_source_units_that_cannot_contribute() {
     });
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let scope = context.test_materializations(false);
     let requests = roots
-        .map(|root| {
-            let d = root.domain();
-            context
-                .request(
-                    root,
-                    Region {
-                        bounds: d.finite().unwrap(),
-                        grid: d.grid,
-                    },
-                    Tiling { tile: [1, 1] },
-                )
-                .unwrap()
-        })
+        .map(|root| super::request(&context, root, [1, 1]))
         .collect();
-    let images = pollster::block_on(futures_util::future::try_join_all(
-        context.materialize_many(&queue, &scope, requests).unwrap(),
-    ))
-    .unwrap();
+    let images = produce_batch(&context, &queue, requests);
     for (image, expected) in images.iter().zip([[-2., 3., 4., 9.], [5., -4., 8., 10.]]) {
-        let value = crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap());
+        let value = crate::evaluation_gpu::read_rgba32f(&device, &queue, image.pixels());
         assert_eq!(value, vec![expected]);
     }
     let reads = reads.lock().unwrap();
     assert!(reads.len() > 1);
     assert!(reads.iter().map(|r| r.width * r.height).sum::<u32>() < 1536 * 16);
+    assert!(
+        reads.iter().all(|r| r.right() <= 512 || r.x >= 1024),
+        "neither output can read the middle source column: {reads:?}"
+    );
 }
 
 #[test]
@@ -413,30 +206,15 @@ fn related_reconstructions_share_source_traversal_and_duplicate_roots_share_one_
     let whole = reconstruct_mapped(input, output(whole, [0, 0, 1, 1].into()), whole).unwrap();
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let scope = context.test_materializations(false);
     let evaluations = [detail.clone(), whole, detail]
         .into_iter()
-        .map(|root| {
-            let d = root.domain();
-            context
-                .request(
-                    root,
-                    Region {
-                        bounds: d.finite().unwrap(),
-                        grid: d.grid,
-                    },
-                    Tiling { tile: [2, 2] },
-                )
-                .unwrap()
-        })
+        .map(|root| super::request(&context, root, [2, 2]))
         .collect();
-    let futures = context
-        .materialize_many(&queue, &scope, evaluations)
-        .unwrap();
-    let images = pollster::block_on(futures_util::future::try_join_all(futures)).unwrap();
-    assert!(Arc::ptr_eq(&images[0].image, &images[2].image));
+    let images = produce_batch(&context, &queue, evaluations);
+    assert_eq!(images[0].pixels(), images[2].pixels());
+    assert_ne!(images[0].pixels(), images[1].pixels());
     for (index, image) in images.iter().enumerate() {
-        let values = crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap());
+        let values = crate::evaluation_gpu::read_rgba32f(&device, &queue, image.pixels());
         for p in values {
             for (a, b) in p[..3].iter().zip([5., 4., 16.]) {
                 assert!((*a - b).abs() < 2e-5, "{p:?}");
@@ -477,7 +255,8 @@ fn large_aperture_bounds_source_reads_and_applies_upstream_math_before_averaging
         start: [0.; 2],
         axes: [[1024., 0.], [0., 128.]],
     };
-    let root = reconstruct_mapped(input, output(map, [0, 0, 1, 1].into()), map).unwrap();
+    let region = Rect::new([0, 0], [1, 1]);
+    let root = reconstruct_mapped(input.clone(), output(map, region), map).unwrap();
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let evaluation = context
@@ -490,20 +269,16 @@ fn large_aperture_bounds_source_reads_and_applies_upstream_math_before_averaging
             Tiling { tile: [1, 1] },
         )
         .unwrap();
-    let unit = root
-        .plan_unit(root.domain().finite().unwrap(), Tiling { tile: [1, 1] })
+    let contributions = root
+        .regions_for(&input, region, Tiling { tile: [1, 1] })
         .unwrap();
-    let UnitWork::Gpu(gpu) = unit.work else {
-        panic!("GPU reconstruction expected")
-    };
-    let contributions = gpu
-        .phases
-        .map(|phase| phase.unwrap())
-        .filter(|phase| !phase.reads.is_empty())
-        .count();
     assert!(
-        contributions > 1,
+        contributions.len() > 1,
         "the aperture naturally spans multiple source contributions"
+    );
+    assert!(
+        reads.lock().unwrap().is_empty(),
+        "describing input regions performs no IO"
     );
 
     for delivery in ["materialize", "read", "sink"] {
@@ -561,7 +336,7 @@ fn large_aperture_bounds_source_reads_and_applies_upstream_math_before_averaging
                     1,
                     "the caller must be able to arm its readback after submission"
                 );
-                crate::evaluation::read_buffer(&device, &queue, &pixels)
+                crate::evaluation_gpu::read_rgba32f(&device, &queue, &pixels)
             }
         };
         assert_eq!(actual.len(), 1);
@@ -602,6 +377,90 @@ fn large_aperture_bounds_source_reads_and_applies_upstream_math_before_averaging
         reads.lock().unwrap().len(),
         1,
         "cancellation must stop during bounded production"
+    );
+}
+
+#[test]
+fn stopping_streamed_reconstruction_after_submission_leaves_the_sink_unwritten() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wgpu::util::DeviceExt;
+
+    let size = [1024, 512];
+    let (input, reads) = fixture(size, vec![[2., -3., 4., 1.]; 1024 * 512]);
+    let mapping = Mapping {
+        start: [0.; 2],
+        axes: [[1024., 0.], [0., 512.]],
+    };
+    let bounds = [0, 0, 1, 1].into();
+    let domain = output(mapping, bounds);
+    // Force an upstream GPU/CPU boundary so the first submission cannot also process the whole aperture.
+    let root = reconstruct_mapped(cpu_boundary(input), domain, mapping).unwrap();
+    assert_eq!(materialize(root.clone(), [1, 1]), [[2., -3., 4., 9.]]);
+    let full_reads = std::mem::take(&mut *reads.lock().unwrap());
+    assert!(
+        full_reads.len() > 1,
+        "control: the aperture must process multiple contributions"
+    );
+
+    let (device, queue) = crate::gpu::test_device();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let evaluation = context
+        .request(
+            root,
+            Region {
+                bounds,
+                grid: domain.grid,
+            },
+            Tiling { tile: [1, 1] },
+        )
+        .unwrap();
+    let reads_at_stop = Arc::new(AtomicUsize::new(0));
+    let request_stop = reads_at_stop.clone();
+    let observed_reads = reads.clone();
+    let observation = queue.observe_submissions(move || {
+        let count = observed_reads.lock().unwrap().len();
+        if count > 0 {
+            let _ = request_stop.compare_exchange(0, count, Ordering::SeqCst, Ordering::SeqCst);
+        }
+    });
+    let output = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("cancelled reconstruction sink sentinel"),
+        contents: bytemuck::cast_slice(&[[1234f32; 4]]),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+    });
+    let submitted = std::cell::Cell::new(false);
+    let sink = Sink {
+        encode: |encoder: &mut wgpu::CommandEncoder, _: PlannedImage, pixels: &wgpu::Buffer| {
+            encoder.copy_buffer_to_buffer(pixels, 0, &output, 0, 16);
+            Ok(())
+        },
+        submitted: || submitted.set(true),
+    };
+    assert!(
+        context
+            .evaluate_with(
+                &queue,
+                &evaluation,
+                || reads_at_stop.load(Ordering::SeqCst) != 0,
+                sink
+            )
+            .unwrap()
+            .is_none()
+    );
+    let acquired = reads.lock().unwrap();
+    let at_stop = reads_at_stop.load(Ordering::SeqCst);
+    assert!(
+        at_stop > 0 && at_stop < full_reads.len(),
+        "stop after an upstream submission, not after all {} contributions: {at_stop}",
+        full_reads.len()
+    );
+    assert_eq!(*acquired, full_reads[..at_stop]);
+    assert!(!submitted.get());
+    drop(acquired);
+    drop(observation);
+    assert_eq!(
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, &output),
+        [[1234.; 4]]
     );
 }
 
@@ -732,9 +591,9 @@ fn invalid_addressing_rejects_before_io_and_valid_neighbourhoods_propagate_sourc
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             }
         }
-        fn read(&self, _: Rect) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(&self, _: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             self.0.fetch_add(1, Ordering::Relaxed);
-            Err(Error::Gpu("unexpected source IO".into()))
+            Err(Error::Gpu("unexpected source IO".into()).into())
         }
     }
 
@@ -771,10 +630,13 @@ fn invalid_addressing_rejects_before_io_and_valid_neighbourhoods_propagate_sourc
             |_, _| panic!("inadmissible neighbourhood delivered"),
         );
         let correct = match (&result, &expected) {
-            (Err(Error::Gpu(actual)), Error::Gpu(expected)) => actual == expected,
-            (Err(Error::InvalidParameter(actual)), Error::InvalidParameter(expected)) => {
+            (Err(crate::evaluation::Error::Gpu(actual)), Error::Gpu(expected)) => {
                 actual == expected
             }
+            (
+                Err(crate::evaluation::Error::InvalidParameter(actual)),
+                Error::InvalidParameter(expected),
+            ) => actual == expected,
             _ => false,
         };
         assert!(correct, "{result:?}");
@@ -792,30 +654,10 @@ fn a_normal_reduction_executes_without_a_per_request_byte_allowance() {
     let root = reconstruct_mapped(input, output(map, [0, 0, 1, 1].into()), map).unwrap();
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-    let domain = root.domain();
-    let result = pollster::block_on(
-        context
-            .materialize(
-                &queue,
-                &context.test_materializations(false),
-                context
-                    .request(
-                        root,
-                        Region {
-                            bounds: domain.finite().unwrap(),
-                            grid: domain.grid,
-                        },
-                        Tiling { tile: [1, 1] },
-                    )
-                    .unwrap(),
-                ImageFormat::Rgba32Float,
-                ImageBacking::Buffer,
-            )
-            .unwrap(),
-    );
-    let image = result.unwrap();
+    let request = super::request(&context, root, [1, 1]);
+    let image = super::materialize(&context, &queue, request, ImageBacking::Buffer);
     assert_eq!(
-        crate::evaluation::read_buffer(&device, &queue, image.as_buffer().unwrap()),
+        crate::evaluation_gpu::read_rgba32f(&device, &queue, image.as_buffer().unwrap()),
         vec![[1., -2., 3., 8.]]
     );
     assert_eq!(*reads.lock().unwrap(), vec![Rect::new([0, 0], [128, 64])]);

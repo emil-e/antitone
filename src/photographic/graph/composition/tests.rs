@@ -47,7 +47,7 @@ impl evaluation::Source for CameraCodes {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok(vec![
             [16383.75, 32767.5, 49151.25, 0.];
             region.width as usize
@@ -216,7 +216,7 @@ impl evaluation::Source for PatternCodes {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         Ok((region.y..region.bottom())
             .flat_map(|y| {
                 (region.x..region.right()).map(move |x| {
@@ -575,7 +575,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         fn domain(&self) -> Domain {
             PatternCodes(self.0).domain()
         }
-        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
             let mut pixels = PatternCodes(self.0).read(region)?;
             for y in region.y..region.bottom() {
                 for x in region.x..region.right() {
@@ -668,7 +668,8 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         .unwrap();
     assert!(baseline.same_definition(&clean_prefix));
     assert!(processed.same_definition(&clean));
-    let scope = renderer.evaluation().test_materializations(false);
+    renderer.evaluation().set_retention_limit(0);
+    let scope = renderer.evaluation().materializations();
     let bounds = CellRegion::new([8, 8], [3, 1]);
     let repaired_proxy = reuse::materialize(&renderer, &queue, &scope, processed, bounds);
     let clean_proxy = reuse::materialize(&renderer, &queue, &scope, clean, bounds);
@@ -692,7 +693,8 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         .unwrap();
     let changed = reuse::materialize(&renderer, &queue, &scope, changed, bounds);
     assert!(!Arc::ptr_eq(&repaired_proxy.image, &changed.image));
-    for pixel in evaluation::read_buffer(&device, &queue, changed.as_buffer().unwrap()) {
+    for pixel in crate::evaluation_gpu::read_rgba32f(&device, &queue, changed.as_buffer().unwrap())
+    {
         let actual = DVec3::from_array([pixel[0].into(), pixel[1].into(), pixel[2].into()]);
         assert!((actual - DVec3::new(0.6, 0.2, 0.05)).abs().max_element() < 2e-6);
     }

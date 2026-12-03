@@ -17,7 +17,7 @@ impl Suffix {
                 "pixel",
                 evaluation::value::Access::Pointwise,
             ),
-        )
+        ).map_err(Into::into)
     }
 }
 
@@ -26,7 +26,7 @@ impl evaluation::Source for Pixels {
     fn domain(&self) -> Domain {
         self.0
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         let bounds = self.0.finite()?;
         Ok((region.y..region.bottom())
             .flat_map(|y| (region.x..region.right()).map(move |x| self.1[bounds.index([x, y])]))

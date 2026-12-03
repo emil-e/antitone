@@ -1,5 +1,5 @@
 use super::*;
-use crate::evaluation::numeric_fixture::NumericKey;
+use crate::numeric_fixture::NumericKey;
 use crate::{
     evaluation::{
         CellRegion, CpuImage, CpuKernel, Domain, Operation, Read, Tiling, Value, WorkUnits, value,
@@ -41,10 +41,14 @@ struct DeclaredOperation {
     domain: Domain,
 }
 impl Operation for DeclaredOperation {
-    fn reads(&self, _: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, _: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         panic!("dependency queries must use the unit's reads")
     }
-    fn work_units(&self, output: CellRegion, _: Tiling) -> Result<WorkUnits, Error> {
+    fn work_units(
+        &self,
+        output: CellRegion,
+        _: Tiling,
+    ) -> Result<WorkUnits, crate::evaluation::Error> {
         Ok(Box::new(std::iter::once(
             self.definition.natural.unwrap_or(output),
         )))
@@ -55,7 +59,7 @@ impl Operation for DeclaredOperation {
         domain: Domain,
         output: CellRegion,
         _: Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let mut low = [
             i64::from(output.x) - i64::from(self.definition.before[0]),
             i64::from(output.y) - i64::from(self.definition.before[1]),
@@ -94,7 +98,7 @@ impl CpuKernel for NoExecution {
         _: &[CpuImage],
         _: CellRegion,
         _: &dyn Fn() -> bool,
-    ) -> Result<Option<Vec<[f32; 4]>>, Error> {
+    ) -> Result<Option<Vec<[f32; 4]>>, crate::evaluation::Error> {
         panic!("acquisition description must not execute pixels")
     }
 }
@@ -266,7 +270,7 @@ impl Operation for Merge {
         domain: Domain,
         output: CellRegion,
         _: Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         Ok(Some(value::Calculation::new(
             domain,
             output,

@@ -16,7 +16,7 @@ impl Source for Plate {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("signed HDR plate"))
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.0.lock().unwrap().push(region);
         Ok(vec![
             [2., -0.5, 0.25, 0.75];
@@ -29,7 +29,7 @@ impl Operation for Damage {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("NaN at original cell 32,32"))
     }
-    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, output)])
     }
     fn calculation(
@@ -38,7 +38,7 @@ impl Operation for Damage {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let function = Function::new(
             "fn damage(p:vec4f, at:vec2f)->vec4f {\n\
@@ -50,7 +50,7 @@ impl Operation for Damage {
             domain,
             output,
             vec![inputs[0].request(output)?],
-            value::Operation::shader_function(self.key(), function),
+            value::Operation::pointwise_function("repair NaN target probe", (), function),
         )
         .map(Some)
     }
@@ -76,26 +76,15 @@ fn pixels(
     image: Value,
     region: CellRegion,
 ) -> Result<Vec<[f32; 4]>, Error> {
-    pixels_with_policy(context, queue, image, region, Policy::Composed)
-}
-
-fn pixels_with_policy(
-    context: &Context,
-    queue: &crate::gpu::submission::Queue,
-    image: Value,
-    region: CellRegion,
-    policy: Policy,
-) -> Result<Vec<[f32; 4]>, Error> {
-    let query = context
-        .request(
-            image.clone(),
-            Region {
-                bounds: region,
-                grid: image.domain().grid,
-            },
-            Tiling { tile: [2, 2] },
-        )?
-        .with_policy(policy);
+    let grid = image.domain().grid;
+    let query = context.request(
+        image,
+        Region {
+            bounds: region,
+            grid,
+        },
+        Tiling { tile: [2, 2] },
+    )?;
     let mut pixels = vec![[0.; 4]; region.width as usize * region.height as usize];
     context
         .read(
@@ -203,8 +192,8 @@ fn healing_does_not_turn_an_upstream_definition_error_into_a_failed_repair() {
             _: Output,
             _: &[value::Value],
             _: &[CellRegion],
-        ) -> Result<Output, Error> {
-            Err(Error::InvalidParameter("upstream definition unavailable"))
+        ) -> Result<Output, crate::evaluation::Error> {
+            Err(Error::InvalidParameter("upstream definition unavailable").into())
         }
     }
     let original = base(Arc::new(Mutex::new(Vec::new())));
@@ -225,8 +214,8 @@ fn healing_does_not_swallow_underlying_source_read_errors() {
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             }
         }
-        fn read(&self, _: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
-            Err(Error::InvalidParameter("underlying source unavailable"))
+        fn read(&self, _: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
+            Err(Error::InvalidParameter("underlying source unavailable").into())
         }
     }
     let (_, queue, renderer) = crate::photographic::test_support::render_context();
@@ -283,106 +272,100 @@ fn failed_edge_repairs_fall_back_inside_rotated_and_exterior_footprints() {
         geometry::{Composition, FramePoint},
     };
     let (device, queue, _renderer) = crate::photographic::test_support::render_context();
-    for policy in [Policy::Materialized, Policy::Composed] {
-        let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
-        let plate = source(Arc::new(Plate(Default::default())));
-        let edge = Repair {
-            id: RepairId(1),
-            enabled: true,
-            origin: RepairOrigin::Manual,
-            support: SupportMask::new([0, 0], [1, 1], vec![true]).unwrap(),
-            offset: [32, 0],
-        };
-        let healed = compose(plate.clone(), &[edge]).unwrap();
-        let composition = Composition::with_crop(
-            [0, 0, 96, 64].into(),
-            Default::default(),
-            Default::default(),
-            Some(Crop {
-                center: [8., 8.],
-                size: [16, 4],
-                angle: std::f64::consts::FRAC_PI_4,
-            }),
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let plate = source(Arc::new(Plate(Default::default())));
+    let edge = Repair {
+        id: RepairId(1),
+        enabled: true,
+        origin: RepairOrigin::Manual,
+        support: SupportMask::new([0, 0], [1, 1], vec![true]).unwrap(),
+        offset: [32, 0],
+    };
+    let healed = compose(plate.clone(), &[edge]).unwrap();
+    let composition = Composition::with_crop(
+        [0, 0, 96, 64].into(),
+        Default::default(),
+        Default::default(),
+        Some(Crop {
+            center: [8., 8.],
+            size: [16, 4],
+            angle: std::f64::consts::FRAC_PI_4,
+        }),
+    )
+    .unwrap();
+    let frame = FrameRaster {
+        output: [1, 1],
+        ..FrameRaster::full(composition).unwrap()
+    };
+    let bounds = frame.processing_bounds().unwrap();
+    assert!(
+        bounds.contains_region([0, 0, 1, 1].into()),
+        "the bounding envelope must include the irrelevant edge cell"
+    );
+    let coverage = composition.coverage(frame.min, frame.max).unwrap();
+    assert_eq!(
+        coverage.rectangle_weight([0., 0.], [1., 1.]),
+        0.,
+        "the edge cell has no actual polygon weight"
+    );
+    let reconstruct = |input: Value, frame: FrameRaster| {
+        crate::reconstruction::reconstruct(
+            input.clone(),
+            Domain {
+                bounds: Some(CellRegion::new([0, 0], frame.output)),
+                grid: Grid::from(frame),
+            },
         )
-        .unwrap();
-        let frame = FrameRaster {
-            output: [1, 1],
-            ..FrameRaster::full(composition).unwrap()
-        };
-        let bounds = frame.processing_bounds().unwrap();
-        assert!(
-            bounds.contains_region([0, 0, 1, 1].into()),
-            "the bounding envelope must include the irrelevant edge cell"
-        );
-        let coverage = composition.coverage(frame.min, frame.max).unwrap();
-        assert_eq!(
-            coverage.rectangle_weight([0., 0.], [1., 1.]),
-            0.,
-            "the edge cell has no actual polygon weight"
-        );
-        let reconstruct = |input: Value, frame: FrameRaster| {
-            crate::reconstruction::reconstruct(
-                input.clone(),
-                Domain {
-                    bounds: Some(CellRegion::new([0, 0], frame.output)),
-                    grid: Grid::from_frame(frame),
-                },
+        .unwrap()
+    };
+    let clean = pixels(
+        &context,
+        &queue,
+        reconstruct(plate.clone(), frame),
+        [0, 0, 1, 1].into(),
+    )
+    .unwrap();
+    let actual = pixels(
+        &context,
+        &queue,
+        reconstruct(healed.clone(), frame),
+        [0, 0, 1, 1].into(),
+    )
+    .unwrap();
+    assert_eq!(
+        actual, clean,
+        "a zero-weight invalid solve cannot poison the photograph"
+    );
+    for (min, max) in [([0., 0.], [2., 2.]), ([-8., -9.], [-3., -4.])] {
+        let needed = FrameRaster {
+            composition: Composition::new(
+                [0, 0, 96, 64].into(),
+                Default::default(),
+                Default::default(),
             )
-            .unwrap()
+            .unwrap(),
+            min: FramePoint(min),
+            max: FramePoint(max),
+            output: [1, 1],
         };
-        let clean = pixels_with_policy(
+        let clean = pixels(
             &context,
             &queue,
-            reconstruct(plate.clone(), frame),
+            reconstruct(plate.clone(), needed),
             [0, 0, 1, 1].into(),
-            policy,
         )
         .unwrap();
-        let actual = pixels_with_policy(
+        let actual = pixels(
             &context,
             &queue,
-            reconstruct(healed.clone(), frame),
+            reconstruct(healed.clone(), needed),
             [0, 0, 1, 1].into(),
-            policy,
         )
         .unwrap();
         assert_eq!(
             actual, clean,
-            "a zero-weight invalid solve cannot poison the photograph"
+            "failed heals also preserve contributing source edges and constant exterior extension"
         );
-        for (min, max) in [([0., 0.], [2., 2.]), ([-8., -9.], [-3., -4.])] {
-            let needed = FrameRaster {
-                composition: Composition::new(
-                    [0, 0, 96, 64].into(),
-                    Default::default(),
-                    Default::default(),
-                )
-                .unwrap(),
-                min: FramePoint(min),
-                max: FramePoint(max),
-                output: [1, 1],
-            };
-            let clean = pixels_with_policy(
-                &context,
-                &queue,
-                reconstruct(plate.clone(), needed),
-                [0, 0, 1, 1].into(),
-                policy,
-            )
-            .unwrap();
-            let actual = pixels_with_policy(
-                &context,
-                &queue,
-                reconstruct(healed.clone(), needed),
-                [0, 0, 1, 1].into(),
-                policy,
-            )
-            .unwrap();
-            assert_eq!(
-                actual, clean,
-                "failed heals also preserve contributing source edges and constant exterior extension"
-            );
-        }
     }
 }
 
@@ -430,7 +413,7 @@ fn failed_donor_is_local_to_its_repair_even_when_an_enclosing_read_covers_it() {
         healed,
         Domain {
             bounds: Some([0, 0, 1, 1].into()),
-            grid: Grid::from_frame(frame),
+            grid: Grid::from(frame),
         },
     )
     .unwrap();
@@ -439,18 +422,15 @@ fn failed_donor_is_local_to_its_repair_even_when_an_enclosing_read_covers_it() {
 }
 
 #[test]
-fn a_required_natural_heal_can_be_hoisted_without_deferring_the_whole_reconstruction() {
+fn a_required_natural_heal_is_demanded_without_expanding_the_enclosing_reconstruction() {
+    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let reads = Arc::new(Mutex::new(Vec::new()));
     let base = base(reads.clone());
     let repair = repair([32, 32], [32, 0]);
-    let expected = healing_image(&base, &repair).unwrap();
-    let expected = expected
-        .request(expected.domain().finite().unwrap())
-        .unwrap();
-    assert!(
-        expected.identity().is_some(),
-        "the fixture must identify the CPU calculation"
-    );
+    let required = healing_image(&base, &repair).unwrap();
+    let natural = required.domain().finite().unwrap();
+    assert!(required.output(natural).unwrap().identity().is_some());
     let healed = compose(base, &[repair]).unwrap();
     let region = CellRegion::new([0, 0], [5, 5]);
     let root = crate::reconstruction::reconstruct(
@@ -461,41 +441,47 @@ fn a_required_natural_heal_can_be_hoisted_without_deferring_the_whole_reconstruc
         },
     )
     .unwrap();
-    let plan = Plan::with_policy(
-        root.clone(),
-        region,
-        Tiling { tile: [5, 5] },
-        Policy::Composed,
-    )
-    .unwrap();
-    let deferred = plan
-        .tiles
-        .iter()
-        .flat_map(|tile| &tile.fragment.work)
-        .filter_map(|work| match work {
-            Work::Produce { image, output } => Some((image, output.region)),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert!(
-        !deferred.is_empty(),
-        "the cold healer really needs worker execution"
-    );
-    let natural = expected.coverage();
-    assert!(
-        deferred.iter().all(|(image, output)| {
-            !image.same_definition(&root)
-                && u64::from(output.width) * u64::from(output.height)
-                    == u64::from(natural.width) * u64::from(natural.height)
-                && image
-                    .ancestors()
-                    .any(|parent| parent.identity() == expected.identity())
-        }),
-        "only the actually required whole heal and its selected arguments are hoisted, not enclosing image work"
+    let budget = Tiling { tile: [5, 5] };
+    assert_eq!(
+        root.regions_for(&required, region, budget).unwrap(),
+        [natural],
+        "reconstruction depends on the selected natural heal, not an enclosing replacement raster"
     );
     assert!(
         reads.lock().unwrap().is_empty(),
-        "the compiler must not acquire pixels to prove the natural unit is required"
+        "discovering the natural dependency does not acquire pixels"
+    );
+    let query = context
+        .request(
+            root.clone(),
+            Region {
+                bounds: region,
+                grid: root.domain().grid,
+            },
+            budget,
+        )
+        .unwrap();
+    context
+        .read(
+            &queue,
+            &query,
+            || false,
+            |block, values| {
+                assert_eq!(block, region);
+                assert_eq!(values.len(), 25);
+                assert_eq!(values[0], [2., -0.5, 0.25, 0.]);
+                Ok(())
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(
+        reads
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|read| read.contains_region([64, 32, 1, 1].into())),
+        "executing the reconstruction must reach the selected original donor"
     );
 }
 

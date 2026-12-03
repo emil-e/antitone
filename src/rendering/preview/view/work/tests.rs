@@ -1,13 +1,13 @@
 use super::*;
 use crate::{
-    evaluation::{BufferImage, CachePolicy, ImageLayout, ImageValue},
+    evaluation::{CachePolicy, Image, ImageBacking, ImageFormat, ImageLayout, RetainedKey},
     geometry::{Composition, FramePoint},
     processing::{Calibration, NegativeInput},
     project::{DevelopmentMode, Project, Source, SourceDevelopment, SourceId},
     rendering::OutputTarget,
 };
 use glam::DVec3;
-use std::{path::Path, sync::Weak};
+use std::path::Path;
 
 fn photo() -> (Arc<DevelopedSource>, Project, SourceId, FrameRaster) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
@@ -87,10 +87,30 @@ fn prepare(images: &ViewImages, device: &wgpu::Device, queue: &Queue) {
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
 }
 
-fn output(view: &PreparedView) -> &crate::evaluation::Image<ImageLayout> {
-    let BufferImage::Produced(image) = &view.raster.pixels else {
-        panic!("a production frame must own a complete materialization");
+fn output_identity(view: &PreparedView) -> RetainedKey {
+    view.raster
+        .definition
+        .output(view.raster.region)
+        .unwrap()
+        .identity()
+        .unwrap()
+        .clone()
+}
+
+fn ready_output(view: &PreparedView) -> Image<ImageLayout> {
+    let layout = ImageLayout {
+        domain: view.raster.definition.domain(),
+        region: view.raster.region,
+        format: ImageFormat::Rgba32Float,
+        backing: ImageBacking::Buffer,
     };
+    let image = view
+        .raster
+        .context()
+        .materializations()
+        .find_ready::<ImageLayout>(&output_identity(view), |stored| *stored == layout)
+        .expect("a completed production frame publishes its exact raster");
+    assert_eq!(image.as_buffer().unwrap(), view.raster.pixels());
     image
 }
 
@@ -125,7 +145,6 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
             },
         );
         let store = context.materializations();
-        store.set_test_pressure(crate::sys::MemoryPressure::Normal);
         let make = || request(&context, &kernels, &developed, &capture, frame, display);
         let first = make();
         assert!(first.ready().is_none());
@@ -133,7 +152,7 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
         prepare(&images, &device, &queue);
         let first = {
             let fingerprints = [&images.detail, images.underlay.as_ref().unwrap()].map(|view| {
-                let pixels = output(view);
+                let pixels = ready_output(view);
                 (
                     pixels.identity.clone(),
                     pixels.descriptor.clone(),
@@ -159,11 +178,11 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
             .zip(&first)
         {
             assert!(Arc::ptr_eq(
-                &output(view).image,
+                &ready_output(view).image,
                 &previous.upgrade().unwrap()
             ));
         }
-        store.set_test_pressure(crate::sys::MemoryPressure::Warning);
+        context.set_retention_limit(0);
         assert_eq!(context.retained_bytes(), 0);
         assert!(first.iter().all(|(_, _, old)| old.upgrade().is_some()));
         drop((revisited, ready));
@@ -186,16 +205,8 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
         },
     );
     let store = context.materializations();
-    store.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let camera = crate::acquisition::camera::camera_source(&developed).unwrap();
     let key = camera.identity().unwrap();
-    let originals = || {
-        store
-            .ready::<ImageLayout>(key)
-            .into_iter()
-            .map(|pixels| Arc::downgrade(&pixels.image))
-            .collect::<Vec<Weak<ImageValue>>>()
-    };
     let first = PhotographRequest::Recipe(Arc::new(project.image_recipe(id).unwrap()));
     let calibration = Calibration {
         dmin: DVec3::splat(0.75),
@@ -211,7 +222,7 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
         crate::photographic::parameters::ProcessingParameters::source(),
     )
     .unwrap();
-    let mut before = Vec::new();
+    let mut before: Option<(ImageLayout, std::sync::Weak<crate::evaluation::ImageValue>)> = None;
     let mut products = Vec::new();
     for capture in [first, edited, inspection] {
         let work = request(&context, &kernels, &developed, &capture, frame, display);
@@ -223,27 +234,27 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
             capture.is_inspection()
         );
         prepare(&images, &device, &queue);
-        let acquired = originals();
-        if before.is_empty() {
-            assert!(
-                !acquired.is_empty(),
-                "the cold view must acquire real native cells"
-            );
-            before = acquired;
+        let acquired = store
+            .find_ready::<ImageLayout>(key, |layout| {
+                before.as_ref().map_or_else(
+                    || layout.backing != ImageBacking::Host,
+                    |(previous, _)| layout == previous,
+                )
+            })
+            .expect("the view must make acquired native cells available");
+        let raster = Arc::downgrade(&acquired.image);
+        if let Some((_, original)) = &before {
+            assert!(original.ptr_eq(&raster));
         } else {
-            assert!(
-                acquired
-                    .iter()
-                    .any(|raster| before.iter().any(|original| original.ptr_eq(raster)))
-            );
+            before = Some((*acquired.descriptor, raster));
         }
         products.push(images.detail);
     }
     for pair in products.windows(2) {
-        assert_ne!(output(&pair[0]).identity, output(&pair[1]).identity);
+        assert_ne!(output_identity(&pair[0]), output_identity(&pair[1]));
     }
     assert!(context.retained_bytes() > 0);
-    store.set_test_pressure(crate::sys::MemoryPressure::Warning);
+    context.set_retention_limit(0);
     assert_eq!(context.retained_bytes(), 0);
     assert!(products.iter().all(|view| view.display().is_ok()));
 }
@@ -291,9 +302,6 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
             generated_bytes: 32 << 20,
         },
     );
-    context
-        .materializations()
-        .set_test_pressure(crate::sys::MemoryPressure::Normal);
     assert!(
         request(&context, &kernels, &developed, &small, frame, display)
             .ready()
@@ -309,8 +317,8 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
         .expect("smaller demand does not reacquire originals");
     assert!(ready.detail.display().unwrap().matches_photograph(&small));
     assert_ne!(
-        output(&full_support.detail).identity,
-        output(&ready.detail).identity
+        output_identity(&full_support.detail),
+        output_identity(&ready.detail)
     );
 }
 
@@ -494,7 +502,6 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
         },
     );
     let store = context.materializations();
-    store.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let initial = PhotographRequest::Recipe(Arc::new(original.clone()));
     let first = request(
         &context,
@@ -511,8 +518,12 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
 
     let source = crate::acquisition::camera::camera_source(&developed).unwrap();
     let native_key = source.identity().unwrap();
-    let cache = store.ready::<ImageLayout>(native_key);
-    assert!(!cache.is_empty());
+    let native = store
+        .find_ready::<ImageLayout>(native_key, |layout| layout.backing != ImageBacking::Host)
+        .expect("the initial view acquires native cells");
+    let original_native = Arc::downgrade(&native.image);
+    let native_layout = *native.descriptor;
+    drop(native);
     let lut = Arc::new(
         LookAsset::import_cube(
             &format!("LUT_3D_SIZE 2\n{}", "0.37 0.63 0.42\n".repeat(8)),
@@ -556,12 +567,10 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
             image_pixels(&device, &queue, view.texture()),
             original_pixels
         );
-        let native = store.ready::<ImageLayout>(native_key);
-        assert!(native.iter().any(|value| {
-            cache
-                .iter()
-                .any(|old| Arc::ptr_eq(&value.image, &old.image))
-        }));
+        let native = store
+            .find_ready::<ImageLayout>(native_key, |layout| *layout == native_layout)
+            .expect("a downstream edit preserves the acquired native cells");
+        assert!(original_native.ptr_eq(&Arc::downgrade(&native.image)));
     }
     assert_eq!(
         image_pixels(&device, &queue, first_view.texture()),

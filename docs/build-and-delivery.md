@@ -16,7 +16,7 @@ The `cargo xtask` setup/check/package sequence below is the macOS workflow. Wind
 
 `setup` checks tools, runs native setup, installs pinned Ruff/clang-format into a local Python environment and installs the revision-pinned WGSL formatter locally through Cargo. `setup-native` stops after native setup; jobs that do not format sources use it. Rustup selects the checked-in Rust toolchain. All generated tools/dependencies stay in ignored storage or Cargo's normal cache; no system installation is performed.
 
-`check` runs authored-source formatting, packaging/format-tool tests, core and standalone DNG SDK tests, production editor tests/lints, all-feature reference tests/lints, OCIO tools tests and release-profile composed UI tests. The production package verifies its runtime dependencies separately. No private samples are needed. Ignored photographic/resource diagnostics and explicitly launched native-window exercises remain separate, as described in [development](development.md).
+`check` runs authored-source formatting, contributor-tool and package-boundary tests, numerical core tests, standalone DNG SDK, GPU runtime and evaluator tests, production editor tests/lints, all-feature reference tests/lints, OCIO tools tests and release-profile composed UI tests. The production package verifies its runtime dependencies separately. No private samples are needed. Ignored photographic/resource diagnostics and explicitly launched native-window exercises remain separate, as described in [development](development.md).
 
 Metal tests require a Metal device. Missing hardware is a verification failure/limit, not a reason to silently skip tests. The automated pipeline does not establish photographic, physical-input, native-window or actual macOS-14 acceptance. Relocated-package smoke checks run `--version` and one CPU segmentation inference without opening an editor window.
 
@@ -48,7 +48,7 @@ CI covers the hardware-independent subset only. The split of responsibility:
 
 | Verification | Where it runs |
 | --- | --- |
-| Authored-source formatting, documentation links, packaging/format-tool unit tests | macOS `checks` job, hosted (`cargo xtask tools` first) |
+| Authored-source formatting, documentation links, contributor-tool and package-boundary tests | macOS `checks` job, hosted (`cargo xtask tools` first) |
 | Numerical-core tests | macOS `checks` job, hosted |
 | Native setup, vendored-SDK adapter tests, OCIO tools tests, Lightroom protocol/CLI tests, production and all-features clippy | macOS `editor-checks` job, hosted (Metal-free stages) |
 | Native setup, package build, relocated ZIP verification and ZIP artifact | macOS `package` job, hosted |

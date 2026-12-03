@@ -4,6 +4,7 @@ use super::InputTransform;
 use crate::{
     Error,
     evaluation::*,
+    float_hash::f64 as hash_f64,
     photographic::parameters::ProcessingParameters,
     processing::{InputInterpretation, RollSettings},
 };
@@ -118,7 +119,10 @@ impl Operation for Native {
         Some(RetainedKey::new(NativeIdentity(self.interpretation)))
     }
 
-    fn reads(&self, region: CellRegion) -> Result<Vec<crate::evaluation::Read>, Error> {
+    fn reads(
+        &self,
+        region: CellRegion,
+    ) -> Result<Vec<crate::evaluation::Read>, crate::evaluation::Error> {
         Ok(vec![crate::evaluation::Read::new(0, region)])
     }
 
@@ -128,7 +132,7 @@ impl Operation for Native {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         value::Calculation::new(
             domain,
@@ -196,7 +200,10 @@ impl Operation for Working {
         )))
     }
 
-    fn reads(&self, region: CellRegion) -> Result<Vec<crate::evaluation::Read>, Error> {
+    fn reads(
+        &self,
+        region: CellRegion,
+    ) -> Result<Vec<crate::evaluation::Read>, crate::evaluation::Error> {
         Ok(vec![crate::evaluation::Read::new(0, region)])
     }
 
@@ -206,7 +213,7 @@ impl Operation for Working {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         value::Calculation::new(
             domain,

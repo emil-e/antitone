@@ -52,7 +52,7 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
-    let scope = renderer.evaluation.test_materializations(false);
+    let scope = renderer.evaluation.materializations();
     let mut repaired_count = 0;
     for origin in [[0, 0], [128, 0]] {
         let mut unit = Unit::new(composition, origin, [128; 2]).unwrap();
@@ -76,17 +76,17 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
                     .materialize(
                         &queue,
                         &scope,
-                        request,
+                        request.without_retention(),
                         e::ImageFormat::Rgba32Float,
                         e::ImageBacking::Buffer,
                     )
                     .unwrap(),
             )
             .unwrap();
-            let working: e::BufferImage = value.try_into().unwrap();
+            let working = value.as_buffer().unwrap();
             let mut encoder = device.create_command_encoder(&Default::default());
             reconstruction
-                .encode(&device, &mut encoder, &unit, &texture, &working)
+                .encode(&device, &mut encoder, &unit, &texture, working)
                 .unwrap();
             reconstruction
                 .read(&device, queue.submit([encoder.finish()]), [128; 2])

@@ -1,6 +1,5 @@
 use super::{Editor, Harness, source::Services};
 use crate::{
-    Error,
     evaluation::{self, CellRegion, Domain, Grid, Region, Source, Tiling},
     rendering::OutputTarget,
 };
@@ -37,7 +36,7 @@ fn standalone_output(services: &Services, target: OutputTarget, scene: DVec3) ->
             }
         }
 
-        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+        fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, antitone::evaluation::Error> {
             assert_eq!(Some(region), self.domain().bounds);
             Ok(vec![self.0])
         }

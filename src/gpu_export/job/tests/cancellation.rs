@@ -1,5 +1,5 @@
 use super::*;
-use crate::{acquisition::camera::camera_source, evaluation::*};
+use crate::{Error, acquisition::camera::camera_source, evaluation::*};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -21,7 +21,7 @@ impl CpuKernel for ObserveKernel {
         inputs: &[CpuImage],
         output: CellRegion,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<Option<Vec<[f32; 4]>>, Error> {
+    ) -> Result<Option<Vec<[f32; 4]>>, crate::evaluation::Error> {
         assert!(!inputs.is_empty() && inputs.iter().all(|input| !input.pixels.is_empty()));
         self.observation.entered.store(true, Ordering::Release);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -39,36 +39,6 @@ impl CpuKernel for ObserveKernel {
         self.observation.returned.store(true, Ordering::Release);
         result
     }
-}
-
-// Decorate the actual healer rather than substituting a cancellation-only algorithm. The
-// decorated operation is unnamed so an earlier retained solve cannot hide this observation.
-fn observe(image: &Value, observation: &Arc<Observation>) -> Value {
-    fn value(
-        image: &crate::evaluation::value::Value,
-        observation: &Arc<Observation>,
-    ) -> crate::evaluation::value::Value {
-        let inputs = image
-            .inputs()
-            .iter()
-            .map(|input| value(input, observation))
-            .collect::<Vec<_>>();
-        image
-            .map_cpu_kernel(inputs.clone(), |kernel| {
-                Arc::new(ObserveKernel {
-                    kernel,
-                    observation: observation.clone(),
-                })
-            })
-            .unwrap_or_else(|| {
-                crate::evaluation::value::Value::captured(
-                    image.domain(),
-                    inputs,
-                    image.operation().clone(),
-                )
-            })
-    }
-    value(image, observation)
 }
 
 #[test]
@@ -98,15 +68,27 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
         )
         .unwrap();
     let recipe = project.image_recipe(id).unwrap();
-    let photograph = crate::photographic::graph::authoring::PhotographTaps::from_recipe(
-        &device.limits(),
-        camera_source(&scan).unwrap(),
-        None,
-        &recipe,
-    )
-    .unwrap();
     let observation = Arc::new(Observation::default());
-    let definition = observe(&photograph.neutral, &observation);
+    let observed = observation.clone();
+    let photograph =
+        crate::photographic::stages::healing::operation::kernel_observation::while_authoring(
+            move |kernel| {
+                Arc::new(ObserveKernel {
+                    kernel,
+                    observation: observed.clone(),
+                })
+            },
+            || {
+                crate::photographic::graph::authoring::PhotographTaps::from_recipe(
+                    &device.limits(),
+                    camera_source(&scan).unwrap(),
+                    None,
+                    &recipe,
+                )
+            },
+        )
+        .unwrap();
+    let definition = photograph.neutral;
     assert!(
         !observation.entered.load(Ordering::Acquire),
         "description must not start the observed healer"

@@ -98,8 +98,11 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
     ));
     let view = DisplayFrame::new(&device, source, &processing, OutputTarget::Srgb, None).unwrap();
     view.ensure_submitted(&device, &queue, &|| {});
-    let actual =
-        crate::evaluation::read_buffer(&device, &queue, &view.product.as_ref().unwrap().pixels);
+    let actual = crate::evaluation_gpu::read_rgba32f(
+        &device,
+        &queue,
+        view.product.as_ref().unwrap().pixels(),
+    );
     assert_eq!(actual.len(), (frame.output[0] * frame.output[1]) as usize);
     for y in 0..frame.output[1] {
         for x in 0..frame.output[0] {

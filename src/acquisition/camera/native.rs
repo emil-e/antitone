@@ -27,13 +27,14 @@ impl Source for Native {
         self.format
     }
 
-    fn read_codes(&self, region: CellRegion) -> Result<Vec<[u16; 4]>, Error> {
+    fn read_u16(&self, region: CellRegion) -> Result<Vec<[u16; 4]>, crate::evaluation::Error> {
         if !self.bounds.contains_region(region) {
-            return Err(Error::InvalidParameter(
-                "camera storage outside acquired image",
-            ));
+            return Err(Error::InvalidParameter("camera storage outside acquired image").into());
         }
-        self.developed.camera_image()?.read_codes(region.source()?)
+        self.developed
+            .camera_image()?
+            .read_codes(crate::geometry::SourceRegion::try_from(region)?)
+            .map_err(Into::into)
     }
 
     fn identity(&self) -> Option<RetainedKey> {
@@ -47,13 +48,11 @@ impl Source for Native {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         if !self.bounds.contains_region(region) {
-            return Err(Error::InvalidParameter(
-                "camera storage outside acquired image",
-            ));
+            return Err(Error::InvalidParameter("camera storage outside acquired image").into());
         }
-        let region = region.source()?;
+        let region = crate::geometry::SourceRegion::try_from(region)?;
         let width = region.width as usize;
         let mut values = vec![[0.; 4]; width * region.height as usize];
         self.developed
@@ -83,6 +82,37 @@ pub fn camera_source(developed: &Arc<DevelopedSource>) -> Result<Value, Error> {
 mod tests {
     use super::*;
     use crate::raw::{RawFile, fixture};
+
+    #[test]
+    fn original_and_reconstruction_definitions_own_their_value_identity() {
+        let file = crate::raw::fixture::bayer_dng();
+        let scan = crate::scan::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let first = camera_source(&scan).unwrap();
+        let second = camera_source(&scan).unwrap();
+        assert!(!first.same_capture(&second));
+        assert!(first.identity().is_some());
+        assert_eq!(first.identity(), second.identity());
+        let output = Domain {
+            bounds: Some([0, 0, 4, 3].into()),
+            grid: Grid::axis_aligned([1., 2.], [2., 3.]),
+        };
+        let reduced = crate::reconstruction::reconstruct(first, output).unwrap();
+        let same = crate::reconstruction::reconstruct(second.clone(), output).unwrap();
+        assert_eq!(reduced.identity(), same.identity());
+        let shifted = crate::reconstruction::reconstruct(
+            second,
+            Domain {
+                grid: Grid::axis_aligned([1.25, 2.], [2., 3.]),
+                ..output
+            },
+        )
+        .unwrap();
+        assert_ne!(
+            reduced.identity(),
+            shifted.identity(),
+            "the aperture mapping belongs to the calculation, not cache bookkeeping"
+        );
+    }
 
     #[test]
     fn native_rectangles_keep_codes_or_continuous_headroom() {
@@ -117,7 +147,7 @@ mod tests {
                     let expected: Vec<_> = cells
                         .map(|(x, y)| developed.pixel_codes(x, y).unwrap())
                         .collect();
-                    assert_eq!(input.read_codes(region).unwrap(), expected);
+                    assert_eq!(input.read_u16(region).unwrap(), expected);
                 }
                 ImageFormat::Rgba32Float => {
                     let expected: Vec<_> = cells
@@ -125,12 +155,12 @@ mod tests {
                         .collect();
                     assert!(expected.iter().all(|pixel| pixel[0] > 65535.));
                     assert_eq!(input.read(region).unwrap(), expected);
-                    assert!(input.read_codes(region).is_err());
+                    assert!(input.read_u16(region).is_err());
                 }
             }
             let outside = CellRegion::new([bounds.right() - 1, region.y], [2, 1]);
             assert!(input.read(outside).is_err());
-            assert!(input.read_codes(outside).is_err());
+            assert!(input.read_u16(outside).is_err());
         }
     }
 }

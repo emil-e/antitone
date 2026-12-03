@@ -1,9 +1,11 @@
 use super::*;
 use crate::evaluation::{
-    CellRegion as Rect, Executor, Grid, Plan, Policy, Source, raster_input, source,
+    CachePolicy, CellRegion as Rect, Context, Grid, Region, Source, source, writable_input,
 };
 use crate::photographic::stages::halation::reference;
 use wgpu::util::DeviceExt;
+
+mod mtf;
 
 #[derive(Clone)]
 struct Authored {
@@ -14,7 +16,7 @@ impl Source for Authored {
     fn domain(&self) -> Domain {
         self.domain
     }
-    fn read(&self, r: Rect) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, r: Rect) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         let a = self.domain.finite().unwrap();
         assert!(a.contains_region(r));
         Ok((r.y..r.bottom())
@@ -52,56 +54,29 @@ fn render(
     root: Value,
     tile: [u32; 2],
 ) -> Vec<[f32; 4]> {
-    let region = root.domain().finite().unwrap();
-    let plan = Plan::with_policy(root, region, Tiling { tile }, Policy::Composed).unwrap();
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("halation test readback"),
-        size: u64::from(region.width) * u64::from(region.height) * 16,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    Executor::default()
-        .run_sink(
-            device,
+    let context = Context::new(device, CachePolicy { generated_bytes: 0 });
+    let grid = root.domain().grid;
+    let bounds = root.domain().finite().unwrap();
+    let request = context
+        .request(root, Region { bounds, grid }, Tiling { tile })
+        .unwrap();
+    let mut pixels = vec![[0.; 4]; bounds.width as usize * bounds.height as usize];
+    context
+        .read(
             queue,
-            &plan,
+            &request,
             || false,
-            |encoder, image, buffer| {
-                for row in 0..image.region.height {
-                    let dest = region.index([image.region.x, image.region.y + row as i32]) as u64;
-                    encoder.copy_buffer_to_buffer(
-                        buffer,
-                        u64::from(row * image.region.width) * 16,
-                        &staging,
-                        dest * 16,
-                        u64::from(image.region.width) * 16,
-                    );
+            |block, values| {
+                for (row, values) in values.chunks_exact(block.width as usize).enumerate() {
+                    let start = bounds.index([block.x, block.y + row as i32]);
+                    pixels[start..start + values.len()].copy_from_slice(values);
                 }
                 Ok(())
             },
         )
         .unwrap()
         .unwrap();
-    read(device, &staging)
-}
-fn read(device: &wgpu::Device, staging: &wgpu::Buffer) -> Vec<[f32; 4]> {
-    let (send, receive) = std::sync::mpsc::channel();
-    staging.map_async(wgpu::MapMode::Read, .., move |result| {
-        send.send(result).unwrap()
-    });
-    device
-        .poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: Some(std::time::Duration::from_secs(10)),
-        })
-        .unwrap();
-    receive
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .unwrap()
-        .unwrap();
-    let result = bytemuck::cast_slice(&staging.get_mapped_range(..).unwrap()).to_vec();
-    staging.unmap();
-    result
+    pixels
 }
 fn assert_reference(actual: &[[f32; 4]], data: &Authored, parameters: HalationParameters) {
     let sigma = data
@@ -406,48 +381,59 @@ fn exposure_homogeneity_and_negative_only_identity_hold_in_production() {
 #[test]
 fn zero_strength_bypasses_and_abandoned_recordings_leave_input_unchanged() {
     let (device, queue) = context();
-    let data = fixture([19, 17], [1.; 2], 0, vec![[2., -0.2, 4., 3.]; 323]);
-    let input = raster_input(data.domain);
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let mut data = fixture([19, 17], [1.; 2], 0, vec![[2., -0.2, 4., 3.]; 323]);
+    data.pixels[161][0] = 8.;
+    let input = writable_input(data.domain);
     let bypass = HalationParameters {
         sigma: 2.,
         strength: 0.,
     }
     .compose(input.clone())
     .unwrap();
-    assert!(input.same_capture(&bypass));
+    assert!(input.same_definition(&bypass));
 
-    let root = HalationParameters {
+    let parameters = HalationParameters {
         sigma: 2.,
         strength: 0.2,
-    }
-    .compose(input)
-    .unwrap();
-    let plan = Plan::with_policy(
-        root,
-        data.domain.finite().unwrap(),
-        Tiling { tile: [19, 17] },
-        Policy::Composed,
-    )
-    .unwrap();
-    let prepared = Executor::default().prepare(&device, plan).unwrap();
-    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
+    };
+    let root = parameters.compose(input).unwrap();
+    let bounds = data.domain.finite().unwrap();
+    let request = context
+        .request(
+            root,
+            Region {
+                bounds,
+                grid: data.domain.grid,
+            },
+            Tiling { tile: [19, 17] },
+        )
+        .unwrap();
+    let pixels = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("halation input and output"),
         contents: bytemuck::cast_slice(&data.pixels),
         usage: wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST,
     });
+    let recording = context
+        .record(request, context.materializations(), vec![])
+        .unwrap();
+    let read = || crate::evaluation_gpu::read_rgba32f(&device, &queue, &pixels);
+
     let mut abandoned = device.create_command_encoder(&Default::default());
-    prepared.encode(&device, &mut abandoned, &buffer).unwrap();
+    recording
+        .encode_into(&device, &mut abandoned, &pixels, &pixels)
+        .unwrap();
     drop(abandoned);
-    let staging = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: buffer.size(),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    assert_eq!(read(), data.pixels);
+
     let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(&buffer, 0, &staging, 0, buffer.size());
+    recording
+        .encode_into(&device, &mut encoder, &pixels, &pixels)
+        .unwrap();
     queue.submit([encoder.finish()]);
-    assert_eq!(read(&device, &staging), data.pixels);
+    let actual = read();
+    assert!(actual[161][0] < data.pixels[161][0]);
+    assert_reference(&actual, &data, parameters);
 }

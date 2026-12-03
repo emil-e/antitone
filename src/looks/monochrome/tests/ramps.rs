@@ -16,7 +16,7 @@ impl Source for Ramp {
             grid: Grid::axis_aligned([0.; 2], [1.; 2]),
         }
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         assert_eq!((region.y, region.height), (0, 1));
         Ok(self.0[region.x as usize..region.right() as usize].to_vec())
     }

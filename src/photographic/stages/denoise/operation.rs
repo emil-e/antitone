@@ -56,6 +56,7 @@ impl FineChromaBand {
             ])
             .with_sampling_work(11),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -216,11 +217,15 @@ impl Operation for Denoise {
         )))
     }
 
-    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, output: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, self.level_regions(output)?[0])])
     }
 
-    fn work_units(&self, output: CellRegion, _budget: Tiling) -> Result<WorkUnits, Error> {
+    fn work_units(
+        &self,
+        output: CellRegion,
+        _budget: Tiling,
+    ) -> Result<WorkUnits, crate::evaluation::Error> {
         crate::evaluation::aligned_units(self.bounds, output, [MAX_UNIT_SIDE; 2])
     }
 
@@ -230,7 +235,7 @@ impl Operation for Denoise {
         domain: Domain,
         output: CellRegion,
         _budget: Tiling,
-    ) -> Result<Option<Calculation>, Error> {
+    ) -> Result<Option<Calculation>, crate::evaluation::Error> {
         let regions = self.level_regions(output)?;
         // Blur taps and recombination read overlapping interpreted samples. Keep
         // the bounded AP1 input in scratch instead of repeating interpretation per tap.

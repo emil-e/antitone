@@ -71,7 +71,7 @@ impl<'a> Samples<'a> {
         let result = self
             .context
             .read(self.queue, &evaluation, cancelled, |region, pixels| {
-                let region = region.source()?;
+                let region = antitone::geometry::SourceRegion::try_from(region)?;
                 for (index, pixel) in pixels.iter().enumerate() {
                     let point = [
                         region.x + index as u32 % region.width,

@@ -74,8 +74,8 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
         &p3.product().unwrap().definition
     ));
     assert_ne!(
-        &*srgb.product().unwrap().pixels,
-        &*p3.product().unwrap().pixels
+        srgb.product().unwrap().pixels(),
+        p3.product().unwrap().pixels()
     );
     assert_eq!(
         proxy.byte_len(),
@@ -167,7 +167,7 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
         let definition = &product.product().unwrap().definition;
         let correction = definition
             .ancestors()
-            .find(|node| (node.operation().as_ref() as &dyn std::any::Any).is::<CameraCorrection>())
+            .find(|node| node.operation_as::<CameraCorrection>().is_some())
             .expect("the proxy frame uses a camera correction");
         let domain = correction.domain();
         let context = renderer.evaluation();
@@ -304,7 +304,7 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
         .unwrap();
     assert_eq!(count.load(Ordering::Relaxed), 0);
     let source = request.ready().expect("small resident proxy").remove(0);
-    assert!(source.recording().is_some());
+    assert!(source.has_pending_work());
     assert!(
         crate::photographic::stages::interpretation::has_filtered_inspection(&source.definition)
     );

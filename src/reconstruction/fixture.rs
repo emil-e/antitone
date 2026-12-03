@@ -2,17 +2,8 @@
 use super::*;
 
 pub(crate) fn supplied_mask(image: &Value, output: Rect, samples: Rect) -> Option<Vec<u32>> {
-    let operation = (image.operation().as_ref() as &dyn std::any::Any)
-        .downcast_ref::<Reconstruction>()
-        .unwrap();
-    let mut fragment = Fragment::default();
-    let Binding::Read(resource) = operation.support_binding(&mut fragment, output, samples)? else {
-        unreachable!()
-    };
-    let Storage::Data(bytes) = &fragment.resources[resource.0] else {
-        unreachable!()
-    };
-    Some(bytemuck::cast_slice(bytes).to_vec())
+    let operation = image.operation_as::<Reconstruction>().unwrap();
+    operation.support_mask(output, samples)
 }
 
 pub(crate) fn encode_supplied(
@@ -45,42 +36,20 @@ pub(crate) fn encode_supplied(
         support: Some(Support {
             output: region,
             coverage: crate::coverage::Coverage::rectangle(
-                input.finite().unwrap().source().unwrap(),
+                crate::geometry::SourceRegion::try_from(input.finite().unwrap()).unwrap(),
             ),
         }),
     };
     let mut fragment = Fragment::default();
     let parameters = fragment.uniform(&[source_size[0], u32::from(from_texture), 0, 0]);
-    let sample = Sampled {
-        code: r#"
-@group(0) @binding(32) var<storage,read> supplied_working:array<vec4f>;
-@group(0) @binding(33) var supplied_texture:texture_2d<f32>;
-@group(0) @binding(34) var<uniform> supplied_parameters:vec4u;
-fn supplied_sample(p:vec2i)->vec4f {
-    let original=supplied_working[u32(p.y)*supplied_parameters.x+u32(p.x)];
-    var value=original;
-    if supplied_parameters.y!=0u {value=textureLoad(supplied_texture,p,0);}
-    // The displayed fixture's working precursor still determines its validity.
-    if !all(abs(original.rgb)<=vec3f(3.402823e38)) || !all(abs(value.rgb)<=vec3f(3.402823e38)) {
-        return vec4f(0.0,0.0,0.0,-1.0);
-    }
-    if original.w<0.0 ||value.w<0.0 {
-        return vec4f(0.0,0.0,0.0,min(original.w,value.w));
-    }
-    return value;
-}
-"#
-        .into(),
-        symbol: "supplied_sample".into(),
-        bindings: vec![
-            (32, Binding::Shared(Shared::Buffer(working.clone()))),
-            (
-                33,
-                Binding::Shared(Shared::Texture(texture.create_view(&Default::default()))),
-            ),
-            (34, parameters),
-        ],
-    };
+    let mut bindings = vec![
+        (32, Binding::Shared(Shared::Buffer(working.clone()))),
+        (
+            33,
+            Binding::Shared(Shared::Texture(texture.create_view(&Default::default()))),
+        ),
+        (34, parameters),
+    ];
     let result = PlannedImage {
         domain,
         region,
@@ -90,9 +59,9 @@ fn supplied_sample(p:vec2i)->vec4f {
             writable: true,
         }),
     };
-    let geometry = operation.geometry(&mut fragment, region, region, input.finite().unwrap());
-    let code = Reconstruction::code(&sample, support.is_some());
-    let mut bindings = sample.bindings;
+    let geometry =
+        fragment.uniform(&operation.geometry_parameters(region, region, input.finite().unwrap()));
+    let code = Reconstruction::code(support.is_some());
     bindings.extend([(21, Binding::Write(result.resource)), (22, geometry)]);
     if let Some(bits) = support {
         bindings.push((
@@ -101,5 +70,7 @@ fn supplied_sample(p:vec2i)->vec4f {
         ));
     }
     fragment.compute(code, "main", bindings, result.cells());
-    context.encode_work(fragment, result, encoder, &[pixels])
+    context
+        .encode_work(fragment, result, encoder, &[pixels])
+        .map_err(Into::into)
 }

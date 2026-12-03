@@ -64,7 +64,7 @@ fn resident_flat_field_uses_original_pixel_centres_before_camera_colour_conversi
         );
         queue.submit([encoder.finish()]);
 
-        let pixels = crate::evaluation::read_buffer(&device, &queue, &output);
+        let pixels = crate::evaluation_gpu::read_rgba32f(&device, &queue, &output);
         assert_eq!(pixels.len(), 16);
         for (index, pixel) in pixels.iter().enumerate() {
             let [r, g, b] = match index {

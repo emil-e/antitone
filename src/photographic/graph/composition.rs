@@ -51,7 +51,7 @@ impl PresentationMapping {
 
     pub(crate) fn compose(self, image: Value) -> Result<Value, Error> {
         if image.domain().same_grid(self.domain) {
-            window(image, self.domain.finite()?)
+            window(image, self.domain.finite()?).map_err(Into::into)
         } else {
             reconstruct_cells(image, self.domain, [0.; 2], self.scale)
         }
@@ -71,7 +71,7 @@ pub(crate) fn original_unrepaired(
 #[cfg(feature = "project")]
 fn original_basis(codes: &Value, recipe: &ImageRecipe) -> Result<glam::DMat3, Error> {
     if codes.domain().grid != Grid::axis_aligned([0.; 2], [1.; 2])
-        || codes.domain().finite()?.source()?
+        || crate::geometry::SourceRegion::try_from(codes.domain().finite()?)?
             != recipe.neutral.source_development.active_area().into()
     {
         return Err(Error::InvalidParameter(
@@ -373,7 +373,9 @@ pub(crate) fn preview(
     request: (FrameRaster, PreviewQuality),
 ) -> Result<(Value, crate::acquisition::Plan), Error> {
     let source = crate::acquisition::camera::camera_source(developed)?;
-    if request.0.composition.area() != source.domain().finite()?.source()? {
+    if request.0.composition.area()
+        != crate::geometry::SourceRegion::try_from(source.domain().finite()?)?
+    {
         return Err(Error::InvalidParameter(
             "frame belongs to a different source grid",
         ));
@@ -407,7 +409,7 @@ fn sampled_raster(
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn reconstruct_neutral(neutral: Value, working: FrameRaster) -> Result<Value, Error> {
     // Repair before filtering. The filtered positive is reusable across grading edits.
-    let mut grid = Grid::from_frame(working);
+    let mut grid = Grid::from(working);
     grid.coverage = 8;
     Ok(
         crate::reconstruction::reconstruct_tiled(neutral, Domain { bounds: None, grid })?
@@ -634,7 +636,9 @@ pub(super) fn require_original_grid(source: &Value, grading: &Grading) -> Result
             "photographic conversion requires original camera cells",
         ));
     }
-    grading.require_extent(source.domain().finite()?.source()?)
+    grading.require_extent(crate::geometry::SourceRegion::try_from(
+        source.domain().finite()?,
+    )?)
 }
 
 pub(super) fn admit_photograph(
@@ -699,6 +703,7 @@ pub(crate) fn inspection_view(
         )?,
         output.finite()?,
     )
+    .map_err(Into::into)
 }
 #[cfg(feature = "render")]
 pub fn display_output(

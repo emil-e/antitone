@@ -86,6 +86,7 @@ pub(crate) fn inspect_filtered(
                 .with_uniform(0, &operation),
         ),
     )
+    .map_err(Into::into)
 }
 
 #[cfg(all(

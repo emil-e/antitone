@@ -46,7 +46,7 @@ fn render(
 ) -> Vec<[f32; 4]> {
     let view = DisplayFrame::new(device, source, input, OutputTarget::Srgb, None).unwrap();
     view.ensure_submitted(device, queue, &|| {});
-    read(device, queue, &view.product.as_ref().unwrap().pixels)
+    read(device, queue, view.product.as_ref().unwrap().pixels())
 }
 
 #[test]
@@ -366,13 +366,13 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             let base = acquire(spec.clone());
             let repaired = acquire(SourceRequest::for_processing(frame, &input).unwrap());
             assert_eq!(
-                repaired.pixels.size(),
-                base.pixels.size(),
+                repaired.pixels().size(),
+                base.pixels().size(),
                 "repairs preserve the padded input layout"
             );
             let input_size = base.spec.plan().input().size();
             assert_eq!(
-                repaired.pixels.size(),
+                repaired.pixels().size(),
                 u64::from(input_size[0]) * u64::from(input_size[1]) * 16
             );
             let actual = render(&device, &queue, repaired, &input);

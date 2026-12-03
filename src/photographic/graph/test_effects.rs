@@ -1,7 +1,7 @@
 //! An independently supplied finite-neighbourhood component used by composition tests.
 
-use crate::evaluation::numeric_fixture::NumericKey;
 use crate::evaluation::{self, Domain, Operation, value};
+use crate::numeric_fixture::NumericKey;
 use crate::{Error, evaluation::CellRegion as Rect, processing_support::Support};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,6 +38,7 @@ fn independent_source_bias(cell: vec2i, position: vec2f, pixel: vec4f) -> vec4f 
                 value::Access::Pointwise,
             ),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -56,7 +57,10 @@ impl Operation for Neighbour {
         )))
     }
 
-    fn reads(&self, output: Rect) -> Result<Vec<crate::evaluation::Read>, Error> {
+    fn reads(
+        &self,
+        output: Rect,
+    ) -> Result<Vec<crate::evaluation::Read>, crate::evaluation::Error> {
         Ok(vec![crate::evaluation::Read::new(
             0,
             output.expanded(self.margin.0, self.domain.bounds)?,
@@ -69,7 +73,7 @@ impl Operation for Neighbour {
         domain: Domain,
         output: Rect,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let read = output.expanded(self.margin.0, self.domain.bounds)?;
         let bounds = self.domain.bounds.unwrap_or(read);

@@ -8,7 +8,7 @@ impl Source for DamagedPlate {
     fn identity(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("damaged regional ramp"))
     }
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
         self.0.lock().unwrap().push(region);
         let mut pixels = Plate.read(region)?;
         for pixel in &mut pixels {
@@ -31,7 +31,7 @@ impl Operation for Grade {
     fn key(&self) -> Option<RetainedKey> {
         Some(RetainedKey::new("regional retention grade"))
     }
-    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, Error> {
+    fn reads(&self, region: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
         Ok(vec![Read::new(0, region)])
     }
     fn calculation(
@@ -40,7 +40,7 @@ impl Operation for Grade {
         domain: Domain,
         output: CellRegion,
         _budget: crate::evaluation::Tiling,
-    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::Error> {
+    ) -> Result<Option<crate::evaluation::value::Calculation>, crate::evaluation::Error> {
         let inputs = crate::evaluation::value::Calculation::references(inputs);
         let function = Function::new(
             "fn grade(p:vec4f,at:vec2f)->vec4f{return vec4f(p.rgb*2.,p.w);}",
@@ -50,7 +50,7 @@ impl Operation for Grade {
             domain,
             output,
             vec![inputs[0].request(output)?],
-            value::Operation::shader_function(self.key(), function),
+            value::Operation::pointwise_function("regional retention grade", (), function),
         )
         .map(Some)
     }
@@ -75,11 +75,10 @@ fn regional_retention(capacity: u64, keeps_regions: bool) {
         },
     );
     let scope = context.materializations();
-    scope.set_test_pressure(crate::sys::MemoryPressure::Normal);
     let reads = Arc::new(Mutex::new(Vec::new()));
     let make = |repairs: &[Repair]| {
         let base = source(Arc::new(DamagedPlate(reads.clone())));
-        // Keep the original byte footprints but cross two natural256-wide detail units.
+        // The detail raster spans two 256-cell units; the reduced raster spans one.
         [[512, 64], [128, 64]].map(|size| {
             let domain = Domain {
                 bounds: Some(CellRegion::new([0, 0], size)),
@@ -93,10 +92,17 @@ fn regional_retention(capacity: u64, keeps_regions: bool) {
             .iter()
             .map(|root| query(&context, root.clone()))
             .collect();
-        pollster::block_on(futures_util::future::try_join_all(
-            context.materialize_many(&queue, &scope, requests).unwrap(),
-        ))
-        .unwrap()
+        let drawables = match context.request_images(requests).unwrap() {
+            ImageDelivery::Drawable(drawables) => drawables,
+            ImageDelivery::Pending(pending) => {
+                pollster::block_on(pending.finish(&queue, &EvaluationRun::default(), || false))
+                    .unwrap()
+            }
+        };
+        for drawable in &drawables {
+            drawable.submit(&queue, |_| Ok(()), || || {}).unwrap();
+        }
+        drawables
     };
     let pixels = |root: Value| {
         let bounds = root.domain().finite().unwrap();
@@ -137,11 +143,6 @@ fn regional_retention(capacity: u64, keeps_regions: bool) {
     let neutral = materialize(&original);
     let graded = original.map(|root| Value::from_operation(root.domain(), [root], Grade));
     let finished = materialize(&graded);
-    for image in &finished {
-        crate::evaluation::BufferImage::try_from(image.clone())
-            .unwrap()
-            .submitted(&scope);
-    }
     let before = pixels(graded[0].clone());
     let index = 10 * 512 + 361;
     let expected = [2. * (1. + 361. / 512.), 2. * (-0.5 - 41.5 / 256.), 0.5, 0.];
@@ -158,16 +159,11 @@ fn regional_retention(capacity: u64, keeps_regions: bool) {
     let new_neutral = materialize(&changed);
     let graded = changed.map(|root| Value::from_operation(root.domain(), [root], Grade));
     let new_finished = materialize(&graded);
-    for image in &new_finished {
-        crate::evaluation::BufferImage::try_from(image.clone())
-            .unwrap()
-            .submitted(&scope);
-    }
     let check_plate = |image: &[[f32; 4]]| {
         assert_eq!(image.len(), 512 * 64);
         for y in 0..64 {
             for x in 0..512 {
-                // Each output averages a1x4 block of the authored linear plate.
+                // Each output averages a 1×4 block of the authored linear plate.
                 let expected = [
                     2. * (1. + x as f32 / 512.),
                     2. * (-0.5 - (4. * y as f32 + 1.5) / 256.),
@@ -198,17 +194,28 @@ fn regional_retention(capacity: u64, keeps_regions: bool) {
     );
     assert!(context.retained_bytes() <= capacity);
     drop(acquired);
-    let weak = Arc::downgrade(&new_finished[0].image);
-    let key = new_finished[0].identity.clone();
+    let bounds = graded[0].domain().finite().unwrap();
+    let output = graded[0].output(bounds).unwrap();
+    let key = output.identity().unwrap();
+    let ready = scope
+        .find_ready::<ImageLayout>(key, |layout| layout.region == bounds)
+        .unwrap();
+    assert_eq!(ready.as_buffer().unwrap(), new_finished[0].buffer());
+    let weak = Arc::downgrade(&ready.image);
+    drop(ready);
     drop((neutral, finished, new_neutral, new_finished));
     if keeps_regions {
         assert!(
             weak.upgrade().is_some(),
             "the cache must retain a complete processed frame after its view departs"
         );
-        assert!(scope.find_ready::<ImageLayout>(&key, |_| true).is_some());
+        assert!(
+            scope
+                .find_ready::<ImageLayout>(key, |layout| layout.region == bounds)
+                .is_some()
+        );
     }
-    scope.set_retention_enabled(false);
+    context.set_retention_limit(0);
     assert!(
         weak.upgrade().is_none(),
         "no frame owner may hide outside the common optional cache"

@@ -34,8 +34,8 @@ impl evaluation::Source for Pixels {
         }
     }
 
-    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, Error> {
-        let region = region.source()?;
+    fn read(&self, region: CellRegion) -> Result<Vec<[f32; 4]>, antitone::evaluation::Error> {
+        let region = antitone::geometry::SourceRegion::try_from(region)?;
         Ok(self.pixels[region.y as usize..(region.y + region.height) as usize].to_vec())
     }
 }

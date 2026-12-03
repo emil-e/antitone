@@ -44,17 +44,15 @@ impl ImageRequest {
 
     pub(crate) fn recorded(
         self,
-        context: Context,
         kernels: Arc<ViewKernels>,
         image: crate::evaluation::RecordedImage,
     ) -> Result<Arc<PreparedRaster>, Error> {
         let region = self.definition.domain().finite()?;
-        PreparedRaster::from_recorded(context, kernels, self.spec, self.definition, region, image)
+        PreparedRaster::from_recorded(kernels, self.spec, self.definition, region, image)
     }
 }
 
 fn view_images(
-    context: &Context,
     kernels: &Arc<ViewKernels>,
     requests: Vec<ImageRequest>,
     images: Vec<RecordedImage>,
@@ -62,14 +60,13 @@ fn view_images(
     requests
         .into_iter()
         .zip(images)
-        .map(|(request, image)| request.recorded(context.clone(), kernels.clone(), image))
+        .map(|(request, image)| request.recorded(kernels.clone(), image))
         .collect()
 }
 
 struct PendingView {
     job: PendingImages,
     requests: Vec<ImageRequest>,
-    context: Context,
     kernels: Arc<ViewKernels>,
 }
 
@@ -91,16 +88,14 @@ impl Request {
             .map(|request| request.evaluation(&context))
             .collect::<Result<Vec<_>, _>>()?;
         let (ready, pending) = match context.request_images(evaluations)? {
-            ImageDelivery::Drawable(images) => (
-                Some(view_images(&context, &kernels, requests, images)?),
-                None,
-            ),
+            ImageDelivery::Drawable(images) => {
+                (Some(view_images(&kernels, requests, images)?), None)
+            }
             ImageDelivery::Pending(job) => (
                 None,
                 Some(PendingView {
                     job,
                     requests,
-                    context,
                     kernels,
                 }),
             ),
@@ -241,16 +236,15 @@ impl Request {
         let Some(PendingView {
             job,
             requests,
-            context,
             kernels,
         }) = pending
         else {
             return Ok(self.ready());
         };
         let images = match job.finish(queue, run, cancelled).await {
-            Ok(images) => view_images(&context, &kernels, requests, images)?,
-            Err(Error::Cancelled) => return Ok(None),
-            Err(error) => return Err(error),
+            Ok(images) => view_images(&kernels, requests, images)?,
+            Err(crate::evaluation::Error::Cancelled) => return Ok(None),
+            Err(error) => return Err(error.into()),
         };
         *self.ready.lock().unwrap() = Some(images);
         Ok(self.ready())
