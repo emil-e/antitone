@@ -137,7 +137,7 @@ impl Document {
     ) -> Result<(Source, crate::raw::SourcePreview)> {
         let (source, raw) = open_source(path, wb)?;
         let preview = raw
-            .metadata
+            .metadata()
             .source_preview(source.development.decode.white_balance);
         Ok((source, preview))
     }

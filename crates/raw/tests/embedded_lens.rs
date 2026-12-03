@@ -1,5 +1,5 @@
-use antitone::{
-    geometry::SourceRegion,
+use antitone_raw::{
+    Rect,
     lens::{EmbeddedLensGeometry, EmbeddedLensProfile, LensCorrections},
 };
 use glam::{DVec2, DVec3};
@@ -130,7 +130,7 @@ fn shading_uses_reciprocal_attenuation_at_shifted_knots_not_interpolated_gains()
 
 #[test]
 fn active_area_centres_and_valid_rectangle_preserve_pitch_without_border_replication() {
-    let area = SourceRegion::from([7, 13, 40, 28]);
+    let area = Rect::from([7, 13, 40, 28]);
     let profile = EmbeddedLensProfile::from_knots(&[17. / 16.; 2], &[], &[]).unwrap();
     let geometry = EmbeddedLensGeometry::new(profile, area).unwrap();
     assert_eq!(geometry.size(), [36, 26]);
@@ -149,7 +149,7 @@ fn active_area_centres_and_valid_rectangle_preserve_pitch_without_border_replica
 
 #[test]
 fn ca_only_moves_red_blue_but_does_not_rescale_the_green_plane() {
-    let area = SourceRegion::from([8, 12, 40, 28]);
+    let area = Rect::from([8, 12, 40, 28]);
     let profile =
         EmbeddedLensProfile::from_knots(&[], &[DVec2::new(129. / 128., 63. / 64.); 2], &[])
             .unwrap();

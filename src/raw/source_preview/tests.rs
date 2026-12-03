@@ -20,7 +20,7 @@ fn viewing_white_operates_in_camera_channels_not_working_rgb() {
 
 #[test]
 fn native_viewing_white_matches_an_independent_balanced_development() {
-    let file = crate::raw::fixture::bayer_dng();
+    let file = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [4, 2, 1]);
     let desired = [2., 1., 0.5, 1.];
     let unity = std::sync::Arc::new(
         crate::scan::DevelopedSource::from_raw(
@@ -36,8 +36,9 @@ fn native_viewing_white_matches_an_independent_balanced_development() {
         )
         .unwrap(),
     );
-    let mut metadata = unity.metadata();
-    metadata.cam_mul = desired;
+    let metadata = unity.metadata();
+    let capture = metadata.as_shot_wb();
+    assert_eq!(capture.map(|gain| gain / capture[1]), desired);
     let preview = metadata.source_preview([1.; 4]);
     let before = unity.pixel(32, 32).unwrap();
     let actual = preview.transform(SourceWhiteBalance::AsShot) * (unity.camera_to_ap1() * before);

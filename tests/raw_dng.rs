@@ -39,7 +39,7 @@ fn authored_dng_metadata_and_complete_camera_rgb_survive_development() {
     let path = fixture();
     let original = fs::read(&path).unwrap();
     let mut raw = RawFile::open_uncorrected(&path).unwrap();
-    let metadata = raw.metadata;
+    let metadata = raw.metadata();
     assert_eq!(metadata.make(), "Antitone");
     assert_eq!(metadata.model(), "Authored Bayer patches");
     assert_eq!((metadata.raw_width, metadata.raw_height), (256, 192));
@@ -119,10 +119,10 @@ fn authored_dng_automatic_wb_uses_nonunity_as_shot_gains_without_rewriting_metad
 
     let mut raw = RawFile::open(&path).unwrap();
     let as_shot = [2., 1., 1., 1.];
-    assert_eq!(raw.metadata.cam_mul, [2., 1., 1., 0.]);
-    assert_eq!(raw.metadata.as_shot_wb(), as_shot);
+    assert_eq!(raw.metadata().cam_mul, [2., 1., 1., 0.]);
+    assert_eq!(raw.metadata().as_shot_wb(), as_shot);
     raw.develop_camera(as_shot).unwrap();
-    assert_eq!(raw.metadata.cam_mul, [2., 1., 1., 0.]);
+    assert_eq!(raw.metadata().cam_mul, [2., 1., 1., 0.]);
     let automatic = DevelopedSource::open(&path, None).unwrap();
     let explicit = DevelopedSource::open(&path, Some(as_shot)).unwrap();
     let unity = DevelopedSource::open(&path, Some(WB)).unwrap();
@@ -304,8 +304,8 @@ fn authored_raw_keeps_the_measured_anchors_and_libraw_matrix_agreement() {
         );
     }
     let mut raw = RawFile::open_uncorrected(&fixture()).unwrap();
-    let matrix = raw.metadata.camera_to_srgb();
-    let area = raw.metadata.image_area().unwrap();
+    let matrix = raw.metadata().camera_to_srgb();
+    let area = raw.metadata().image_area().unwrap();
     let image = raw.develop_camera(WB).unwrap();
     let mut points = Vec::new();
     for y in area.y..area.y + area.height {

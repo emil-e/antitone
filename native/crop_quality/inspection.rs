@@ -105,7 +105,7 @@ fn capture(
         let scan = monitor.phase("crop-quality-original", || {
             let raw =
                 RawFile::open_with_wb(&original.captured.path, wb).map_err(|e| e.to_string())?;
-            crate::cache_observation::source_bound(&raw.metadata)?;
+            crate::cache_observation::source_bound(&raw.metadata())?;
             DevelopedSource::from_raw(raw, wb).map_err(|e| e.to_string())
         })?;
         checkpoint()?;

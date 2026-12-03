@@ -38,10 +38,10 @@ fn frozen_pixels_and_metadata_match_unique_development() {
     let file = fixture::bayer_dng();
     let mut raw = RawFile::open(file.path()).unwrap();
     assert_eq!(
-        (raw.metadata.width, raw.metadata.height),
+        (raw.metadata().width, raw.metadata().height),
         (fixture::SIDE, fixture::SIDE)
     );
-    let metadata = raw.metadata;
+    let metadata = raw.metadata();
     let image = raw.develop_camera(WB).unwrap();
     let expected: Vec<_> = (0..image.height)
         .flat_map(|y| (0..image.width).map(move |x| (x, y)))

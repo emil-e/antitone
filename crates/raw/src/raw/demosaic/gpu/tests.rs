@@ -3,16 +3,16 @@ use super::{Demosaicer, Layout, TRANSFER_BYTES};
 const PATTERNS: [[u8; 4]; 4] = [[0, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1]];
 
 fn gpu() -> Demosaicer {
-    static DEVICE: std::sync::OnceLock<(wgpu::Device, crate::gpu::submission::Queue)> =
+    static DEVICE: std::sync::OnceLock<(wgpu::Device, antitone_gpu::submission::Queue)> =
         std::sync::OnceLock::new();
     let (device, queue) = DEVICE.get_or_init(|| {
         pollster::block_on(async {
-            let adapter = crate::gpu::instance()
+            let adapter = antitone_gpu::instance()
                 .request_adapter(&Default::default())
                 .await
                 .unwrap();
             let supported = adapter.limits();
-            crate::gpu::submission::request_device(
+            antitone_gpu::submission::request_device(
                 &adapter,
                 &wgpu::DeviceDescriptor {
                     required_limits: wgpu::Limits {
@@ -144,12 +144,12 @@ fn rejection_leaves_input_unchanged_and_does_not_initialize_programs() {
 #[test]
 fn memory_pressure_rejects_without_initializing_gpu_or_mutating_input() {
     let mut gpu = gpu();
-    gpu.pressure = || crate::sys::MemoryPressure::Warning;
+    gpu.cpu_fallback = || true;
     let mut pixels = [[123u16; 4]; 4];
     assert!(gpu.demosaic(&mut pixels, 2, 2, PATTERNS[0]).is_err());
     assert_eq!(pixels, [[123; 4]; 4]);
     assert!(gpu.programs.get().is_none());
-    gpu.pressure = || crate::sys::MemoryPressure::Normal;
+    gpu.cpu_fallback = || false;
     assert!(gpu.demosaic(&mut pixels, 2, 2, PATTERNS[0]).is_ok());
 }
 

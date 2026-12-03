@@ -601,7 +601,7 @@ fn supplied_raw_storage_precision_study() {
         .into_iter()
         .map(|name| {
             let raw = RawFile::open(&root.join("non-scans").join(name)).unwrap();
-            raw.metadata
+            raw.metadata()
                 .sony_lens_data()
                 .unwrap()
                 .profile()
@@ -615,7 +615,7 @@ fn supplied_raw_storage_precision_study() {
         train.white_balance()
     );
     for (i, profile) in profiles.iter().enumerate() {
-        let geometry = EmbeddedLensGeometry::new(profile.clone(), train.area()).unwrap();
+        let geometry = EmbeddedLensGeometry::new(profile.clone(), train.area().into()).unwrap();
         for tile in [false, true] {
             let label = format!(
                 "film-train-borrowed{}-{}",
@@ -637,7 +637,7 @@ fn supplied_raw_storage_precision_study() {
     let wb = train.white_balance();
     drop(train);
     let dense = DevelopedSource::open(&root.join("DSC04378.ARW"), Some(wb)).unwrap();
-    let geometry = EmbeddedLensGeometry::new(profiles[0].clone(), dense.area()).unwrap();
+    let geometry = EmbeddedLensGeometry::new(profiles[0].clone(), dense.area().into()).unwrap();
     for tile in [false, true] {
         let mut data = sample(
             &dense,

@@ -262,7 +262,8 @@ fn missing_preview_orientation_inherits_capture_without_overriding_explicit_top_
         );
         let mut raw = crate::raw::RawFile::open(fixture.path()).unwrap();
         assert_eq!(
-            raw.metadata.flip, 6,
+            raw.metadata().flip,
+            6,
             "the control capture must need rotation"
         );
         let thumbnail = raw.embedded_thumbnail().unwrap().unwrap();

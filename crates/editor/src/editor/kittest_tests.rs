@@ -938,7 +938,7 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             assert!(editor.document.source);
             assert_eq!(editor.source_exposure, 0.);
         });
-        let metadata = crate::raw::RawFile::open(&fixture).unwrap().metadata;
+        let metadata = crate::raw::RawFile::open(&fixture).unwrap().metadata();
         let target = harness.read(|editor| editor.document.target());
         let target_output = display_reference(&harness, target);
         for (source, code) in [(egui::pos2(32., 32.), 3000.), (egui::pos2(96., 32.), 128.)] {

@@ -6,7 +6,7 @@ rust-version = "1.95"
 publish = false
 license = "MIT"
 
-links = "antitone_raw"
+links = "antitone_core"
 
 [workspace]
 members = [
@@ -16,6 +16,7 @@ members = [
     "crates/gpu",
     "crates/native-logging",
     "crates/ocio-reference",
+    "crates/raw",
     "scripts/ocio-tools",
     "scripts/xtask",
 ]
@@ -34,8 +35,7 @@ tempfile = "=3.27.0"
 [dependencies]
 antitone-evaluation = { path = "crates/evaluation", optional = true }
 antitone-gpu = { path = "crates/gpu", optional = true }
-antitone-dng-sdk = { path = "crates/dng-sdk", optional = true }
-antitone-native-logging = { workspace = true, optional = true }
+antitone-raw = { path = "crates/raw", default-features = false }
 log.workspace = true
 glam.workspace = true
 wgpu = { version = "=30.0.1", optional = true, default-features = false, features = ["std", "metal", "dx12", "vulkan", "glsl", "wgsl"] }
@@ -74,23 +74,19 @@ windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Stor
 [features]
 logging = ["dep:serde_json", "dep:tempfile"]
 project = ["dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:half", "dep:rayon", "glam/serde"]
-raw = ["dep:antitone-native-logging", "dep:cc", "dep:dunce", "dep:libc", "dep:blake3", "dep:image", "dep:lcms2"]
-dng-sdk = ["dep:antitone-dng-sdk"]
+raw = ["antitone-raw/native", "dep:libc", "dep:blake3", "dep:image", "dep:lcms2"]
+dng-sdk = ["antitone-raw/dng-sdk"]
 render = ["dep:lcms2"]
 # Comparison tests opt in to the dev-dependency’s native bridge.
 ocio-reference = ["render", "antitone-ocio-reference/native"]
 export = ["render", "dep:tiff", "dep:exr", "dep:image", "dep:tempfile", "dep:libc", "dep:half"]
-gpu = ["dep:antitone-evaluation", "dep:antitone-gpu", "dep:blocking", "dep:event-listener", "dep:naga", "dep:wgpu", "dep:ash", "dep:pollster", "dep:bytemuck", "dep:objc2-metal", "dep:blake3", "dep:futures-channel", "dep:futures-util", "dep:futures-lite", "glam/bytemuck"]
+gpu = ["dep:antitone-evaluation", "dep:antitone-gpu", "antitone-raw/gpu", "dep:blocking", "dep:event-listener", "dep:naga", "dep:wgpu", "dep:ash", "dep:pollster", "dep:bytemuck", "dep:objc2-metal", "dep:blake3", "dep:futures-channel", "dep:futures-util", "dep:futures-lite", "glam/bytemuck"]
 
 [dev-dependencies]
 antitone-ocio-reference.workspace = true
 tempfile.workspace = true
 # Device-free shader validation uses the same Naga frontends as rendering.
 naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
-
-[build-dependencies]
-cc = { workspace = true, optional = true }
-dunce = { version = "=1.0.5", optional = true }
 
 [lib]
 path = "src/lib.rs"

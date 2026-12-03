@@ -11,7 +11,7 @@ use crate::{
 fn corrected_rw2_import_reopen_view_and_bounded_exports() {
     let file = panasonic_fixture::source(Some(panasonic_fixture::distortion()), true);
     let raw = RawFile::open(file.path()).unwrap();
-    assert!(raw.metadata.lens_geometry().unwrap().is_some());
+    assert!(raw.metadata().lens_geometry().unwrap().is_some());
     super::raw_formats::import_reopen_view_and_bounded_exports(&[file.path().to_owned()]);
 }
 
@@ -37,7 +37,7 @@ fn switching_input_stage_preserves_corrected_rw2_geometry() {
     let initialization = crate::source::Initialization::default();
     for (input, wb) in [
         (InputSettings::default(), UNITY_WB),
-        (InputSettings::Digital, raw.metadata.as_shot_wb()),
+        (InputSettings::Digital, raw.metadata().as_shot_wb()),
     ] {
         opened.project.input = input;
         let source = opened.source_input(id, &initialization).unwrap();

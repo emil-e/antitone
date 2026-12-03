@@ -278,7 +278,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
         let (record, header) =
             crate::source::open_source(raw.path(), Some(crate::project::UNITY_WB)).unwrap();
         let expected = header
-            .metadata
+            .metadata()
             .source_preview(record.development.decode.white_balance)
             .transform(crate::raw::SourceWhiteBalance::AsShot);
         assert_ne!(

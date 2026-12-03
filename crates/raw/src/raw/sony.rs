@@ -344,7 +344,7 @@ mod tests {
             for r in [0., 0.25, 0.5, 1.] {
                 assert!((profile.vignetting_gain(r).unwrap() - expected).abs() < 1e-12);
             }
-            assert!(expected > 0. && expected < crate::processing::MAX_SOURCE_GAIN);
+            assert!(expected > 0. && expected < 256.);
             assert!((profile.maximum_gain() - expected.max(1.)).abs() < 1e-12);
             assert_eq!(profile.has_vignetting(), coefficient != 0);
         }

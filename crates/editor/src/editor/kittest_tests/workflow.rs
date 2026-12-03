@@ -422,7 +422,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         harness.step();
         let metadata = crate::raw::RawFile::open(&fixture("roll-0.dng"))
             .unwrap()
-            .metadata;
+            .metadata();
         let working = metadata.camera_to_ap1().unwrap() * DVec3::splat(8. * 3000. / 4031.);
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             select_target(&mut harness, target);

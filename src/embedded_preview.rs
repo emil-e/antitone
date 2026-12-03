@@ -120,7 +120,7 @@ pub(crate) fn read(
     let mut preview = decode(thumbnail)?;
     if let Some(preview) = &mut preview {
         preview.capture_flip = raw
-            .metadata
+            .metadata()
             .capture_flip()
             .map_err(|error| error.to_string())?;
     }
