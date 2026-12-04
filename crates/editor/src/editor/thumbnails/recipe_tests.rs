@@ -78,7 +78,6 @@ fn complete(
         key.clone(),
         document.source_path(id).unwrap(),
         document.project.source(id).unwrap().clone(),
-        None,
         true,
     );
     tests::complete_service_request(thumbnails, document, job);
@@ -612,9 +611,11 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
     assert!(!original.same_presentation(&other));
     other = graded.clone();
     let area = document.project.source(id).unwrap().development.active_area;
-    other.field = Some(FieldKey(Arc::new(
+    Arc::make_mut(other.recipe.as_mut().unwrap().as_mut().unwrap())
+        .neutral
+        .correction = Some(Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(1.1); 4]).unwrap(),
-    )));
+    ));
     assert!(!original.same_presentation(&other));
     other = graded.clone();
     other.source.file = FileKey::new(std::path::Path::new("changed-source.ARW"));

@@ -60,14 +60,12 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         let key = ImageKey {
             source: source_key.clone(),
             target,
-            field: None,
             recipe: Ok(recipe),
         };
         let (render, ticket) = processed
             .request(
                 key,
                 physical.clone(),
-                Default::default(),
                 true,
                 source_loading::Priority::Visible,
                 Some(provider.clone()),

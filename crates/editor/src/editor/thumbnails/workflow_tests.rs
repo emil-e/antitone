@@ -202,19 +202,12 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let cache = Arc::new(crate::source::SourceCache::new(1 << 20));
     let provider = loader.provider(Some(cache.clone()));
     let priority = source_loading::Priority::Visible;
-    let unity = pollster::block_on(editor.thumbnail_source_input(&accepted).positive_proxy(
-        provider.as_ref(),
-        priority,
-        None,
-    ))
-    .unwrap();
+    let unity_input = editor.thumbnail_source_input(&accepted);
+    let unity = pollster::block_on(unity_input.proxy(provider.as_ref(), priority)).unwrap();
     let unity_key = accepted.source.store_key().unwrap();
     assert_eq!(accepted.source.development.mode(), DevelopmentMode::Unity);
-    assert!(unity.reference.is_none());
-    assert!(Arc::ptr_eq(
-        &cache.get_proxy(&unity_key).unwrap(),
-        &unity.data
-    ));
+    assert!(unity_input.reference_exposure().get().is_none());
+    assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
 
     let mut draft = editor.edit_project("Digital input").unwrap();
     draft.update(|project| project.input = InputSettings::Digital);
@@ -235,10 +228,15 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     );
     assert!(recipe.neutral.source_development.resolved().is_err());
 
-    let proxy =
-        pollster::block_on(physical.positive_proxy(provider.as_ref(), priority, None)).unwrap();
+    let proxy = pollster::block_on(physical.metered_proxy(
+        &recipe.neutral,
+        provider.as_ref(),
+        priority,
+        None,
+    ))
+    .unwrap();
     assert!(
-        proxy.reference.is_some(),
+        physical.reference_exposure().get().is_some(),
         "the physical request must use Digital interpretation"
     );
     let resolved = recipe.neutral.source_development.resolved().unwrap();
@@ -246,11 +244,8 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let cache_key = key.source.store_key().unwrap();
     assert_eq!(cache_key, physical.cached_key().unwrap());
     assert_ne!(cache_key, unity_key);
-    assert!(!Arc::ptr_eq(&proxy.data, &unity.data));
-    assert!(Arc::ptr_eq(
-        &cache.get_proxy(&cache_key).unwrap(),
-        &proxy.data
-    ));
+    assert!(!Arc::ptr_eq(&proxy, &unity));
+    assert!(Arc::ptr_eq(&cache.get_proxy(&cache_key).unwrap(), &proxy));
     loader.close();
 }
 

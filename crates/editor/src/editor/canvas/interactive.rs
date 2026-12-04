@@ -2,9 +2,10 @@
 use crate::editor::*;
 use crate::evaluation;
 use crate::frame_raster::FrameRaster;
-use crate::photographic::stages::{display_rendering as drt, look::Looks};
+use crate::photographic::stages::display_rendering as drt;
 use crate::rendering::preview::{
-    DisplayFrame, NativePreview, PhotographRequest, PreparedView, ViewImages, ViewKernels, ViewWork,
+    DisplayFrame, PhotographRequest, PreparedView, PreviewRenderer, ViewImages, ViewKernels,
+    ViewWork,
 };
 
 mod navigation;
@@ -37,34 +38,22 @@ impl Clone for Demand {
 }
 
 impl Demand {
-    fn native_input(&self) -> Result<NativePreview<'_>, Error> {
-        Ok(NativePreview {
-            developed: &self.pixels.source,
-            reference_ev: self
-                .pixels
-                .reference
-                .as_ref()
-                .map(|reference| reference.ev()),
-            correction: self.pixels.correction.gpu()?,
-        })
-    }
-
     fn rendering(
         &self,
-        context: evaluation::Context,
-        display: (&Looks, &drt::Target),
+        renderer: &PreviewRenderer,
+        target: &drt::Target,
         kernels: Arc<ViewKernels>,
         previous: Option<&PreparedView>,
     ) -> Result<Arc<ViewWork>, Error> {
         self.rendering
             .get_or_init(|| {
                 ViewWork::new(
-                    context,
+                    renderer,
                     kernels,
-                    self.native_input()?,
+                    &self.pixels.source,
                     &self.capture,
                     self.frame,
-                    display,
+                    target,
                     previous,
                 )
                 .map(Arc::new)
@@ -93,7 +82,7 @@ pub(in crate::editor) struct Frame {
     pub underlay: Option<PreparedView>,
     pub request: Arc<Demand>,
     // Support refresh can reauthor from an already warm frame without joining GPU startup.
-    looks: Arc<Looks>,
+    renderer: Arc<PreviewRenderer>,
     targets: Arc<drt::Targets>,
 }
 impl Frame {
@@ -106,7 +95,7 @@ impl Frame {
         request: Arc<Demand>,
         sequence: u64,
         images: ViewImages,
-        looks: Arc<Looks>,
+        renderer: Arc<PreviewRenderer>,
         targets: Arc<drt::Targets>,
     ) -> Self {
         Self {
@@ -114,7 +103,7 @@ impl Frame {
             request,
             source: images.detail,
             underlay: images.underlay,
-            looks,
+            renderer,
             targets,
         }
     }
@@ -514,10 +503,11 @@ impl WorkingView {
                 frame
                     .source
                     .refresh(
-                        wanted.native_input()?,
+                        &frame.renderer,
+                        &wanted.pixels.source,
                         &wanted.capture,
                         wanted.frame,
-                        (&frame.looks, frame.targets.get(wanted.target)),
+                        frame.targets.get(wanted.target),
                     )
                     .map(Arc::new)
             })
@@ -529,7 +519,7 @@ impl WorkingView {
                         wanted,
                         sequence,
                         images,
-                        frame.looks.clone(),
+                        frame.renderer.clone(),
                         frame.targets.clone(),
                     )),
                     None => frame,
@@ -683,7 +673,7 @@ impl Drop for WorkingView {
 pub(in crate::editor) async fn acquire_images(
     mailbox: &Arc<Mailbox>,
     context: &evaluation::Context,
-    looks: &Arc<Looks>,
+    renderer: &Arc<PreviewRenderer>,
     targets: &Arc<drt::Targets>,
     kernels: &Arc<ViewKernels>,
     queue: &crate::gpu::submission::Queue,
@@ -744,8 +734,8 @@ pub(in crate::editor) async fn acquire_images(
                 .as_ref()
                 .map(|frame| frame.source.clone());
             let rendering = demand.rendering(
-                context.clone(),
-                (looks, targets.get(demand.target)),
+                renderer,
+                targets.get(demand.target),
                 kernels.clone(),
                 previous.as_ref(),
             )?;
@@ -767,7 +757,7 @@ pub(in crate::editor) async fn acquire_images(
                     demand.clone(),
                     sequence,
                     images,
-                    looks.clone(),
+                    renderer.clone(),
                     targets.clone(),
                 ))
             };
@@ -961,7 +951,7 @@ impl Acquisition {
         Ok(acquire_images(
             &self.mailbox,
             &services.evaluation,
-            &services.looks,
+            &services.display,
             &targets,
             &kernels,
             &services.queue,

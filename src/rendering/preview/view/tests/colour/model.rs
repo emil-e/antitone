@@ -408,8 +408,7 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                     scan.camera_to_ap1(),
                 )
                 .unwrap();
-            let proxy =
-                crate::scan::CameraProxy::from_source(&scan, scan_reference.clone()).unwrap();
+            let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
             let camera = crate::acquisition::camera::ProcessingSource::new_continuous(
                 &device,
                 &proxy.pixels,

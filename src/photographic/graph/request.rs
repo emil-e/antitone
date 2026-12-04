@@ -25,16 +25,40 @@ static NO_LUTS: LutChain = LutChain {
 pub enum PhotographRequest {
     Recipe(Arc<ImageRecipe>),
 
-    Inspection(InspectionView),
+    Inspection(InspectionView, Option<Arc<crate::flat_field::FlatField>>),
     #[cfg(test)]
     Fixture(AuthoredPhotograph),
 }
 
 impl PhotographRequest {
     pub fn inspection(parameters: ProcessingParameters) -> Result<Self, Error> {
-        Ok(Self::Inspection(InspectionView::from_parameters(
-            parameters,
-        )?))
+        Ok(Self::Inspection(
+            InspectionView::from_parameters(parameters)?,
+            None,
+        ))
+    }
+
+    pub fn with_inspection_correction(
+        mut self,
+        map: Option<Arc<crate::flat_field::FlatField>>,
+    ) -> Self {
+        if let Self::Inspection(_, correction) = &mut self {
+            *correction = map;
+        }
+        self
+    }
+
+    pub(crate) fn correction(
+        &self,
+        cache: &crate::photographic::stages::flat_field::resources::Cache,
+    ) -> Result<Option<Arc<GpuFlatField>>, Error> {
+        let map = match self {
+            Self::Recipe(recipe) => recipe.neutral.correction.as_ref(),
+            Self::Inspection(_, map) => map.as_ref(),
+            #[cfg(test)]
+            Self::Fixture(input) => return Ok(input.field.clone()),
+        };
+        cache.gpu(map)
     }
 
     pub fn recipe(&self) -> Option<&Arc<ImageRecipe>> {
@@ -47,7 +71,7 @@ impl PhotographRequest {
     pub fn is_inspection(&self) -> bool {
         match self {
             Self::Recipe(_) => false,
-            Self::Inspection(_) => true,
+            Self::Inspection(_, _) => true,
             #[cfg(test)]
             Self::Fixture(input) => !input.is_positive(),
         }
@@ -56,7 +80,7 @@ impl PhotographRequest {
     pub fn luts(&self) -> &LutChain {
         match self {
             Self::Recipe(recipe) => &recipe.luts,
-            Self::Inspection(_) => &NO_LUTS,
+            Self::Inspection(_, _) => &NO_LUTS,
             #[cfg(test)]
             Self::Fixture(input) => input.luts(),
         }
@@ -85,53 +109,31 @@ impl PhotographRequest {
         display_output(image, self.luts(), looks, target)
     }
 
-    pub(crate) fn require_native(
-        &self,
-        developed: &DevelopedSource,
-        reference_ev: Option<f64>,
-    ) -> Result<(), Error> {
-        if let Self::Recipe(recipe) = self {
-            recipe.neutral.require_source(developed)?;
-            let program = crate::photographic::stages::interpretation::InputTransform::from_recipe(
-                &recipe.neutral,
-            )?;
-            if !program.matches_developed(developed, reference_ev)? {
-                return Err(Error::Gpu(
-                    "recipe interpretation differs from captured source".into(),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn original(
         &self,
-        limits: &wgpu::Limits,
+        device: &wgpu::Device,
+        corrections: &crate::photographic::stages::flat_field::resources::Cache,
         developed: &Arc<DevelopedSource>,
-        reference_ev: Option<f64>,
-        field: Option<Arc<GpuFlatField>>,
         looks: &Looks,
         target: &drt::Target,
     ) -> Result<Value, Error> {
-        self.require_native(developed, reference_ev)?;
         let photograph = match self {
             Self::Recipe(recipe) => {
-                recipe.neutral.require_reference(reference_ev)?;
-                composition::processed_originals(limits, camera_source(developed)?, field, recipe)?
+                composition::native_originals(device, corrections, developed, recipe)?
             }
-            Self::Inspection(view) => composition::inspection_original(
+            Self::Inspection(view, _) => composition::inspection_original(
                 camera_source(developed)?,
-                field,
+                self.correction(corrections)?,
                 developed.camera_to_ap1(),
                 *view,
             )?,
             #[cfg(test)]
             Self::Fixture(input) => {
                 return super::authoring::original_chain(
-                    limits,
+                    &device.limits(),
                     developed,
-                    reference_ev,
-                    field,
+                    None,
+                    input.field.clone(),
                     input,
                     looks,
                     target,
@@ -155,7 +157,7 @@ impl PhotographRequest {
                 )
                 .map(|_| ())
             }
-            Self::Inspection(_) => Ok(()),
+            Self::Inspection(_, _) => Ok(()),
             #[cfg(test)]
             Self::Fixture(input) => input.validate_controls(limits),
         }
@@ -169,7 +171,7 @@ impl PhotographRequest {
         let frame = request.frame();
         let layout = match self {
             Self::Recipe(recipe) => composition::plan_sampling(recipe, frame, sampling)?,
-            Self::Inspection(_) => {
+            Self::Inspection(_, _) => {
                 super::sampling::ViewSampling::new(frame, None, sampling, |input| {
                     let graded = Grading::roll_image(input, Default::default())?;
                     super::composition::film_effects(graded, None, None, 0, None)
@@ -194,7 +196,7 @@ impl PhotographRequest {
             Self::Fixture(input) if input.is_positive() => {
                 SourceRequest::for_processing(frame, input)
             }
-            Self::Inspection(_) | Self::Fixture(_) => SourceRequest::for_frame(frame),
+            Self::Inspection(_, _) | Self::Fixture(_) => SourceRequest::for_frame(frame),
         }
     }
 
@@ -207,7 +209,7 @@ impl PhotographRequest {
                     &recipe.neutral,
                 )
             }
-            Self::Inspection(_) => Err(Error::InvalidParameter(
+            Self::Inspection(_, _) => Err(Error::InvalidParameter(
                 "a positive requires input interpretation",
             )),
             #[cfg(test)]
@@ -241,7 +243,7 @@ impl PhotographRequest {
                 };
                 (Some(self.input_transform()?), repairs)
             }
-            Self::Inspection(_) => (None, &[][..]),
+            Self::Inspection(_, _) => (None, &[][..]),
             #[cfg(test)]
             Self::Fixture(input) => (input.source_transform().copied(), input.repairs.as_slice()),
         };
@@ -388,8 +390,53 @@ impl PhotographRequest {
         Self::sampled_domain(root, spec)
     }
 
-    pub(crate) fn require_proxy(&self, proxy: &crate::scan::CameraProxy) -> Result<(), Error> {
-        if !self.input_transform()?.matches_proxy(proxy)? {
+    pub(crate) fn require_sampled(
+        &self,
+        identity: Option<&crate::acquisition::camera::identity::Identity>,
+    ) -> Result<(), Error> {
+        if let (Some(recipe), Some(identity)) = (self.recipe(), identity) {
+            Self::require_sampled_source(recipe, identity)?;
+            if identity.file().is_some()
+                && !recipe.neutral.input.is_negative()
+                && recipe.neutral.starting_exposure().is_none()
+            {
+                return Err(Error::UnusableSample(
+                    "Digital proxy is still awaiting its starting exposure",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn require_sampled_source(
+        recipe: &ImageRecipe,
+        identity: &crate::acquisition::camera::identity::Identity,
+    ) -> Result<(), Error> {
+        let expected = &recipe.neutral.source_development;
+        if identity
+            .file()
+            .is_some_and(|file| !expected.matches_file(file))
+        {
+            return Err(Error::Raw(
+                "captured recipe belongs to a different source file".into(),
+            ));
+        }
+        if !identity.matches_development(expected.resolved()?) {
+            return Err(Error::Raw(
+                "captured recipe differs from proxy development".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_proxy(&self, proxy: &crate::scan::CameraPixels) -> Result<(), Error> {
+        let recipe = self.recipe().expect("sampled positive has a recipe");
+        let identity = crate::acquisition::camera::identity::Identity::proxy(proxy);
+        Self::require_sampled_source(recipe, &identity)?;
+        if glam::DMat3::from_cols_array_2d(
+            &recipe.neutral.source_development.resolved()?.camera_to_ap1,
+        ) != proxy.matrix
+        {
             return Err(Error::Gpu(
                 "camera proxy does not match thumbnail source raster".into(),
             ));
@@ -451,7 +498,7 @@ impl PhotographRequest {
     ) -> Result<(crate::evaluation::Value, crate::acquisition::Plan), Error> {
         match self {
             Self::Recipe(recipe) => composition::filtered_recipe(limits, spec, neutral, recipe),
-            Self::Inspection(view) => Ok((
+            Self::Inspection(view, _) => Ok((
                 composition::inspection_view(neutral, view.parameters()?, spec.frame())?,
                 spec.plan().clone(),
             )),
@@ -477,7 +524,7 @@ impl PhotographRequest {
     pub(crate) fn processing(&self, limits: &wgpu::Limits) -> Result<AuthoredPhotograph, Error> {
         let input = match self {
             Self::Recipe(recipe) => AuthoredPhotograph::from_recipe(limits, recipe)?,
-            Self::Inspection(view) => AuthoredPhotograph::from(view.parameters()?),
+            Self::Inspection(view, _) => AuthoredPhotograph::from(view.parameters()?),
             #[cfg(test)]
             Self::Fixture(input) => input.clone(),
         };
@@ -495,7 +542,7 @@ impl PhotographRequest {
             Self::Recipe(recipe) => {
                 composition::processed_resident(limits, source, layout, field, recipe)?
             }
-            Self::Inspection(view) => {
+            Self::Inspection(view, _) => {
                 let raster = resident::raster(source, layout)?;
                 resident::inspection(resident::codes(source, raster)?, source, field, *view)?
             }
@@ -533,12 +580,12 @@ impl PhotographRequest {
         limits: &wgpu::Limits,
         source: &ProcessingSource,
         layout: [u32; 2],
-        field: Option<Arc<GpuFlatField>>,
+        corrections: &crate::photographic::stages::flat_field::resources::Cache,
         looks: &Looks,
         target: &drt::Target,
     ) -> Result<Value, Error> {
         self.display(
-            self.resident_processed(limits, source, layout, field)?,
+            self.resident_processed(limits, source, layout, self.correction(corrections)?)?,
             looks,
             target,
         )
@@ -553,6 +600,7 @@ impl PhotographRequest {
         looks: &Looks,
         target: &drt::Target,
     ) -> Result<(Value, SourceRequest), Error> {
+        self.require_sampled(Some(&spec.identity))?;
         let (processed, spec) = self.sampled_view(limits, source, field, spec)?;
         Ok((self.display(processed, looks, target)?, spec))
     }
@@ -566,29 +614,35 @@ impl PhotographRequest {
         looks: &Looks,
         target: &drt::Target,
     ) -> Result<(Value, SourceRequest), Error> {
+        self.require_sampled(Some(&spec.identity))?;
         let (processed, spec) = self.retained_view(limits, source, field, spec)?;
         Ok((self.display(processed, looks, target)?, spec))
     }
 
     pub(crate) fn preview_output(
         &self,
-        limits: &wgpu::Limits,
+        device: &wgpu::Device,
+        corrections: &crate::photographic::stages::flat_field::resources::Cache,
         developed: &Arc<DevelopedSource>,
-        field: Option<Arc<GpuFlatField>>,
         (spec, quality): (SourceRequest, PreviewQuality),
         looks: &Looks,
         target: &drt::Target,
     ) -> Result<(Value, SourceRequest), Error> {
+        let limits = &device.limits();
         let (image, plan) = match self {
-            Self::Recipe(recipe) => {
-                composition::preview(limits, developed, field, recipe, (spec.frame(), quality))?
-            }
+            Self::Recipe(recipe) => composition::preview(
+                limits,
+                corrections,
+                developed,
+                recipe,
+                (spec.frame(), quality),
+            )?,
             #[cfg(test)]
             Self::Fixture(input) if input.is_positive() => {
                 let (graph, plan) = authoring::PhotographTaps::preview_with_input(
                     limits,
                     camera_source(developed)?,
-                    field,
+                    input.field.clone(),
                     input,
                     spec.frame(),
                     None,
@@ -596,7 +650,7 @@ impl PhotographRequest {
                 (graph.processed, plan)
             }
             _ => {
-                let source = self.source_view(developed, field, &spec)?;
+                let source = self.source_view(developed, self.correction(corrections)?, &spec)?;
                 self.filtered(limits, &spec, source)?
             }
         };

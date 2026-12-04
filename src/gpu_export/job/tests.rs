@@ -1,4 +1,16 @@
 use super::*;
+use crate::rendering::preview::PreviewRenderer;
+
+fn graph_renderer(
+    queue: &crate::gpu::submission::Queue,
+    resources: &crate::render_fixture::RenderFixture,
+) -> Arc<PreviewRenderer> {
+    PreviewRenderer::new(
+        resources.evaluation().clone(),
+        queue.clone(),
+        resources.looks().clone(),
+    )
+}
 
 fn fixture_render(format: Format, renderer: &crate::render_fixture::RenderFixture) -> Render<'_> {
     Render::resolve(format.plan(), || {
@@ -40,7 +52,7 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
             capture_time: None,
             development_mode: crate::project::DevelopmentMode::Unity,
             id: SourceId(0),
-            path: "fixture.dng".into(),
+            path: scan.path().to_owned(),
             development: source_development,
 
             orientation: Default::default(),
@@ -92,9 +104,7 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
     let path = directory.path().join("scene.exr");
     PreparedExport::new(&renderer, plan)
         .unwrap()
-        .write(&source, None, &recipe, (&path, Overwrite::Refuse), &|| {
-            false
-        })
+        .write(&source, &recipe, (&path, Overwrite::Refuse), &|| false)
         .unwrap();
     exr::prelude::read_first_flat_layer_from_file(&path).unwrap();
 }
@@ -301,19 +311,14 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
     );
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("result.tif");
-    let job = |recipe| Job {
-        source: &scan,
-        field: None,
-        recipe,
-        render: fixture_render(Format::Tiff(OutputTarget::Srgb), &renderer),
-    };
     let before = project.clone();
     {
         let (result, pixels) = crate::export_timing::pixels::capture(|| {
             write(
-                renderer.evaluation(),
-                &queue,
-                job(&recipe),
+                &graph_renderer(&queue, &renderer),
+                &scan,
+                &recipe,
+                fixture_render(Format::Tiff(OutputTarget::Srgb), &renderer),
                 (&path, Overwrite::Refuse),
                 &mut Execution::default(),
                 || Ok(()),
@@ -332,9 +337,10 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         let stopped = || true;
         assert!(matches!(
             write(
-                renderer.evaluation(),
-                &queue,
-                job(&recipe),
+                &graph_renderer(&queue, &renderer),
+                &scan,
+                &recipe,
+                fixture_render(Format::Tiff(OutputTarget::Srgb), &renderer),
                 (&path, Overwrite::Confirmed),
                 &mut Execution {
                     cancelled: &stopped
@@ -356,9 +362,10 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
     let stale = stale_project.image_recipe(id).unwrap();
     assert!(
         write(
-            renderer.evaluation(),
-            &queue,
-            job(&stale),
+            &graph_renderer(&queue, &renderer),
+            &scan,
+            &stale,
+            fixture_render(Format::Tiff(OutputTarget::Srgb), &renderer),
             (&path, Overwrite::Confirmed),
             &mut Execution::default(),
             || Ok(())
@@ -407,14 +414,10 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
         ("edge.exr", Format::Exr(ExrPrecision::Full)),
     ] {
         write(
-            renderer.evaluation(),
-            &queue,
-            Job {
-                source: &scan,
-                field: None,
-                recipe: &recipe,
-                render: fixture_render(format, &renderer),
-            },
+            &graph_renderer(&queue, &renderer),
+            &scan,
+            &recipe,
+            fixture_render(format, &renderer),
             (&directory.path().join(name), Overwrite::Refuse),
             &mut Execution::default(),
             || Ok(()),
@@ -512,17 +515,17 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         }
         let path = directory.path().join(format!("{expected}.exr"));
         write(
-            &context,
-            &queue,
-            Job {
-                source: &scan,
-                field: None,
-                recipe: &recipe,
-                render: Render::resolve::<Error>(Format::Exr(ExrPrecision::Full).plan(), || {
-                    panic!("scene rendering must not acquire display resources")
-                })
-                .unwrap(),
-            },
+            &PreviewRenderer::new(
+                context.clone(),
+                queue.clone(),
+                Arc::new(Looks::new(&device)),
+            ),
+            &scan,
+            &recipe,
+            Render::resolve::<Error>(Format::Exr(ExrPrecision::Full).plan(), || {
+                panic!("scene rendering must not acquire display resources")
+            })
+            .unwrap(),
             (&path, Overwrite::Refuse),
             &mut Execution::default(),
             || Ok(()),
@@ -580,14 +583,10 @@ fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
         let actual = directory.path().join(format!("failed-{name}"));
         for (path, recipe) in [(&expected, &original), (&actual, &repaired)] {
             write(
-                renderer.evaluation(),
-                &queue,
-                Job {
-                    source: &scan,
-                    field: None,
-                    recipe,
-                    render: fixture_render(format, &renderer),
-                },
+                &graph_renderer(&queue, &renderer),
+                &scan,
+                recipe,
+                fixture_render(format, &renderer),
                 (path, Overwrite::Refuse),
                 &mut Execution::default(),
                 || Ok(()),

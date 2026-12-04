@@ -3,7 +3,6 @@ use crate::{
     Error,
     application::UiContext,
     frame_raster::FrameRaster,
-    photographic::stages::flat_field::GpuFlatField,
     rendering::OutputTarget,
     rendering::preview::{
         DisplayFrame, GpuProxy, PhotographRequest, PreparedProxyFrame, ViewKernels,
@@ -16,7 +15,6 @@ pub(in crate::editor) struct PreviewDemand {
     pub proxy: GpuProxy,
     pub frame: FrameRaster,
     pub capture: PhotographRequest,
-    pub field: Option<Arc<GpuFlatField>>,
     pub target: OutputTarget,
 }
 
@@ -25,8 +23,6 @@ impl PreviewDemand {
         self.proxy.same_source(&other.proxy)
             && self.frame == other.frame
             && self.capture == other.capture
-            && self.field.as_ref().map(|field| field.field())
-                == other.field.as_ref().map(|field| field.field())
             && self.target == other.target
     }
 }
@@ -137,7 +133,6 @@ impl Preview {
             kernels,
             demand.frame,
             demand.capture.clone(),
-            demand.field.clone(),
             demand.target,
         )?;
         let ready = request.ready();

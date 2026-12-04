@@ -25,8 +25,8 @@ pub use presentation::{Draw, Presentation};
 pub use proxy::{GpuProxy, PreparedProxyFrame, ProxyFrameWork};
 #[cfg(all(feature = "raw", feature = "project"))]
 pub use view::{
-    DisplayFrame, FrameDraw, NativePreview, PaintedFrame, PreparedView, ViewImages, ViewKernels,
-    ViewProduction, ViewWork,
+    DisplayFrame, FrameDraw, PaintedFrame, PreparedView, ViewImages, ViewKernels, ViewProduction,
+    ViewWork,
 };
 #[cfg(all(
     test,

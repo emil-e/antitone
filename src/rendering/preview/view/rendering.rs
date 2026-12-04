@@ -134,8 +134,7 @@ impl Request {
         context: Context,
         kernels: Arc<ViewKernels>,
         developed: &Arc<crate::scan::DevelopedSource>,
-        reference_ev: Option<f64>,
-        field: Option<Arc<GpuFlatField>>,
+        corrections: &crate::photographic::stages::flat_field::resources::Cache,
         intent: Intent<'_>,
         previous: Option<&SourceRequest>,
     ) -> Result<Self, Error> {
@@ -145,8 +144,6 @@ impl Request {
             looks,
             transform,
         } = intent;
-        capture.require_native(developed, reference_ev)?;
-
         #[cfg(test)]
         let spec = if matches!(capture, PhotographRequest::Fixture(_)) {
             capture.source_request(frame)?
@@ -158,12 +155,12 @@ impl Request {
         let spec = spec.with_identity(crate::acquisition::camera::identity::Identity::camera(
             developed.identity(),
         ));
-        let limits = context.device().limits();
+        let device = context.device();
         let request_view = |spec: SourceRequest, quality: PreviewQuality| {
             let image = photograph(
-                &limits,
+                device,
+                corrections,
                 developed,
-                field.clone(),
                 capture,
                 (spec, quality),
                 looks,
@@ -252,15 +249,15 @@ impl Request {
 }
 
 pub(crate) fn photograph(
-    limits: &wgpu::Limits,
+    device: &wgpu::Device,
+    corrections: &crate::photographic::stages::flat_field::resources::Cache,
     developed: &Arc<crate::scan::DevelopedSource>,
-    field: Option<Arc<GpuFlatField>>,
     capture: &PhotographRequest,
     request: (SourceRequest, PreviewQuality),
     looks: &crate::photographic::stages::look::Looks,
     transform: &crate::photographic::stages::display_rendering::Target,
 ) -> Result<ImageRequest, Error> {
     let (definition, spec) =
-        capture.preview_output(limits, developed, field, request, looks, transform)?;
+        capture.preview_output(device, corrections, developed, request, looks, transform)?;
     ImageRequest::new(definition, spec)
 }

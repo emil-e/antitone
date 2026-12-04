@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 pub(crate) enum Identity {
     Camera(Arc<CameraIdentity>),
     Resident(Weak<ProcessingSource>),
-    Proxy(Weak<Vec<[f32; 4]>>),
+    Proxy(Weak<Vec<[f32; 4]>>, Option<crate::source::FileKey>),
     Unbound(Arc<()>),
 }
 
@@ -16,7 +16,7 @@ impl PartialEq for Identity {
         match (self, other) {
             (Self::Camera(a), Self::Camera(b)) => a == b,
             (Self::Resident(a), Self::Resident(b)) => a.ptr_eq(b),
-            (Self::Proxy(a), Self::Proxy(b)) => a.ptr_eq(b),
+            (Self::Proxy(a, _), Self::Proxy(b, _)) => a.ptr_eq(b),
             (Self::Unbound(a), Self::Unbound(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
@@ -36,11 +36,28 @@ impl Identity {
         !matches!(self, Self::Unbound(_))
     }
 
+    pub fn matches_development(&self, development: &crate::project::SourceDevelopment) -> bool {
+        match self {
+            Self::Camera(camera) => camera.matches_development(development),
+            _ => true,
+        }
+    }
+
+    pub fn file(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Camera(camera) => Some(camera.file()),
+            Self::Proxy(_, file) => file.as_ref().map(crate::source::FileKey::path),
+            _ => None,
+        }
+    }
+
     pub fn proxy(proxy: &crate::scan::CameraPixels) -> Self {
         proxy
             .identity()
             .cloned()
             .map(Self::camera)
-            .unwrap_or_else(|| Self::Proxy(Arc::downgrade(&proxy.pixels)))
+            .unwrap_or_else(|| {
+                Self::Proxy(Arc::downgrade(&proxy.pixels), proxy.cached_file.clone())
+            })
     }
 }

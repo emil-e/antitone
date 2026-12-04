@@ -6,6 +6,76 @@ use std::sync::{Arc, atomic::Ordering, mpsc};
 use std::time::Duration;
 
 #[test]
+fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_development() {
+    use crate::rendering::preview::{PreviewRenderer, ViewWork};
+    use crate::{
+        Error,
+        evaluation::Context,
+        photographic::stages::look::Looks,
+        scan::{CameraPixels, DevelopedSource},
+        source::FileKey,
+    };
+
+    let original = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
+    let other = crate::raw::fixture::bayer_dng_with_rgb([4000, 10000, 20000]);
+    let source = DevelopedSource::open(original.path(), None).unwrap();
+    let different = DevelopedSource::open(other.path(), None).unwrap();
+    let mut project = Project {
+        input: InputSettings::Digital,
+        ..Default::default()
+    };
+    let id = project
+        .add_source(Source {
+            id: SourceId(0),
+            path: original.path().into(),
+            capture_time: None,
+            development_mode: DevelopmentMode::AsShot,
+            development: SourceDevelopment::from_developed(&source).unwrap(),
+            orientation: Default::default(),
+            crop: None,
+            repairs: Default::default(),
+            adjustment_layers: None,
+        })
+        .unwrap();
+    let recipe = Arc::new(project.image_recipe(id).unwrap());
+    recipe.neutral.require_source(&different).unwrap();
+    let frame = FrameRaster::full(recipe.composition).unwrap();
+    let (device, queue) = crate::gpu::test_device();
+    let renderer = PreviewRenderer::new(
+        Context::new(&device, Default::default()),
+        queue,
+        Arc::new(Looks::new(&device)),
+    );
+    let target = OutputTarget::Srgb;
+    let targets = renderer.targets().unwrap();
+    let result = ViewWork::new(
+        &renderer,
+        pollster::block_on(ViewKernels::new(&device)).unwrap(),
+        &different,
+        &PhotographRequest::Recipe(recipe.clone()),
+        frame,
+        targets.get(target),
+        None,
+    );
+    assert!(
+        matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
+    );
+
+    let sampled = CameraPixels::from_source(&different).unwrap();
+    let restored = CameraPixels::from_verified_cache(
+        FileKey::new(other.path()),
+        sampled.dimensions(),
+        sampled.pixels().to_vec(),
+        different.camera_to_ap1(),
+    )
+    .unwrap();
+    let result = renderer.render_camera_proxy(&restored, recipe, target, &|| false);
+    assert!(
+        matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
+    );
+}
+
+#[test]
 fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
     let (device, queue) = crate::gpu::test_device();
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
@@ -52,8 +122,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
                 context.clone(),
                 kernels.clone(),
                 &developed,
-                None,
-                None,
+                &crate::photographic::stages::flat_field::resources::Cache::new(&device),
                 rendering::Intent {
                     capture: &capture,
                     frame,
@@ -114,7 +183,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
 #[test]
 fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter() {
     use crate::rendering::preview::PreviewRenderer;
-    use crate::scan::{CameraProxy, DevelopedSource};
+    use crate::scan::{CameraPixels, DevelopedSource};
 
     let (device, queue) = crate::gpu::test_device();
     let evaluation = crate::evaluation::Context::new(&device, Default::default());
@@ -125,7 +194,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     );
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let developed = DevelopedSource::open(file.path(), None).unwrap();
-    let proxy = CameraProxy::from_source(&developed, None).unwrap();
+    let proxy = CameraPixels::from_source(&developed).unwrap();
     let mut project = Project {
         input: InputSettings::Digital,
         ..Default::default()
@@ -167,7 +236,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     let recipe = Arc::new(project.image_recipe(id).unwrap());
     let baseline = renderer
-        .render_camera_proxy(&proxy, recipe, target, None, &|| false)
+        .render_camera_proxy(&proxy, recipe, target, &|| false)
         .unwrap();
     assert_eq!(baseline.image.size(), proxy.dimensions());
     baseline.ensure_submitted(&device, &queue, &|| {});
@@ -176,12 +245,21 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     project.roll.exposure = 1.;
     let recipe = Arc::new(project.image_recipe(id).unwrap());
     let changed = renderer
-        .render_retained_proxy(&baseline, recipe.clone(), target, None, &|| false)
+        .render_retained_proxy(&baseline, recipe.clone(), target, &|| false)
         .unwrap();
     changed.ensure_submitted(&device, &queue, &|| {});
     let after = image_pixels(&device, &queue, &changed.image);
 
-    assert_eq!(changed.capture.recipe(), Some(&recipe));
+    let mut expected = (*recipe).clone();
+    expected.neutral.reference = baseline
+        .capture
+        .recipe()
+        .unwrap()
+        .neutral
+        .starting_exposure()
+        .cloned();
+    assert!(expected.neutral.reference.is_some());
+    assert_eq!(changed.capture.recipe().map(Arc::as_ref), Some(&expected));
     assert_eq!(changed.spec.frame(), baseline.spec.frame());
     assert!(before[centre][1] > 0. && after[centre][1] > before[centre][1]);
     assert_eq!(after[centre][3], 1.);

@@ -122,7 +122,7 @@ fn cancelling_cold_export_retires_acquisition_and_preserves_a_readers_correction
 }
 
 #[test]
-fn cancelling_export_at_correction_await_leaves_the_other_export_waiting() {
+fn cancelling_before_authoring_does_not_cancel_another_corrected_export() {
     let mut editor = fixture();
     let resources = editor.correction();
     let hold = Hold::default();
@@ -135,7 +135,7 @@ fn cancelling_export_at_correction_await_leaves_the_other_export_waiting() {
         let [photo] = request.photos.as_mut_slice() else {
             panic!("expected one selected export");
         };
-        photo.hold_correction = Some(hold.clone());
+        photo.hold_authoring = Some(hold.clone());
         request
     };
     let stopped_request = capture(stopped_folder.path());
@@ -143,7 +143,10 @@ fn cancelling_export_at_correction_await_leaves_the_other_export_waiting() {
     let mut services = editor.output_services.take().unwrap();
     let map = resources.map().unwrap().clone();
     services.before_write = Some(Arc::new(move |photo| {
-        assert!(Arc::ptr_eq(photo.field.as_ref().unwrap().field(), &map));
+        assert!(Arc::ptr_eq(
+            photo.recipe.neutral.correction.as_ref().unwrap(),
+            &map
+        ));
         Ok(())
     }));
     drop(editor);
@@ -183,7 +186,10 @@ fn cancelling_export_at_correction_await_leaves_the_other_export_waiting() {
         let summary = pollster::block_on(kept);
         assert!(!summary.stopped);
         assert_eq!((summary.exported(), summary.failed()), (1, 0));
-        assert!(resources.prepared().is_some());
+        assert!(
+            resources.pending(),
+            "export does not need the editor's correction waiter"
+        );
     });
 
     assert_eq!(std::fs::read_dir(stopped_folder.path()).unwrap().count(), 0);

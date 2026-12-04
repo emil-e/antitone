@@ -219,7 +219,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                 let work = ready
                     .proxy
-                    .request_frame(kernels.clone(), frame, photograph.clone(), None, target)
+                    .request_frame(kernels.clone(), frame, photograph.clone(), target)
                     .unwrap();
                 let view = pollster::block_on(work.produce(&queue))
                     .unwrap()
@@ -312,7 +312,6 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                     .unwrap()
                     .write(
                         &reopened_scan,
-                        None,
                         &export_recipe,
                         (&output, Overwrite::Refuse),
                         &|| false,

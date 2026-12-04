@@ -14,11 +14,29 @@ pub(super) fn recipe(
     roll: RollSettings,
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
-    let development = crate::project::SourceDevelopment::from_developed(&pixels.source).unwrap();
+    let path = pixels.source.path();
+    let mode = crate::project::DevelopmentMode::for_input(input);
+    let record = crate::project::Source {
+        id: SourceId(0),
+        path: path.into(),
+        capture_time: None,
+        development_mode: mode,
+        development: crate::project::SourceDevelopment::from_developed(&pixels.source).unwrap(),
+        orientation: Default::default(),
+        crop: None,
+        repairs: Default::default(),
+        adjustment_layers: None,
+    };
+    let development = crate::development_metadata::Development::captured(
+        &record,
+        path,
+        mode,
+        &Default::default(),
+    );
     crate::image_recipe::ImageRecipe {
         neutral: crate::image_recipe::SourceRecipe {
             source: SourceId(0),
-            source_development: crate::development_metadata::Development::fixed(development),
+            source_development: development,
             input: input.interpretation(),
             reference: pixels.reference.clone(),
             correction: None,
@@ -147,7 +165,11 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             let complete = acquire_images(
                 &mailbox,
                 renderer.evaluation(),
-                renderer.looks(),
+                &PreviewRenderer::new(
+                    renderer.evaluation().clone(),
+                    queue.clone(),
+                    renderer.looks().clone(),
+                ),
                 &renderer.drt,
                 &kernels,
                 &queue,

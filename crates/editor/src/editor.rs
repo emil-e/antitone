@@ -223,7 +223,7 @@ fn prepare_source_scheduled(
                     "source WB differs from accepted development".into(),
                 ));
             }
-            crate::source::Initialization::default().photo(
+            crate::source::Input::photo(
                 path,
                 file,
                 input,
@@ -310,6 +310,7 @@ impl Editor {
         editor.source_services = Some(source::Services {
             sources: developments.provider(None),
             evaluation: evaluation.clone(),
+            #[cfg(test)]
             looks: looks.clone(),
             display: display.clone(),
             device: device.clone(),

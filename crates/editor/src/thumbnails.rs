@@ -100,7 +100,6 @@ impl Processed {
         &mut self,
         key: ImageKey,
         physical: source_loading::Input,
-        correction: crate::photographic::stages::flat_field::resources::Resources,
         render: bool,
         priority: source_loading::Priority,
         sources: Option<Arc<dyn source_loading::SourceProvider>>,
@@ -128,11 +127,9 @@ impl Processed {
         let job = Job {
             generation: generation.clone(),
             cancelled,
-            reference: physical.reference_exposure(),
             ticket,
             key: key.clone(),
             physical,
-            correction,
             render,
             priority,
             previous,
@@ -287,8 +284,9 @@ impl Processed {
         self.cache.measured_bytes()
     }
 
-    pub(crate) fn retain_field(&mut self, field: Option<FieldKey>) {
-        self.cache.retain(|key, _| key.field == field);
+    pub(crate) fn retain_field(&mut self, field: Option<&Arc<crate::flat_field::FlatField>>) {
+        self.cache
+            .retain(|key, _| !matches!(&key.recipe, Ok(Some(_))) || key.field() == field);
     }
 
     pub(crate) fn touch_visible(&mut self, keys: &[ImageKey]) {
@@ -380,20 +378,10 @@ impl SourceKey {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct FieldKey(pub(crate) Arc<crate::flat_field::FlatField>);
-
-impl PartialEq for FieldKey {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ImageKey {
     pub(crate) source: SourceKey,
     pub(crate) target: OutputTarget,
-    pub(crate) field: Option<FieldKey>,
     pub(crate) recipe: Result<Option<Arc<crate::image_recipe::ImageRecipe>>, String>,
 }
 
@@ -454,6 +442,16 @@ impl Product {
 }
 
 impl ImageKey {
+    pub(crate) fn field(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
+        self.recipe
+            .as_ref()
+            .ok()?
+            .as_ref()?
+            .neutral
+            .correction
+            .as_ref()
+    }
+
     pub(crate) fn luts(&self) -> crate::looks::LutChain {
         self.recipe
             .as_ref()
@@ -466,10 +464,6 @@ impl ImageKey {
         std::mem::size_of::<Self>()
             + self.source.file.retained_path_bytes()
             + self.source.development.registered().camera_model.capacity()
-            + self
-                .field
-                .as_ref()
-                .map_or(0, |field| field.0.retained_bytes())
             + match &self.recipe {
                 Ok(Some(recipe)) => recipe.retained_bytes(),
                 Err(reason) => reason.capacity(),
@@ -479,7 +473,7 @@ impl ImageKey {
 
     pub(crate) fn same_presentation(&self, other: &Self) -> bool {
         self.source.same_pixels(&other.source)
-            && self.field == other.field
+            && self.field() == other.field()
             && self.target == other.target
             && matches!((&self.recipe, &other.recipe), (Ok(Some(a)), Ok(Some(b)))
                 if a.composition == b.composition)

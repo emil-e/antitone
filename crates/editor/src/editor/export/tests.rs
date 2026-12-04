@@ -50,12 +50,11 @@ impl Editor {
         let Input::Ready(input) = photo.input else {
             return Ok(None);
         };
-        let recipe = photo.intent.recipe(input.reference)?;
+        let recipe = photo.recipe?;
         let ready = self.document.visit.canvas.ready.as_ref().unwrap();
         debug_assert_eq!(recipe.composition.area(), ready.area);
         Ok(Some(PhotoRequest {
-            source: input.source,
-            field: photo.correction.gpu()?,
+            source: input,
             path: photo.path,
             plan: format.plan(),
             recipe,

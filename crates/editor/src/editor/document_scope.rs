@@ -209,12 +209,8 @@ impl DocumentScope {
             .state
             .exposure_origin(source.id)
             .unwrap_or_else(|| source.path.clone());
-        self.initialization.developments.request(
-            source,
-            &origin,
-            crate::project::DevelopmentMode::for_input(input),
-            &self.state.development_metadata,
-        )
+        self.initialization
+            .development(source, &origin, input, &self.state.development_metadata)
     }
 
     pub fn image_recipe(

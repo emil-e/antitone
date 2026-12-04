@@ -1,15 +1,7 @@
-//! Render a prepared photographic recipe for file export.
+//! Render the accepted photographic recipe for file export.
 use super::*;
-use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::stages::{display_rendering as drt, look::Looks};
 use crate::{dust_repair::Execution, image_recipe::ImageRecipe, scan::DevelopedSource};
-
-pub(crate) struct Job<'a> {
-    pub source: &'a Arc<DevelopedSource>,
-    pub field: Option<Arc<GpuFlatField>>,
-    pub recipe: &'a ImageRecipe,
-    pub render: Render<'a>,
-}
 
 pub(crate) struct Render<'a> {
     plan: Plan,
@@ -43,9 +35,10 @@ impl<'a> Render<'a> {
 }
 
 pub(crate) fn write(
-    context: &evaluation::Context,
-    gpu: &crate::gpu::submission::Queue,
-    job: Job<'_>,
+    renderer: &crate::rendering::preview::PreviewRenderer,
+    source: &Arc<DevelopedSource>,
+    recipe: &ImageRecipe,
+    render: Render<'_>,
     destination: (&Path, Overwrite),
     execution: &mut Execution<'_>,
     mut check: impl FnMut() -> Result<(), Error>,
@@ -60,20 +53,13 @@ pub(crate) fn write(
     };
     check()?;
 
-    let recipe = job.recipe;
-    recipe.neutral.require_source(job.source)?;
-    if !recipe.neutral.input.is_negative() && recipe.neutral.reference.is_none() {
-        return Err(Error::InvalidParameter(
-            "export requires resolved Digital starting exposure",
-        ));
-    }
-    let image = crate::photographic::graph::composition::processed_originals(
-        &context.device().limits(),
-        crate::acquisition::camera::camera_source(job.source)?,
-        job.field,
+    let image = crate::photographic::graph::composition::native_originals(
+        renderer.evaluation.device(),
+        &renderer.corrections,
+        source,
         recipe,
     )?;
-    let definition = match job.render.display {
+    let definition = match render.display {
         Some(Display {
             looks,
             targets,
@@ -87,12 +73,12 @@ pub(crate) fn write(
         None => image,
     };
     super::area::write_calculation(
-        context,
-        gpu,
+        &renderer.evaluation,
+        &renderer.queue,
         Request {
             definition,
             composition: recipe.composition,
-            plan: job.render.plan,
+            plan: render.plan,
         },
         destination,
         check,
@@ -120,20 +106,15 @@ impl<'a> PreparedExport<'a> {
     pub fn write(
         self,
         source: &Arc<DevelopedSource>,
-        field: Option<Arc<GpuFlatField>>,
         recipe: &ImageRecipe,
         destination: (&Path, Overwrite),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), Error> {
         write(
-            &self.renderer.evaluation,
-            &self.renderer.queue,
-            Job {
-                source,
-                field,
-                recipe,
-                render: self.render,
-            },
+            self.renderer,
+            source,
+            recipe,
+            self.render,
             destination,
             &mut Execution { cancelled },
             || Ok(()),

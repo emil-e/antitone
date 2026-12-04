@@ -1,23 +1,12 @@
 use super::{DisplayFrame, PhotographRequest, PreparedRaster, ViewKernels, rendering};
 use crate::{
-    Error,
-    evaluation::{Context, EvaluationRun},
-    frame_raster::FrameRaster,
-    gpu::submission::Queue,
-    photographic::stages::{display_rendering as drt, flat_field::GpuFlatField, look::Looks},
-    scan::DevelopedSource,
+    Error, evaluation::EvaluationRun, frame_raster::FrameRaster, gpu::submission::Queue,
+    photographic::stages::display_rendering as drt, scan::DevelopedSource,
 };
 use std::sync::Arc;
 
 #[cfg(all(test, feature = "render"))]
 mod tests;
-
-/// The immutable native input and its reference/correction for a preview calculation.
-pub struct NativePreview<'a> {
-    pub developed: &'a Arc<DevelopedSource>,
-    pub reference_ev: Option<f64>,
-    pub correction: Option<Arc<GpuFlatField>>,
-}
 
 /// One captured detail calculation and its optional coarse coverage.
 pub struct ViewWork {
@@ -40,25 +29,23 @@ pub struct ViewImages {
 
 impl ViewWork {
     pub fn new(
-        context: Context,
+        renderer: &crate::rendering::preview::PreviewRenderer,
         kernels: Arc<ViewKernels>,
-        source: NativePreview<'_>,
+        source: &Arc<DevelopedSource>,
         capture: &PhotographRequest,
         frame: FrameRaster,
-        display: (&Looks, &drt::Target),
+        transform: &drt::Target,
         previous: Option<&PreparedView>,
     ) -> Result<Self, Error> {
-        let (looks, transform) = display;
         let request = rendering::Request::photograph(
-            context,
+            renderer.evaluation.clone(),
             kernels,
-            source.developed,
-            source.reference_ev,
-            source.correction,
+            source,
+            &renderer.corrections,
             rendering::Intent {
                 capture,
                 frame,
-                looks,
+                looks: &renderer.looks,
                 transform,
             },
             previous.map(|view| &view.raster.spec),
@@ -155,18 +142,19 @@ impl PreparedView {
 
     pub fn refresh(
         &self,
-        source: NativePreview<'_>,
+        renderer: &crate::rendering::preview::PreviewRenderer,
+        source: &Arc<DevelopedSource>,
         capture: &PhotographRequest,
         frame: FrameRaster,
-        display: (&Looks, &drt::Target),
+        target: &drt::Target,
     ) -> Result<ViewWork, Error> {
         ViewWork::new(
-            self.raster.context().clone(),
+            renderer,
             self.raster.kernels().clone(),
             source,
             capture,
             frame,
-            display,
+            target,
             Some(self),
         )
     }

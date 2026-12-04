@@ -107,7 +107,7 @@ impl DevelopedSource {
     }
 
     #[cfg(any(feature = "project", all(test, feature = "gpu")))]
-    pub(crate) fn path(&self) -> &std::path::Path {
+    pub fn path(&self) -> &std::path::Path {
         &self.file.path
     }
 
@@ -231,6 +231,8 @@ impl DevelopedSource {
 #[derive(Clone)]
 pub struct CameraPixels {
     pub(crate) identity: Option<CameraIdentity>,
+    #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
+    pub(crate) cached_file: Option<crate::source::FileKey>,
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) pixels: Arc<Vec<[f32; 4]>>,
@@ -264,11 +266,26 @@ impl CameraPixels {
         }
         Ok(Self {
             identity: None,
+            #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
+            cached_file: None,
             width,
             height,
             pixels: Arc::new(pixels),
             matrix,
         })
+    }
+
+    /// Restore cache data whose source identity and sample payload have already been verified.
+    #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
+    pub fn from_verified_cache(
+        file: crate::source::FileKey,
+        size: [u32; 2],
+        pixels: Vec<[f32; 4]>,
+        matrix: DMat3,
+    ) -> Result<Self> {
+        let mut proxy = Self::from_cached(size, pixels, matrix)?;
+        proxy.cached_file = Some(file);
+        Ok(proxy)
     }
 
     pub fn pixels(&self) -> &[[f32; 4]] {
@@ -315,6 +332,8 @@ impl CameraPixels {
         }
         Ok(Self {
             identity: Some(source.identity()),
+            #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
+            cached_file: None,
             width,
             height,
             pixels: Arc::new(pixels),
@@ -335,49 +354,6 @@ impl CameraPixels {
             + size_of::<Self>()
             + size_of::<Vec<[f32; 4]>>()) as u64
             + self.identity.as_ref().map_or(0, CameraIdentity::heap_bytes)
-    }
-}
-
-/// A consumer's fixed interpretation of shared camera-proxy pixels.
-pub struct CameraProxy {
-    pub data: Arc<CameraPixels>,
-    pub reference: Option<crate::exposure_reference::ReferenceExposure>,
-}
-
-impl std::ops::Deref for CameraProxy {
-    type Target = CameraPixels;
-    fn deref(&self) -> &Self::Target {
-        &self.data
-    }
-}
-
-impl CameraProxy {
-    pub const MAX_EDGE: u32 = CameraPixels::MAX_EDGE;
-    pub fn new(
-        data: Arc<CameraPixels>,
-        reference: Option<crate::exposure_reference::ReferenceExposure>,
-    ) -> Self {
-        Self { data, reference }
-    }
-    #[cfg(all(test, feature = "gpu"))]
-    pub(crate) fn from_source(
-        source: &DevelopedSource,
-        reference: Option<crate::exposure_reference::ReferenceExposure>,
-    ) -> Result<Self> {
-        Ok(Self::new(
-            Arc::new(CameraPixels::from_source(source)?),
-            reference,
-        ))
-    }
-
-    pub fn positive_matrix(
-        &self,
-        input: impl Into<crate::processing::InputInterpretation>,
-    ) -> Result<DMat3> {
-        input.into().positive_matrix(
-            self.matrix,
-            self.reference.as_ref().map(|reference| reference.ev()),
-        )
     }
 }
 

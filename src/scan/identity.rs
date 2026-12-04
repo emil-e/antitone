@@ -36,6 +36,21 @@ impl std::hash::Hash for CameraIdentity {
 }
 
 impl CameraIdentity {
+    #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
+    pub(crate) fn file(&self) -> &std::path::Path {
+        self.capture.path()
+    }
+
+    #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
+    pub(crate) fn matches_development(
+        &self,
+        development: &crate::project::SourceDevelopment,
+    ) -> bool {
+        self.white_balance == development.decode.white_balance
+            && self.area == development.active_area.into()
+            && self.matrix.to_cols_array_2d() == development.camera_to_ap1
+    }
+
     pub(super) fn heap_bytes(&self) -> u64 {
         self.capture.path.capacity() as u64
     }

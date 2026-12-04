@@ -236,9 +236,10 @@ fn cache_destruction_drops_protected_proxy_ownership_not_active_leases() {
             .and_then(|cache| cache.get_proxy(&input.key))
             .is_none()
     );
-    let view = antitone::scan::CameraProxy::new(proxy.clone(), None);
-    let digital = antitone::processing::InputSettings::Digital;
-    assert_eq!(view.positive_matrix(digital).unwrap(), scan.camera_to_ap1());
+    assert!(
+        !proxy.pixels().is_empty(),
+        "the active camera samples survive cache retirement"
+    );
     assert!(
         access
             .upgrade()
@@ -246,7 +247,7 @@ fn cache_destruction_drops_protected_proxy_ownership_not_active_leases() {
             .is_none()
     );
     let lease = Arc::downgrade(&proxy);
-    drop((proxy, view));
+    drop(proxy);
     assert!(lease.upgrade().is_none());
 }
 

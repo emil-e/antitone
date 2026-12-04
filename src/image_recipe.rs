@@ -50,23 +50,20 @@ impl SourceRecipe {
         Ok(())
     }
 
-    #[cfg(feature = "raw")]
-    pub(crate) fn require_reference(&self, available_ev: Option<f64>) -> Result<(), Error> {
-        if !self.input.is_negative()
-            && let Some(reference) = &self.reference
-            && available_ev != Some(reference.ev())
-        {
-            return Err(Error::Raw(
-                "captured recipe differs from recorded exposure baseline".into(),
-            ));
+    pub fn starting_exposure(&self) -> Option<&crate::exposure_reference::ReferenceExposure> {
+        if self.input.is_negative() {
+            return None;
         }
-        Ok(())
+        let supplied = self.reference.as_ref();
+        #[cfg(all(feature = "gpu", feature = "raw"))]
+        let supplied = supplied.or_else(|| self.source_development.reference().get());
+        supplied
     }
 
     pub fn processing_transform(&self) -> Result<(InputInterpretation, glam::DMat3), Error> {
         let matrix = self.input.positive_matrix(
             glam::DMat3::from_cols_array_2d(&self.source_development.resolved()?.camera_to_ap1),
-            self.reference.as_ref().map(|reference| reference.ev()),
+            self.starting_exposure().map(|reference| reference.ev()),
         )?;
         Ok((self.input, matrix))
     }
@@ -119,9 +116,14 @@ impl Project {
         source: &Source,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
+        let origin = source.path.as_path();
+        #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
+        let file = crate::source::FileKey::new(origin);
+        #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
+        let origin = file.path();
         let development = crate::development_metadata::Development::captured(
             source,
-            &source.path,
+            origin,
             crate::project::DevelopmentMode::for_input(self.input),
             self.development_metadata
                 .as_ref()

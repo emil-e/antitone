@@ -31,7 +31,6 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             super::tests::key(&document, id),
             file.path().to_owned(),
             source.clone(),
-            None,
             true,
         );
         assert!(
@@ -52,7 +51,10 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
                 spread: 0.,
             },
         );
-        job.reference.set(reference.clone()).unwrap();
+        job.physical
+            .reference_exposure()
+            .set(reference.clone())
+            .unwrap();
         let product = super::tests::run_service_request(&thumbnails, job)
             .expect("completed thumbnail service")
             .image
@@ -258,7 +260,6 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
             super::tests::key(&document, id),
             document.source_path(id).unwrap(),
             document.project.source(id).unwrap().clone(),
-            None,
             true,
         );
         job.priority = priority;

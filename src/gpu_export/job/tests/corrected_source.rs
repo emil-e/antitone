@@ -1,6 +1,5 @@
 use super::*;
 use crate::adjustment_layers::AdjustmentLayerPipeline;
-use crate::photographic::stages::flat_field::GpuFlatField;
 use tiff::decoder::{Decoder, DecodingResult};
 
 #[test]
@@ -36,8 +35,8 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
         .unwrap(),
     );
     let scan_field = Some(field.clone());
-    let (device, queue, renderer) = super::super::super::tests::context();
-    let gpu_field = Arc::new(GpuFlatField::new(&device, field.clone()).unwrap());
+    let (_, queue, resources) = super::super::super::tests::context();
+    let renderer = graph_renderer(&queue, &resources);
     let (mut project, id) = fixture(&scan);
     // The shaded source exceeds nominal white; keep the response off the black plateau.
     let crate::processing::InputSettings::Film {
@@ -69,26 +68,6 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("captured.tif");
-    let error = write(
-        renderer.evaluation(),
-        &queue,
-        Job {
-            source: &scan,
-            field: None,
-            recipe: &recipe,
-            render: fixture_render(Format::Tiff(OutputTarget::Srgb), &renderer),
-        },
-        (&path, Overwrite::Refuse),
-        &mut Execution::default(),
-        || Ok(()),
-    )
-    .unwrap_err();
-    assert!(matches!(error, Error::Gpu(message) if message.contains("flat-field")));
-    assert!(
-        !path.exists(),
-        "a missing correction must not publish an export"
-    );
-
     let read = |path: &Path| {
         let mut decoder = Decoder::new(std::fs::File::open(path).unwrap()).unwrap();
         let DecodingResult::U16(pixels) = decoder.read_image().unwrap() else {
@@ -99,14 +78,10 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let (result, pixels) = crate::export_timing::pixels::capture(|| {
             write(
-                renderer.evaluation(),
-                &queue,
-                Job {
-                    source: &scan,
-                    field: Some(gpu_field.clone()),
-                    recipe: &recipe,
-                    render: fixture_render(Format::Tiff(target), &renderer),
-                },
+                &renderer,
+                &scan,
+                &recipe,
+                fixture_render(Format::Tiff(target), &resources),
                 (&path, Overwrite::Refuse),
                 &mut Execution::default(),
                 || Ok(()),

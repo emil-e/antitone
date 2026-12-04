@@ -8,7 +8,7 @@ use crate::{
     exposure_reference::{self, ReferenceExposure, UnavailableReference as Unavailable},
     processing::{InputInterpretation, exposure_multiplier},
     project::SourceDevelopment,
-    scan::{CameraPixels, CameraProxy, DevelopedSource},
+    scan::{CameraPixels, DevelopedSource},
     source::PreviewResult,
 };
 use std::sync::{Arc, OnceLock};
@@ -101,18 +101,36 @@ pub(crate) fn native_with_preview(
     })
 }
 
-pub(crate) fn proxy(
+#[cfg(any(feature = "gpu", test))]
+pub(crate) fn meter_proxy(
     reference: &OnceLock<ReferenceExposure>,
-    input: impl Into<InputInterpretation>,
+    input: InputInterpretation,
     proxy: &Arc<CameraPixels>,
     preview: PreviewResult,
-) -> CameraProxy {
-    let value = (!input.into().is_negative()).then(|| {
-        reference
-            .get_or_init(|| resolve(preview, || Ok(proxy.clone())))
-            .clone()
-    });
-    CameraProxy::new(proxy.clone(), value)
+) {
+    if !input.is_negative() {
+        reference.get_or_init(|| resolve(preview, || Ok(proxy.clone())));
+    }
+}
+
+#[cfg(all(feature = "gpu", feature = "render"))]
+pub(crate) fn resolve_sampled_reference(
+    recipe: &crate::image_recipe::SourceRecipe,
+    pixels: &CameraPixels,
+) -> Result<(), Error> {
+    if !recipe.input.is_negative() && recipe.starting_exposure().is_none() {
+        let captured = &recipe.source_development;
+        let development = captured.resolved()?;
+        captured.reference().get_or_init(|| {
+            let preview = if captured.origin().as_os_str().is_empty() {
+                Ok(None)
+            } else {
+                embedded_preview::read(captured.origin(), development)
+            };
+            resolve(preview, || Ok(Arc::new(pixels.clone())))
+        });
+    }
+    Ok(())
 }
 
 /// Resolve starting exposure only if the Digital capture has not already supplied it.
@@ -132,19 +150,6 @@ pub fn native_recipe(
     Ok(recipe)
 }
 
-/// Bind an available preparation fact only when the capture does not already specify it.
-pub fn ready_image(
-    recipe: &Arc<crate::image_recipe::ImageRecipe>,
-    reference: &OnceLock<ReferenceExposure>,
-) -> Arc<crate::image_recipe::ImageRecipe> {
-    let mut prepared = recipe.clone();
-    let reference = image_reference(recipe, reference.get());
-    if recipe.neutral.reference != reference {
-        Arc::make_mut(&mut prepared).neutral.reference = reference;
-    }
-    prepared
-}
-
 fn image_reference(
     recipe: &crate::image_recipe::ImageRecipe,
     available: Option<&ReferenceExposure>,
@@ -158,20 +163,8 @@ fn image_reference(
                 .then_some(available)
                 .flatten()
         })
+        .or_else(|| recipe.neutral.starting_exposure())
         .cloned()
-}
-
-pub fn proxy_image(
-    recipe: &Arc<crate::image_recipe::ImageRecipe>,
-    reference: &OnceLock<ReferenceExposure>,
-    pixels: &Arc<CameraPixels>,
-    preview: PreviewResult,
-) -> (CameraProxy, Arc<crate::image_recipe::ImageRecipe>) {
-    // A recorded capture wins over a transient memo, as it does for original preparation.
-    let recorded = recipe.neutral.reference.clone().map(OnceLock::from);
-    let reference = recorded.as_ref().unwrap_or(reference);
-    let proxy = proxy(reference, recipe.neutral.input, pixels, preview);
-    (proxy, ready_image(recipe, reference))
 }
 
 fn resolve(

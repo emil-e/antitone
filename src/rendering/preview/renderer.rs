@@ -4,7 +4,11 @@ use crate::{
     Error,
     evaluation::Context,
     gpu::submission::Queue,
-    photographic::stages::{display_rendering::Targets, look::Looks},
+    photographic::stages::{
+        display_rendering::Targets,
+        flat_field::resources::{Cache, Resources},
+        look::Looks,
+    },
 };
 use std::sync::{Arc, OnceLock};
 
@@ -12,25 +16,32 @@ pub struct PreviewRenderer {
     pub(crate) evaluation: Context,
     pub(crate) queue: Queue,
     pub(crate) looks: Arc<Looks>,
+    pub(crate) corrections: Arc<Cache>,
     targets: OnceLock<Result<Arc<Targets>, Error>>,
     proxy_kernels: OnceLock<Result<Arc<super::view::ViewKernels>, Error>>,
 }
 
 impl PreviewRenderer {
     pub fn new(evaluation: Context, queue: Queue, looks: Arc<Looks>) -> Arc<Self> {
+        let corrections = Arc::new(Cache::new(evaluation.device()));
         Arc::new(Self {
             evaluation,
             queue,
             looks,
+            corrections,
             targets: OnceLock::new(),
             proxy_kernels: OnceLock::new(),
         })
     }
 
+    pub fn correction(&self, map: Option<Arc<crate::flat_field::FlatField>>) -> Resources {
+        Resources::for_map(map, Some(self.corrections.clone()))
+    }
+
     /// Reconstruct and render original samples for the complete captured tool view.
     pub fn reconstruct_original(
         &self,
-        source: super::NativePreview<'_>,
+        source: &Arc<crate::scan::DevelopedSource>,
         capture: &super::PhotographRequest,
         target: crate::rendering::OutputTarget,
         view: super::OriginalViewRequest,
@@ -42,10 +53,9 @@ impl PreviewRenderer {
         let targets = self.targets()?;
         let device = self.evaluation.device();
         let original = capture.original(
-            &device.limits(),
-            source.developed,
-            source.reference_ev,
-            source.correction,
+            device,
+            &self.corrections,
+            source,
             &self.looks,
             targets.get(target),
         )?;
@@ -64,7 +74,7 @@ impl PreviewRenderer {
         };
         let spec = crate::photographic::graph::view_source::SourceRequest::for_frame(frame)?
             .with_identity(crate::acquisition::camera::identity::Identity::camera(
-                source.developed.identity(),
+                source.identity(),
             ));
         crate::refinement::refine_definition(
             &self.evaluation,
@@ -100,9 +110,10 @@ impl PreviewRenderer {
                 size,
             )?,
         )?
-        .with_identity(crate::acquisition::camera::identity::Identity::camera(
-            source.identity(),
-        ))
+        .with_source(
+            crate::acquisition::camera::identity::Identity::camera(source.identity()),
+            self.corrections.clone(),
+        )
     }
 
     pub fn camera_proxy(
@@ -121,9 +132,10 @@ impl PreviewRenderer {
             pixels.matrix,
             crate::acquisition::camera::SourceGeometry::new(source_area, size)?,
         )?
-        .with_identity(crate::acquisition::camera::identity::Identity::proxy(
-            pixels,
-        ))
+        .with_source(
+            crate::acquisition::camera::identity::Identity::proxy(pixels),
+            self.corrections.clone(),
+        )
     }
 
     pub fn targets(&self) -> Result<Arc<Targets>, Error> {
@@ -182,7 +194,7 @@ mod tests {
         use crate::photographic::parameters::ProcessingParameters;
         use crate::rendering::{
             OutputTarget,
-            preview::{NativePreview, OriginalViewRequest, PhotographRequest},
+            preview::{OriginalViewRequest, PhotographRequest},
         };
         use std::{sync::mpsc, time::Duration};
 
@@ -210,11 +222,7 @@ mod tests {
             scope.spawn(move || {
                 completed
                     .send(renderer.reconstruct_original(
-                        NativePreview {
-                            developed: &developed,
-                            reference_ev: None,
-                            correction: None,
-                        },
+                        &developed,
                         &capture,
                         OutputTarget::Srgb,
                         view,

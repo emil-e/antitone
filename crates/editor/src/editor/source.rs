@@ -132,6 +132,7 @@ pub(super) struct Developed {
 pub(super) struct Services {
     pub sources: Arc<dyn crate::source::SourceProvider>,
     pub evaluation: crate::evaluation::Context,
+    #[cfg(test)]
     pub looks: Arc<crate::photographic::stages::look::Looks>,
     pub display: Arc<crate::rendering::preview::PreviewRenderer>,
     pub device: wgpu::Device,

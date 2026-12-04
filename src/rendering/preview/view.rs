@@ -68,7 +68,7 @@ mod raster;
 pub(crate) mod rendering;
 mod storage;
 mod work;
-pub use work::{NativePreview, PreparedView, ViewImages, ViewProduction, ViewWork};
+pub use work::{PreparedView, ViewImages, ViewProduction, ViewWork};
 
 use crate::photographic::graph::view_source::SourceRequest;
 use storage::uniform;

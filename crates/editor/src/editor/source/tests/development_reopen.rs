@@ -250,7 +250,6 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                 .unwrap()
                 .write(
                     &context.source,
-                    correction.as_ref().map(|field| field.gpu.clone()),
                     &prepared_recipe,
                     (&output, crate::export::Overwrite::Refuse),
                     &|| false,

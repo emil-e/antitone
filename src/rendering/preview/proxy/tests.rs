@@ -59,7 +59,7 @@ fn proxy_products_share_immutable_input_without_retaining_each_other_or_the_prox
     let make = |target, parameters| {
         let capture = PhotographRequest::Fixture(AuthoredPhotograph::from(parameters));
         let request = proxy
-            .preview(kernels.clone(), &capture, None, spec.clone(), target)
+            .preview(kernels.clone(), &capture, spec.clone(), target)
             .unwrap();
         let image = request.ready().expect("small resident proxy").remove(0);
         DisplayFrame::from_image(&device, image, capture, target).unwrap()
@@ -142,14 +142,13 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
     let mut products = Vec::new();
     for gain in [DVec3::new(0.8, 1.1, 1.2), DVec3::new(1.2, 0.9, 1.1)] {
         let map = Arc::new(FlatField::from_nodes(area, [2, 2], vec![gain; 4]).unwrap());
-        let field = Arc::new(GpuFlatField::new(&device, map).unwrap());
+        let field = proxy.0.corrections.gpu(Some(&map)).unwrap().unwrap();
         let lifetime = Arc::downgrade(&field);
         let work = proxy
             .request_frame(
                 kernels.clone(),
                 frame,
-                capture.clone(),
-                Some(field),
+                capture.clone().with_inspection_correction(Some(map)),
                 OutputTarget::Srgb,
             )
             .unwrap();
@@ -169,6 +168,7 @@ fn corrected_proxy_products_share_camera_pixels_and_own_only_their_own_map() {
             .ancestors()
             .find(|node| node.operation_as::<CameraCorrection>().is_some())
             .expect("the proxy frame uses a camera correction");
+        drop(field);
         let domain = correction.domain();
         let context = renderer.evaluation();
         let request = context
@@ -281,7 +281,6 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
             .preview(
                 kernels.clone(),
                 &crate::photographic::graph::request::PhotographRequest::Fixture(invalid),
-                None,
                 spec.clone(),
                 OutputTarget::Srgb,
             )
@@ -297,7 +296,6 @@ fn proxy_preview_validates_the_complete_calculation_before_native_submission() {
         .preview(
             kernels,
             &crate::photographic::graph::request::PhotographRequest::Fixture(valid.clone()),
-            None,
             spec,
             OutputTarget::Srgb,
         )

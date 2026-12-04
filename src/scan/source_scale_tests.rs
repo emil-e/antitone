@@ -3,36 +3,6 @@ use crate::processing::{InputSettings, Pipeline};
 use crate::raw::{RawFile, fixture};
 
 #[test]
-fn differing_preview_defaults_share_native_storage_and_preserve_existing_interpretations() {
-    use crate::exposure_reference::{ReferenceExposure, StartingExposure};
-    let file = fixture::bayer_dng();
-    let scan = DevelopedSource::from_raw(
-        RawFile::open_uncorrected(file.path()).unwrap(),
-        Some([1.; 4]),
-    )
-    .unwrap();
-    let pixels = Arc::new(CameraPixels::from_source(&scan).unwrap());
-    let reference = |ev| {
-        Some(ReferenceExposure::Matched(StartingExposure {
-            ev,
-            samples: 1024,
-            spread: 0.,
-        }))
-    };
-    let first = CameraProxy::new(pixels.clone(), reference(1.));
-    let second = CameraProxy::new(pixels, reference(2.));
-    assert!(Arc::ptr_eq(&first.data, &second.data));
-    assert_eq!(
-        first.positive_matrix(InputSettings::Digital).unwrap(),
-        scan.camera_to_ap1() * 2.
-    );
-    assert_eq!(
-        second.positive_matrix(InputSettings::Digital).unwrap(),
-        scan.camera_to_ap1() * 4.
-    );
-}
-
-#[test]
 fn source_reads_restore_green_scale_without_rewriting_native_rgb16() {
     let file = fixture::bayer_dng();
     for (wb, normalization_gain) in [

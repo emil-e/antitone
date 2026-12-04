@@ -20,6 +20,7 @@ enum Definition {
     Reference {
         white_balance: Option<[f64; 4]>,
         header: Arc<OnceLock<(Source, FileKey)>>,
+        reference: Arc<OnceLock<ReferenceExposure>>,
     },
 }
 
@@ -34,7 +35,6 @@ pub struct Input {
     path: PathBuf,
     file: FileKey,
     input: InputInterpretation,
-    reference: Arc<OnceLock<ReferenceExposure>>,
     definition: Definition,
 }
 
@@ -110,19 +110,21 @@ impl Acquired {
 }
 
 impl Input {
-    pub(super) fn photo(
+    pub fn photo(
         path: PathBuf,
         file: FileKey,
         input: impl Into<InputInterpretation>,
-        reference: Arc<OnceLock<ReferenceExposure>>,
-        photo: Photograph,
+        record: Source,
+        development: Development,
     ) -> Self {
         Self {
             path,
             file,
             input: input.into(),
-            reference,
-            definition: Definition::Photo(Arc::new(photo)),
+            definition: Definition::Photo(Arc::new(Photograph {
+                record,
+                development,
+            })),
         }
     }
 
@@ -137,10 +139,10 @@ impl Input {
             path,
             file,
             input: input.into(),
-            reference,
             definition: Definition::Reference {
                 white_balance,
                 header: Arc::default(),
+                reference,
             },
         }
     }
@@ -167,7 +169,10 @@ impl Input {
         &self.path
     }
     pub fn reference_exposure(&self) -> Arc<OnceLock<ReferenceExposure>> {
-        self.reference.clone()
+        match &self.definition {
+            Definition::Photo(photo) => photo.development.reference_slot(),
+            Definition::Reference { reference, .. } => reference.clone(),
+        }
     }
 
     pub fn development(&self) -> Option<Development> {
@@ -218,6 +223,7 @@ impl Input {
             Definition::Reference {
                 white_balance,
                 header,
+                ..
             } => {
                 if header.get().is_none() {
                     let path = self.path.clone();
@@ -256,7 +262,7 @@ impl Input {
             key,
             priority,
             self.input,
-            self.reference.clone(),
+            self.reference_exposure(),
         )
         .await?;
         let record = self.record()?;
@@ -346,29 +352,41 @@ impl Input {
         Ok(proxy)
     }
 
-    pub async fn positive_proxy(
+    #[cfg(feature = "render")]
+    pub async fn metered_proxy(
         &self,
+        recipe: &crate::image_recipe::SourceRecipe,
         provider: &dyn SourceProvider,
         priority: Priority,
         cached: Option<Arc<CameraPixels>>,
-    ) -> Result<crate::scan::CameraProxy, Error> {
+    ) -> Result<Arc<CameraPixels>, Error> {
         let key = self.key().await?;
+        let captured = &recipe.source_development;
+        if !captured.matches_file(key.file.path()) || captured.resolved()? != key.development() {
+            return Err(Error::Raw(
+                "proxy request differs from the photographic recipe".into(),
+            ));
+        }
         let pixels = match cached {
             Some(pixels) => pixels,
             None => provider.load_proxy(key.clone(), priority).await?,
         };
-        if !key.matches_proxy(&pixels) {
+        let identity = crate::acquisition::camera::identity::Identity::proxy(&pixels);
+        if !key.matches_proxy(&pixels)
+            || identity.file().is_some_and(|file| file != key.file.path())
+            || !identity.matches_development(key.development())
+        {
             return Err(Error::Raw("proxy differs from requested source".into()));
         }
-        let preview = if !self.input.is_negative() && self.reference.get().is_none() {
-            provider.load_preview(key).await
-        } else {
-            Ok(None)
-        };
-        let input = self.input;
-        let reference = self.reference.clone();
+        if recipe.input.is_negative() || recipe.starting_exposure().is_some() {
+            return Ok(pixels);
+        }
+        let preview = provider.load_preview(key).await;
+        let input = recipe.input;
+        let reference = captured.reference_slot();
         crate::background::run(move |_| {
-            crate::photo_preparation::proxy(&reference, input, &pixels, preview)
+            crate::photo_preparation::meter_proxy(&reference, input, &pixels, preview);
+            pixels
         })
         .await
         .map_err(|_| Error::UnusableSample("proxy preparation worker panicked"))

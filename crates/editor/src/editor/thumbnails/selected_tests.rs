@@ -374,7 +374,7 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
                 assert!(!Arc::ptr_eq(image.texture(), &selected));
 
                 let photograph = positive_capture(editor);
-                let root = image.capture_calculation(&photograph, None).unwrap();
+                let root = image.capture_calculation(&photograph).unwrap();
                 let mut encoder = device.create_command_encoder(&Default::default());
                 assert!(
                     image
@@ -787,7 +787,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             .unwrap()
                             .frame();
                         let work = control
-                            .request_frame(kernels.clone(), frame, expected.clone(), None, target)
+                            .request_frame(kernels.clone(), frame, expected.clone(), target)
                             .unwrap();
                         let prepared = work
                             .ready()

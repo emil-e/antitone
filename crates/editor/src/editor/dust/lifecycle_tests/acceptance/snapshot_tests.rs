@@ -194,7 +194,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 editor.document.export.form = Some(form);
                 request.unwrap()
             });
-            let recipe = request.photos[0].intent.recipe(None).unwrap();
+            let recipe = request.photos[0].recipe.as_ref().unwrap().clone();
             let path = request.photos[0].path.clone();
             assert_eq!(
                 recipe.repairs.len(),
@@ -260,7 +260,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 assert!(editor.dialogs.message().is_none(), "{}", editor.status);
                 let summary = editor.document.export.summary.as_ref().unwrap();
                 assert_eq!((summary.exported(), summary.failed()), (1, 0));
-                assert_eq!(request.photos[0].intent.recipe(None).unwrap(), recipe);
+                assert_eq!(request.photos[0].recipe.as_ref().unwrap(), &recipe);
             });
             let image = exr::prelude::read_first_flat_layer_from_file(&path).unwrap();
             let index = image.layer_data.size.0 * 24 + 24;

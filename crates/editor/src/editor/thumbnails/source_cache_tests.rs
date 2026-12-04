@@ -173,7 +173,6 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         let image_key = thumbnails::ImageKey {
             source: thumbnails::SourceKey::new(source, thumbnails::FileKey::new(&path)),
             target: OutputTarget::DisplayP3,
-            field: None,
             recipe: Ok(None),
         };
         let scan = DevelopedSource::open(&path, wb(&document)).unwrap();
@@ -192,7 +191,6 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             image_key.clone(),
             path.clone(),
             source.clone(),
-            None,
             false,
         );
         tests::complete_service_request(&mut thumbnails, &document, job);
@@ -210,14 +208,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
         drop(seed);
         thumbnails.processed.cache.protect(vec![image_key.clone()]);
         document.cache.protect_proxies(vec![key(&document)]);
-        let job = tests::service_job(
-            &thumbnails,
-            image_key.clone(),
-            path,
-            source.clone(),
-            None,
-            true,
-        );
+        let job = tests::service_job(&thumbnails, image_key.clone(), path, source.clone(), true);
         tests::complete_service_request(&mut thumbnails, &document, job);
         assert!(thumbnails.processed.pending.is_none());
         assert!(thumbnails.processed.cache.get(&image_key).unwrap().is_ok());
@@ -249,11 +240,10 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
         let image_key = thumbnails::ImageKey {
             source: thumbnails::SourceKey::new(source, thumbnails::FileKey::new(&path)),
             target: OutputTarget::DisplayP3,
-            field: None,
             recipe: Ok(None),
         };
         // Exercise the same serial worker and publication path used by filmstrip demand.
-        let job = tests::service_job(&thumbnails, image_key, path, source.clone(), None, true);
+        let job = tests::service_job(&thumbnails, image_key, path, source.clone(), true);
         let outcome = tests::run_service_request(&thumbnails, job).unwrap();
         assert!(outcome.image.unwrap().is_some());
         let native = document.cache.get(&key(&document)).unwrap();
@@ -306,7 +296,6 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
         let key = ImageKey {
             source: thumbnails::SourceKey::new(expected, FileKey::new(&path)),
             target: OutputTarget::Srgb,
-            field: None,
             recipe: Ok(None),
         };
         let job = tests::service_job(
@@ -314,7 +303,6 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             key.clone(),
             path.clone(),
             expected.clone(),
-            None,
             true,
         );
         crate::application::test_support::with_application(Vec::new(), |app| {
@@ -396,7 +384,6 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
             ImageKey {
                 source: thumbnails::SourceKey::new(source, FileKey::new(&path)),
                 target: OutputTarget::Srgb,
-                field: None,
                 recipe: Ok(None),
             }
         };
@@ -409,7 +396,6 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
                 .source(document.project.order[0])
                 .unwrap()
                 .clone(),
-            None,
             false,
         );
         crate::application::test_support::with_application(Vec::new(), |app| {
@@ -427,7 +413,6 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
                     .source(document.project.order[1])
                     .unwrap()
                     .clone(),
-                None,
                 true,
             );
             let _visible = tests::start_service_request(&thumbnails, job, &app.access());

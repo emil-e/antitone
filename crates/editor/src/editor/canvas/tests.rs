@@ -195,8 +195,10 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         let layout = editor.document.visit.canvas.last_layout.unwrap().0;
         let context = egui::Context::default();
         let cx = UiContext::render_only();
-        let capture =
-            PhotographRequest::Inspection(InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap());
+        let capture = PhotographRequest::Inspection(
+            InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
+            None,
+        );
         editor
             .preview_paint(&proxy, layout, &capture, false, &context, &cx)
             .unwrap();
@@ -235,8 +237,11 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             Correction::prepare(&device, editor.document.project.active_flat_field(), None)
                 .unwrap()
                 .into();
+        let corrected_capture = capture
+            .clone()
+            .with_inspection_correction(editor.correction().map().cloned());
         editor
-            .preview_paint(&proxy, layout, &capture, false, &context, &cx)
+            .preview_paint(&proxy, layout, &corrected_capture, false, &context, &cx)
             .unwrap();
         let corrected = editor.active_canvas().preview.rendered().unwrap().clone();
         assert!(!Arc::ptr_eq(&original, &corrected));
@@ -255,7 +260,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             "the prior rendered value remains valid for its held consumer"
         );
         editor
-            .preview_paint(&proxy, layout, &capture, false, &context, &cx)
+            .preview_paint(&proxy, layout, &corrected_capture, false, &context, &cx)
             .unwrap();
         assert!(Arc::ptr_eq(
             &corrected,

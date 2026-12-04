@@ -1471,14 +1471,13 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
     editor.document.project.orientation.horizontal = true;
 
     let recipe = editor
-        .export_input(
+        .capture_output_photo(
+            editor.document.visit.current_source.unwrap(),
             "crop.tif".into(),
-            OutputFormat::Tiff(OutputTarget::Srgb),
-            Overwrite::Refuse,
         )
         .unwrap()
-        .unwrap()
-        .recipe;
+        .recipe
+        .unwrap();
     let (roll, photo, composition) = (recipe.roll, recipe.grade, recipe.composition);
     assert_eq!(composition.size(), [79, 127]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [326, 218]);
@@ -1561,14 +1560,13 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
     editor.photo_settings_mut().exposure = 1.25;
 
     let recipe = editor
-        .export_input(
+        .capture_output_photo(
+            editor.document.visit.current_source.unwrap(),
             "snapshot.tif".into(),
-            OutputFormat::Tiff(OutputTarget::Srgb),
-            Overwrite::Refuse,
         )
         .unwrap()
-        .unwrap()
-        .recipe;
+        .recipe
+        .unwrap();
     let grade = recipe.grade;
     editor.photo_settings_mut().exposure = 7.;
     assert_eq!(grade.layers()[0].photo.exposure, 1.25);
@@ -1623,15 +1621,15 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
         "{rejection}"
     );
     let captured = editor
-        .export_input(
+        .capture_output_photo(
+            editor.document.visit.current_source.unwrap(),
             "rejected.tif".into(),
-            OutputFormat::Tiff(OutputTarget::Srgb),
-            Overwrite::Refuse,
         )
         .unwrap()
+        .recipe
         .unwrap();
     assert_eq!(
-        captured.recipe.grade,
+        captured.grade,
         editor
             .document
             .project
@@ -1640,7 +1638,7 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
             .grade_snapshot()
             .unwrap()
     );
-    let consumed = crate::rendering::preview::PhotographRequest::Recipe(Arc::new(captured.recipe))
+    let consumed = crate::rendering::preview::PhotographRequest::Recipe(Arc::new(captured))
         .validate(&Default::default())
         .unwrap_err()
         .to_string();
@@ -1659,14 +1657,13 @@ fn export_holds_the_accepted_orientation_snapshot() {
     editor.document.project.orientation.horizontal = true;
 
     let recipe = editor
-        .export_input(
+        .capture_output_photo(
+            editor.document.visit.current_source.unwrap(),
             "output.tif".into(),
-            OutputFormat::Tiff(OutputTarget::Srgb),
-            Overwrite::Refuse,
         )
         .unwrap()
-        .unwrap()
-        .recipe;
+        .recipe
+        .unwrap();
     let (roll, photo, composition) = (recipe.roll, recipe.grade, recipe.composition);
     assert_eq!(composition.size(), [576, 864]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [875, 582]);
@@ -2023,14 +2020,13 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
             );
 
             let recipe = editor
-                .export_input(
+                .capture_output_photo(
+                    editor.document.visit.current_source.unwrap(),
                     "turned.tif".into(),
-                    OutputFormat::Tiff(OutputTarget::Srgb),
-                    Overwrite::Refuse,
                 )
                 .unwrap()
-                .unwrap()
-                .recipe;
+                .recipe
+                .unwrap();
             let composition = recipe.composition;
             assert_eq!(composition.size(), [576, 864]);
             assert_eq!(composition.source_pixel([0, 0]).unwrap(), [12, 582]);

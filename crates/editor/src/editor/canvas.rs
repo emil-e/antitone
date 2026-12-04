@@ -528,7 +528,16 @@ impl Editor {
         if image.inspection(self.canvas_inspection()) {
             return self
                 .source_parameters(self.source_exposure)
-                .and_then(PhotographRequest::inspection);
+                .and_then(PhotographRequest::inspection)
+                .map(|capture| {
+                    let correction = self.correction();
+                    let map = if correction.error().is_none() {
+                        correction.map().cloned()
+                    } else {
+                        None
+                    };
+                    capture.with_inspection_correction(map)
+                });
         }
         let recipe = Arc::new(self.view_recipe(
             self.input(),
@@ -764,9 +773,6 @@ impl Editor {
             proxy: proxy.clone(),
             frame,
             capture: capture.clone(),
-            field: correction
-                .prepared()
-                .map(|correction| correction.gpu.clone()),
             target: self.preview_target(),
         };
         let rendered = self
@@ -962,7 +968,6 @@ impl SourceView {
                 proxy: ready.proxy.clone(),
                 frame,
                 capture,
-                field: None,
                 target: editor.preview_target(),
             };
             let queue = services
