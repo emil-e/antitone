@@ -193,48 +193,20 @@ fn editing_a_version_preserves_history_and_reader_versions_without_changing_seri
 }
 
 #[test]
-fn roll_controls_reject_nonfinite_values_and_output_controls_accept_target_edits_without_a_camera()
-{
-    for field in 0..3 {
-        let editor = crate::editor::tests::fixture();
-        assert!(editor.document.project.sources.is_empty());
-        crate::application::test_support::with_application(editor, |app| {
-            app.enter(|editor, cx| {
-                editor.output_control(
-                    ui::ControlResponse::action(egui::Id::new("target"), true),
-                    |output| output.display_target = OutputTarget::Srgb,
-                );
-                assert_eq!(editor.document.target(), OutputTarget::Srgb);
-                let accepted = editor.document.project.clone();
-                editor.roll_control(
-                    ui::ControlResponse::action(egui::Id::new("invalid"), true),
-                    cx,
-                    |project| match field {
-                        0 => project.roll.exposure = f64::NAN,
-                        1 => project.roll.wb.warmth = f64::NAN,
-                        _ => {
-                            let InputSettings::Film {
-                                interpretation:
-                                    crate::processing::FilmInterpretation::Negative { gamma, .. },
-                                ..
-                            } = &mut project.input
-                            else {
-                                panic!("negative fixture");
-                            };
-                            *gamma = f64::NAN;
-                        }
-                    },
-                );
-                assert!(editor.status.contains("rejected"), "{}", editor.status);
-                assert_eq!(editor.document.project, accepted);
-                assert!(!editor.editing());
-                assert_eq!(
-                    editor.history_label(history::Direction::Undo),
-                    Some("Roll settings")
-                );
-            });
-        });
-    }
+fn output_controls_accept_target_edits_without_a_camera() {
+    let mut editor = crate::editor::tests::fixture();
+    assert!(editor.document.project.sources.is_empty());
+    editor.output_control(
+        ui::ControlResponse::action(egui::Id::new("target"), true),
+        |output| output.display_target = OutputTarget::Srgb,
+    );
+
+    assert_eq!(editor.document.target(), OutputTarget::Srgb);
+    assert!(!editor.editing());
+    assert_eq!(
+        editor.history_label(history::Direction::Undo),
+        Some("Roll settings")
+    );
 }
 
 #[test]

@@ -2,39 +2,30 @@ use super::*;
 use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
 use crate::geometry::SourcePoint;
 
-fn change(
-    editor: &mut Editor,
-    cx: &UiContext<'_, Editor>,
-    write: impl FnOnce(&mut crate::project::Project),
-) {
-    editor.roll_control(
-        ui::ControlResponse::action(egui::Id::new("authoring"), true),
-        cx,
-        write,
-    );
-}
-
 fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-    change(editor, cx, |project| project.roll.exposure = 1.25);
+    editor.roll_grade_control(
+        ui::ControlResponse::action(egui::Id::new("authoring-exposure"), true),
+        |roll| roll.exposure = 1.25,
+    );
     assert_eq!(
         editor.document.project.roll.exposure, 1.25,
         "{}",
         editor.status
     );
-    change(editor, cx, |project| {
-        if let InputSettings::Film {
-            interpretation:
-                crate::processing::FilmInterpretation::Negative {
-                    gamma, response, ..
-                },
-            ..
-        } = &mut project.input
-        {
-            *gamma = 0.9;
-            response.toe = 1.1;
-        }
-    });
+    // Exercise direct grade authoring, not the optional reference measurement.
+    editor.toggle_gamma_pivot();
+    editor.gamma_control(
+        ui::ControlResponse::action(egui::Id::new("authoring-gamma"), true),
+        cx,
+        |gamma, _| *gamma = 0.9,
+    );
     assert_eq!(editor.input().gamma(), 0.9, "{}", editor.status);
+
+    editor.response_control(
+        ui::ControlResponse::action(egui::Id::new("authoring-response"), true),
+        |response| response.toe = 1.1,
+    );
+    assert_eq!(editor.response().toe, 1.1, "{}", editor.status);
     let balance = Balance {
         warmth: 0.15,
         tint: -0.08,
@@ -64,18 +55,6 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
     assert_eq!(editor.photo_settings().wb, balance);
 
     let accepted = editor.document.state.project.clone();
-    change(editor, cx, |project| project.roll.exposure = f64::INFINITY);
-    assert_eq!(editor.document.state.project, accepted);
-    change(editor, cx, |project| {
-        if let InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
-            ..
-        } = &mut project.input
-        {
-            *gamma = 0.;
-        }
-    });
-    assert_eq!(editor.document.state.project, accepted);
     editor.photo_control(
         ui::ControlResponse::action(egui::Id::new("invalid-layer"), true),
         |layer| layer.photo.contrast = f64::NAN,

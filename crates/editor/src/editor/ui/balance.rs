@@ -84,6 +84,47 @@ pub(in crate::editor) fn balance_pick_tool(
     }
 }
 
+pub(in crate::editor) fn white_balance_section(
+    ui: &mut Ui,
+    id: &str,
+    value: &mut Balance,
+    kind: ColorControl,
+    editable: bool,
+    can_pick: bool,
+) -> ([ControlResponse; 4], bool) {
+    let changed = *value != Balance::default();
+    let (body, action) = super::section(
+        ui,
+        id,
+        "White balance",
+        super::SectionHeader {
+            summary: &format!("Warmth {:+.2} · Tint {:+.2}", value.warmth, value.tint),
+            changed,
+            reset: Some(changed && editable),
+            tool: Some(balance_pick_tool(
+                can_pick,
+                "Pick neutral for white balance",
+            )),
+            default_open: Some(true),
+        },
+        |ui| {
+            ui.add_enabled_ui(editable, |ui| {
+                BalanceControl::new("balance", kind).show(ui, value)
+            })
+            .inner
+        },
+    );
+    let mut responses = [ControlResponse::idle(ui.id()); 4];
+    if let Some(body) = body {
+        responses[..3].copy_from_slice(&body);
+    }
+    if action.reset {
+        *value = Balance::default();
+        responses[3] = ControlResponse::action(ui.make_persistent_id((id, "reset")), true);
+    }
+    (responses, action.tool)
+}
+
 const BALANCE_WHEEL_GAP: f32 = 6.;
 
 fn wheel_size(available: f32) -> f32 {

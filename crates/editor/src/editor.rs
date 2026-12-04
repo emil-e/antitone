@@ -13,10 +13,8 @@ use crate::geometry::Composition;
 use crate::geometry::PhotoOrientation;
 use crate::geometry::RollOrientation;
 use crate::paint::ImagePaint;
-use crate::photographic::stages::{
-    grain::{self, GrainPreset, GrainSettings},
-    halation,
-};
+#[cfg(test)]
+use crate::photographic::stages::grain::{GrainPreset, GrainSettings};
 use crate::platform::host;
 use crate::processing::Calibration;
 use crate::processing::InputSettings;
@@ -31,6 +29,7 @@ use crate::rendering::preview::Presentation;
 use crate::scan::DevelopedSource;
 use crate::viewport::PickDrag;
 use crate::viewport::Viewport;
+#[cfg(test)]
 use glam::DVec3;
 #[cfg(test)]
 use std::sync::mpsc;
@@ -102,14 +101,13 @@ use flat::FlatEdit;
 mod auto_crop;
 #[cfg(test)]
 mod cache_preferences_tests;
-mod calibration;
 mod canvas;
 mod crop_editor;
 #[cfg(test)]
 pub(crate) mod display;
 mod export;
 mod filmstrip;
-mod gamma_pivot;
+mod input_mode;
 #[cfg(test)]
 mod kittest_tests;
 mod lightbox;
@@ -120,6 +118,7 @@ mod output;
 mod photo_scope;
 mod photo_ui;
 mod picking;
+mod rendering_ui;
 mod save;
 #[cfg(test)]
 use crate::export::Overwrite;
@@ -128,6 +127,8 @@ mod input_tests;
 mod roll_order;
 mod roll_selection;
 mod roll_ui;
+#[cfg(test)]
+use roll_ui::negative::calibration;
 #[cfg(test)]
 mod tests;
 use roll_selection::RollSelection;
@@ -427,239 +428,6 @@ impl Editor {
         editor
     }
 
-    fn validate_roll_values(project: &crate::project::Project) -> Result<(), Error> {
-        project.input.interpretation().validate_controls()?;
-        crate::processing::exposure_multiplier(project.roll.exposure)?;
-        project.roll.wb.validate_roll_wb()?;
-        Ok(())
-    }
-
-    fn roll_control(
-        &mut self,
-        response: ui::ControlResponse,
-        cx: &UiContext<'_, Self>,
-        write: impl FnOnce(&mut crate::project::Project),
-    ) {
-        self.gamma_control_response(response);
-        if !response.changed && self.gamma_input_pending(response) {
-            return;
-        }
-        let (starting_input, starting_wb) = self.gamma_control_initial(response);
-        let Some(mut edit) = self.begin_control(response, false) else {
-            return;
-        };
-        let accepted = self.document.state.project.clone();
-        edit.update(write);
-        let proposed = edit.preview().snapshot().unwrap().input.interpretation();
-        let gamma_changed = !gamma_pivot::same_gamma(accepted.input.interpretation(), proposed);
-        if gamma_changed && self.gamma_compensation_required(starting_input, proposed) {
-            drop(edit);
-            self.compensate_gamma((starting_input, starting_wb), proposed, response, cx);
-            return;
-        }
-        if gamma_changed || self.gamma_input_pending(response) {
-            self.clear_gamma_proposal();
-            if self.document.gamma_pivot.enabled() && proposed == starting_input {
-                edit.update(|project| project.roll.wb = starting_wb);
-            }
-        }
-        if let Err(error) = Self::validate_roll_values(&edit.preview().snapshot().unwrap()) {
-            self.status = format!("Edit rejected: {error}");
-            return;
-        }
-        self.commit_control(edit, response);
-        if gamma_changed || !response.active {
-            self.gamma_value_accepted(response);
-        }
-    }
-
-    fn output_control(
-        &mut self,
-        response: ui::ControlResponse,
-        write: impl FnOnce(&mut crate::project::Output),
-    ) {
-        let Some(mut edit) = self.begin_control(response, false) else {
-            return;
-        };
-        let result = edit.update(|project| {
-            write(&mut project.output);
-            project.output.grain.validate()?;
-            project.output.halation.validate()
-        });
-        if let Err(error) = result {
-            self.status = format!("Edit rejected: {error}");
-            return;
-        }
-        self.commit_control(edit, response);
-    }
-
-    fn grain_preset_controls(&mut self, ui: &mut egui::Ui) {
-        let grade = self.document.project_snapshot();
-        let current = [GrainPreset::ThirtyFiveMm, GrainPreset::MediumFormat]
-            .into_iter()
-            .find(|preset| preset.matches(grade.output.grain, grade.output.halation));
-        let label = current.map_or("Custom", GrainPreset::label);
-        let mut selected = None;
-        ui::inspector_dropdown(ui, "grain-preset", "Preset", label, |ui| {
-            for preset in [GrainPreset::ThirtyFiveMm, GrainPreset::MediumFormat] {
-                if ui
-                    .selectable_label(Some(preset) == current, preset.label())
-                    .clicked()
-                {
-                    selected = Some(preset);
-                }
-            }
-        });
-        if let Some(preset) = selected {
-            self.output_control(
-                ui::ControlResponse::action(ui.make_persistent_id("grain-preset"), true),
-                |output| {
-                    output.grain = GrainSettings {
-                        enabled: output.grain.enabled,
-                        ..preset.settings()
-                    };
-                    output.halation = halation::HalationSettings {
-                        enabled: output.halation.enabled,
-                        ..preset.halation()
-                    };
-                },
-            );
-        }
-    }
-
-    fn halation_controls(&mut self, ui: &mut egui::Ui) {
-        let mut settings = self.document.project_snapshot().output.halation;
-        let changed = settings != halation::HalationSettings::default();
-        let summary = if settings.active() {
-            format!("{:.3}%", settings.size)
-        } else {
-            "Off".to_owned()
-        };
-        let (_, action) = ui::section(
-            ui,
-            "halation",
-            "Halation",
-            ui::SectionHeader {
-                summary: &summary,
-                changed,
-                reset: Some(changed),
-                tool: None,
-                default_open: Some(true),
-            },
-            |ui| {
-                let enabled = ui.checkbox(&mut settings.enabled, "Enable halation");
-                self.output_control(ui::ControlResponse::discrete(&enabled), |output| {
-                    output.halation.enabled = settings.enabled
-                });
-                let response = ui::ParameterRow::new(
-                    "halation-strength",
-                    "Strength",
-                    0.0..=halation::MAX_STRENGTH,
-                )
-                .default_value(halation::DEFAULT_STRENGTH)
-                .help("Redistribute positive light into a warm halo; 0 leaves the image unchanged.")
-                .show(ui, &mut settings.strength)
-                .edit;
-                self.output_control(response, |output| {
-                    output.halation.strength = settings.strength
-                });
-                let response = ui::ParameterRow::new(
-                    "halation-size",
-                    "Core size",
-                    halation::MIN_SIZE..=halation::MAX_SIZE,
-                )
-                .default_value(halation::DEFAULT_SIZE)
-                .slider_range(halation::MIN_SIZE..=0.21)
-                .step(0.001)
-                .decimals(3)
-                .unit("%")
-                .help("Core width as a percentage of the cropped frame's shorter side.")
-                .slider_help("Slider: 0.01–0.21%; type larger sizes up to 0.50%.")
-                .show(ui, &mut settings.size)
-                .edit;
-                self.output_control(response, |output| output.halation.size = settings.size);
-            },
-        );
-        if action.reset {
-            self.output_control(
-                ui::ControlResponse::action(ui.make_persistent_id("reset-halation"), true),
-                |output| output.halation = Default::default(),
-            );
-        }
-    }
-
-    fn grain_controls(&mut self, ui: &mut egui::Ui) {
-        let mut settings = self.document.project_snapshot().output.grain;
-        let changed = settings != GrainSettings::default();
-        let summary = if settings.enabled {
-            format!("{:.3}% · a {:.3}", settings.size, settings.amount)
-        } else {
-            "Off".to_owned()
-        };
-        let (_, action) = ui::section(
-            ui,
-            "grain",
-            "Grain",
-            ui::SectionHeader {
-                summary: &summary,
-                changed,
-                reset: Some(changed),
-                tool: None,
-                default_open: Some(true),
-            },
-            |ui| {
-                let enabled = ui.checkbox(&mut settings.enabled, "Enable");
-                self.output_control(ui::ControlResponse::discrete(&enabled), |output| {
-                    output.grain.enabled = settings.enabled
-                });
-                let response = ui::ParameterRow::new(
-                    "grain-amount",
-                    "Amount",
-                    grain::MIN_AMOUNT..=grain::MAX_AMOUNT,
-                )
-                .default_value(grain::DEFAULT_AMOUNT)
-                .step(0.001)
-                .decimals(3)
-                .help("Grain contrast before pixel averaging; 0 removes grain.")
-                .show(ui, &mut settings.amount)
-                .edit;
-                self.output_control(response, |output| output.grain.amount = settings.amount);
-                let response =
-                    ui::ParameterRow::new("grain-size", "Size", grain::MIN_SIZE..=grain::MAX_SIZE)
-                        .default_value(grain::DEFAULT_SIZE)
-                        .step(0.001)
-                        .decimals(3)
-                        .unit("%")
-                        .help(
-                            "Scale grain and image softness together in fixed crop-relative units.",
-                        )
-                        .show(ui, &mut settings.size)
-                        .edit;
-                self.output_control(response, |output| {
-                    output.grain = output.grain.resized(settings.size)
-                });
-                let response = ui::ParameterRow::new(
-                    "grain-colour",
-                    "Colour",
-                    grain::MIN_COLOUR..=grain::MAX_COLOUR,
-                )
-                .default_value(grain::DEFAULT_COLOUR)
-                .help(
-                    "0 is monochrome; 0.5 matches the reference colour grain; 1 increases chroma.",
-                )
-                .show(ui, &mut settings.colour)
-                .edit;
-                self.output_control(response, |output| output.grain.colour = settings.colour);
-            },
-        );
-        if action.reset {
-            self.output_control(
-                ui::ControlResponse::action(ui.make_persistent_id("reset-grain"), true),
-                |output| output.grain = Default::default(),
-            );
-        }
-    }
-
     #[cfg(test)]
     fn dmin(&self) -> Option<DVec3> {
         match self.document.project.input {
@@ -843,93 +611,6 @@ impl Editor {
         self.document.project.input = input;
     }
 
-    fn request_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
-        if target.is_negative() == self.document.project.input.is_negative() {
-            return;
-        }
-        let edit = match self.edit_project("Input stage") {
-            Ok(edit) => edit,
-            Err(error) => {
-                self.status = error.to_string();
-                return;
-            }
-        };
-        let discards_settings = !target.is_negative()
-            && (self.document.project.input.has_stage_settings()
-                || self.document.project.flat_field().is_some());
-        if discards_settings {
-            let response = self.dialogs.show(move |context, id, escape| {
-                ui::DecisionDialog::new(
-                    "Switch input stage?",
-                    "Switching to Digital discards the Film negative settings, including calibration, flat-field correction, and noise reduction. Your source files are not changed.",
-                    "Switch stage",
-                ).destructive().show(context, id, escape)
-            });
-            self.document.input_change = cx.spawn(move |cx| async move {
-                let confirmed = response.await == Ok(ui::DialogChoice::Confirm);
-                cx.update(|editor| {
-                    editor.document.input_change = None;
-                    if confirmed {
-                        editor.publish_input(edit, target, &cx);
-                    }
-                });
-            });
-        } else {
-            self.publish_input(edit, target, cx);
-        }
-    }
-
-    #[cfg(test)]
-    fn apply_input(&mut self, target: InputSettings, cx: &UiContext<'_, Self>) {
-        match self.edit_project("Input stage") {
-            Ok(edit) => self.publish_input(edit, target, cx),
-            Err(error) => self.status = error.to_string(),
-        }
-    }
-
-    fn publish_input(
-        &mut self,
-        mut edit: editing::ProjectEdit,
-        target: InputSettings,
-        cx: &UiContext<'_, Self>,
-    ) {
-        let stage_changed = self.document.project.input.is_negative() != target.is_negative();
-        edit.update(|project| {
-            project.input = target;
-            if stage_changed {
-                project.flat_field = None;
-            }
-        });
-        if let Err(error) = self.commit_project(edit) {
-            self.status = error.to_string();
-            return;
-        }
-        self.document.source = !target.ready();
-        if stage_changed {
-            self.reinterpret_input(cx);
-        }
-    }
-
-    fn retire_input_mode(&mut self) {
-        self.document.gamma_pivot.retire_gesture();
-        self.cancel_spatial();
-        self.document.hosted_tool = Default::default();
-    }
-
-    fn reinterpret_input(&mut self, cx: &UiContext<'_, Self>) {
-        self.document.source = !self.document.project.input.ready();
-        self.document
-            .state
-            .capture_initialization(&self.document.initialization);
-        self.retire_input_mode();
-        self.reinterpret_photo();
-        if let Some(id) = self.document.visit.current_source
-            && let Ok(path) = self.document.source_path(id)
-        {
-            self.start_source_acquisition(path, cx);
-        }
-    }
-
     fn show_inspector(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) -> Option<ScopeSlot> {
         if self.fullscreen.is_some() {
             return None;
@@ -938,19 +619,15 @@ impl Editor {
         egui::Panel::right("controls")
             .default_size(360.)
             .min_size(270.)
-            .show(ui, |ui| self.controls(ui, cx))
+            .show(ui, |ui| self.inspector_contents(ui, cx))
             .inner
     }
 
-    fn controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) -> Option<ScopeSlot> {
-        use ui::ColorControl;
-        use ui::SectionHeader;
-
-        let grade = self.document.project_snapshot();
-        let requested_gamma = self.document.gamma_pivot.requested_gamma();
-        let mut stage_target = None;
-        let mut toggle_pivot = false;
-        let previous_orientation = (self.document.project.orientation, self.photo_orientation());
+    fn inspector_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+    ) -> Option<ScopeSlot> {
         ui::inspector_spacing(ui);
         // The inspector column width is authoritative; content must not widen the panel.
         let inspector_width = ui.available_width();
@@ -964,14 +641,10 @@ impl Editor {
             slot
         };
 
-        let mut next_tab = self.tab;
-        ui::stage_tabs(ui, &mut next_tab);
-        if next_tab != self.tab {
-            ui.ctx().memory_mut(|memory| {
-                if let Some(id) = memory.focused() {
-                    memory.surrender_focus(id);
-                }
-            });
+        let previous_tab = self.tab;
+        ui::stage_tabs(ui, &mut self.tab);
+        if self.tab != previous_tab {
+            ui::surrender_keyboard_focus(ui.ctx());
             ui.ctx().request_repaint();
         }
 
@@ -981,9 +654,6 @@ impl Editor {
             self.photo_tool_shelf(ui, cx);
         }
 
-        let editable = !self.interaction_blocked();
-        let can_pick = self.tool_start_available() && self.selected_area().is_some();
-
         egui::ScrollArea::vertical()
             .id_salt(("inspector", self.tab))
             .show(ui, |ui| {
@@ -992,458 +662,16 @@ impl Editor {
                 } else if self.tab == 1 && self.document.visit.hosted_tool.occupied() {
                     ui.add_enabled_ui(!self.interaction_blocked(), |ui| self.hosted_drawer(ui, cx));
                 }
-                if self.tab == 0 {
-                    let input = grade.input;
-                    ui.push_id("roll", |ui| {
-                        let negative = input.is_negative();
-                        let input_enabled = !self.tool_interacting();
-                        let next = ui::input_selector(ui, negative, input_enabled);
-                        if next != negative {
-                            stage_target = Some(if next {
-                                InputSettings::default()
-                            } else {
-                                InputSettings::Digital
-                            });
-                        }
-
-                        if negative {
-                            if input.capabilities().flat_field {
-                                self.flat_controls(ui, cx);
-                            }
-                            if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. }, .. } = input {
-                                let calibration_summary = match (dmin.is_some(), dmax.is_some()) {
-                                    (true, true) => "Dmin + Dmax measured",
-                                    (false, false) => "Dmin + Dmax not measured",
-                                    (false, true) => "Dmin not measured",
-                                    (true, false) => "Dmax not measured",
-                                };
-                                ui::section(
-                                    ui,
-                                    "roll-calibration",
-                                    "Calibration",
-                                    SectionHeader {
-                                        summary: calibration_summary,
-                                        changed: false,
-                                        reset: None,
-                                        tool: None,
-                                        default_open: Some(true),
-                                    },
-                                    |ui| {
-                                        if calibration::reference_control(
-                                            ui,
-                                            "dmin",
-                                            "Dmin (film base)",
-                                            dmin,
-                                            can_pick,
-                                            "Measure an unexposed area of film base.",
-                                        ) && self.prepare_tool() {
-                                            self.retain_photo_interaction(cx.spawn(calibration::pick_dmin));
-                                        }
-                                        if calibration::reference_control(
-                                            ui,
-                                            "dmax",
-                                            "Dmax",
-                                            dmax,
-                                            can_pick,
-                                            "Measure the densest film reference.",
-                                        ) && self.prepare_tool() {
-                                            self.retain_photo_interaction(cx.spawn(calibration::pick_dmax));
-                                        }
-                                    },
-                                );
-                            }
-                            if let crate::processing::InputInterpretation::Film(crate::processing::FilmInterpretation::Negative {
-                                mut response,
-                                gamma,
-                                balance,
-                                dmin,
-                                dmax,
-                            }) = input.interpretation()
-                            {
-                                let (mut gamma, mut balance) = requested_gamma.unwrap_or((gamma, balance));
-                                let calibrated = dmin.is_some() && dmax.is_some();
-                                let inversion_changed = gamma != crate::processing::DEFAULT_GAMMA
-                                    || balance != Balance::default();
-                                let (_, reset) = ui::section_with_secondary_tool(
-                                    ui,
-                                    "roll-gamma-balance",
-                                    "Gamma & balance",
-                                    SectionHeader {
-                                        summary: &format!(
-                                            "Gamma {gamma:.2} · Balance {}",
-                                            if balance == Balance::default() {
-                                                "neutral"
-                                            } else {
-                                                "adjusted"
-                                            }
-                                        ),
-                                        changed: inversion_changed,
-                                        reset: Some(inversion_changed && editable),
-                                        tool: Some(ui::SectionTool {
-                                            help: if calibrated {
-                                                "Set gamma balance and Roll WB from one neutral patch."
-                                            } else {
-                                                "Measure Dmin and Dmax first."
-                                            },
-                                            ..ui::balance_pick_tool(
-                                                can_pick && calibrated,
-                                                calibration::GAMMA_PICK_LABEL,
-                                            )
-                                        }),
-                                        default_open: Some(true),
-                                    },
-                                    self.gamma_pivot_tool(grade.input.interpretation()),
-                                    |ui| {
-                                        ui.add_enabled_ui(
-                                            editable,
-                                            |ui| {
-                                                let response = ui::ParameterRow::new(
-                                                    "gamma",
-                                                    "Gamma",
-                                                    crate::processing::MIN_GAMMA
-                                                        ..=crate::processing::MAX_GAMMA,
-                                                )
-                                                .default_value(crate::processing::DEFAULT_GAMMA)
-                                                .show(ui, &mut gamma)
-                                                .edit;
-                                                self.roll_control(response, cx, |project| {
-                                                    if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
-                                                        gamma: value,
-                                                        ..
-                                                    }, .. } = &mut project.input
-                                                    {
-                                                        *value = gamma;
-                                                    }
-                                                });
-                                            },
-                                        );
-                                        ui.add_enabled_ui(
-                                            editable,
-                                            |ui| {
-                                                for response in ui::BalanceControl::new(
-                                                    "balance",
-                                                    ColorControl::GammaBalance,
-                                                )
-                                                .show(ui, &mut balance)
-                                                {
-                                                    self.roll_control(response, cx, |project| {
-                                                        if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
-                                                            balance: value,
-                                                            ..
-                                                        }, .. } = &mut project.input
-                                                        {
-                                                            *value = balance;
-                                                        }
-                                                    });
-                                                }
-                                            },
-                                        );
-                                    },
-                                );
-                                if reset.tool && self.prepare_tool() {
-                                    self.retain_photo_interaction(cx.spawn(calibration::pick_gamma));
-                                }
-                                toggle_pivot |= reset.secondary_tool;
-                                if reset.reset {
-                                    self.roll_control(
-                                        ui::ControlResponse::action(
-                                            ui.make_persistent_id("reset-gamma-balance"),
-                                            true,
-                                        ),
-                                        cx,
-                                        |project| {
-                                            if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
-                                                gamma, balance, ..
-                                            }, .. } = &mut project.input
-                                            {
-                                                *gamma = crate::processing::DEFAULT_GAMMA;
-                                                *balance = Balance::default();
-                                            }
-                                        },
-                                    );
-                                }
-                                let response_summary = format!(
-                                    "Toe {:.2} · Shoulder {:.4}",
-                                    response.toe, response.shoulder
-                                );
-                                let (_, reset) = ui::section(
-                                    ui,
-                                    "roll-response",
-                                    "Toe & shoulder",
-                                    SectionHeader {
-                                        summary: &response_summary,
-                                        changed: response != crate::processing::Response::film(),
-                                        reset: Some(
-                                            response != crate::processing::Response::film()
-                                                && editable,
-                                        ),
-                                        tool: None,
-                                        default_open: Some(false),
-                                    },
-                                    |ui| {
-                                        ui.add_enabled_ui(editable, |ui| {
-                                            let edit = ui::ParameterRow::new(
-                                                "toe",
-                                                "Toe",
-                                                crate::processing::MIN_TOE
-                                                    ..=crate::processing::MAX_TOE,
-                                            )
-                                            .default_value(crate::processing::DEFAULT_TOE)
-                                            .show(ui, &mut response.toe)
-                                            .edit;
-                                            self.roll_control(edit, cx, |project| {
-                                                if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
-                                                    response: value,
-                                                    ..
-                                                }, .. } = &mut project.input
-                                                {
-                                                    value.toe = response.toe;
-                                                }
-                                            });
-                                            let edit = ui::ParameterRow::new(
-                                                "shoulder",
-                                                "Shoulder",
-                                                0.0..=crate::processing::MAX_SHOULDER,
-                                            )
-                                            .default_value(0.)
-                                            .step(0.0001)
-                                            .decimals(4)
-                                            .help("Highlight roll-off; 0 turns the shoulder off.")
-                                            .show(ui, &mut response.shoulder)
-                                            .edit;
-                                            self.roll_control(edit, cx, |project| {
-                                                if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative {
-                                                    response: value,
-                                                    ..
-                                                }, .. } = &mut project.input
-                                                {
-                                                    value.shoulder = response.shoulder;
-                                                }
-                                            });
-                                        });
-                                    },
-                                );
-                                if reset.reset {
-                                    self.roll_control(
-                                        ui::ControlResponse::action(
-                                            ui.make_persistent_id("reset-response"),
-                                            true,
-                                        ),
-                                        cx,
-                                        |project| {
-                                            if let InputSettings::Film { interpretation: crate::processing::FilmInterpretation::Negative { response, .. }, .. } =
-                                                &mut project.input
-                                            {
-                                                *response = crate::processing::Response::film();
-                                            }
-                                        },
-                                    );
-                                }
-                            }
-                        }
-
-                        if let Some(settings) = input.noise_reduction() {
-                            roll_ui::noise_reduction_controls(self, ui, settings, editable);
-                        }
-
-                        ui.scope(|ui| {
-                            let mut wb = grade.roll.wb;
-                            let (responses, pick) = white_balance::controls(
-                                ui,
-                                "roll-white-balance",
-                                &mut wb,
-                                ui::ColorControl::RollWb,
-                                editable,
-                                can_pick,
-                            );
-                            for response in responses {
-                                self.roll_control(response, cx, |project| project.roll.wb = wb);
-                            }
-                            if pick && self.prepare_tool() {
-                                self.retain_photo_interaction(cx.spawn(white_balance::pick_roll));
-                            }
-                            let mut exposure = grade.roll.exposure;
-                            let (_, action) = ui::section(
-                                ui,
-                                "roll-exposure",
-                                "Exposure",
-                                SectionHeader {
-                                    summary: &format!("{:+.2} EV", exposure),
-                                    changed: exposure != 0.,
-                                    reset: Some(exposure != 0. && editable),
-                                    tool: None,
-                                    default_open: Some(false),
-                                },
-                                |ui| {
-                                    ui.add_enabled_ui(editable, |ui| {
-                                        let response = ui::ParameterRow::new(
-                                            "exposure",
-                                            "Exposure",
-                                            -crate::processing::MAX_EXPOSURE
-                                                ..=crate::processing::MAX_EXPOSURE,
-                                        )
-                                        .default_value(0.)
-                                        .slider_range(-3.0..=3.0)
-                                        .step(0.05)
-                                        .speed(0.01)
-                                        .unit("EV")
-                                        .slider_help(
-                                            "Slider: ±3 EV; type a value for up to ±16 EV. Shift-drag for finer steps.",
-                                        )
-                                        .show(ui, &mut exposure)
-                                        .edit;
-                                        self.roll_control(response, cx, |project| {
-                                            project.roll.exposure = exposure
-                                        });
-                                    });
-                                },
-                            );
-                            if action.reset {
-                                self.roll_control(
-                                    ui::ControlResponse::action(
-                                        ui.make_persistent_id("reset-roll-exposure"),
-                                        true,
-                                    ),
-                                    cx,
-                                    |project| project.roll.exposure = 0.,
-                                );
-                            }
-                        });
-                    });
-                } else if self.tab == 1 {
-                    self.adjustment_layer_controls(ui, cx, editable, can_pick);
-                } else {
-                    let show_texture = grade.input.capabilities().grain;
-                    if show_texture {
-                        let allowed = !self.interaction_blocked();
-                        ui.add_enabled_ui(allowed, |ui| {
-                            ui::section_with_lead(
-                                ui,
-                                "film-texture",
-                                "Film texture",
-                                SectionHeader {
-                                    summary: "",
-                                    changed: false,
-                                    reset: None,
-                                    tool: None,
-                                    default_open: Some(true),
-                                },
-                                ui::SectionLead::First,
-                                |ui| {
-                                    ui.indent("film-controls", |ui| {
-                                        self.grain_preset_controls(ui);
-                                        self.grain_controls(ui);
-                                        self.halation_controls(ui);
-                                    });
-                                },
-                            );
-                        });
-                    }
-                    let lut_lead = if show_texture {
-                        ui::SectionLead::Following
-                    } else {
-                        ui::SectionLead::First
-                    };
-                    self.look_controls(ui, cx, lut_lead);
-                    ui.add_enabled_ui(!self.interaction_blocked(), |ui| {
-                        let target = grade.output.display_target;
-                        let changed = target != OutputTarget::DisplayP3;
-                        let target_name = |target: OutputTarget| match target {
-                            OutputTarget::Srgb => "sRGB",
-                            OutputTarget::DisplayP3 => "Display P3",
-                            _ => "Rec.2020 HDR",
-                        };
-                        let summary = format!("{} · {} nit", target_name(target), target.peak_nits());
-                        let (_, action) = ui::section(
-                            ui,
-                            "rendering-target",
-                            "Target",
-                            SectionHeader {
-                                summary: &summary,
-                                changed,
-                                reset: Some(changed),
-                                tool: None,
-                                default_open: Some(true),
-                            },
-                            |ui| {
-                                let mut selected = target;
-                                ui::inspector_dropdown(
-                                    ui,
-                                    "rendering-target",
-                                    "Target",
-                                    target_name(target),
-                                    |ui| {
-                                        for choice in [
-                                            OutputTarget::DisplayP3,
-                                            OutputTarget::Srgb,
-                                            OutputTarget::Rec2020_1000,
-                                        ] {
-                                            let active = if choice.is_hdr() {
-                                                target.is_hdr()
-                                            } else {
-                                                target == choice
-                                            };
-                                            if ui.selectable_label(active, target_name(choice)).clicked()
-                                                && !active
-                                            {
-                                                selected = choice;
-                                            }
-                                        }
-                                    },
-                                )
-                                .response
-                                .on_hover_text("Output colour space, not the monitor profile.");
-                                if target.is_hdr() {
-                                    ui::labelled_inspector_dropdown(
-                                        ui,
-                                        "rendering-peak",
-                                        "Target peak",
-                                        &format!("{} nit", target.peak_nits()),
-                                        |ui| {
-                                            for choice in OutputTarget::HDR {
-                                                ui.selectable_value(
-                                                    &mut selected,
-                                                    choice,
-                                                    format!("{} nit", choice.peak_nits()),
-                                                );
-                                            }
-                                        },
-                                    );
-                                }
-                                if selected != target {
-                                    self.output_control(
-                                        ui::ControlResponse::action(ui.make_persistent_id("target"), true),
-                                        |output| output.display_target = selected,
-                                    );
-                                }
-                            },
-                        );
-                        if action.reset {
-                            self.output_control(
-                                ui::ControlResponse::action(
-                                    ui.make_persistent_id("reset-target"),
-                                    true,
-                                ),
-                                |output| output.display_target = OutputTarget::DisplayP3,
-                            );
-                        }
-                    });
+                match self.tab {
+                    0 => self.roll_controls(ui, cx),
+                    1 => self.adjustment_layer_controls(ui, cx),
+                    _ => self.rendering_controls(ui, cx),
                 }
             });
 
         self.preferences.sections = ui::collect_expansion(ui.ctx());
         self.preferences.scopes_visible = self.scopes.visible;
         self.preferences.scope_height_ratio = self.scopes.height_ratio;
-        if previous_orientation != (self.document.project.orientation, self.photo_orientation()) {
-            self.document.visit.canvas.viewport.fit();
-        }
-        if let Some(target) = stage_target {
-            self.request_input(target, cx);
-        }
-        if toggle_pivot {
-            self.toggle_gamma_pivot();
-        }
-        self.tab = next_tab;
         scope_slot
     }
 }

@@ -451,7 +451,7 @@ impl Editor {
                 );
             }
         });
-        let (responses, pick) = super::white_balance::controls(
+        let (responses, pick) = ui::white_balance_section(
             ui,
             "photo-white-balance",
             &mut photo.wb,
@@ -621,9 +621,9 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
-        editable: bool,
-        can_pick: bool,
     ) {
+        let editable = !self.interaction_blocked();
+        let can_pick = self.photo_pick_available();
         let target = self.adjustment_layer_target();
         let records = self
             .document

@@ -7,7 +7,7 @@ mod application;
 pub(super) use application::{AppPanel, app_header, app_panel};
 
 mod balance;
-pub(super) use balance::{BalanceControl, ColorControl, balance_pick_tool};
+pub(super) use balance::{BalanceControl, ColorControl, balance_pick_tool, white_balance_section};
 
 mod cards;
 pub(super) use cards::{ContactSheetCard, ContactSheetLayout, Reveal};

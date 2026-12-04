@@ -1,38 +1,32 @@
 use super::*;
-use crate::project_fixtures::ProjectFixture;
 use crate::{application::test_support::with_application, processing::Calibration};
+use crate::{
+    editor::{history::Direction, photo_ui},
+    project_fixtures::ProjectFixture,
+};
 use std::time::Duration;
 
 type App<'a> = crate::application::test_support::TestApplication<'a, Editor>;
 
 fn propose(app: &App<'_>, value: f64, active: bool) {
     app.enter(|editor, cx| {
-        let mut candidate = editor.document.project_snapshot().as_ref().clone();
-        if let Some(FilmInterpretation::Negative { gamma, .. }) =
-            candidate.input.film_interpretation_mut()
-        {
-            *gamma = value;
-        }
-        editor.roll_control(
-            super::super::ui::ControlResponse {
+        editor.gamma_control(
+            ControlResponse {
                 active,
-                ..super::super::ui::ControlResponse::action(
-                    egui::Id::new("test-document-field"),
-                    true,
-                )
+                ..ControlResponse::action(egui::Id::new("test-document-field"), true)
             },
             cx,
-            move |v| *v = candidate,
+            |gamma, _| *gamma = value,
         );
     });
 }
 
 fn release(app: &App<'_>) {
     app.enter(|editor, cx| {
-        editor.roll_control(
+        editor.gamma_control(
             ControlResponse::action(egui::Id::new("test-document-field"), false),
             cx,
-            |_| {},
+            |_, _| {},
         );
     });
 }
@@ -183,14 +177,14 @@ fn an_unchanged_new_gesture_and_pin_toggle_leave_the_submitted_edit_intact() {
         let solve = gate.next(app);
         release(app);
         app.enter(|editor, cx| {
-            editor.roll_control(
+            editor.gamma_control(
                 ControlResponse {
                     started: true,
                     active: true,
                     ..ControlResponse::action(egui::Id::new("test-document-field"), false)
                 },
                 cx,
-                |_| {},
+                |_, _| {},
             );
         });
         release(app);
@@ -217,7 +211,7 @@ fn gamma_calculation_does_not_reserve_tool_admission() {
         let solve = gate.next(app);
         app.enter(|editor, cx| {
             assert!(!editor.editing());
-            editor.apply_photo_action(super::super::photo_ui::Action::Crop, cx);
+            editor.apply_photo_action(photo_ui::Action::Crop, cx);
             assert!(
                 editor.cropping(),
                 "ordinary tool admission remains available"
@@ -251,8 +245,7 @@ fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
         });
         app.update(Editor::toggle_gamma_pivot);
         let before = app.enter(|editor, _| editor.history_snapshot());
-        let prior_undo =
-            app.read(|editor| editor.history_label(super::super::history::Direction::Undo));
+        let prior_undo = app.read(|editor| editor.history_label(Direction::Undo));
 
         propose(app, 0.9, true);
         settle(app);
@@ -272,29 +265,18 @@ fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
         release(app);
         app.enter(|editor, _| {
             assert_eq!(editor.history_snapshot(), before);
-            assert_eq!(
-                editor.history_label(super::super::history::Direction::Undo),
-                prior_undo
-            );
+            assert_eq!(editor.history_label(Direction::Undo), prior_undo);
         });
         // A deliberate WB starts a new held colour, not a return to capture-time WB.
-        app.enter(|editor, cx| {
-            let previous = editor.document.project_snapshot();
-            let mut candidate = previous.as_ref().clone();
-            candidate.roll.wb = Balance {
-                warmth: 0.25,
-                tint: -0.1,
-            };
-            editor.roll_control(
-                super::super::ui::ControlResponse {
-                    active: false,
-                    ..super::super::ui::ControlResponse::action(
-                        egui::Id::new("test-document-field"),
-                        true,
-                    )
+        app.update(|editor| {
+            editor.roll_grade_control(
+                ControlResponse::action(egui::Id::new("manual-roll-wb"), true),
+                |roll| {
+                    roll.wb = Balance {
+                        warmth: 0.25,
+                        tint: -0.1,
+                    }
                 },
-                cx,
-                move |v| *v = candidate,
             );
         });
         let manual = app.read(|editor| editor.document.project.roll.wb);
@@ -338,13 +320,13 @@ fn stale_gamma_completion_and_invalid_gamma_leave_accepted_state_unchanged() {
         propose(app, 0.8, true);
         let stale = gate.next(app);
         app.enter(|editor, cx| {
-            editor.roll_control(
+            editor.gamma_control(
                 ControlResponse {
                     cancelled: true,
                     ..ControlResponse::action(egui::Id::new("test-document-field"), false)
                 },
                 cx,
-                |_| {},
+                |_, _| {},
             );
         });
         app.pump();
@@ -392,7 +374,6 @@ fn completed_gamma_work_cannot_publish_to_a_replacement_document() {
 
 #[test]
 fn leaving_the_input_mode_retires_pending_gamma_even_after_returning() {
-    use super::super::history::Direction;
     use crate::processing::InputSettings;
 
     for undo in [false, true] {
@@ -444,7 +425,7 @@ fn a_no_net_gamma_gesture_preserves_redo_and_replay_restores_the_exact_pair() {
         settle(app);
         let after = app.enter(|editor, cx| {
             let after = editor.history_snapshot();
-            editor.restore_history(super::super::history::Direction::Undo, cx);
+            editor.restore_history(Direction::Undo, cx);
             after
         });
         app.run_until(Duration::from_secs(10), |editor| {
@@ -456,24 +437,17 @@ fn a_no_net_gamma_gesture_preserves_redo_and_replay_restores_the_exact_pair() {
         propose(app, before.input.gamma(), true);
         settle(app);
         app.enter(|editor, cx| {
-            let candidate = editor.document.project_snapshot().as_ref().clone();
-            editor.roll_control(
-                super::super::ui::ControlResponse {
-                    active: false,
-                    ..super::super::ui::ControlResponse::action(
-                        egui::Id::new("test-document-field"),
-                        false,
-                    )
-                },
+            editor.gamma_control(
+                ControlResponse::action(egui::Id::new("test-document-field"), false),
                 cx,
-                move |v| *v = candidate,
+                |_, _| {},
             );
             assert_eq!(editor.history_snapshot(), before);
             assert_eq!(
-                editor.history_label(super::super::history::Direction::Redo),
+                editor.history_label(Direction::Redo),
                 Some("Gamma & balance")
             );
-            editor.restore_history(super::super::history::Direction::Redo, cx);
+            editor.restore_history(Direction::Redo, cx);
         });
         app.run_until(Duration::from_secs(10), |editor| {
             !editor.interaction_blocked()

@@ -554,7 +554,7 @@ fn composed_gamma_roll_and_photo_wheels_keep_precision_gestures_scoped() {
                                 .show(ui, value);
                         }
                         1 => {
-                            crate::editor::white_balance::controls(
+                            white_balance_section(
                                 ui,
                                 "roll-white-balance",
                                 value,

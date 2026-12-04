@@ -576,6 +576,67 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
     });
 }
 
+fn type_gamma_without_committing(harness: &mut Harness<'_, Editor>) {
+    let number = egui::accesskit::Role::SpinButton;
+    scroll_to_control(harness, number, "Gamma");
+    harness.get_by_role_and_label(number, "Gamma").click();
+    harness.step();
+    harness.event(egui::Event::Text("0.95".into()));
+    harness.step();
+    assert!(harness.ctx.text_edit_focused());
+}
+
+#[test]
+fn switching_inspector_tabs_releases_the_outgoing_numeric_field() {
+    editor_harness(|mut harness, _| {
+        type_gamma_without_committing(&mut harness);
+
+        stage(&mut harness, "Photo");
+        assert!(!harness.ctx.text_edit_focused());
+        harness.get_by_label("Layers");
+        assert!(harness.query_by_label("Gamma & balance").is_none());
+
+        stage(&mut harness, "Roll");
+        enter_numeric(&mut harness, "Gamma", "0.91");
+        harness.read(|editor| assert_eq!(editor.input().gamma(), 0.91));
+    });
+}
+
+#[test]
+fn switching_to_digital_from_a_focused_film_control_can_be_cancelled_or_confirmed() {
+    use egui::accesskit::Role;
+
+    editor_harness(|mut harness, _| {
+        enter_numeric(&mut harness, "Gamma", "0.91");
+        harness.read(|editor| assert!(editor.input().has_stage_settings()));
+
+        for (answer, stays_negative) in [("Cancel", true), ("Switch stage", false)] {
+            type_gamma_without_committing(&mut harness);
+            scroll_to_control(&mut harness, Role::RadioButton, "Digital");
+            assert!(harness.ctx.text_edit_focused());
+            harness
+                .get_by_role_and_label(Role::RadioButton, "Digital")
+                .click();
+            harness.step();
+            harness.read(|editor| {
+                assert!(editor.dialogs.is_open());
+                assert!(editor.input().is_negative());
+            });
+            wait_dialog_layout(&mut harness);
+
+            harness.get_by_role_and_label(Role::Button, answer).click();
+            harness.step();
+            wait_for(&mut harness, |editor| {
+                editor.document.input_change.is_none()
+            });
+            harness.read(|editor| assert_eq!(editor.input().is_negative(), stays_negative));
+        }
+        assert!(!harness.ctx.text_edit_focused());
+        assert!(harness.query_by_label("Gamma & balance").is_none());
+        harness.get_by_label("White balance");
+    });
+}
+
 #[test]
 fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate() {
     use egui::accesskit::{Role, Toggled};

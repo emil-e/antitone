@@ -15,7 +15,7 @@ use crate::{
 use std::sync::Arc;
 
 pub(super) fn reference(
-    gpu: super::super::measurement::Gpu<'_>,
+    gpu: measurement::Gpu<'_>,
     source: &Arc<DevelopedSource>,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -39,7 +39,7 @@ pub(super) struct RollBalancePick {
 }
 
 pub(super) fn roll_balance(
-    gpu: super::super::measurement::Gpu<'_>,
+    gpu: measurement::Gpu<'_>,
     source: &Arc<DevelopedSource>,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,

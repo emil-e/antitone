@@ -2,6 +2,34 @@ use super::workflow::enter_numeric;
 use super::*;
 
 #[test]
+fn manual_roll_values_stay_in_range_when_typed_past_the_limits() {
+    use crate::{
+        color::ROLL_WB_LIMIT,
+        processing::{MAX_EXPOSURE, MAX_GAMMA},
+    };
+
+    editor_harness(|mut h, _| {
+        enter_numeric(&mut h, "Gamma", "99");
+        let button = egui::accesskit::Role::Button;
+        scroll_to_control(&mut h, button, "Gamma & balance");
+        h.get_by_role_and_label(button, "Gamma & balance").click();
+        h.step();
+
+        scroll_to_control(&mut h, button, "Exposure");
+        h.get_by_role_and_label(button, "Exposure").click();
+        h.step();
+
+        enter_numeric(&mut h, "Exposure", "-99");
+        enter_numeric(&mut h, "Warmth", "99");
+        h.read(|editor| {
+            assert_eq!(editor.input().gamma(), MAX_GAMMA);
+            assert_eq!(editor.document.project.roll.exposure, -MAX_EXPOSURE);
+            assert_eq!(editor.document.project.roll.wb.warmth, ROLL_WB_LIMIT);
+        });
+    });
+}
+
+#[test]
 fn controls_and_layers_remain_authorable_until_calibration_can_render() {
     tools::calibrated_harness(|mut h| {
         let input = h.read(|editor| editor.input());

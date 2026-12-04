@@ -97,6 +97,15 @@ pub(super) fn preview(editor: &mut Editor, display: Display) {
 }
 
 impl Editor {
+    pub(super) fn photo_pick_available(&self) -> bool {
+        self.tool_start_available()
+            && self
+                .document
+                .visit
+                .current_source
+                .is_some_and(|id| self.document.project.source(id).is_ok())
+    }
+
     pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
         if self.document.analysis_review().is_some() {
             self.status = "Analysis review cancelled; areas and grade unchanged".into();
