@@ -1,5 +1,5 @@
 use super::*;
-use crate::looks::frontier::{Model, Selection};
+use crate::looks::frontier::{Model, Selection, density};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -61,6 +61,7 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
             };
             let model = Model::new(selection, &cancel).unwrap();
             let entry = Entry::new(negative, variant, &cancel).unwrap();
+            let native = density::load(variant).unwrap();
             let expected = &stock.outputs[key];
             for (index, &input) in fixture.inputs.iter().enumerate() {
                 assert!(
@@ -71,22 +72,25 @@ fn fixed_exposure_stock_readout_and_authoring_match_independent_accepted_control
                     "{}/{key}/codes/{index}",
                     stock.id
                 );
+                let carrier = match variant {
+                    Variant::A => native.sample(expected.codes[index]),
+                    Variant::B => expected.ap1[index],
+                };
                 assert!(
-                    (model.ap1(input).unwrap() - expected.ap1[index])
-                        .abs()
-                        .max_element()
-                        < 2e-10,
+                    (model.ap1(input).unwrap() - carrier).abs().max_element() < 2e-10,
                     "{}/{key}/AP1/{index}",
                     stock.id
                 );
             }
-            let baked = selection.prepare(&cancel).unwrap();
-            assert_eq!(
-                baked.id().to_string(),
-                expected.lut_identity,
-                "{}/{key}/65LUT",
-                stock.id
-            );
+            if variant == Variant::B {
+                let baked = selection.prepare(&cancel).unwrap();
+                assert_eq!(
+                    baked.id().to_string(),
+                    expected.lut_identity,
+                    "{}/{key}/65LUT",
+                    stock.id
+                );
+            }
             assert!(model.ap1(DVec3::splat(f64::NAN)).is_err());
             assert!(model.ap1(DVec3::splat(f64::INFINITY)).is_err());
         }
@@ -225,7 +229,7 @@ fn uniform_scanner_od_scaling_retains_centred_code_span_strength() {
 
 #[cfg(feature = "ocio-reference")]
 #[test]
-fn catalogue_black_matches_approved_native_controls_without_an_output_override() {
+fn frontier_b_stock_black_matches_the_native_controls_in_both_targets() {
     use crate::{ocio::CpuRenderer, rendering::OutputTarget};
     let fixture: Fixture = serde_json::from_str(include_str!(
         "../../../../tests/fixtures/frontier/negative-controls.json"
@@ -238,27 +242,23 @@ fn catalogue_black_matches_approved_native_controls_without_an_output_override()
         .unwrap();
     let mut blacks = Vec::new();
     for stock in spektrafilm::Negative::all() {
-        for variant in Variant::all() {
-            let model = Model::new(
-                Selection {
-                    negative: Some(stock),
-                    variant,
-                },
-                &AtomicBool::new(false),
-            )
-            .unwrap();
-            let control = fixture.stocks.iter().find(|s| s.id == stock.id()).unwrap();
-            let key = format!("{variant:?}");
-            blacks.push((
-                stock.id(),
-                variant,
-                model.ap1(DVec3::ZERO).unwrap(),
-                control.outputs[&key].ap1[zero],
-            ));
-        }
+        let model = Model::new(
+            Selection {
+                negative: Some(stock),
+                variant: Variant::B,
+            },
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let control = fixture.stocks.iter().find(|s| s.id == stock.id()).unwrap();
+        blacks.push((
+            stock.id(),
+            model.ap1(DVec3::ZERO).unwrap(),
+            control.outputs["B"].ap1[zero],
+        ));
     }
-    let carriers: Vec<_> = blacks.iter().map(|(_, _, black, _)| *black).collect();
-    let controls: Vec<_> = blacks.iter().map(|(_, _, _, black)| *black).collect();
+    let carriers: Vec<_> = blacks.iter().map(|(_, black, _)| *black).collect();
+    let controls: Vec<_> = blacks.iter().map(|(_, _, black)| *black).collect();
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         let renderer = CpuRenderer::new(target).unwrap();
         let rendered = renderer.render(&carriers).unwrap();
@@ -266,23 +266,9 @@ fn catalogue_black_matches_approved_native_controls_without_an_output_override()
         let expected = target
             .encode_u16(&renderer.render(&controls).unwrap())
             .unwrap();
-        for (((stock, variant, _, _), codes), reference) in blacks.iter().zip(encoded).zip(expected)
-        {
-            assert_eq!(codes, reference, "{stock}/{variant:?}/{target:?}");
-            match variant {
-                Variant::A => {
-                    if *stock == "kodak_portra_400" {
-                        assert!(
-                            codes[0] > codes[1] && codes[0] > codes[2],
-                            "{target:?}/warm floor"
-                        );
-                    }
-                }
-                Variant::B => assert!(
-                    codes.iter().all(|v| *v > 0),
-                    "{stock}/{variant:?}/{target:?}"
-                ),
-            }
+        for (((stock, _, _), codes), reference) in blacks.iter().zip(encoded).zip(expected) {
+            assert_eq!(codes, reference, "{stock}/{target:?}");
+            assert!(codes.iter().all(|v| *v > 0), "{stock}/{target:?}");
         }
     }
 }

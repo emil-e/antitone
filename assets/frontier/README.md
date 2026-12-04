@@ -39,13 +39,15 @@ There is no cross-channel density-colour matrix. The scanner's spectral channels
 
 The density scale, about 408 code/OD, aligns the generic reference's A neutral exposure curve with Fuji Crystal Archive Type II/None. The positive adapter's separate scale, about 101 code/characteristic unit, follows that tonal reference. Bank-specific neutral slopes reduce tint while softly retaining the calibrated brightness curves. Stock slopes are common across all 16 treatments, not per-stock corrections. Actual stock neutral OD curves are off-axis, so diagonal calibration does not make every exposure perfectly neutral.
 
-A can retain small warm stock floors; B retains its native nonzero floor and softer response. Native colour–brightness coupling remains part of the rendering, without compensating output gamma or pedestal subtraction. [Provenance](provenance.json) gives calibration context separately from executable parameters.
+Black levels follow from the codes each adapter produces and the response at those codes. Colour stocks can land on a lifted floor; there is no stock-specific pedestal subtraction. Native colour–brightness coupling remains part of the rendering. [Provenance](provenance.json) gives calibration context separately from executable parameters.
 
 ## Native response assets
 
 `density-a.f32.z` and `density-b.f32.z` contain 65³ RGB float32 AP1/D60 samples, little-endian with the first input axis fastest, compressed with zlib. Input is uniformly allocated formed native code in `[0,1023]³`. These are preparation volumes: sample them after the input adapter, not directly on scene-linear AP1.
 
 The [authoring tool](../../scripts/ocio-tools/src/bin/frontier_authoring.rs) retains each source shaper's first constant interval and grey ordinate, joins the interior with monotone Hermite curves, and evaluates the 32³ response. An upper encoded-sRGB continuation and the pinned inverse sRGB-reference ACES transform produce the AP1 carrier. A separable Gaussian smooths a 129³ code grid with σ0.5 and radius 2; difference-form odd reflection preserves lower endpoints, while upper boundaries extend constantly. Even nodes form the 65³ table. This smooths colour coordinates, not neighbouring image pixels.
+
+For A, an [offline shadow-code reallocation](../../scripts/ocio-tools/src/bin/frontier_authoring/toe.rs) eases the near-neutral contrast rolloff below the upper toe. The reallocation is judged on the positive-input path and tapers out toward saturated colours. It is baked into the shared A table, so stock inputs use the same response at their own formed codes. B uses the Gaussian-smoothed table without this reallocation.
 
 Preparation samples native volumes trilinearly. Their AP1 output carries authored rendering, not recovered scene light. Ordinary selected-output ACES follows, including the actual Display P3 transform. [Colour/output](../../docs/colour-and-output.md#colour-treatments-precede-output-rendering) owns composition and bypasses; do not add another inverse transform after native readout.
 

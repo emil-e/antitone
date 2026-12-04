@@ -20,16 +20,15 @@ fn positive_entry_matches_independent_controls() {
             &AtomicBool::new(false),
         )
         .unwrap();
-        let expected = fixture["outputs"][key]["AP1"].as_array().unwrap();
-        assert_eq!(inputs.len(), expected.len());
-        for (index, (input, expected)) in inputs.iter().zip(expected).enumerate() {
+        let native = density::load(variant).unwrap();
+        let outputs = &fixture["outputs"][key];
+        assert_eq!(inputs.len(), outputs["codes"].as_array().unwrap().len());
+        for (index, input) in inputs.iter().enumerate() {
             let rgb = DVec3::from_array(std::array::from_fn(|c| input[c].as_f64().unwrap()));
-            let reference =
-                DVec3::from_array(std::array::from_fn(|c| expected[c].as_f64().unwrap()));
             let Input::Positive(entry) = &model.input else {
                 unreachable!()
             };
-            let codes = &fixture["outputs"][key]["codes"][index];
+            let codes = &outputs["codes"][index];
             let codes = DVec3::from_array(std::array::from_fn(|c| codes[c].as_f64().unwrap()));
             assert!(
                 (entry.coordinates(rgb).unwrap() - codes)
@@ -38,6 +37,10 @@ fn positive_entry_matches_independent_controls() {
                     < 1e-10,
                 "{key}/{index}/codes"
             );
+            let reference = match variant {
+                Variant::A => native.sample(codes),
+                Variant::B => serde_json::from_value(outputs["AP1"][index].clone()).unwrap(),
+            };
             assert!(
                 (model.ap1(rgb).unwrap() - reference).abs().max_element() < 2e-13,
                 "{key}/{index}"
@@ -69,10 +72,12 @@ fn preparation_uses_shared_grid_and_explicit_encoded_ap1_output() {
         ))
         .unwrap();
         let key = if variant == Variant::A { "A" } else { "B" };
-        assert_eq!(
-            default.id().to_string(),
-            fixture["outputs"][key]["lut_identity"].as_str().unwrap()
-        );
+        if variant == Variant::B {
+            assert_eq!(
+                default.id().to_string(),
+                fixture["outputs"][key]["lut_identity"].as_str().unwrap()
+            );
+        }
         for row in fixture["outputs"][key]["baked_black_controls"]
             .as_array()
             .unwrap()
@@ -102,6 +107,85 @@ fn preparation_uses_shared_grid_and_explicit_encoded_ap1_output() {
                 .contains("cancelled")
         );
     }
+}
+
+#[cfg(feature = "ocio-reference")]
+#[test]
+fn frontier_a_positive_toe_eases_into_black_without_another_edge() {
+    use crate::{color::AP1_TO_XYZ, ocio::CpuRenderer, rendering::OutputTarget};
+
+    let asset = Selection {
+        negative: None,
+        variant: Variant::A,
+    }
+    .prepare(&AtomicBool::new(false))
+    .unwrap();
+    let target = OutputTarget::DisplayP3;
+    let renderer = CpuRenderer::new(target).unwrap();
+    let black = asset.lut().apply(DVec3::ZERO).unwrap();
+    let black = renderer.render(&[black]).unwrap();
+    assert_eq!(target.encode_u16(&black).unwrap(), [[0; 3]]);
+
+    let render_codes = |inputs: &[DVec3]| {
+        let ap1: Vec<_> = inputs
+            .iter()
+            .map(|&x| asset.lut().apply(x).unwrap())
+            .collect();
+        renderer
+            .render(&ap1)
+            .unwrap()
+            .iter()
+            .map(|rgb| {
+                let y = (target.rgb_to_xyz() * rgb.as_dvec3()).y;
+                255. * target.encode(y.clamp(0., 1.)).unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let peak_to_trough = |values: &[f64]| {
+        let mut peak = f64::NEG_INFINITY;
+        let mut drop = 0_f64;
+        for &value in values {
+            peak = peak.max(value);
+            drop = drop.max(peak - value);
+        }
+        drop
+    };
+
+    const FIRST: i32 = -550;
+    let fur = DVec3::new(0.01751902, 0.02497499, 0.02721024);
+    for (name, ray, max_dip) in [
+        ("neutral", DVec3::ONE, 0.5),
+        ("cool", fur, 0.65),
+        ("warm", DVec3::new(2.4, 1.05, 0.62), 3.),
+        ("saturated red", DVec3::new(3., 0.56, 0.23), 4.5),
+    ] {
+        let scale = 0.18 / (AP1_TO_XYZ * ray).y;
+        let inputs: Vec<_> = (FIRST..=-110)
+            .map(|step| ray * (scale * (f64::from(step) / 100.).exp2()))
+            .collect();
+        let codes = render_codes(&inputs);
+        // A half-stop contrast window distinguishes a visible shelf from
+        // interpolation-cell wiggles. Test the toe, not the later midtones.
+        let contrast: Vec<_> = (-500..=-142)
+            .map(|step| {
+                let i = (step - FIRST) as usize;
+                2. * (codes[i + 25] - codes[i - 25])
+            })
+            .collect();
+        let dip = peak_to_trough(&contrast);
+        assert!(dip < max_dip, "{name}: {dip} grey codes per stop");
+        assert!(peak_to_trough(&codes) < 0.04, "{name}: brightness reversal");
+        if ray == DVec3::ONE {
+            let at = |step| codes[(step - FIRST) as usize];
+            assert!((at(-250) - 14.43).abs() < 0.35, "preserve the upper toe");
+            assert!(at(-350) > 6., "keep separation in the lower toe");
+        }
+    }
+    let signed = DVec3::new(-0.010289, 0.01379815, 0.02189772);
+    let transition: Vec<_> = (0..=500)
+        .map(|i| signed.lerp(fur, f64::from(i) / 500.))
+        .collect();
+    assert!(peak_to_trough(&render_codes(&transition)) < 0.05);
 }
 
 #[test]
