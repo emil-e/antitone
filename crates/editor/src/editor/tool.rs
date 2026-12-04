@@ -16,22 +16,22 @@ pub(super) enum Action {
     Dismiss,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Primary {
-    pub label: &'static str,
+    pub label: std::borrow::Cow<'static, str>,
     pub enabled: bool,
 }
 
 impl From<&'static str> for Primary {
     fn from(label: &'static str) -> Self {
         Self {
-            label,
+            label: label.into(),
             enabled: true,
         }
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum Actions {
     Confirm(Primary),
     Cancel,
@@ -39,23 +39,25 @@ pub(super) enum Actions {
 }
 
 impl Actions {
-    pub(super) fn primary(self) -> Option<Primary> {
+    pub(super) fn primary(&self) -> Option<&Primary> {
         match self {
             Self::Confirm(primary) => Some(primary),
             Self::Cancel | Self::Done => None,
         }
     }
 
-    pub(super) fn dismiss_label(self) -> &'static str {
+    pub(super) fn dismiss_label(&self) -> &'static str {
         match self {
             Self::Confirm(_) | Self::Cancel => "Cancel",
             Self::Done => "Done",
         }
     }
 
-    pub(super) fn enter(self) -> Option<(Action, &'static str)> {
+    pub(super) fn enter(&self) -> Option<(Action, &str)> {
         match self {
-            Self::Confirm(primary) if primary.enabled => Some((Action::Primary, primary.label)),
+            Self::Confirm(primary) if primary.enabled => {
+                Some((Action::Primary, primary.label.as_ref()))
+            }
             Self::Done => Some((Action::Dismiss, self.dismiss_label())),
             Self::Confirm(_) | Self::Cancel => None,
         }

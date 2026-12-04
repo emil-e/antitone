@@ -1,4 +1,5 @@
 use super::*;
+mod find;
 mod latency;
 
 use crate::{dust_repair::RepairId, editor::history::Direction};

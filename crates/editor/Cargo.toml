@@ -8,6 +8,7 @@ license = "MIT"
 
 
 [dependencies]
+antitone-dust-detection = { path = "../dust-detection" }
 antitone = { path = "../..", default-features = false, features = ["gpu", "raw", "project", "render", "dng-sdk", "export", "logging"] }
 blake3.workspace = true
 glam.workspace = true

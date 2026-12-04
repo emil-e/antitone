@@ -37,6 +37,30 @@ pub(crate) mod rgb16;
 
 pub use crate::color::OutputTarget;
 
+/// Reconstruct a local window of a rendered original-grid image at one source unit per cell.
+/// The window follows the frame axes but can include context beyond the crop.
+#[cfg(feature = "gpu")]
+pub fn original_sample_window(
+    image: crate::evaluation::Value,
+    composition: crate::geometry::Composition,
+    center: crate::geometry::SourcePoint,
+    size: [u32; 2],
+) -> Result<crate::evaluation::Value, Error> {
+    use crate::{evaluation, frame_raster::FrameRaster};
+
+    let center = composition.source_to_frame(center).0;
+    let corner = std::array::from_fn(|i| center[i] - f64::from(size[i]) * 0.5);
+    let raster = FrameRaster::full(composition)?.processing_region(corner, size)?;
+    let domain = evaluation::Domain {
+        bounds: Some(evaluation::CellRegion::new([0, 0], size)),
+        grid: evaluation::Grid {
+            coverage: image.domain().grid.coverage,
+            ..evaluation::Grid::from(raster)
+        },
+    };
+    crate::reconstruction::reconstruct(image, domain)
+}
+
 impl OutputTarget {
     pub fn parameters(self) -> [f64; 9] {
         // Pinned target definitions; reference builds independently check the native parameters.

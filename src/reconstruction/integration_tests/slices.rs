@@ -4,6 +4,99 @@ use CellRegion as Rect;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+#[cfg(feature = "render")]
+#[test]
+fn a_native_window_keeps_single_cell_stripes_at_either_phase_through_orientation() {
+    use super::{read_pixels, streaming::fixture, test_context};
+    use crate::{
+        geometry::{Composition, PhotoOrientation, QuarterTurns, SourcePoint},
+        rendering::original_sample_window,
+    };
+
+    let (context, queue) = test_context();
+    let size = [19, 17];
+    let center = SourcePoint([8.5, 7.5]);
+    for (stripe, offset) in [(7, 0), (8, 1)] {
+        let values = (0..size[0] * size[1])
+            .map(|i| [if i / size[0] == stripe { 0.125 } else { 0.75 }, 0., 0., 1.])
+            .collect();
+        let (source, _) = fixture(size, values);
+
+        for turns in [QuarterTurns::Zero, QuarterTurns::One] {
+            let composition = Composition::new(
+                [0, 0, size[0], size[1]].into(),
+                Default::default(),
+                PhotoOrientation {
+                    turns,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let window =
+                original_sample_window(source.clone(), composition, center, [5; 2]).unwrap();
+            let pixels = read_pixels(&context, &queue, window, [3, 2]);
+            for (i, pixel) in pixels.iter().enumerate() {
+                let on_stripe = match turns {
+                    QuarterTurns::Zero => i / 5 == 2 + offset,
+                    QuarterTurns::One => i % 5 == 2 - offset,
+                    _ => unreachable!(),
+                };
+                assert_eq!(
+                    pixel[0],
+                    if on_stripe { 0.125 } else { 0.75 },
+                    "{turns:?} {i}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "render")]
+#[test]
+fn a_straightened_native_window_integrates_its_footprint_and_keeps_context_outside_the_crop() {
+    use super::{read_pixels, streaming::fixture, test_context};
+    use crate::{
+        crop::Crop,
+        geometry::{Composition, SourcePoint},
+        rendering::original_sample_window,
+    };
+
+    let size = [19, 17];
+    let (source, _) = fixture(
+        size,
+        (0..size[0] * size[1])
+            .map(|i| [if i / size[0] == 7 { 0.125 } else { 0.75 }, 0., 0., 1.])
+            .collect(),
+    );
+    let crop = Crop {
+        center: [8.5, 7.5],
+        size: [3; 2],
+        angle: std::f64::consts::FRAC_PI_4,
+    };
+    let composition = Composition::with_crop(
+        [0, 0, size[0], size[1]].into(),
+        Default::default(),
+        Default::default(),
+        Some(crop),
+    )
+    .unwrap();
+    let window =
+        original_sample_window(source, composition, SourcePoint(crop.center), [5; 2]).unwrap();
+    let (context, queue) = test_context();
+    let pixels = read_pixels(&context, &queue, window, [3, 2]);
+
+    // A unit square at 45 degrees is a diamond. Only its top and bottom triangles
+    // lie outside the dark row; both fully lit triangles have this total area.
+    let outside = 2. * (std::f32::consts::FRAC_1_SQRT_2 - 0.5).powi(2);
+    let expected = 0.125 + outside * (0.75 - 0.125);
+    assert!(
+        (pixels[12][0] - expected).abs() < 3e-6,
+        "{} != {expected}",
+        pixels[12][0]
+    );
+    assert!((pixels[0][0] - 0.75).abs() < 3e-6);
+}
+
 struct Plane {
     reads: Arc<Mutex<Vec<Rect>>>,
 }

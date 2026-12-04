@@ -32,6 +32,8 @@ pub(crate) const AUTOMATIC_PADDING: u32 = 128 + 4;
 
 mod base_image;
 pub(crate) mod context;
+mod defect;
+pub use defect::fit_defect_support;
 #[cfg(all(
     feature = "gpu",
     feature = "raw",

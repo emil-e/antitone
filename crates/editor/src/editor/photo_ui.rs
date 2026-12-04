@@ -7,6 +7,7 @@ pub(super) enum Action {
     FlipVertical,
     Crop,
     Dust,
+    FindDust,
 }
 
 impl Editor {
@@ -104,6 +105,18 @@ impl Editor {
             {
                 action = Some(Action::Dust);
             }
+            if ToolButton::tool(
+                Icon::FindDust,
+                "Find dust",
+                "Review dust suggestions on this photograph.",
+                self.finding_dust(),
+            )
+            .enabled(self.finding_dust() || tool_ready && self.document.project.input.ready())
+            .show(ui)
+            .clicked()
+            {
+                action = Some(Action::FindDust);
+            }
         });
 
         if let Some(action) = action {
@@ -118,6 +131,13 @@ impl Editor {
                     self.dispatch_tool(tool::Action::Dismiss, cx);
                 } else {
                     self.begin_crop();
+                }
+            }
+            Action::FindDust => {
+                if self.finding_dust() {
+                    self.dispatch_tool(tool::Action::Dismiss, cx);
+                } else {
+                    self.begin_find_dust(cx);
                 }
             }
             Action::Dust => {

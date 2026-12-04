@@ -192,7 +192,11 @@ def fixture(width=WIDTH, height=HEIGHT, mode="patches"):
         for x in range(width):
             # Smooth 32-pixel joins avoid artificial AHD undershoot at hard colour steps.
             channel = ((0, 1), (1, 2))[y % 2][x % 2]
-            if mode.startswith("roll-"):
+            if mode == "dust-pair":
+                # Two bounded transmission dips with clean surroundings for real donor search.
+                radius2 = min((x - cx) ** 2 + (y - cy) ** 2 for cx, cy in ((96, 96), (224, 128)))
+                value = 1800 - 20 * max(0, 64 - radius2)
+            elif mode.startswith("roll-"):
                 value = roll_signal(x, y, int(mode[-1]))
             else:
                 value = 2400 if mode == "bare-light" else patch_signal(x, y, width, height, channel)
@@ -254,6 +258,7 @@ def main():
         "roll-0.dng": fixture(512, 512, "roll-0"),
         "roll-1.dng": fixture(512, 512, "roll-1"),
         "preview.dng": fixture(mode="preview"),
+        "dust-pair.dng": fixture(320, 224, "dust-pair"),
     }
     for name, data in fixtures.items():
         path = directory / name

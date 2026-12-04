@@ -184,10 +184,7 @@ impl Grading {
         self
     }
 
-    pub(crate) fn roll_image(
-        input: Value,
-        roll: crate::processing::RollSettings,
-    ) -> Result<Value, Error> {
+    pub fn roll_image(input: Value, roll: crate::processing::RollSettings) -> Result<Value, Error> {
         let coverage = input.domain().grid.coverage;
         Self::roll_at(input, roll, coverage)
     }

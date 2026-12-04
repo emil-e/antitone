@@ -63,9 +63,10 @@ jobs:
         # here; warnings are reported rather than gating the job.
         run: >-
           cargo clippy --locked --package antitone-editor --package antitone-dng-sdk
-          --package antitone-evaluation --package antitone-raw --package antitone-native-logging --all-targets
+          --package antitone-evaluation --package antitone-raw --package antitone-native-logging
+          --package antitone-dust-detection --all-targets
       - name: Numerical core tests
-        run: cargo test --locked --no-default-features
+        run: cargo test --locked --no-default-features -p antitone -p antitone-dust-detection
       - name: Headless RAW and project capability check
         run: cargo check --locked --package antitone --no-default-features --features raw,project --all-targets
       - name: Authored RAW bridge tests

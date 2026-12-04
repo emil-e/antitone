@@ -90,6 +90,34 @@ impl PreviewRenderer {
         })
     }
 
+    /// The processed native raster before display, for original-sample inspection.
+    pub fn processed_originals(
+        &self,
+        source: &Arc<crate::scan::DevelopedSource>,
+        recipe: &crate::image_recipe::ImageRecipe,
+    ) -> Result<crate::evaluation::Value, Error> {
+        crate::photographic::graph::composition::native_originals(
+            self.evaluation.device(),
+            &self.corrections,
+            source,
+            recipe,
+        )
+    }
+
+    pub fn display_output(
+        &self,
+        image: crate::evaluation::Value,
+        luts: &crate::looks::LutChain,
+        target: crate::rendering::OutputTarget,
+    ) -> Result<crate::evaluation::Value, Error> {
+        crate::photographic::graph::display_output(
+            image,
+            luts,
+            &self.looks,
+            self.targets()?.get(target),
+        )
+    }
+
     pub fn developed_proxy(
         &self,
         source: &crate::scan::DevelopedSource,

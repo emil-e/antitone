@@ -11,6 +11,7 @@ links = "antitone_core"
 [workspace]
 members = [
     "crates/dng-sdk",
+    "crates/dust-detection",
     "crates/editor",
     "crates/evaluation",
     "crates/gpu",
@@ -83,6 +84,8 @@ export = ["render", "dep:tiff", "dep:exr", "dep:image", "dep:tempfile", "dep:lib
 gpu = ["dep:antitone-evaluation", "dep:antitone-gpu", "antitone-raw/gpu", "dep:blocking", "dep:event-listener", "dep:naga", "dep:wgpu", "dep:ash", "dep:pollster", "dep:bytemuck", "dep:objc2-metal", "dep:blake3", "dep:futures-channel", "dep:futures-util", "dep:futures-lite", "glam/bytemuck"]
 
 [dev-dependencies]
+serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
+antitone-dust-detection = { path = "crates/dust-detection" }
 antitone-ocio-reference.workspace = true
 tempfile.workspace = true
 # Device-free shader validation uses the same Naga frontends as rendering.
@@ -90,6 +93,11 @@ naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "
 
 [lib]
 path = "src/lib.rs"
+
+[[example]]
+name = "dust-measure"
+path = "scripts/find-dust/measure.rs"
+required-features = ["raw", "dng-sdk", "gpu"]
 
 [[bin]]
 name = "antitone-gpu-probe"

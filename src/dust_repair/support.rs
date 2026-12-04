@@ -185,7 +185,7 @@ impl SupportMask {
         run > 0 && index < self.runs[run - 1][0] + self.runs[run - 1][1]
     }
 
-    pub(crate) fn intersects(&self, other: &Self) -> bool {
+    pub fn intersects(&self, other: &Self) -> bool {
         if self.origin[0] >= other.origin[0] + other.size[0]
             || other.origin[0] >= self.origin[0] + self.size[0]
             || self.origin[1] >= other.origin[1] + other.size[1]

@@ -128,6 +128,17 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
             }
         }
 
+        let mask =
+            crate::dust_repair::SupportMask::new([region.x + 3, region.y + 2], [1, 1], vec![true])
+                .unwrap();
+        let mut local = neighbourhood::Neighbourhood::new(&mut source, &mask, area);
+        assert_eq!(
+            local
+                .read(region, Some(&needed), &|| false)
+                .unwrap()
+                .unwrap(),
+            pixels
+        );
         source.budget.tile = [5, 3];
         assert_eq!(
             source
@@ -256,6 +267,21 @@ fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
         source.read(region, Some(&[true, false, false, false]), &|| false),
         Err(Error::NumericalOverflow)
     ));
+    let support =
+        crate::dust_repair::SupportMask::new([region.x, region.y], [2, 2], vec![true; 4]).unwrap();
+    let mut source = neighbourhood::Neighbourhood::new(&mut source, &support, scan.area());
+    assert_eq!(
+        source
+            .read(region, Some(&[false; 4]), &|| false)
+            .unwrap()
+            .unwrap(),
+        vec![[0.; 3]; 4]
+    );
+    assert!(matches!(
+        source.read(region, None, &|| false),
+        Err(Error::NumericalOverflow)
+    ));
+    assert!(source.read(region, None, &|| true).unwrap().is_none());
     assert_eq!(
         source
             .read(region, Some(&[false; 4]), &|| false)

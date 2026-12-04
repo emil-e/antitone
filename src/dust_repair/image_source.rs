@@ -18,6 +18,7 @@ use {crate::evaluation, crate::photographic::stages::flat_field::GpuFlatField};
 ))]
 mod tests;
 
+mod neighbourhood;
 pub struct Source<'a> {
     context: &'a evaluation::Context,
     queue: &'a crate::gpu::submission::Queue,
@@ -66,7 +67,7 @@ impl<'a> Source<'a> {
             support,
             preferred,
             active,
-            self,
+            &mut neighbourhood::Neighbourhood::new(self, support, active),
             std::time::Instant::now() + super::SEARCH_BUDGET,
             super::SEARCH_ACCEPTABLE_SCORE,
             &mut super::Execution { cancelled },
@@ -117,17 +118,40 @@ impl BaseImage for Source<'_> {
         needed: Option<&[bool]>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<Vec<Ap1>>, Error> {
+        self.read_pixels(region, cancelled)?
+            .map(|p| select(p, needed))
+            .transpose()
+    }
+}
+/// Only selected cells are numerical inputs. Unused cells may contain nonfinite values.
+fn select(mut pixels: Vec<Ap1>, needed: Option<&[bool]>) -> Result<Vec<Ap1>, Error> {
+    if needed.is_some_and(|mask| mask.len() != pixels.len()) {
+        return Err(Error::InvalidParameter(
+            "repair input selection differs from its region",
+        ));
+    }
+    for (i, p) in pixels.iter_mut().enumerate() {
+        if needed.is_some_and(|mask| !mask[i]) {
+            *p = [0.; 3];
+        } else if !p.iter().all(|v| v.is_finite()) {
+            return Err(Error::NumericalOverflow);
+        }
+    }
+    Ok(pixels)
+}
+
+impl Source<'_> {
+    fn read_pixels(
+        &mut self,
+        region: SourceRegion,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<Vec<Ap1>>, Error> {
         if cancelled() {
             return Ok(None);
         }
         region.validate()?;
         let cells = usize::try_from(u64::from(region.width) * u64::from(region.height))
             .map_err(|_| Error::InvalidParameter("repair input region is too large"))?;
-        if needed.is_some_and(|mask| mask.len() != cells) {
-            return Err(Error::InvalidParameter(
-                "repair input selection differs from its region",
-            ));
-        }
         let evaluation = self.context.request(
             self.image.clone(),
             evaluation::Region {
@@ -147,13 +171,7 @@ impl BaseImage for Source<'_> {
                     let y = block.y + index as u32 / block.width - region.y;
                     let destination =
                         (u64::from(y) * u64::from(region.width) + u64::from(x)) as usize;
-                    if needed.is_none_or(|mask| mask[destination]) {
-                        let rgb = [pixel[0], pixel[1], pixel[2]];
-                        if !rgb.iter().all(|value| value.is_finite()) {
-                            return Err(Error::NumericalOverflow.into());
-                        }
-                        pixels[destination] = rgb;
-                    }
+                    pixels[destination] = [pixel[0], pixel[1], pixel[2]];
                 }
                 Ok(())
             })?;

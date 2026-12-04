@@ -232,7 +232,7 @@ impl Editor {
         let hosted = self.current_tool().map(|tool| tool.presentation());
         let fit_label = hosted.as_ref().map_or("Fit", |tool| tool.fit_label);
         let primary = hosted.as_ref().and_then(|tool| tool.actions.primary());
-        let primary_label = primary.map(|primary| primary.label);
+        let primary_label = primary.map(|primary| primary.label.as_ref());
         let tool = hosted
             .as_ref()
             .map(|tool| (tool.identity.icon, tool.identity.title));

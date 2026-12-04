@@ -40,6 +40,7 @@ pub(in crate::editor) enum Icon {
     Pick,
     Pin { active: bool, filled: bool },
     Dust,
+    FindDust,
     Swap,
     Guides,
     Eye,
@@ -220,6 +221,12 @@ impl Icon {
                     [1., 8.],
                 ]);
                 ui.painter().circle_stroke(point(8., 8.), 2.5, stroke);
+            }
+            Self::FindDust => {
+                ui.painter()
+                    .circle_stroke(point(6.5, 6.5), 4.8 * scale, stroke);
+                line(&[[10., 10.], [14.5, 14.5]]);
+                line(&[[4.5, 7.5], [6., 6.], [7.5, 6.5], [8.5, 5.]]);
             }
             Self::Inspection => {
                 for (x, y) in [(3., 5.), (8., 11.), (13., 6.)] {

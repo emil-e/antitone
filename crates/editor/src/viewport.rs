@@ -31,6 +31,12 @@ impl Viewport {
             || layout.image.height() > layout.canvas.height()
     }
 
+    pub(crate) fn inspect_at(&mut self, point: FramePoint) {
+        self.center = Some(point);
+        self.zoom = Some(1.0);
+        self.preserve_anchor = false;
+    }
+
     pub fn fit(&mut self) {
         *self = Self::default();
     }

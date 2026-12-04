@@ -150,7 +150,7 @@ impl tool::Tool for AutoCropTool {
                 title: "Auto-crop",
             },
             actions: tool::Actions::Confirm(tool::Primary {
-                label: "Apply",
+                label: "Apply".into(),
                 enabled,
             }),
             warning,

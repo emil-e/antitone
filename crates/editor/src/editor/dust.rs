@@ -14,6 +14,29 @@ use std::{
 };
 
 mod feedback;
+mod review;
+mod search;
+use search::SearchInput;
+
+impl Editor {
+    pub(super) fn finding_dust(&self) -> bool {
+        self.document.visit.hosted_tool.is::<review::Review>()
+    }
+
+    pub(super) fn begin_find_dust(&mut self, cx: &UiContext<'_, Editor>) {
+        if !self.tool_start_available() || !self.document.project.input.ready() {
+            return;
+        }
+        match review::Review::start(self, cx) {
+            Ok(review) => {
+                if self.activate_tool(tool::Placement::Photo, Box::new(review)) {
+                    self.document.source = false;
+                }
+            }
+            Err(error) => self.status = error,
+        }
+    }
+}
 
 #[cfg(test)]
 mod search_testing;
@@ -1719,16 +1742,6 @@ impl PendingStroke {
     }
 }
 
-struct SearchInput {
-    pub support: SupportMask,
-    pub previous_offset: Option<[i32; 2]>,
-    pub recipe: crate::image_recipe::ImageRecipe,
-    pub context: source::Context,
-    pub gpu: Option<super::measurement::GpuCapture>,
-    #[cfg(test)]
-    pub worker: Option<search_testing::Search>,
-}
-
 type Applied = Result<Option<RepairId>, String>;
 
 struct PendingSearch {
@@ -1792,7 +1805,7 @@ async fn apply_stroke(
     editing: Rc<RefCell<Edit>>,
     cx: UiContext<'_, Editor>,
 ) -> Applied {
-    let choice = search(input).await;
+    let choice = search::stroke(input).await;
     let select = stroke.select.get() && editing.borrow().mask_draft.is_none();
     cx.update(|editor| {
         let result = match choice {
@@ -1892,7 +1905,7 @@ impl DustTool {
             support: support.clone(),
             select: Cell::new(true),
         });
-        let gpu = super::measurement::capture_gpu(editor);
+        let services = editor.source_services.clone();
         #[cfg(test)]
         let worker = editor.document.dust.search_worker.clone();
         let active = editor
@@ -1924,7 +1937,7 @@ impl DustTool {
                 previous_offset: previous.as_ref().map(|repair| repair.offset),
                 recipe,
                 context,
-                gpu,
+                services,
                 #[cfg(test)]
                 worker,
             };
@@ -1989,56 +2002,6 @@ impl Editor {
         self.status = "Donor selected".into();
         Ok(repair)
     }
-}
-
-async fn search(input: SearchInput) -> Result<SearchOutcome, String> {
-    crate::background::run(move |cancelled| {
-        #[cfg(test)]
-        let input = {
-            let mut input = input;
-            if let Some(worker) = input.worker.take() {
-                return worker.run(input, cancelled);
-            }
-            input
-        };
-        search_pixels(input, &cancelled).map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|_| "Dust search worker panicked".to_owned())?
-}
-
-fn search_pixels(
-    input: SearchInput,
-    cancelled: &Cancellation,
-) -> Result<SearchOutcome, crate::Error> {
-    let stopped = || cancelled.is_cancelled();
-    if stopped() {
-        return Ok(SearchOutcome::Cancelled);
-    }
-    let developed = &input.context.source;
-    let recipe = crate::photo_preparation::native_recipe(
-        developed,
-        input.context.reference.as_ref(),
-        &input.recipe,
-    )?;
-    let (evaluation, queue) = input
-        .gpu
-        .as_ref()
-        .ok_or_else(|| crate::Error::Gpu("repair image-query services unavailable".into()))?;
-    let mut source = crate::dust_repair::image_source::Source::from_recipe(
-        input.context.correction.gpu()?,
-        evaluation,
-        queue,
-        developed,
-        &recipe,
-    )?;
-
-    source.find_donor(
-        &input.support,
-        input.previous_offset,
-        developed.area(),
-        &stopped,
-    )
 }
 
 #[cfg(test)]

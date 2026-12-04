@@ -58,4 +58,4 @@ Use the [development guide](development.md) for engineering standards, the norma
 
 The supported platforms are macOS on Apple Silicon and Windows 11 on x64. Local RAWs and generated photographic outputs are private, ignored inputs/products—not contributor prerequisites or repository fixtures to upload.
 
-For the provisional Dust tool, read the [editor workflow](editor.md#provisional-dust-cleanup).
+For Dust repair and Find dust, see the [editor workflow](editor.md#provisional-dust-cleanup). The [detector training guide](../scripts/find-dust/README.md) explains how source-space suggestions are ranked and how to refit the embedded model.

@@ -48,7 +48,9 @@ The recipe evaluates that field as exact integer ratios before rounding to senso
 
 LibRaw can extract the JPEG without unpacking/developing RAW. Decoding with orientation produces an 8×16 display-referred placeholder with two known grey bands. It is a deterministic decoder/worker input, not a realistic proprietary-camera preview.
 
-All six DNGs total 1,740,935 bytes (about 1.66 MiB).
+## Dust repairs
+
+`dust-pair.dng` has two dark spots centred at (96,96) and (224,128) in a 320×224 uniform field. Each has a clean surround for donor search. Use it to exercise finding and approving multiple repairs, editing one, and undoing the batch.
 
 ## Checks and maintenance
 
