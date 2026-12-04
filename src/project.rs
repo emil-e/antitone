@@ -20,19 +20,15 @@ mod stored;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 26;
+pub const SCHEMA_VERSION: u32 = 27;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
-pub const OUTPUT_CONTRACT: &str = "ocio-2.6.0-aces2-100nit-antitone-srgb-displayp3-v2";
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ProcessingModel;
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct OutputContract;
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -204,8 +200,7 @@ impl Source {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Output {
-    pub contract: OutputContract,
+pub struct Rendering {
     pub display_target: crate::color::OutputTarget,
     pub grain: crate::photographic::stages::grain::GrainSettings,
     pub halation: crate::photographic::stages::halation::HalationSettings,
@@ -213,7 +208,7 @@ pub struct Output {
     pub film_and_paper: Option<std::sync::Arc<crate::looks::LookAsset>>,
 }
 
-impl Output {
+impl Rendering {
     pub fn luts(&self) -> crate::looks::LutChain {
         crate::looks::LutChain {
             lut: self.lut.clone(),
@@ -222,10 +217,9 @@ impl Output {
     }
 }
 
-impl Default for Output {
+impl Default for Rendering {
     fn default() -> Self {
         Self {
-            contract: OutputContract,
             display_target: crate::color::OutputTarget::DisplayP3,
             grain: Default::default(),
             halation: Default::default(),
@@ -258,7 +252,7 @@ pub struct Project {
     /// Input mode and its accepted interpretation and scan settings.
     pub input: crate::processing::InputSettings,
     pub orientation: RollOrientation,
-    pub output: Output,
+    pub rendering: Rendering,
     pub flat_field: Option<FlatFieldSettings>,
     pub analysis_area: Option<[u32; 4]>,
     pub analysis_regions: Vec<SourceAnalysis>,
@@ -278,7 +272,7 @@ impl Default for Project {
             input: crate::processing::InputSettings::default(),
             roll: RollSettings::default(),
             orientation: RollOrientation::default(),
-            output: Output::default(),
+            rendering: Rendering::default(),
             flat_field: None,
             analysis_area: None,
             analysis_regions: Vec::new(),

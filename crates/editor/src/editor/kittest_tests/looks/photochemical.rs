@@ -45,15 +45,15 @@ fn acknowledge_export(harness: &mut Harness<'_, Editor>) {
 fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass_admission() {
     fixture_editor(|mut h, _| {
         let input = h.read(|e| e.document.project.input);
-        let texture = h.read(|e| e.document.project.output.grain);
+        let texture = h.read(|e| e.document.project.rendering.grain);
         let original = h.read(|e| e.document.state.project.clone());
-        assert!(original.output.film_and_paper.is_none());
+        assert!(original.rendering.film_and_paper.is_none());
         choose_component(&mut h, "Negative", "Kodak Portra 400");
         h.read(|e| {
             let selected = Selection::from_origin(
                 e.document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .unwrap()
@@ -82,7 +82,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
             let s = Selection::from_origin(
                 e.document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .unwrap()
@@ -97,7 +97,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
             let s = Selection::from_origin(
                 e.document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .unwrap()
@@ -106,12 +106,18 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
             .unwrap();
             assert_eq!(s.negative, None);
             assert_eq!(s.paper, Paper::from_id("kodak_2383").unwrap());
-            assert_eq!(e.document.project.output.grain, texture);
+            assert_eq!(e.document.project.rendering.grain, texture);
         });
         for paper in Paper::all() {
             choose_component(&mut h, "Paper", paper.name());
             h.read(|e| {
-                let asset = e.document.project.output.film_and_paper.as_ref().unwrap();
+                let asset = e
+                    .document
+                    .project
+                    .rendering
+                    .film_and_paper
+                    .as_ref()
+                    .unwrap();
                 let selection = Selection::from_origin(asset.origin()).unwrap();
                 assert_eq!(selection.negative, None);
                 assert_eq!(selection.paper, paper);
@@ -126,8 +132,8 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         h.read(|e| assert!(!e.document.dirty() && !e.dialogs.is_open()));
         let reopened = crate::project::Project::load(&path).unwrap();
         assert_eq!(
-            reopened.output.film_and_paper,
-            accepted.output.film_and_paper
+            reopened.rendering.film_and_paper,
+            accepted.rendering.film_and_paper
         );
         let treated = directory.path().join("treated.tif");
         h.enter(|e, cx| {
@@ -140,7 +146,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         });
         acknowledge_export(&mut h);
         choose_component(&mut h, "Paper", "None");
-        h.read(|e| assert!(e.document.project.output.film_and_paper.is_none()));
+        h.read(|e| assert!(e.document.project.rendering.film_and_paper.is_none()));
         let bypassed = directory.path().join("bypassed.tif");
         h.enter(|e, cx| {
             e.export(
@@ -161,8 +167,8 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         paint_until(&mut h, positive_ready);
         h.read(|e| {
             assert_eq!(
-                e.document.project.output.film_and_paper,
-                accepted.output.film_and_paper
+                e.document.project.rendering.film_and_paper,
+                accepted.rendering.film_and_paper
             )
         });
         // Switching interpretation uses production redevelop/admission, not a test-only input mutation.
@@ -177,7 +183,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
             let s = Selection::from_origin(
                 e.document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .unwrap()
@@ -272,10 +278,10 @@ fn pending_material_preparation_allows_lut_acceptance_and_cancel_only_retires_ma
         choose(&mut h, selected.name());
         wait_for(&mut h, |e| {
             e.document.lut.pending.is_none()
-                && e.document.project.output.lut.as_ref() == Some(&selected)
+                && e.document.project.rendering.lut.as_ref() == Some(&selected)
         });
         let mut expected = before.clone();
-        expected.output.lut = Some(selected.clone());
+        expected.rendering.lut = Some(selected.clone());
         h.read(|e| {
             assert_eq!(
                 e.document.film_and_paper.pending.as_ref().unwrap().activity,
@@ -291,14 +297,14 @@ fn pending_material_preparation_allows_lut_acceptance_and_cancel_only_retires_ma
         h.read(|e| assert_eq!(e.document.project, expected));
         choose_component(&mut h, "Paper", Paper::default().name());
         h.read(|e| {
-            assert_eq!(e.document.project.output.lut.as_ref(), Some(&selected));
-            assert!(e.document.project.output.film_and_paper.is_some());
+            assert_eq!(e.document.project.rendering.lut.as_ref(), Some(&selected));
+            assert!(e.document.project.rendering.film_and_paper.is_some());
         });
         choose(&mut h, "None");
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            assert!(e.document.project.output.lut.is_none());
-            assert!(e.document.project.output.film_and_paper.is_some());
+            assert!(e.document.project.rendering.lut.is_none());
+            assert!(e.document.project.rendering.film_and_paper.is_some());
         });
     });
 }

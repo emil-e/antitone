@@ -27,7 +27,7 @@ fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
                 e.material_selection(),
                 Some(MaterialSelection::Frontier(expected))
             );
-            assert!(e.document.project.output.film_and_paper.is_none());
+            assert!(e.document.project.rendering.film_and_paper.is_none());
         });
         app.run_until(Duration::from_secs(90), |e| {
             e.document.film_and_paper.pending.is_none()
@@ -40,7 +40,7 @@ fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
             assert_eq!(
                 e.document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .unwrap()
@@ -49,7 +49,7 @@ fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
             );
             assert_eq!(e.document.project.roll, before.roll);
             assert_eq!(e.document.project.sources, before.sources);
-            assert_eq!(e.document.project.output.lut, before.output.lut);
+            assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
             assert!(!e.dialogs.is_open());
         });
     });
@@ -79,7 +79,7 @@ fn pending_component_edits_capture_one_pair_and_reject_paper_bypass_with_a_negat
                     paper
                 })
             );
-            assert!(e.document.project.output.film_and_paper.is_none());
+            assert!(e.document.project.rendering.film_and_paper.is_none());
         });
         app.run_until(Duration::from_secs(90), |e| {
             e.document.film_and_paper.pending.is_none()
@@ -113,7 +113,7 @@ fn pending_component_edits_capture_one_pair_and_reject_paper_bypass_with_a_negat
             )
         });
         app.enter(|e, cx| e.select_paper(None, cx));
-        app.read(|e| assert!(e.document.project.output.film_and_paper.is_none()));
+        app.read(|e| assert!(e.document.project.rendering.film_and_paper.is_none()));
     });
     scheduler.close();
 }
@@ -178,7 +178,7 @@ fn unsupported_material_requests_preserve_pending_and_accepted_choices_until_con
         app.read(|e| {
             assert!(e.document.film_and_paper.pending.is_none());
             assert_eq!(e.document.project, accepted);
-            assert_eq!(e.document.project.output.lut.as_ref(), Some(&imported));
+            assert_eq!(e.document.project.rendering.lut.as_ref(), Some(&imported));
             assert!(e.dialogs.is_open());
         });
         app.update(|e| e.dialogs.answer_for_test("Cancel"));

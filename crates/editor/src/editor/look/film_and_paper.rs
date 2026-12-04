@@ -17,7 +17,7 @@ impl Editor {
                 self.document
                     .state
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .and_then(|asset| MaterialSelection::from_origin(asset.origin()))
@@ -127,7 +127,7 @@ impl Editor {
             || selection.is_some_and(|s| {
                 self.document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .is_some_and(|asset| asset.origin() == &s.origin())
@@ -135,12 +135,12 @@ impl Editor {
         let name = self
             .document
             .project
-            .output
+            .rendering
             .film_and_paper
             .as_ref()
             .map_or("None", |asset| asset.name())
             .to_owned();
-        let changed = self.document.project.output.film_and_paper.is_some();
+        let changed = self.document.project.rendering.film_and_paper.is_some();
         let mut negative_choice = None;
         let mut paper_choice = None;
         let mut clear = false;

@@ -441,14 +441,14 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         },
     ));
     project.roll.exposure = 0.3;
-    project.output.grain = crate::photographic::stages::grain::GrainSettings {
+    project.rendering.grain = crate::photographic::stages::grain::GrainSettings {
         enabled: true,
         size: 0.1,
         image_sigma: 0.1,
         amount: 0.13,
         colour: 0.65,
     };
-    project.output.halation.enabled = true;
+    project.rendering.halation.enabled = true;
     let recipe = project.image_recipe(id).unwrap();
     assert!(
         recipe
@@ -489,8 +489,8 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         )
     );
     let mut clean = project.clone();
-    clean.output.grain.enabled = false;
-    clean.output.halation.enabled = false;
+    clean.rendering.grain.enabled = false;
+    clean.rendering.halation.enabled = false;
     let clean = clean.image_recipe(id).unwrap();
     let clean = processed_originals(&device.limits(), codes.clone(), None, &clean).unwrap();
     let clean_pixels = read(&renderer, &queue, window(clean, probe).unwrap());

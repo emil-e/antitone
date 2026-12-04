@@ -17,8 +17,8 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     project.input = InputSettings::Digital;
     project.source_mut(id).unwrap().development_mode = crate::project::DevelopmentMode::AsShot;
     project.source_mut(id).unwrap().crop = None;
-    project.output.grain.enabled = false;
-    project.output.halation.enabled = false;
+    project.rendering.grain.enabled = false;
+    project.rendering.halation.enabled = false;
 
     let recipe = Arc::new(project.image_recipe(id).unwrap());
     assert!(recipe.neutral.starting_exposure().is_none());
@@ -167,7 +167,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                 use crate::looks::{LookAsset, LookOrigin, Lut3D};
 
                 let lut = Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.; 3]; 8]).unwrap();
-                project.output.lut = Some(Arc::new(
+                project.rendering.lut = Some(Arc::new(
                     LookAsset::new(
                         "EXR bypass control".into(),
                         LookOrigin::Imported,

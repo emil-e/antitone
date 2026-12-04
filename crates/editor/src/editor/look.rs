@@ -59,14 +59,14 @@ impl Source {
 impl Slot {
     fn asset(self, project: &Project) -> Option<&Arc<LookAsset>> {
         match self {
-            Self::Lut => project.output.lut.as_ref(),
-            Self::FilmAndPaper => project.output.film_and_paper.as_ref(),
+            Self::Lut => project.rendering.lut.as_ref(),
+            Self::FilmAndPaper => project.rendering.film_and_paper.as_ref(),
         }
     }
     fn set(self, project: &mut Project, asset: Option<Arc<LookAsset>>) {
         match self {
-            Self::Lut => project.output.lut = asset,
-            Self::FilmAndPaper => project.output.film_and_paper = asset,
+            Self::Lut => project.rendering.lut = asset,
+            Self::FilmAndPaper => project.rendering.film_and_paper = asset,
         }
     }
     fn operation_mut(self, document: &mut DocumentScope) -> &mut Option<Operation> {

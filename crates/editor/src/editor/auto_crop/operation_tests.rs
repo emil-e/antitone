@@ -237,7 +237,7 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
                 project.source_mut(source).unwrap().crop =
                     Some(Crop::from_region([200, 150, 100, 90].into()));
             } else {
-                project.output.grain.amount = 0.12;
+                project.rendering.grain.amount = 0.12;
             }
         });
         editor.commit_project(edit).unwrap();
@@ -284,7 +284,7 @@ fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
                     );
                 } else {
                     assert!(!editor.document.auto_crop.active(), "{}", editor.status);
-                    assert_eq!(editor.document.project.output, restored.output);
+                    assert_eq!(editor.document.project.rendering, restored.rendering);
                     assert_eq!(
                         editor.history_label(history::Direction::Undo),
                         Some("Auto-crop")

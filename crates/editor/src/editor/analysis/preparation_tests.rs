@@ -111,7 +111,7 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
         },
     ))
     .unwrap();
-    request.document.project.output.lut = Some(Arc::new(
+    request.document.project.rendering.lut = Some(Arc::new(
         LookAsset::new(
             "Valid look beyond this device's capacity".into(),
             LookOrigin::Imported,
@@ -123,7 +123,14 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     assert!(
         crate::photographic::stages::look::Lut::require_limits(
             &device.limits(),
-            request.document.project.output.lut.as_ref().unwrap().lut()
+            request
+                .document
+                .project
+                .rendering
+                .lut
+                .as_ref()
+                .unwrap()
+                .lut()
         )
         .is_err(),
         "the look must actually fail the unrelated GPU admission check"

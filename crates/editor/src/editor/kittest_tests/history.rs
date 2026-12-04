@@ -721,7 +721,7 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
         h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
         let accepted = h.read(|editor| editor.document.state.project.clone());
         assert!(Arc::ptr_eq(
-            accepted.output.lut.as_ref().unwrap().lut(),
+            accepted.rendering.lut.as_ref().unwrap().lut(),
             chosen.lut()
         ));
         h.read(|editor| {
@@ -740,7 +740,7 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
                     .document
                     .state
                     .project
-                    .output
+                    .rendering
                     .lut
                     .as_ref()
                     .unwrap()
@@ -750,7 +750,7 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
         });
         h.update(|editor| editor.clear_look());
         h.step();
-        h.read(|editor| assert!(editor.document.state.project.output.lut.is_none()));
+        h.read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
         native_action(&mut h, Action::Undo);
         h.read(|editor| assert_eq!(editor.document.state.project, accepted));
         h.render().unwrap();

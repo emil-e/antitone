@@ -28,8 +28,8 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         input: InputSettings::Digital,
         ..Default::default()
     };
-    project.output.grain.enabled = false;
-    project.output.halation.enabled = false;
+    project.rendering.grain.enabled = false;
+    project.rendering.halation.enabled = false;
     let (source, _) = source_loading::open_source(file.path(), None).unwrap();
     assert!(source.development.decode.uses_sdk());
     let id = project.add_source(source).unwrap();

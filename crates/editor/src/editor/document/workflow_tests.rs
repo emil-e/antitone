@@ -427,8 +427,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             input: InputSettings::Digital,
             ..Default::default()
         };
-        project.output.grain.enabled = false;
-        project.output.halation.enabled = false;
+        project.rendering.grain.enabled = false;
+        project.rendering.halation.enabled = false;
         let mut recipe = project
             .image_recipe_with_source(
                 &ready.record,

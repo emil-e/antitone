@@ -503,7 +503,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
         let before = app.update(|e| {
             let before = e.document.state.project.clone();
             let mut edit = e.edit_project("Grain").unwrap();
-            edit.update(|project| project.output.grain.amount = 0.12);
+            edit.update(|project| project.rendering.grain.amount = 0.12);
             e.commit_project(edit).unwrap();
             before
         });
@@ -531,7 +531,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
         app.read(|e| {
             assert!(e.document.flat_edit().is_none());
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            assert_eq!(e.document.project.output, before.output);
+            assert_eq!(e.document.project.rendering, before.rendering);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Correction")

@@ -84,8 +84,8 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         ..Default::default()
     };
     project.roll.exposure = 1.;
-    project.output.grain.enabled = false;
-    project.output.halation.enabled = false;
+    project.rendering.grain.enabled = false;
+    project.rendering.halation.enabled = false;
     let id = project
         .add_source(Source {
             id: SourceId(0),
@@ -334,9 +334,9 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
             adjustment_layers: None,
         })
         .unwrap();
-    project.output.grain.enabled = true;
-    project.output.grain.amount = 0.;
-    project.output.halation.enabled = true;
+    project.rendering.grain.enabled = true;
+    project.rendering.grain.amount = 0.;
+    project.rendering.halation.enabled = true;
     let recipe = Arc::new(project.image_recipe(id).unwrap());
     let capture = PhotographRequest::Recipe(recipe.clone());
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();

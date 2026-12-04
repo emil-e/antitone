@@ -218,7 +218,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
                 let folder = directory.path().join(format!("{precision:?}-{with_look}"));
                 std::fs::create_dir(&folder).unwrap();
                 app.update(|editor| {
-                    editor.document.project.output.lut = with_look.then(|| large.clone())
+                    editor.document.project.rendering.lut = with_look.then(|| large.clone())
                 });
                 let mut settings = draft(&folder);
                 settings.scope = Scope::Selected;
@@ -239,7 +239,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
                 "EXR bypass must preserve decoded samples exactly, {precision:?}"
             );
         }
-        app.update(|editor| editor.document.project.output.lut = Some(large));
+        app.update(|editor| editor.document.project.rendering.lut = Some(large));
         let folder = directory.path().join("tiff");
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("roll-1.tif");
@@ -268,7 +268,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
             1,
             "no leftover temporary output"
         );
-        app.update(|editor| editor.document.project.output.lut = Some(look(3)));
+        app.update(|editor| editor.document.project.rendering.lut = Some(look(3)));
         let retried = export(app, &settings);
         assert_eq!((retried.exported(), retried.failed()), (1, 0));
         let mut decoder = tiff::decoder::Decoder::new(std::fs::File::open(&path).unwrap()).unwrap();

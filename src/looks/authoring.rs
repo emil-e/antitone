@@ -61,13 +61,13 @@ mod tests {
         .unwrap();
         let id: LookId = asset.id();
         let mut project = crate::project::Project::default();
-        project.output.film_and_paper = Some(Arc::new(asset));
+        project.rendering.film_and_paper = Some(Arc::new(asset));
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("provider.antitone");
         project.save(&path, crate::project::Save::New).unwrap();
         let reopened = crate::project::Project::load(&path)
             .unwrap()
-            .output
+            .rendering
             .film_and_paper
             .unwrap();
         assert_eq!(reopened.id(), id);

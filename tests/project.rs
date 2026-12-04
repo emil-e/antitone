@@ -345,13 +345,13 @@ mod grain {
     fn projects_without_film_settings_keep_the_clean_plate_and_custom_disabled_values_survive_save_as()
      {
         let legacy = serde_json::to_value(Project::default()).unwrap();
-        assert!(legacy["output"].get("grain").is_none());
+        assert!(legacy["rendering"].get("grain").is_none());
         let restored: Project = serde_json::from_value(legacy).unwrap();
-        assert_eq!(restored.output.grain, GrainSettings::default());
+        assert_eq!(restored.rendering.grain, GrainSettings::default());
         let directory = tempfile::tempdir().unwrap();
         for enabled in [false, true] {
             let mut project = Project::default();
-            project.output.grain = GrainSettings {
+            project.rendering.grain = GrainSettings {
                 enabled,
                 amount: 0.083,
                 size: 0.083,
@@ -377,9 +377,9 @@ mod grain {
     #[test]
     fn unsupported_or_malformed_film_settings_reject_instead_of_silently_changing_appearance() {
         let mut project = Project::default();
-        project.output.grain = GrainPreset::ThirtyFiveMm.settings();
+        project.rendering.grain = GrainPreset::ThirtyFiveMm.settings();
         let value = serde_json::to_value(&project).unwrap();
-        assert_eq!(value["output"]["grain"]["contract"], CONTRACT);
+        assert_eq!(value["rendering"]["grain"]["contract"], CONTRACT);
         for (key, bad_value) in [
             ("contract", serde_json::json!("future-grain-v999")),
             (
@@ -402,7 +402,7 @@ mod grain {
             ("amount", serde_json::Value::Null),
         ] {
             let mut bad = value.clone();
-            bad["output"]["grain"][key] = bad_value;
+            bad["rendering"]["grain"][key] = bad_value;
             assert!(serde_json::from_value::<Project>(bad).is_err(), "{key}");
         }
         for missing in [
@@ -414,7 +414,7 @@ mod grain {
             "enabled",
         ] {
             let mut bad = value.clone();
-            bad["output"]["grain"]
+            bad["rendering"]["grain"]
                 .as_object_mut()
                 .unwrap()
                 .remove(missing);
@@ -423,8 +423,8 @@ mod grain {
                 "missing {missing}"
             );
         }
-        project.output.grain.enabled = false;
-        project.output.grain.amount = f64::NAN;
+        project.rendering.grain.enabled = false;
+        project.rendering.grain.amount = f64::NAN;
         assert!(serde_json::to_value(&project).is_err());
     }
 }
@@ -438,12 +438,12 @@ mod halation {
     #[test]
     fn absent_settings_keep_old_output_and_custom_disabled_values_survive_save_open() {
         let legacy = serde_json::to_value(Project::default()).unwrap();
-        assert!(legacy["output"].get("halation").is_none());
+        assert!(legacy["rendering"].get("halation").is_none());
         let restored: Project = serde_json::from_value(legacy).unwrap();
-        assert!(!restored.output.halation.enabled);
+        assert!(!restored.rendering.halation.enabled);
         assert!(
             restored
-                .output
+                .rendering
                 .halation
                 .parameters([4000, 6000])
                 .unwrap()
@@ -455,13 +455,13 @@ mod halation {
             .flat_map(|enabled| [0.103, 0.4, 0.5].map(|size| (enabled, size)))
         {
             let mut project = Project::default();
-            project.output.halation = HalationSettings {
+            project.rendering.halation = HalationSettings {
                 enabled,
                 size,
                 strength: 0.37,
             };
             assert!(project.input.is_negative());
-            assert!(!project.output.grain.enabled);
+            assert!(!project.rendering.grain.enabled);
             serde_json::to_value(&project).unwrap();
             let path = directory
                 .path()
@@ -474,12 +474,12 @@ mod halation {
     #[test]
     fn malformed_or_unknown_contract_rejects_even_when_disabled() {
         let mut project = Project::default();
-        project.output.halation = HalationSettings {
+        project.rendering.halation = HalationSettings {
             enabled: true,
             ..Default::default()
         };
         let value = serde_json::to_value(&project).unwrap();
-        assert_eq!(value["output"]["halation"]["contract"], CONTRACT);
+        assert_eq!(value["rendering"]["halation"]["contract"], CONTRACT);
         for (key, invalid) in [
             ("contract", serde_json::json!("future-halo-v99")),
             ("extra", serde_json::json!(1)),
@@ -489,13 +489,13 @@ mod halation {
             ("strength", serde_json::Value::Null),
         ] {
             let mut bad = value.clone();
-            bad["output"]["halation"]["enabled"] = false.into();
-            bad["output"]["halation"][key] = invalid;
+            bad["rendering"]["halation"]["enabled"] = false.into();
+            bad["rendering"]["halation"][key] = invalid;
             assert!(serde_json::from_value::<Project>(bad).is_err(), "{key}");
         }
         for key in ["contract", "enabled", "size", "strength"] {
             let mut bad = value.clone();
-            bad["output"]["halation"]
+            bad["rendering"]["halation"]
                 .as_object_mut()
                 .unwrap()
                 .remove(key);
@@ -504,8 +504,8 @@ mod halation {
                 "missing {key}"
             );
         }
-        project.output.halation.enabled = false;
-        project.output.halation.size = f64::NAN;
+        project.rendering.halation.enabled = false;
+        project.rendering.halation.size = f64::NAN;
         assert!(serde_json::to_value(&project).is_err());
     }
 }
@@ -760,9 +760,9 @@ fn rec2020_peak_presets_roundtrip_as_project_rendering_intent() {
 
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project::default();
-    assert_eq!(project.output.display_target, OutputTarget::DisplayP3);
+    assert_eq!(project.rendering.display_target, OutputTarget::DisplayP3);
     for target in OutputTarget::HDR {
-        project.output.display_target = target;
+        project.rendering.display_target = target;
         let path = directory
             .path()
             .join(format!("{}.antitone", target.peak_nits()));
@@ -900,28 +900,28 @@ fn references_are_rgb_only_and_survive_removal_of_all_source_records() {
 fn project_persists_display_target_without_codec_settings() {
     let dir = tempfile::tempdir().unwrap();
     let (mut project, _, _) = fixture(dir.path());
-    project.output.display_target = antitone::color::OutputTarget::Srgb;
+    project.rendering.display_target = antitone::color::OutputTarget::Srgb;
 
     let value = serde_json::to_value(&project).unwrap();
-    let output = value["output"].as_object().unwrap();
-    assert_eq!(output["display_target"], "srgb");
-    assert!(!output.contains_key("tiff"));
-    assert!(!output.contains_key("exr"));
+    let rendering = value["rendering"].as_object().unwrap();
+    assert_eq!(rendering["display_target"], "srgb");
+    assert!(!rendering.contains_key("tiff"));
+    assert!(!rendering.contains_key("exr"));
     let restored: Project = serde_json::from_value(value).unwrap();
     assert_eq!(restored, project);
 }
 
 #[test]
-fn output_contract_and_old_schemas_are_rejected_without_reinterpretation() {
+fn unsupported_display_targets_and_old_schemas_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(dir.path());
     assert_eq!(
-        project.output.display_target,
+        project.rendering.display_target,
         antitone::color::OutputTarget::DisplayP3
     );
     let mut value = serde_json::to_value(&project).unwrap();
-    assert_eq!(value["output"]["display_target"], "display_p3");
-    value["output"]["display_target"] = "pro_photo".into();
+    assert_eq!(value["rendering"]["display_target"], "display_p3");
+    value["rendering"]["display_target"] = "pro_photo".into();
     assert!(serde_json::from_value::<Project>(value).is_err());
     let path = dir.path().join("legacy.antitone.json");
     for schema in 1..antitone::project::SCHEMA_VERSION {
@@ -931,11 +931,6 @@ fn output_contract_and_old_schemas_are_rejected_without_reinterpretation() {
         std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
         assert!(Project::load(&path).is_err());
     }
-    let mut legacy = serde_json::to_value(&project).unwrap();
-    legacy["output"]["contract"] = "ocio-2.6.0-aces2-100nit-antitone-srgb-prophoto-v1".into();
-    assert!(serde_json::from_value::<Project>(legacy.clone()).is_err());
-    std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
-    assert!(Project::load(&path).is_err());
 }
 
 #[test]

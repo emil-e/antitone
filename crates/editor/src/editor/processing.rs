@@ -108,9 +108,9 @@ impl Editor {
                 source.orientation,
                 source.crop,
             )?,
-            grain: project.output.grain,
-            halation: project.output.halation,
-            luts: project.output.luts(),
+            grain: project.rendering.grain,
+            halation: project.rendering.halation,
+            luts: project.rendering.luts(),
             repairs,
         })
     }

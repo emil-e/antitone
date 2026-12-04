@@ -188,7 +188,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         crate::photographic::stages::look::Lut::require_limits(&device.limits(), look.lut())
             .is_err()
     );
-    document.project.output.lut = Some(look.clone());
+    document.project.rendering.lut = Some(look.clone());
     for source in document.project.sources.iter_mut() {
         let mut layers = crate::project::AdjustmentLayers::default();
         for _ in 0..10 {
@@ -253,7 +253,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                     editor.history_label(crate::editor::history::Direction::Undo),
                     Some("Analyze roll")
                 );
-                assert_eq!(editor.document.project.output.lut, Some(look.clone()));
+                assert_eq!(editor.document.project.rendering.lut, Some(look.clone()));
                 assert!(
                     editor
                         .document

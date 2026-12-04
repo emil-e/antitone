@@ -58,7 +58,7 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
         crate::evaluation_gpu::read_rgba32f(&device, &queue, first.as_buffer().unwrap());
 
     let lut = Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    project.output.lut = Some(Arc::new(
+    project.rendering.lut = Some(Arc::new(
         LookAsset::new("Look".into(), LookOrigin::Imported, lut).unwrap(),
     ));
     let looked_recipe = Arc::new(project.image_recipe(id).unwrap());
@@ -126,8 +126,8 @@ fn disabled_effect_edits_are_captured_without_replacing_an_unchanged_gpu_calcula
     let scope = renderer.evaluation().materializations();
     let bounds = before.processed.domain().finite().unwrap();
     let before = materialize(&renderer, &queue, &scope, before.processed, bounds);
-    project.output.halation.strength = 0.4;
-    project.output.grain.amount = 0.1;
+    project.rendering.halation.strength = 0.4;
+    project.rendering.grain.amount = 0.1;
     let after_recipe = project.image_recipe(id).unwrap();
     assert_ne!(before_recipe, after_recipe);
     let after =

@@ -11,7 +11,7 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
     std::fs::create_dir_all(directory).unwrap();
     stage(harness, "Rendering");
     let input = harness.read(|e| e.document.project.input);
-    let grain = harness.read(|e| e.document.project.output.grain);
+    let grain = harness.read(|e| e.document.project.rendering.grain);
     let mut routes = vec![
         ("bypass".to_owned(), None),
         (
@@ -70,11 +70,11 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
         });
         harness.read(|e| {
             assert_eq!(e.document.project.input, input);
-            assert_eq!(e.document.project.output.grain, grain);
+            assert_eq!(e.document.project.rendering.grain, grain);
             assert_eq!(
                 e.document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .map(|asset| asset.origin().clone()),
@@ -100,8 +100,8 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             e.document.state.project.clone()
         });
         assert_eq!(
-            crate::project::Project::load(&path).unwrap().output,
-            project.output
+            crate::project::Project::load(&path).unwrap().rendering,
+            project.rendering
         );
     }
 }
@@ -170,7 +170,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
             assert_eq!(
                 e.document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .unwrap()
@@ -187,7 +187,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
             .click();
         harness.step();
         settle_view(&mut harness);
-        harness.read(|e| assert!(e.document.project.output.grain.enabled));
+        harness.read(|e| assert!(e.document.project.rendering.grain.enabled));
         capture(&mut harness, "digital-film-paper-texture");
     });
 }

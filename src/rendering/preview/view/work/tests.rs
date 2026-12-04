@@ -552,7 +552,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     );
     project.roll.exposure = 0.5;
     let graded = project.image_recipe(id).unwrap();
-    project.output.lut = Some(lut);
+    project.rendering.lut = Some(lut);
     let looked = project.image_recipe(id).unwrap();
     for (recipe, target) in [
         (graded, OutputTarget::Srgb),

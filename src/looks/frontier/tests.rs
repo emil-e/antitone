@@ -313,12 +313,12 @@ fn captured_renderer_metadata_keeps_optional_negative_without_reinterpreting_unk
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("captured.antitone");
     let mut project = crate::project::Project::default();
-    project.output.film_and_paper = Some(Arc::new(captured.clone()));
+    project.rendering.film_and_paper = Some(Arc::new(captured.clone()));
     project.save(&path, crate::project::Save::New).unwrap();
     assert_eq!(
         crate::project::Project::load(&path)
             .unwrap()
-            .output
+            .rendering
             .film_and_paper
             .as_deref(),
         Some(&captured)

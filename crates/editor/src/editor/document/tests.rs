@@ -698,10 +698,6 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
     assert_eq!(opened.project, saved.project);
     assert!(opened.project.flat_field().is_some());
     assert!(!opened.dirty());
-    let mut incompatible = serde_json::to_value(&saved.project).unwrap();
-    incompatible["output"]["contract"] = "different output".into();
-    std::fs::write(&path, serde_json::to_vec(&incompatible).unwrap()).unwrap();
-    assert!(Document::open(&path).is_err());
 }
 
 #[test]

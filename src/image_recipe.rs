@@ -158,9 +158,9 @@ impl Project {
                 source.orientation,
                 source.crop,
             )?,
-            grain: self.output.grain,
-            halation: self.output.halation,
-            luts: self.output.luts(),
+            grain: self.rendering.grain,
+            halation: self.rendering.halation,
+            luts: self.rendering.luts(),
             repairs: source
                 .repairs
                 .repairs()

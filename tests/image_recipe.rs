@@ -232,7 +232,7 @@ fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correct
 fn halation_is_captured_without_repair_invalidation_or_grain_enablement() {
     let (mut project, id) = project();
     let clean = project.image_recipe(id).unwrap();
-    project.output.halation = antitone::photographic::stages::halation::HalationSettings {
+    project.rendering.halation = antitone::photographic::stages::halation::HalationSettings {
         enabled: true,
         size: 0.125,
         strength: 0.3,
@@ -248,13 +248,13 @@ fn halation_is_captured_without_repair_invalidation_or_grain_enablement() {
             .unwrap()
             .is_some()
     );
-    project.output.halation.strength = 0.4;
+    project.rendering.halation.strength = 0.4;
     assert_eq!(
         captured.halation.strength, 0.3,
         "captured recipe stays immutable"
     );
     assert_ne!(captured, project.image_recipe(id).unwrap());
-    project.output.halation.enabled = false;
+    project.rendering.halation.enabled = false;
     assert_ne!(clean, project.image_recipe(id).unwrap());
     assert!(!project.image_recipe(id).unwrap().halation.enabled);
 }
@@ -264,24 +264,24 @@ fn grain_is_captured_immutably_without_changing_neutral_repair_identity() {
     let (mut project, id) = project();
     let clean = project.image_recipe(id).unwrap();
     let film = antitone::photographic::stages::grain::GrainPreset::ThirtyFiveMm.settings();
-    project.output.grain = film;
+    project.rendering.grain = film;
     let captured = project.image_recipe(id).unwrap();
     assert_eq!(captured.grain, film);
     assert_ne!(clean, captured);
     assert_eq!(clean.neutral, captured.neutral);
-    project.output.grain.image_sigma *= 1.5;
+    project.rendering.grain.image_sigma *= 1.5;
     assert_ne!(
         captured,
         project.image_recipe(id).unwrap(),
         "independently authored image sigma is rendering identity"
     );
-    project.output.grain.image_sigma = film.image_sigma;
-    project.output.grain.amount *= 2.;
+    project.rendering.grain.image_sigma = film.image_sigma;
+    project.rendering.grain.amount *= 2.;
     let edited = project.image_recipe(id).unwrap();
     assert_ne!(captured, edited);
     assert_eq!(captured.grain, film);
     assert_eq!(captured.neutral.source, id);
-    project.output.grain.enabled = false;
+    project.rendering.grain.enabled = false;
     assert!(captured.grain.enabled);
 }
 
@@ -289,7 +289,7 @@ fn grain_is_captured_immutably_without_changing_neutral_repair_identity() {
 fn emulation_resolves_from_the_captured_crop_not_its_source_bounds_or_orientation() {
     use antitone::photographic::stages::grain::GrainSettings;
     let (mut project, id) = project();
-    project.output.grain = GrainSettings {
+    project.rendering.grain = GrainSettings {
         enabled: true,
         size: 0.040,
         image_sigma: 0.040,
@@ -342,7 +342,7 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
         .unwrap();
     let none = project.image_recipe(id).unwrap();
     let lut = Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    project.output.lut = Some(Arc::new(
+    project.rendering.lut = Some(Arc::new(
         LookAsset::new("First".into(), LookOrigin::Imported, lut.clone()).unwrap(),
     ));
     let looked = project.image_recipe(id).unwrap();
@@ -350,11 +350,11 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
     assert_eq!(none.neutral, looked.neutral);
     assert_eq!(none.repairs, looked.repairs);
     assert!(looked.retained_bytes() >= none.retained_bytes() + lut.byte_len());
-    project.output.lut = Some(Arc::new(
+    project.rendering.lut = Some(Arc::new(
         LookAsset::new("Renamed".into(), LookOrigin::Imported, lut.clone()).unwrap(),
     ));
     assert_eq!(looked, project.image_recipe(id).unwrap());
-    project.output.lut = None;
+    project.rendering.lut = None;
     assert_eq!(none, project.image_recipe(id).unwrap());
     assert_eq!(looked.luts.lut.as_ref().unwrap().id(), lut.id());
 }

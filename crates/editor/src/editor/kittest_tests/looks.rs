@@ -271,7 +271,7 @@ fn cancel_preparation_retires_feedback_and_keeps_the_dropdown_usable_before_clea
             editor
                 .document
                 .project
-                .output
+                .rendering
                 .lut
                 .as_ref()
                 .unwrap()
@@ -296,7 +296,7 @@ fn cancel_preparation_retires_feedback_and_keeps_the_dropdown_usable_before_clea
                 editor
                     .document
                     .project
-                    .output
+                    .rendering
                     .lut
                     .as_ref()
                     .unwrap()
@@ -306,10 +306,10 @@ fn cancel_preparation_retires_feedback_and_keeps_the_dropdown_usable_before_clea
             );
         });
         choose(&mut harness, "None");
-        harness.read(|editor| assert!(editor.document.project.output.lut.is_none()));
+        harness.read(|editor| assert!(editor.document.project.rendering.lut.is_none()));
         drop(paused);
         paint_until(&mut harness, positive_ready);
-        harness.read(|editor| assert!(editor.document.project.output.lut.is_none()));
+        harness.read(|editor| assert!(editor.document.project.rendering.lut.is_none()));
     });
 }
 
@@ -348,7 +348,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             assert!(
                 crate::project::Project::load(&path)
                     .unwrap()
-                    .output
+                    .rendering
                     .lut
                     .is_none()
             );
@@ -384,7 +384,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                     count
                 );
                 assert!(editor.document.lut.pending.is_some());
-                assert!(editor.document.project.output.lut.is_none());
+                assert!(editor.document.project.rendering.lut.is_none());
             });
             h.get_by_label("Done").click();
             h.step();
@@ -455,7 +455,10 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             h.read(|editor| {
                 assert!(editor.cropping());
                 assert_eq!(editor.document.visit.current_source, Some(other));
-                assert_eq!(editor.document.project.output.lut.as_ref(), Some(&selected));
+                assert_eq!(
+                    editor.document.project.rendering.lut.as_ref(),
+                    Some(&selected)
+                );
                 assert!(editor.document.dirty());
                 assert!(editor.dialogs.message().is_none());
             });
@@ -464,7 +467,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
             assert_eq!(
                 crate::project::Project::load(&path)
                     .unwrap()
-                    .output
+                    .rendering
                     .lut
                     .as_ref(),
                 Some(&selected)
@@ -508,7 +511,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                     && editor
                         .document
                         .project
-                        .output
+                        .rendering
                         .film_and_paper
                         .as_ref()
                         .is_some_and(|asset| asset.origin() == &selection.origin())
@@ -518,7 +521,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                     .document
                     .state
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .clone()
                     .unwrap()
@@ -567,7 +570,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                         editor
                             .document
                             .project
-                            .output
+                            .rendering
                             .film_and_paper
                             .as_ref()
                             .unwrap()
@@ -584,7 +587,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                 .document
                 .state
                 .project
-                .output
+                .rendering
                 .film_and_paper
                 .clone()
                 .unwrap()
@@ -598,7 +601,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                 editor
                     .document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .unwrap()
@@ -628,7 +631,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                 editor
                     .document
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .as_ref()
                     .unwrap()
@@ -651,7 +654,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                     .document
                     .state
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .is_none()
             )
@@ -863,7 +866,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
             });
             std::fs::remove_file(file).unwrap();
             assets.push(
-                harness.read(|editor| editor.document.state.project.output.lut.clone().unwrap()),
+                harness.read(|editor| editor.document.state.project.rendering.lut.clone().unwrap()),
             );
         }
         for (size, name) in [
@@ -907,7 +910,7 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                         editor
                             .document
                             .project
-                            .output
+                            .rendering
                             .lut
                             .as_ref()
                             .unwrap()
@@ -917,7 +920,8 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
                     )
                 });
             } else if name == "None" {
-                harness.read(|editor| assert!(editor.document.state.project.output.lut.is_none()));
+                harness
+                    .read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
             }
             harness.read(|editor| assert_eq!(editor.look.loaded.len(), 2));
             harness.read(|editor| {
@@ -965,7 +969,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     .document
                     .state
                     .project
-                    .output
+                    .rendering
                     .film_and_paper
                     .is_some()
         });
@@ -998,7 +1002,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                             && editor
                                 .document
                                 .project
-                                .output
+                                .rendering
                                 .lut
                                 .as_ref()
                                 .is_some_and(|look| {
@@ -1007,7 +1011,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     });
                     std::fs::remove_file(file).unwrap();
                 }
-                let asset = harness.read(|editor| editor.document.state.project.output.luts());
+                let asset = harness.read(|editor| editor.document.state.project.rendering.luts());
                 let path = directory.path().join(if imported {
                     "imported.antitone.json"
                 } else {
@@ -1024,7 +1028,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
                 });
                 reopened.read(|editor| assert!(!editor.dialogs.is_open()));
-                reopened.read(|editor| assert_eq!(editor.document.project.output.luts(), asset));
+                reopened.read(|editor| assert_eq!(editor.document.project.rendering.luts(), asset));
                 reopened.read(|editor| assert!(editor.document.lut.pending.is_none()));
                 reopened.read(|editor| assert!(!editor.document.dirty()));
                 if reopened.read(|editor| editor.document.source) {
@@ -1047,7 +1051,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                 editor.document.export.operation.is_none()
             });
             harness.read(|editor| assert!(editor.dialogs.message().is_none()));
-            harness.read(|editor| assert!(editor.document.state.project.output.lut.is_none()));
+            harness.read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
             let cleared = directory.path().join("snapshot-without-look.tif");
             harness.enter(|editor, cx| {
                 editor.export(
@@ -1087,7 +1091,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
             editor
                 .document
                 .project
-                .output
+                .rendering
                 .lut
                 .as_ref()
                 .unwrap()
@@ -1106,7 +1110,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
                 editor
                     .document
                     .project
-                    .output
+                    .rendering
                     .lut
                     .as_ref()
                     .unwrap()
@@ -1137,7 +1141,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
                 editor
                     .document
                     .project
-                    .output
+                    .rendering
                     .lut
                     .as_ref()
                     .unwrap()
@@ -1162,7 +1166,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
                 editor
                     .document
                     .project
-                    .output
+                    .rendering
                     .lut
                     .as_ref()
                     .unwrap()
@@ -1173,7 +1177,7 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         });
         choose(&mut harness, "None");
         paint_until(&mut harness, positive_ready);
-        harness.read(|editor| assert!(editor.document.state.project.output.lut.is_none()));
+        harness.read(|editor| assert!(editor.document.state.project.rendering.lut.is_none()));
     });
 }
 

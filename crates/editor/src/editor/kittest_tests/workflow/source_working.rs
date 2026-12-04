@@ -311,7 +311,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         }
         harness.update(|editor| {
             if film {
-                editor.document.project.output.grain = GrainPreset::ThirtyFiveMm.settings();
+                editor.document.project.rendering.grain = GrainPreset::ThirtyFiveMm.settings();
                 editor.scopes.visible = true;
             } else {
                 editor.set_dmin(Some(DVec3::splat(0.7)));
@@ -336,7 +336,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                     editor.document.project.input,
                     crate::processing::InputSettings::Digital
                 );
-                assert!(editor.document.project.output.grain.enabled);
+                assert!(editor.document.project.rendering.grain.enabled);
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
                 assert!(
                     ready.proxy.size()[0] < ready.area.width,
@@ -583,7 +583,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             harness.step();
             if index == 1 {
                 select_target(&mut harness, OutputTarget::Srgb);
-                project.output.display_target = OutputTarget::Srgb;
+                project.rendering.display_target = OutputTarget::Srgb;
             }
             wait_for(&mut harness, |e| {
                 e.document.visit.working_view.support_ready()

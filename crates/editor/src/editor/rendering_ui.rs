@@ -117,7 +117,7 @@ impl Editor {
                         );
                     }
                     if selected != target {
-                        self.output_control(
+                        self.rendering_control(
                             ui::ControlResponse::action(ui.make_persistent_id("target"), true),
                             |output| output.display_target = selected,
                         );
@@ -125,7 +125,7 @@ impl Editor {
                 },
             );
             if action.reset {
-                self.output_control(
+                self.rendering_control(
                     ui::ControlResponse::action(ui.make_persistent_id("reset-target"), true),
                     |output| output.display_target = OutputTarget::DisplayP3,
                 );
@@ -133,18 +133,18 @@ impl Editor {
         });
     }
 
-    pub(super) fn output_control(
+    pub(super) fn rendering_control(
         &mut self,
         response: ui::ControlResponse,
-        write: impl FnOnce(&mut crate::project::Output),
+        write: impl FnOnce(&mut crate::project::Rendering),
     ) {
         let Some(mut edit) = self.begin_control(response, false) else {
             return;
         };
         let result = edit.update(|project| {
-            write(&mut project.output);
-            project.output.grain.validate()?;
-            project.output.halation.validate()
+            write(&mut project.rendering);
+            project.rendering.grain.validate()?;
+            project.rendering.halation.validate()
         });
         if let Err(error) = result {
             self.status = format!("Edit rejected: {error}");
@@ -157,7 +157,7 @@ impl Editor {
         let grade = self.document.project_snapshot();
         let current = [GrainPreset::ThirtyFiveMm, GrainPreset::MediumFormat]
             .into_iter()
-            .find(|preset| preset.matches(grade.output.grain, grade.output.halation));
+            .find(|preset| preset.matches(grade.rendering.grain, grade.rendering.halation));
         let label = current.map_or("Custom", GrainPreset::label);
         let mut selected = None;
         ui::inspector_dropdown(ui, "grain-preset", "Preset", label, |ui| {
@@ -171,7 +171,7 @@ impl Editor {
             }
         });
         if let Some(preset) = selected {
-            self.output_control(
+            self.rendering_control(
                 ui::ControlResponse::action(ui.make_persistent_id("grain-preset"), true),
                 |output| {
                     output.grain = GrainSettings {
@@ -188,7 +188,7 @@ impl Editor {
     }
 
     fn halation_controls(&mut self, ui: &mut egui::Ui) {
-        let mut settings = self.document.project_snapshot().output.halation;
+        let mut settings = self.document.project_snapshot().rendering.halation;
         let changed = settings != halation::HalationSettings::default();
         let summary = if settings.active() {
             format!("{:.3}%", settings.size)
@@ -208,7 +208,7 @@ impl Editor {
             },
             |ui| {
                 let enabled = ui.checkbox(&mut settings.enabled, "Enable halation");
-                self.output_control(ui::ControlResponse::discrete(&enabled), |output| {
+                self.rendering_control(ui::ControlResponse::discrete(&enabled), |output| {
                     output.halation.enabled = settings.enabled
                 });
                 let response = ui::ParameterRow::new(
@@ -220,7 +220,7 @@ impl Editor {
                 .help("Redistribute positive light into a warm halo; 0 leaves the image unchanged.")
                 .show(ui, &mut settings.strength)
                 .edit;
-                self.output_control(response, |output| {
+                self.rendering_control(response, |output| {
                     output.halation.strength = settings.strength
                 });
                 let response = ui::ParameterRow::new(
@@ -237,11 +237,11 @@ impl Editor {
                 .slider_help("Slider: 0.01–0.21%; type larger sizes up to 0.50%.")
                 .show(ui, &mut settings.size)
                 .edit;
-                self.output_control(response, |output| output.halation.size = settings.size);
+                self.rendering_control(response, |output| output.halation.size = settings.size);
             },
         );
         if action.reset {
-            self.output_control(
+            self.rendering_control(
                 ui::ControlResponse::action(ui.make_persistent_id("reset-halation"), true),
                 |output| output.halation = Default::default(),
             );
@@ -249,7 +249,7 @@ impl Editor {
     }
 
     fn grain_controls(&mut self, ui: &mut egui::Ui) {
-        let mut settings = self.document.project_snapshot().output.grain;
+        let mut settings = self.document.project_snapshot().rendering.grain;
         let changed = settings != GrainSettings::default();
         let summary = if settings.enabled {
             format!("{:.3}% · a {:.3}", settings.size, settings.amount)
@@ -269,7 +269,7 @@ impl Editor {
             },
             |ui| {
                 let enabled = ui.checkbox(&mut settings.enabled, "Enable");
-                self.output_control(ui::ControlResponse::discrete(&enabled), |output| {
+                self.rendering_control(ui::ControlResponse::discrete(&enabled), |output| {
                     output.grain.enabled = settings.enabled
                 });
                 let response = ui::ParameterRow::new(
@@ -283,7 +283,7 @@ impl Editor {
                 .help("Grain contrast before pixel averaging; 0 removes grain.")
                 .show(ui, &mut settings.amount)
                 .edit;
-                self.output_control(response, |output| output.grain.amount = settings.amount);
+                self.rendering_control(response, |output| output.grain.amount = settings.amount);
                 let response =
                     ui::ParameterRow::new("grain-size", "Size", grain::MIN_SIZE..=grain::MAX_SIZE)
                         .default_value(grain::DEFAULT_SIZE)
@@ -295,7 +295,7 @@ impl Editor {
                         )
                         .show(ui, &mut settings.size)
                         .edit;
-                self.output_control(response, |output| {
+                self.rendering_control(response, |output| {
                     output.grain = output.grain.resized(settings.size)
                 });
                 let response = ui::ParameterRow::new(
@@ -309,11 +309,11 @@ impl Editor {
                 )
                 .show(ui, &mut settings.colour)
                 .edit;
-                self.output_control(response, |output| output.grain.colour = settings.colour);
+                self.rendering_control(response, |output| output.grain.colour = settings.colour);
             },
         );
         if action.reset {
-            self.output_control(
+            self.rendering_control(
                 ui::ControlResponse::action(ui.make_persistent_id("reset-grain"), true),
                 |output| output.grain = Default::default(),
             );

@@ -41,12 +41,6 @@ fixed_field!(
     PROCESSING_MODEL_VERSION,
     "unsupported processing model; no automatic migration"
 );
-fixed_field!(
-    OutputContract,
-    String,
-    OUTPUT_CONTRACT,
-    "output transform contract differs from this runtime"
-);
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "Source", deny_unknown_fields)]
@@ -68,9 +62,8 @@ struct SourceRecord {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(remote = "Output", deny_unknown_fields)]
-struct OutputRecord {
-    contract: OutputContract,
+#[serde(remote = "Rendering", deny_unknown_fields)]
+struct RenderingRecord {
     display_target: crate::color::OutputTarget,
     #[serde(default, skip_serializing_if = "GrainSettings::is_default")]
     grain: GrainSettings,
@@ -96,7 +89,7 @@ struct ProjectRecord {
     input: crate::processing::InputSettings,
     #[serde(default, skip_serializing_if = "RollOrientation::is_identity")]
     orientation: RollOrientation,
-    output: Output,
+    rendering: Rendering,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flat_field: Option<FlatFieldSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -133,7 +126,7 @@ impl<'de> Deserialize<'de> for Source {
     }
 }
 
-impl Serialize for Output {
+impl Serialize for Rendering {
     fn serialize<S: serde::Serializer>(
         &self,
         serializer: S,
@@ -143,15 +136,15 @@ impl Serialize for Output {
             .validate()
             .map_err(serde::ser::Error::custom)?;
         check_asset_roles(self).map_err(serde::ser::Error::custom)?;
-        OutputRecord::serialize(self, serializer)
+        RenderingRecord::serialize(self, serializer)
     }
 }
 
-impl<'de> Deserialize<'de> for Output {
+impl<'de> Deserialize<'de> for Rendering {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Self, D::Error> {
-        let value = OutputRecord::deserialize(deserializer)?;
+        let value = RenderingRecord::deserialize(deserializer)?;
         check_asset_roles(&value).map_err(serde::de::Error::custom)?;
         Ok(value)
     }
@@ -224,16 +217,16 @@ fn check_relations(project: &Project) -> Result<()> {
     Ok(())
 }
 
-fn check_asset_roles(output: &Output) -> Result<()> {
+fn check_asset_roles(rendering: &Rendering) -> Result<()> {
     require(
-        output
+        rendering
             .lut
             .as_ref()
             .is_none_or(|asset| matches!(asset.origin(), crate::looks::LookOrigin::Imported)),
         "LUT slot requires an imported asset",
     )?;
     require(
-        output.film_and_paper.as_ref().is_none_or(|asset| {
+        rendering.film_and_paper.as_ref().is_none_or(|asset| {
             matches!(
                 asset.origin(),
                 crate::looks::LookOrigin::Photochemical { .. }

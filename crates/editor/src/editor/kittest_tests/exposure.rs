@@ -17,8 +17,8 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
             editor.document.project.input = crate::processing::InputSettings::Digital;
             editor.document.set_target(OutputTarget::Srgb);
             // Zero grain amplitude keeps the constant-patch oracle; MTF still needs padding.
-            editor.document.project.output.grain.enabled = film_enabled;
-            editor.document.project.output.grain.amount = 0.;
+            editor.document.project.rendering.grain.enabled = film_enabled;
+            editor.document.project.rendering.grain.amount = 0.;
         });
         h.enter(|editor, cx| editor.add_raws(vec![file.path().to_owned()], cx));
         wait_for(&mut h, |editor| {

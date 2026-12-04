@@ -49,10 +49,10 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
                 finish(app, Slot::Lut, lut);
                 app.read(|editor| {
                     assert!(operation(editor, Slot::FilmAndPaper).is_some());
-                    assert_eq!(editor.document.project.output.lut, Some(chosen.clone()));
+                    assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
                     assert_eq!(
-                        editor.document.project.output.film_and_paper,
-                        before.output.film_and_paper
+                        editor.document.project.rendering.film_and_paper,
+                        before.rendering.film_and_paper
                     );
                 });
                 app.update(|editor| {
@@ -65,12 +65,12 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
                 finish(app, Slot::FilmAndPaper, paper);
                 app.read(|editor| {
                     assert!(operation(editor, Slot::Lut).is_some());
-                    assert_eq!(editor.document.project.output.lut, before.output.lut);
+                    assert_eq!(editor.document.project.rendering.lut, before.rendering.lut);
                     assert_eq!(
                         editor
                             .document
                             .project
-                            .output
+                            .rendering
                             .film_and_paper
                             .as_ref()
                             .unwrap()
@@ -87,12 +87,12 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
             }
             app.read(|editor| {
                 assert_eq!(editor.document.project.roll.exposure, 0.5);
-                assert_eq!(editor.document.project.output.lut, Some(chosen.clone()));
+                assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
                 assert_eq!(
                     editor
                         .document
                         .project
-                        .output
+                        .rendering
                         .film_and_paper
                         .as_ref()
                         .unwrap()
@@ -146,9 +146,9 @@ fn cancelling_either_stage_preserves_the_other_request_and_its_publication() {
             }
             app.pump();
             app.read(|editor| {
-                assert_eq!(editor.document.project.output.lut.is_none(), cancel_lut);
+                assert_eq!(editor.document.project.rendering.lut.is_none(), cancel_lut);
                 assert_eq!(
-                    editor.document.project.output.film_and_paper.is_none(),
+                    editor.document.project.rendering.film_and_paper.is_none(),
                     !cancel_lut
                 );
                 assert!(!editor.dialogs.is_open());
@@ -203,7 +203,7 @@ fn superseding_a_stage_cannot_retire_its_peer_or_publish_the_old_choice() {
             }
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.project.output.lut,
+                    editor.document.project.rendering.lut,
                     Some(if replace_lut {
                         chosen.clone()
                     } else {
@@ -214,7 +214,7 @@ fn superseding_a_stage_cannot_retire_its_peer_or_publish_the_old_choice() {
                     editor
                         .document
                         .project
-                        .output
+                        .rendering
                         .film_and_paper
                         .as_ref()
                         .unwrap()
@@ -258,7 +258,7 @@ fn a_prepared_result_rejects_a_later_live_edit_without_cancelling_it_or_retrying
         app.pump();
         app.read(|editor| {
             assert_eq!(editor.document.project.roll.exposure, 0.5);
-            assert!(editor.document.project.output.lut.is_none());
+            assert!(editor.document.project.rendering.lut.is_none());
             assert!(editor.look.loaded.is_empty());
         });
     });

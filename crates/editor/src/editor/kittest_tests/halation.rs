@@ -20,8 +20,8 @@ fn digital_halation_controls_route_and_persist_independently_of_grain() {
         enter_numeric(&mut h, "Core size", "0.400");
         enter_numeric(&mut h, "Strength", "0.37");
         let accepted = h.read(|e| {
-            let halation = e.document.project.output.halation;
-            assert!(halation.enabled && !e.document.project.output.grain.enabled);
+            let halation = e.document.project.rendering.halation;
+            assert!(halation.enabled && !e.document.project.rendering.grain.enabled);
             assert_eq!(halation.size, 0.4);
             assert_eq!(halation.strength, 0.37);
 
@@ -32,7 +32,7 @@ fn digital_halation_controls_route_and_persist_independently_of_grain() {
             let reopened: crate::project::Project =
                 serde_json::from_str(&serde_json::to_string(&e.document.state.project).unwrap())
                     .unwrap();
-            assert_eq!(reopened.output.halation, halation);
+            assert_eq!(reopened.rendering.halation, halation);
             halation
         });
 
@@ -40,14 +40,14 @@ fn digital_halation_controls_route_and_persist_independently_of_grain() {
         h.get_by_role_and_label(checkbox, "Enable halation").click();
         h.step();
         h.read(|e| {
-            assert!(!e.document.project.output.halation.enabled);
+            assert!(!e.document.project.rendering.halation.enabled);
             assert_eq!(
-                e.document.project.output.halation.strength,
+                e.document.project.rendering.halation.strength,
                 accepted.strength
             );
         });
         h.enter(|e, cx| e.restore_history(super::super::history::Direction::Undo, cx));
         wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|e| assert_eq!(e.document.project.output.halation, accepted));
+        h.read(|e| assert_eq!(e.document.project.rendering.halation, accepted));
     });
 }

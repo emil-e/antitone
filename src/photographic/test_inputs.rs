@@ -454,13 +454,13 @@ mod tests {
             })
             .unwrap();
         project.roll.exposure = 0.35;
-        project.output.grain = crate::photographic::stages::grain::GrainSettings {
+        project.rendering.grain = crate::photographic::stages::grain::GrainSettings {
             enabled: true,
             size: 0.04,
             image_sigma: 0.04,
             ..Default::default()
         };
-        project.output.lut = Some(Arc::new(
+        project.rendering.lut = Some(Arc::new(
             crate::looks::LookAsset::new(
                 "Captured".into(),
                 crate::looks::LookOrigin::Imported,
@@ -503,8 +503,8 @@ mod tests {
                 .unwrap()
         );
         assert_ne!(override_view.clone(), captured.clone());
-        project.output.grain.enabled = false;
-        project.output.lut = None;
+        project.rendering.grain.enabled = false;
+        project.rendering.lut = None;
         project.source_mut(id).unwrap().crop = None;
         assert!(captured.definition().same_authored(&pipeline));
         assert!(

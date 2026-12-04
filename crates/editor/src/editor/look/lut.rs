@@ -13,7 +13,7 @@ impl Editor {
         let Some(asset) = self
             .document
             .project
-            .output
+            .rendering
             .lut
             .as_ref()
             .filter(|asset| matches!(asset.origin(), LookOrigin::Imported))
@@ -38,7 +38,7 @@ impl Editor {
         lead: ui::SectionLead,
     ) {
         let labels = loaded_lut_labels(&self.look.loaded);
-        let accepted = self.document.project.output.lut.as_ref();
+        let accepted = self.document.project.rendering.lut.as_ref();
         let name = accepted.map_or_else(
             || "None".to_owned(),
             |asset| {
@@ -76,7 +76,7 @@ impl Editor {
                                 && self
                                     .document
                                     .project
-                                    .output
+                                    .rendering
                                     .lut
                                     .as_ref()
                                     .is_some_and(|current| current.id() == asset.id());

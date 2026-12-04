@@ -26,7 +26,7 @@ fn reorder_layer(editor: &mut Editor, id: AdjustmentLayerId, position: DropPosit
 fn film_seed_routing_uses_source_identity_not_visit_identity() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        editor.document.project.output.grain.enabled = true;
+        editor.document.project.rendering.grain.enabled = true;
         let seed = |recipe: &ImageRecipe| {
             assert!(recipe.grain.enabled && recipe.grain.amount > 0.);
             recipe.neutral.source.0

@@ -216,7 +216,7 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
         "the consuming device must actually reject this resource"
     );
     let mut editor = crate::editor::tests::fixture();
-    editor.document.project.output.lut = Some(asset);
+    editor.document.project.rendering.lut = Some(asset);
     let loader = crate::source::SourceLoader::new();
     loader.close();
     editor.source_services = Some(super::super::source::Services::fixture(
@@ -329,7 +329,7 @@ fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_witho
         } else {
             std::fs::remove_file(raw.path()).unwrap();
         }
-        state.project.output.lut = Some(Arc::new(
+        state.project.rendering.lut = Some(Arc::new(
             LookAsset::new(
                 "Captured look".into(),
                 LookOrigin::Imported,

@@ -299,7 +299,7 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
         gpu_bytes: 0,
     });
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    document.project.output.lut = Some(Arc::new(
+    document.project.rendering.lut = Some(Arc::new(
         LookAsset::new("Card look".into(), LookOrigin::Imported, lut.clone()).unwrap(),
     ));
     let key = tests::key(&document, id);
@@ -309,7 +309,7 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
     assert_changed_pixels(&device, &queue, &plain, &looked);
     assert!(looked.byte_len() > plain.byte_len());
     assert!(key.estimated_product_bytes().unwrap() >= key.retained_bytes() + looked.byte_len());
-    document.project.output.lut = None;
+    document.project.rendering.lut = None;
     assert!(!key.current_recipe(&document));
     let restored = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert_eq!(restored.positive().unwrap().capture().luts().id(), None);
@@ -638,7 +638,7 @@ fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identi
     document.project.set_dmax(Some([0.02; 3]));
     let asset = |lut| Arc::new(LookAsset::new("Shared".into(), LookOrigin::Imported, lut).unwrap());
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    document.project.output.lut = Some(asset(lut.clone()));
+    document.project.rendering.lut = Some(asset(lut.clone()));
     // Failed entries still retain their recipe's CPU look, but no GPU LUT.
     let mut entries: std::collections::VecDeque<_> = document.project.order[..2]
         .iter()
@@ -646,7 +646,7 @@ fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identi
         .collect();
     let node_bytes = 8 * std::mem::size_of::<[f32; 3]>();
     assert_eq!(shared_look_bytes(&entries), node_bytes);
-    document.project.output.lut = Some(asset(Arc::new((*lut).clone())));
+    document.project.rendering.lut = Some(asset(Arc::new((*lut).clone())));
     entries.push_back((
         tests::key(&document, document.project.order[2]),
         Err("failed card".into()),
@@ -658,7 +658,7 @@ fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identi
     );
     let distinct = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
     assert_eq!(distinct.id(), lut.id());
-    document.project.output.lut = Some(asset(distinct));
+    document.project.rendering.lut = Some(asset(distinct));
     entries.push_back((
         tests::key(&document, document.project.order[3]),
         Err("failed card".into()),
@@ -791,7 +791,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     document.project.set_dmax(Some([0.02; 3]));
     // The production look grid is 129³. A constant authored LUT makes its resource
     // footprint realistic without bringing a built-in generator or photographs into this test.
-    document.project.output.lut = Some(Arc::new(
+    document.project.rendering.lut = Some(Arc::new(
         LookAsset::new(
             "Shared roll look".into(),
             LookOrigin::Imported,

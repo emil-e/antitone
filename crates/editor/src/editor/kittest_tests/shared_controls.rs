@@ -198,10 +198,10 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
                     .accesskit_node()
                     .is_disabled()
             );
-            let enabled = h.read(|editor| editor.document.project.output.grain.enabled);
+            let enabled = h.read(|editor| editor.document.project.rendering.grain.enabled);
             h.get_by_role_and_label(role, "Enable").click();
             h.step();
-            h.read(|editor| assert_eq!(editor.document.project.output.grain.enabled, !enabled));
+            h.read(|editor| assert_eq!(editor.document.project.rendering.grain.enabled, !enabled));
             for tool in [
                 "Crop & straighten",
                 "Dust repair",
@@ -225,8 +225,8 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
                 let graded = h.read(|editor| {
                     assert!(editor.has_hosted_tool());
                     assert_ne!(
-                        editor.document.project.output.grain.enabled,
-                        before.output.grain.enabled
+                        editor.document.project.rendering.grain.enabled,
+                        before.rendering.grain.enabled
                     );
                     editor.document.project.clone()
                 });

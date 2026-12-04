@@ -221,7 +221,7 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
                         .photo
                         .exposure = 0.75;
                 } else {
-                    project.output.grain.amount = 0.12;
+                    project.rendering.grain.amount = 0.12;
                 }
             });
             editor.commit_project(edit).unwrap();

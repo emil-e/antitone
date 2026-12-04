@@ -519,9 +519,9 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
                 16.
             );
             let mut edit = e.edit_project("Rendering settings").unwrap();
-            edit.update(|project| project.output.grain = GrainPreset::ThirtyFiveMm.settings());
+            edit.update(|project| project.rendering.grain = GrainPreset::ThirtyFiveMm.settings());
             e.commit_project(edit).unwrap();
-            assert!(e.document.project.output.grain.enabled);
+            assert!(e.document.project.rendering.grain.enabled);
             assert_eq!(e.dust_repairs(source).unwrap(), &repairs);
             assert_eq!(
                 e.positive_recipe(

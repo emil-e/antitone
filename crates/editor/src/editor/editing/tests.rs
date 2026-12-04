@@ -125,11 +125,11 @@ fn an_existing_owner_rejects_another_acquisition_until_commit_or_drop() {
     editor.commit_project(first).unwrap();
     assert!(!reader.active());
     let mut second = editor.edit_project("Target").unwrap();
-    second.update(|project| project.output.display_target = OutputTarget::Srgb);
+    second.update(|project| project.rendering.display_target = OutputTarget::Srgb);
     editor.commit_project(second).unwrap();
     assert_eq!(editor.document.project.roll.exposure, 1.25);
     assert_eq!(
-        editor.document.project.output.display_target,
+        editor.document.project.rendering.display_target,
         OutputTarget::Srgb
     );
     assert_eq!(
@@ -193,10 +193,10 @@ fn editing_a_version_preserves_history_and_reader_versions_without_changing_seri
 }
 
 #[test]
-fn output_controls_accept_target_edits_without_a_camera() {
+fn rendering_controls_accept_target_edits_without_a_camera() {
     let mut editor = crate::editor::tests::fixture();
     assert!(editor.document.project.sources.is_empty());
-    editor.output_control(
+    editor.rendering_control(
         ui::ControlResponse::action(egui::Id::new("target"), true),
         |output| output.display_target = OutputTarget::Srgb,
     );
@@ -214,10 +214,10 @@ fn rendering_controls_validate_their_own_texture_values_before_publishing() {
     for grain in [false, true] {
         let mut editor = crate::editor::tests::fixture();
         let response = |id| ui::ControlResponse::action(egui::Id::new(id), true);
-        editor.output_control(response("valid"), |output| output.grain.amount = 0.12);
-        assert_eq!(editor.document.project.output.grain.amount, 0.12);
+        editor.rendering_control(response("valid"), |output| output.grain.amount = 0.12);
+        assert_eq!(editor.document.project.rendering.grain.amount, 0.12);
         let accepted = editor.document.project.clone();
-        editor.output_control(response("invalid"), |output| {
+        editor.rendering_control(response("invalid"), |output| {
             if grain {
                 output.grain.amount = f64::NAN;
             } else {
@@ -249,7 +249,7 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
     let mut edit = editor.edit_project("Preview").unwrap();
     edit.update(|project| {
         project.roll.exposure = 1.;
-        project.output.grain.amount = 0.12;
+        project.rendering.grain.amount = 0.12;
     });
     let current = editor.document.project_snapshot();
     let recipe = editor
@@ -268,7 +268,7 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
         .positive_recipe(current.input, current.roll, editor.photo_settings())
         .unwrap();
     assert_eq!(recipe.roll, accepted.roll);
-    assert_eq!(recipe.grain, accepted.output.grain);
+    assert_eq!(recipe.grain, accepted.rendering.grain);
 }
 
 #[test]

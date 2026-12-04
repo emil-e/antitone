@@ -175,12 +175,12 @@ impl DocumentScope {
     }
 
     pub(super) fn target(&self) -> super::OutputTarget {
-        self.project_snapshot().output.display_target
+        self.project_snapshot().rendering.display_target
     }
 
     #[cfg(test)]
     pub(super) fn set_target(&mut self, target: super::OutputTarget) {
-        self.state.project.output.display_target = target;
+        self.state.project.rendering.display_target = target;
     }
 
     pub(super) fn effective_document(&self) -> Document {

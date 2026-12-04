@@ -704,18 +704,18 @@ fn grain_controls_are_saved_dirty_and_undoable_rendering_state() {
     let before = editor.history_snapshot();
     let mut edit = editor.edit_project("Rendering settings").unwrap();
     let mut values = edit.values();
-    values.output.grain = crate::photographic::stages::grain::GrainSettings {
+    values.rendering.grain = crate::photographic::stages::grain::GrainSettings {
         enabled: true,
         size: 0.025,
         image_sigma: 0.025,
         amount: 0.040,
         ..Default::default()
     };
-    let expected_grain = values.output.grain;
+    let expected_grain = values.rendering.grain;
     edit.replace(values);
     assert!(!editor.document.dirty());
     assert_eq!(
-        editor.document.project_snapshot().output.grain,
+        editor.document.project_snapshot().rendering.grain,
         expected_grain
     );
     editor.commit_project(edit).unwrap();
@@ -723,18 +723,24 @@ fn grain_controls_are_saved_dirty_and_undoable_rendering_state() {
     let entry = &editor.document.history.undo[0];
     assert_eq!(entry.before, before);
     assert_eq!(
-        entry.after.output.grain,
-        editor.document.project.output.grain
+        entry.after.rendering.grain,
+        editor.document.project.rendering.grain
     );
     let written = serde_json::to_string(&entry.after).unwrap();
     let reopened: Project = serde_json::from_str(&written).unwrap();
-    assert_eq!(reopened.output.grain, editor.document.project.output.grain);
+    assert_eq!(
+        reopened.rendering.grain,
+        editor.document.project.rendering.grain
+    );
     editor = accept_history(editor, Direction::Undo);
-    assert_eq!(editor.document.project.output.grain, before.output.grain);
+    assert_eq!(
+        editor.document.project.rendering.grain,
+        before.rendering.grain
+    );
     assert!(!editor.document.dirty());
     editor = accept_history(editor, Direction::Redo);
     assert_eq!(
-        editor.document.project.output.grain,
+        editor.document.project.rendering.grain,
         crate::photographic::stages::grain::GrainSettings {
             enabled: true,
             size: 0.025,

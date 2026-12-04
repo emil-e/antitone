@@ -96,7 +96,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     assert!(editor.dialogs.message().is_none(), "{}", editor.status);
     acknowledge_export_summary(&mut editor);
     assert_eq!(tiff_pixels(&path).len(), 32 * 32 * 3);
-    editor.document.project.output.grain = GrainSettings {
+    editor.document.project.rendering.grain = GrainSettings {
         enabled: true,
         amount: 0.,
         size: crate::photographic::stages::grain::MAX_SIZE,
@@ -177,7 +177,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             )
             .unwrap(),
         );
-        editor.document.state.project.output.lut = Some(look.clone());
+        editor.document.state.project.rendering.lut = Some(look.clone());
         let id = editor.document.visit.current_source.unwrap();
         editor
             .document
@@ -265,9 +265,9 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             let path = directory.path().join(name);
             editor = wait(editor, |editor, cx| {
                 editor.export(path.clone(), format, Overwrite::Refuse, cx);
-                editor.document.state.project.output.lut = None;
+                editor.document.state.project.rendering.lut = None;
             });
-            editor.document.state.project.output.lut = Some(look.clone());
+            editor.document.state.project.rendering.lut = Some(look.clone());
             assert!(editor.dialogs.message().is_none(), "{}", editor.status);
             acknowledge_export_summary(&mut editor);
             assert!(path.exists());

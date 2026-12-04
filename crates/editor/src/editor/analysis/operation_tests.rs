@@ -18,7 +18,7 @@ fn confirmation_after_history_freezes_reviewed_areas_and_captures_the_restored_d
     let mut editor = fixture(sources.clone());
     let before = editor.document.project.clone();
     let mut edit = editor.edit_project("Grain").unwrap();
-    edit.update(|project| project.output.grain.amount = 0.12);
+    edit.update(|project| project.rendering.grain.amount = 0.12);
     editor.commit_project(edit).unwrap();
     with_application(editor, |app| {
         open(app);

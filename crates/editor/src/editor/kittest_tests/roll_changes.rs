@@ -96,7 +96,7 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
                         imported.source(id).unwrap()
                     );
                 }
-                assert_eq!(editor.document.project.output, imported.output);
+                assert_eq!(editor.document.project.rendering, imported.rendering);
                 assert_eq!(editor.document.project.roll, imported.roll);
                 assert_eq!(
                     editor.history_label(crate::editor::history::Direction::Undo),

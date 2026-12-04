@@ -55,7 +55,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         crate::photographic::stages::look::Lut::require_limits(&device.limits(), asset.lut())
             .is_err()
     );
-    document.project.output.lut = Some(asset);
+    document.project.rendering.lut = Some(asset);
     let source = &mut document.project.sources[0];
     let mut layers = crate::project::AdjustmentLayers::default();
     for _ in 0..10 {
@@ -128,7 +128,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         .is_none()
     );
     assert_eq!(document.project.sources, before.sources);
-    assert_eq!(document.project.output, before.output);
+    assert_eq!(document.project.rendering, before.rendering);
 
     document.project = before.clone();
     let mut editor = Editor::new(&device, &queue);
@@ -145,7 +145,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
             app.read(|editor| {
                 assert!(!editor.dialogs.is_open(), "{}", editor.status);
                 assert_eq!(editor.document.project.sources, before.sources);
-                assert_eq!(editor.document.project.output, before.output);
+                assert_eq!(editor.document.project.rendering, before.rendering);
                 assert_eq!(
                     editor
                         .document
