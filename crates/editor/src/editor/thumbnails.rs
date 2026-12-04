@@ -8,9 +8,7 @@ use crate::rendering::preview::PhotographRequest;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
 pub(super) use crate::source::FileKey;
 use crate::source::SourceKey as NativeKey;
-use crate::thumbnails::{
-    FieldKey, ImageKey, Outcome, Processed, Product, Services, SourceKey, Worker, disk,
-};
+use crate::thumbnails::{ImageKey, Outcome, Processed, Product, Services, SourceKey, Worker, disk};
 #[cfg(test)]
 use crate::thumbnails::{Job, Stopped, Submission, lru::Cache, shared_look_bytes};
 const REFRESH_QUIET_PERIOD: Duration = Duration::from_millis(150);
@@ -413,8 +411,6 @@ impl Thumbnails {
                         .recipe
                         .as_ref()
                         .is_ok_and(|recipe| recipe.is_some() == document.project.input.ready())
-                    && key.field.as_ref().map(|f| &f.0)
-                        == document.project.active_flat_field().map(|f| &f.map)
                     && document
                         .project
                         .source(key.source.id)
@@ -444,11 +440,8 @@ impl Thumbnails {
                     document,
                 ) == outcome.key.source
             });
-        self.processed.complete(outcome, source_current, |key| {
-            key.current_recipe(document)
-                && key.field.as_ref().map(|f| &f.0)
-                    == document.project.active_flat_field().map(|f| &f.map)
-        })
+        self.processed
+            .complete(outcome, source_current, |key| key.current_recipe(document))
     }
 }
 
@@ -467,7 +460,6 @@ impl Editor {
             },
             recipe,
             target: self.preview_target(),
-            field: self.correction().map().cloned().map(FieldKey),
         }
     }
 
@@ -689,15 +681,20 @@ impl ThumbnailDraw<'_> {
                 if correction.pending() {
                     return Ok(None);
                 }
-                let field = if request.is_inspection() && correction.error().is_some() {
-                    None
+                let request = if request.is_inspection() {
+                    let map = if correction.error().is_none() {
+                        correction.map().cloned()
+                    } else {
+                        None
+                    };
+                    request.with_inspection_correction(map)
                 } else {
-                    correction.gpu().map_err(|error| error.to_string())?
+                    request
                 };
                 let presentation = self.presentation.as_ref().map_err(ToString::to_string)?;
                 let luts = request.luts().clone();
                 let root = image
-                    .capture_calculation(&request, field)
+                    .capture_calculation(&request)
                     .map_err(|error| error.to_string())?;
                 ImagePaint::camera_calculation(presentation, image, root, luts, mapping)
             }
@@ -749,8 +746,16 @@ impl ThumbnailProvider {
         {
             editor.document.thumbnails.release_selected();
         }
-        let field = editor.correction().map().cloned().map(FieldKey);
-        editor.document.thumbnails.processed.retain_field(field);
+        let field = editor
+            .document
+            .project
+            .active_flat_field()
+            .map(|field| field.map.clone());
+        editor
+            .document
+            .thumbnails
+            .processed
+            .retain_field(field.as_ref());
         Self::default()
     }
 
@@ -910,7 +915,7 @@ impl Editor {
             Ok(Some(recipe)) => recipe.neutral.input,
             _ => self.input().interpretation(),
         };
-        self.document.initialization.photo(
+        crate::source::Input::photo(
             self.document
                 .source_path(source.id)
                 .expect("thumbnail locator"),
@@ -929,11 +934,9 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         let physical = self.thumbnail_source_input(&key);
-        let correction = self.correction();
         let sources = self.document.thumbnails.acquisition();
         let processed = &mut self.document.thumbnails.processed;
-        let Some((request, task)) =
-            processed.request(key, physical, correction, render, priority, sources)
+        let Some((request, task)) = processed.request(key, physical, render, priority, sources)
         else {
             return;
         };

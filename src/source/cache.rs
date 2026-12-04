@@ -485,7 +485,7 @@ mod retention_tests {
         processing::InputSettings,
         project::SourceDevelopment,
         raw::{RawFile, fixture},
-        scan::{CameraProxy, DevelopedSource},
+        scan::DevelopedSource,
     };
     use std::sync::OnceLock;
 
@@ -539,18 +539,20 @@ mod retention_tests {
             &original,
         )
         .unwrap();
-        let first_proxy = CameraProxy::new(pixels.clone(), Some(first_value));
-        let second_proxy = CameraProxy::new(pixels.clone(), Some(second_value));
+        let first_proxy = OnceLock::from(first_value);
+        let second_proxy = OnceLock::from(second_value);
         assert!(Arc::ptr_eq(&first.source, &second.source));
-        assert!(Arc::ptr_eq(&first_proxy.data, &second_proxy.data));
         assert!(Arc::ptr_eq(&cache.get(&key).unwrap(), &original));
         assert!(Arc::ptr_eq(&cache.get_proxy(&key).unwrap(), &pixels));
         for (prepared, proxy, gain) in [(&first, &first_proxy, 2.), (&second, &second_proxy, 4.)] {
             assert_eq!(prepared_matrix(prepared), scan.camera_to_ap1() * gain);
-            assert_eq!(
-                proxy.positive_matrix(InputSettings::Digital).unwrap(),
-                scan.camera_to_ap1() * gain
+            crate::photo_preparation::meter_proxy(
+                proxy,
+                InputSettings::Digital.interpretation(),
+                &pixels,
+                Ok(None),
             );
+            assert_eq!(proxy.get().unwrap().ev().exp2(), gain);
             assert!(
                 prepared.proxy.is_none(),
                 "a recorded value needs no new sampling"

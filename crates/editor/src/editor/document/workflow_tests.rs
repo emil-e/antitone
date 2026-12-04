@@ -430,7 +430,20 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         project.output.grain.enabled = false;
         project.output.halation.enabled = false;
         let mut recipe = project
-            .image_recipe_with_source(&ready.record, ready.record.development.clone().into(), None)
+            .image_recipe_with_source(
+                &ready.record,
+                crate::development_metadata::Development::captured(
+                    &ready.record,
+                    ready.developed.path(),
+                    ready.record.development_mode,
+                    &Default::default(),
+                ),
+                ready.reference.clone().or(Some(
+                    crate::exposure_reference::ReferenceExposure::Unavailable(
+                        crate::exposure_reference::UnavailableReference::NoUsablePreview,
+                    ),
+                )),
+            )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());
         let work = ready
@@ -439,7 +452,6 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 pollster::block_on(ViewKernels::new(device)).unwrap(),
                 frame,
                 PhotographRequest::Recipe(Arc::new(recipe)),
-                field,
                 e.document.target(),
             )
             .unwrap();

@@ -1,6 +1,6 @@
 //! Original-sample tool reconstruction, independent of normal working-view acceptance.
 use crate::editor::*;
-use crate::rendering::preview::{DisplayFrame, NativePreview, PhotographRequest};
+use crate::rendering::preview::{DisplayFrame, PhotographRequest};
 use std::sync::{Mutex, Weak};
 #[cfg(test)]
 mod tests;
@@ -78,11 +78,7 @@ impl Request {
             }
             let source = &demand.source;
             services.display.reconstruct_original(
-                NativePreview {
-                    developed: &source.source,
-                    reference_ev: source.reference.as_ref().map(|reference| reference.ev()),
-                    correction: source.correction.gpu()?,
-                },
+                &source.source,
                 &demand.capture,
                 demand.target,
                 demand.view.expect("requested original view"),

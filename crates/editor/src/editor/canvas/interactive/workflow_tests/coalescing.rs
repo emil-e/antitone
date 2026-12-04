@@ -44,15 +44,11 @@ fn fresh_pixels(
         &services.device,
         evaluation::CachePolicy { generated_bytes: 0 },
     );
+    let renderer = PreviewRenderer::new(context, services.queue.clone(), services.looks.clone());
     let targets = services.display.targets().unwrap();
     let work = wanted
         .clone()
-        .rendering(
-            context,
-            (&services.looks, targets.get(wanted.target)),
-            kernels.clone(),
-            None,
-        )
+        .rendering(&renderer, targets.get(wanted.target), kernels.clone(), None)
         .unwrap();
     let fill = work.fill();
     let images = pollster::block_on(fill.produce(&services.queue, || false))

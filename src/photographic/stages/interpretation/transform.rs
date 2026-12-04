@@ -165,7 +165,7 @@ impl InputTransform {
         crate::photographic::parameters::input_parameters(self.input, self.matrix)
     }
 
-    #[cfg(all(feature = "raw", feature = "project", feature = "render"))]
+    #[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
     pub(crate) fn matches_developed(
         &self,
         source: &crate::scan::DevelopedSource,
@@ -175,11 +175,6 @@ impl InputTransform {
             .input
             .positive_matrix(source.camera_to_ap1(), reference_ev)?
             == self.matrix)
-    }
-
-    #[cfg(feature = "raw")]
-    pub(crate) fn matches_proxy(&self, proxy: &crate::scan::CameraProxy) -> Result<bool, Error> {
-        Ok(proxy.positive_matrix(self.input)? == self.matrix)
     }
 }
 

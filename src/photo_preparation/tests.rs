@@ -6,6 +6,8 @@ use crate::source::SourceCache;
 fn flat(width: u32, height: u32) -> CameraPixels {
     CameraPixels {
         identity: None,
+        #[cfg(all(feature = "gpu", feature = "render"))]
+        cached_file: None,
         width,
         height,
         matrix: glam::DMat3::IDENTITY,
@@ -70,15 +72,17 @@ fn positive_low_signal_matches_the_same_preview_without_a_decoder_precision_thre
 #[test]
 fn negative_preparation_does_not_require_a_file_preview_or_an_exposure_memo() {
     let proxy_data = Arc::new(flat(96, 64));
-    let prepared = proxy(
-        &OnceLock::new(),
-        InputSettings::default(),
+    let memo = OnceLock::new();
+    meter_proxy(
+        &memo,
+        InputSettings::default().interpretation(),
         &proxy_data,
         Ok(None),
     );
-    assert!(prepared.reference.is_none());
+    assert!(memo.get().is_none());
 }
 
+#[cfg(all(feature = "gpu", feature = "render"))]
 #[test]
 fn native_and_proxy_preparation_share_captured_reference_precedence_without_mutating_inputs() {
     use crate::project::Project;
@@ -113,7 +117,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
         crop: None,
     };
     let id = project.add_source(source).unwrap();
-    let pixels = Arc::new(CameraPixels::from_source(&developed).unwrap());
+    let pixels = CameraPixels::from_source(&developed).unwrap();
     for (recorded, expected_ev) in [
         (None, -2.),
         (Some(reference(1.)), 1.),
@@ -124,16 +128,22 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
     ] {
         let mut authored = project.image_recipe(id).unwrap();
         authored.neutral.reference = recorded.clone();
-        let authored = Arc::new(authored);
-        let memo = OnceLock::from(reference(-2.));
+        let memo = Arc::new(OnceLock::from(reference(-2.)));
+        authored.neutral.source_development = authored
+            .neutral
+            .source_development
+            .with_reference(memo.clone());
         let native_recipe = native_recipe(&developed, Some(&available), &authored).unwrap();
-        let (proxy, proxy_recipe) = proxy_image(&authored, &memo, &pixels, Ok(None));
+        resolve_sampled_reference(&authored.neutral, &pixels).unwrap();
         assert_eq!(
             native_recipe.neutral.reference.as_ref().unwrap().ev(),
             expected_ev
         );
-        assert_eq!(proxy.reference.as_ref().unwrap().ev(), expected_ev);
-        for prepared in [&native_recipe, &*proxy_recipe] {
+        assert_eq!(
+            authored.neutral.starting_exposure().unwrap().ev(),
+            expected_ev
+        );
+        for prepared in [&native_recipe, &authored] {
             let (input, matrix) = prepared.neutral.processing_transform().unwrap();
             assert_eq!(input, InputInterpretation::Digital);
             assert_eq!(matrix, developed.camera_to_ap1() * expected_ev.exp2());
@@ -141,9 +151,6 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
         assert_eq!(authored.neutral.reference, recorded);
         assert_eq!(available.ev(), -2.);
         assert_eq!(memo.get().unwrap().ev(), -2.);
-        if recorded.is_some() {
-            assert!(Arc::ptr_eq(&authored, &proxy_recipe));
-        }
     }
 }
 
@@ -251,8 +258,13 @@ fn a_recorded_unavailable_baseline_is_not_replaced_when_preview_support_improves
     ));
     let recorded = ReferenceExposure::Unavailable(Unavailable::NoUsablePreview);
     let memo = OnceLock::from(recorded.clone());
-    let prepared = proxy(&memo, InputSettings::Digital, &data, Ok(Some(preview)));
-    assert_eq!(prepared.reference, Some(recorded));
+    meter_proxy(
+        &memo,
+        InputInterpretation::Digital,
+        &data,
+        Ok(Some(preview)),
+    );
+    assert_eq!(memo.get(), Some(&recorded));
 }
 
 #[cfg(feature = "ocio-reference")]
@@ -270,24 +282,24 @@ fn source_exposure_survives_pixel_eviction_and_does_not_re_meter_a_later_proxy()
         .unwrap();
     let data = Arc::new(data);
     let memo = OnceLock::new();
-    let prepared = proxy(
+    meter_proxy(
         &memo,
-        InputSettings::Digital,
+        InputInterpretation::Digital,
         &data,
         Ok(store.get_preview(&file)),
     );
-    let initial = prepared.reference.unwrap();
+    let initial = memo.get().unwrap().clone();
     assert!((initial.ev() - 0.7).abs() < 0.025);
     store.set_budget(0);
     assert_eq!(store.charges().retained, 0);
     let changed = Arc::new(flat(96, 64));
-    let prepared = proxy(
+    meter_proxy(
         &memo,
-        InputSettings::Digital,
+        InputInterpretation::Digital,
         &changed,
         Err("recorded exposure must not be recalculated".into()),
     );
-    assert_eq!(prepared.reference.as_ref(), Some(&initial));
+    assert_eq!(memo.get(), Some(&initial));
     assert_eq!(
         std::fs::read(path.path()).unwrap(),
         b"not a RAW: repeated extraction must not occur"

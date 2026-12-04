@@ -34,11 +34,15 @@ impl From<Resources> for State {
 }
 
 impl State {
-    fn get(&self, settings: Option<&FlatFieldSettings>, device: Option<wgpu::Device>) -> Resources {
+    fn get(
+        &self,
+        settings: Option<&FlatFieldSettings>,
+        prepare: impl FnOnce() -> Resources,
+    ) -> Resources {
         let mut entry = self.0.borrow_mut();
         if entry.resources.map() != settings.map(|settings| &settings.map) {
             *entry = Entry {
-                resources: Resources::prepare(settings.cloned(), device),
+                resources: prepare(),
                 ..Default::default()
             };
         }
@@ -80,9 +84,15 @@ impl Editor {
                     .as_ref()
                     .map(|services| services.device.clone())
             });
+        let settings = self.document.project.active_flat_field();
         self.document
             .correction
-            .get(self.document.project.active_flat_field(), device)
+            .get(settings, || match &self.source_services {
+                Some(services) => services
+                    .display
+                    .correction(settings.map(|settings| settings.map.clone())),
+                None => Resources::prepare(settings.cloned(), device),
+            })
     }
 
     pub(super) fn correction_feedback(&mut self) {

@@ -55,7 +55,7 @@ fn a_photo_specific_numerical_rejection_does_not_abort_later_exports() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let mut request = editor.capture_export(&draft(directory.path())).unwrap();
-    request.photos[0].intent.project.roll.exposure = f64::MAX;
+    request.photos[0].recipe.as_mut().unwrap().roll.exposure = f64::MAX;
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let summary =
@@ -76,7 +76,7 @@ fn completed_photos_release_their_originals_before_the_batch_finishes() {
     let Input::Ready(first) = &request.photos[0].input else {
         panic!("first photo must have a captured ready lease");
     };
-    let first = Arc::downgrade(&first.source);
+    let first = Arc::downgrade(first);
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let mut checked = false;
@@ -159,6 +159,7 @@ fn filesystem_equivalent_unicode_names_never_replace_an_earlier_batch_output() {
             .unwrap()
             .path = copy;
     }
+    editor.document.capture_source_files().unwrap();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();
@@ -195,6 +196,7 @@ fn duplicate_basenames_are_disambiguated_even_when_replace_is_confirmed() {
         std::fs::copy(original, &copy).unwrap();
         editor.document.state.project.source_mut(*id).unwrap().path = copy;
     }
+    editor.document.capture_source_files().unwrap();
     let mut settings = draft(directory.path());
     settings.collision = Collision::Replace;
     let request = editor.capture_export(&settings).unwrap();

@@ -8,7 +8,7 @@ use crate::acquisition::camera::ProcessingSource;
 use crate::acquisition::camera::SourceGeometry;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::{
-    display_rendering as drt, flat_field::GpuFlatField, look::Looks,
+    display_rendering as drt, flat_field::resources::Cache, look::Looks,
 };
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -28,6 +28,7 @@ struct ProxyState {
     targets: Arc<drt::Targets>,
     source: Arc<ProcessingSource>,
     identity: Option<crate::acquisition::camera::identity::Identity>,
+    corrections: Arc<Cache>,
     size: [u32; 2],
 }
 
@@ -77,24 +78,28 @@ impl GpuProxy {
         size: [u32; 2],
         source: ProcessingSource,
     ) -> Self {
+        let corrections = Arc::new(Cache::new(evaluation.device()));
         Self(Arc::new(ProxyState {
             evaluation,
             looks,
             targets,
             source: Arc::new(source),
             identity: None,
+            corrections,
             size,
         }))
     }
 
-    pub(crate) fn with_identity(
+    pub(crate) fn with_source(
         mut self,
         identity: crate::acquisition::camera::identity::Identity,
+        corrections: Arc<Cache>,
     ) -> Result<Self, Error> {
         let state = Arc::get_mut(&mut self.0).ok_or(Error::InvalidParameter(
             "proxy identity must be captured before sharing",
         ))?;
         state.identity = Some(identity);
+        state.corrections = corrections;
         Ok(self)
     }
 
@@ -140,11 +145,10 @@ impl GpuProxy {
         kernels: Arc<ViewKernels>,
         frame: FrameRaster,
         capture: PhotographRequest,
-        field: Option<Arc<GpuFlatField>>,
         target: OutputTarget,
     ) -> Result<ProxyFrameWork, Error> {
         let spec = SourceRequest::for_frame(frame)?;
-        let request = self.preview(kernels, &capture, field, spec, target)?;
+        let request = self.preview(kernels, &capture, spec, target)?;
         Ok(ProxyFrameWork {
             request,
             capture,
@@ -156,7 +160,6 @@ impl GpuProxy {
         &self,
         kernels: Arc<crate::rendering::preview::view::ViewKernels>,
         request: &crate::photographic::graph::request::PhotographRequest,
-        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
         spec: crate::photographic::graph::view_source::SourceRequest,
         target: OutputTarget,
     ) -> Result<crate::rendering::preview::view::rendering::Request, Error> {
@@ -166,7 +169,7 @@ impl GpuProxy {
             self.0.targets.get(target),
             kernels,
             &self.0.source,
-            field,
+            request.correction(&self.0.corrections)?,
             request,
             spec.capture(self.0.identity.clone().unwrap_or_else(|| {
                 crate::acquisition::camera::identity::Identity::Resident(Arc::downgrade(

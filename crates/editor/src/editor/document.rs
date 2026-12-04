@@ -145,16 +145,17 @@ impl Document {
     pub(super) fn image_recipe(&self, id: SourceId) -> Result<crate::image_recipe::ImageRecipe> {
         let source = self.project.source(id)?;
         let origin = self.exposure_origin(id).expect("registered photo locator");
-        let mut recipe = self
-            .project
-            .image_recipe_with_reference(source, self.reference_exposure(source).cloned())?;
-        recipe.neutral.source_development = crate::development_metadata::Development::captured(
+        let development = crate::development_metadata::Development::captured(
             source,
             &origin,
             crate::project::DevelopmentMode::for_input(self.project.input),
             &self.development_metadata,
         );
-        Ok(recipe)
+        self.project.image_recipe_with_source(
+            source,
+            development,
+            self.reference_exposure(source).cloned(),
+        )
     }
 
     pub(super) fn source_input(

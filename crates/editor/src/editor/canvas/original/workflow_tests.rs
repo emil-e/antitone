@@ -77,6 +77,9 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
     let mut editor = editor();
     let (mut wanted, _) = demand_input(0.);
     let resources = pending_correction(&mut editor, &mut wanted.source);
+    wanted.capture = wanted
+        .capture
+        .with_inspection_correction(resources.map().cloned());
     let services = editor.source_services.clone().unwrap();
     let dispatch = crate::background::testing::pause();
     with_application(editor, |app| {
@@ -118,6 +121,7 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
         let corrected =
             crate::preview_readback::frame_pixels(&services.device, &services.queue, &corrected);
         wanted.source.correction = Default::default();
+        wanted.capture = wanted.capture.with_inspection_correction(None);
         app.enter(|editor, cx| {
             editor.observe_original(Some(wanted.clone()));
             editor.document.visit.canvas.original.last_edit =
@@ -153,6 +157,9 @@ fn replacing_an_original_request_does_not_dispatch_its_unpolled_correction() {
     let mut editor = editor();
     let (mut wanted, _) = demand_input(0.);
     let resources = pending_correction(&mut editor, &mut wanted.source);
+    wanted.capture = wanted
+        .capture
+        .with_inspection_correction(resources.map().cloned());
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.observe_original(Some(wanted));

@@ -103,7 +103,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let capture = PhotographRequest::Recipe(recipe.clone());
     let codes = crate::acquisition::camera::camera_source(&scan).unwrap();
     let limits = device.limits();
-    let proxy = crate::scan::CameraProxy::from_source(&scan, None).unwrap();
+    let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
     let camera = ProcessingSource::new_continuous(
         &device,
         &proxy.pixels,
@@ -143,10 +143,11 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let roll = || Grading::roll_image(original_neutral(codes.clone(), None, &recipe)?, recipe.roll);
     let roll_before = roll().unwrap();
     let native = processed_originals(&limits, codes.clone(), None, &recipe).unwrap();
+    let corrections = crate::photographic::stages::flat_field::resources::Cache::new(&device);
     let (physical, _) = preview(
         &limits,
+        &corrections,
         &scan,
-        None,
         &recipe,
         (view, PreviewQuality::Detail),
     )
@@ -185,9 +186,9 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                     "working",
                     physical,
                     crate::rendering::preview::view::rendering::photograph(
-                        &limits,
+                        &device,
+                        &crate::photographic::stages::flat_field::resources::Cache::new(&device),
                         &scan,
-                        None,
                         &capture,
                         (
                             SourceRequest::for_frame(view).unwrap(),
@@ -256,7 +257,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                             &device.limits(),
                             &camera,
                             proxy.dimensions(),
-                            None,
+                            &corrections,
                             renderer.looks(),
                             renderer.drt(target),
                         )
@@ -388,9 +389,9 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
     };
     let (_, preview) = capture
         .preview_output(
-            &device.limits(),
+            &device,
+            &crate::photographic::stages::flat_field::resources::Cache::new(&device),
             &scan,
-            None,
             (
                 SourceRequest::for_frame(frame)
                     .unwrap()
@@ -403,7 +404,7 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
         .unwrap();
     check(&preview);
 
-    let proxy = crate::scan::CameraProxy::from_source(&scan, None).unwrap();
+    let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
     let camera = ProcessingSource::new_continuous(
         &device,
         &proxy.pixels,

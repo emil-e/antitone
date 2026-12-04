@@ -32,33 +32,24 @@ impl Initialization {
         metadata: &development_metadata::Metadata,
     ) -> Result<Input, Error> {
         let record = project.source(id)?.clone();
-        let development = self.developments.request(
-            &record,
-            &file.path,
-            crate::project::DevelopmentMode::for_input(project.input),
-            metadata,
-        );
-        Ok(self.photo(path, file, project.input, record, development))
+        let development = self.development(&record, &file.path, project.input, metadata);
+        Ok(Input::photo(path, file, project.input, record, development))
     }
 
-    pub fn photo(
+    pub fn development(
         &self,
-        path: PathBuf,
-        file: FileKey,
-        input: impl Into<crate::processing::InputInterpretation>,
-        record: crate::project::Source,
-        development: development_metadata::Development,
-    ) -> Input {
-        let reference = self.exposures.memo(record.id, &file.path);
-        Input::photo(
-            path,
-            file,
-            input,
-            reference,
-            super::input::Photograph {
-                record,
-                development,
-            },
-        )
+        source: &crate::project::Source,
+        origin: &std::path::Path,
+        input: crate::processing::InputSettings,
+        metadata: &development_metadata::Metadata,
+    ) -> development_metadata::Development {
+        self.developments
+            .request(
+                source,
+                origin,
+                crate::project::DevelopmentMode::for_input(input),
+                metadata,
+            )
+            .with_reference(self.exposures.memo(source.id, origin))
     }
 }

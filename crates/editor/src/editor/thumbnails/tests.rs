@@ -19,7 +19,6 @@ pub(super) fn service_job(
     key: ImageKey,
     path: PathBuf,
     source: Source,
-    correction: Option<Arc<Correction>>,
     render: bool,
 ) -> Job {
     let previous = render
@@ -43,12 +42,19 @@ pub(super) fn service_job(
         .map_or_else(crate::processing::InputInterpretation::default, |recipe| {
             recipe.neutral.input
         });
-    let physical = crate::source::Initialization::default().photo(
+    let physical = crate::source::Input::photo(
         path,
         key.source.file.clone(),
         input,
         source,
-        key.source.development.clone(),
+        key.recipe
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .map_or_else(
+                || key.source.development.clone(),
+                |recipe| recipe.neutral.source_development.clone(),
+            ),
     );
     let reference = physical.reference_exposure();
     if let Some(resolved) = resolved_reference {
@@ -58,13 +64,11 @@ pub(super) fn service_job(
         physical,
         generation: thumbnails.processed.generation.clone(),
         cancelled: crate::cancellation::Cancellation::default(),
-        reference,
         ticket: thumbnails
             .processed
             .generation
             .load(std::sync::atomic::Ordering::Relaxed),
         key,
-        correction: correction.into(),
         render,
         priority: if render {
             source_loading::Priority::Visible
@@ -183,10 +187,6 @@ pub(super) fn key(document: &Document, id: SourceId) -> ImageKey {
             document,
         ),
         target: OutputTarget::DisplayP3,
-        field: document
-            .project
-            .active_flat_field()
-            .map(|f| FieldKey(f.map.clone())),
     }
 }
 
@@ -338,6 +338,8 @@ fn failed_thumbnail_entries_charge_owned_diagnostics_to_the_optional_cache() {
 #[test]
 fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxies() {
     let mut document = fixture();
+    document.project.set_dmin(Some([0.8; 3]));
+    document.project.set_dmax(Some([0.02; 3]));
     let id = document.project.order[0];
     let plain = key(&document, id);
     let source = document.project.source(id).unwrap();
@@ -351,9 +353,9 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     assert_ne!(corrected, plain);
     assert_eq!(corrected.source, plain.source);
     let mut recreated = corrected.clone();
-    recreated.field = Some(FieldKey(Arc::new(
-        (*corrected.field.as_ref().unwrap().0).clone(),
-    )));
+    Arc::make_mut(recreated.recipe.as_mut().unwrap().as_mut().unwrap())
+        .neutral
+        .correction = Some(Arc::new((**corrected.field().unwrap()).clone()));
     assert_eq!(corrected, recreated);
     document.project.flat_field_mut().unwrap().enabled = false;
     assert_eq!(key(&document, id), plain);
@@ -747,6 +749,7 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
                 ev,
             )
             .unwrap(),
+            None,
         );
         for id in [id, other] {
             let thumbnail = editor
@@ -1153,7 +1156,6 @@ fn worker_completion_wakes_an_awaiting_service_consumer_without_frame_polling() 
             key(&document, id),
             document.source_path(id).unwrap(),
             document.project.source(id).unwrap().clone(),
-            None,
             true,
         );
         complete_service_request(&mut thumbnails, &document, job);
@@ -1985,7 +1987,6 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             key(&document, id),
             path.clone(),
             source.clone(),
-            None,
             true,
         );
         complete_service_request(&mut thumbnails, &document, job);
@@ -2006,7 +2007,6 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             key(&document, id),
             path.clone(),
             source.clone(),
-            None,
             true,
         );
         complete_service_request(&mut positive, &document, job);

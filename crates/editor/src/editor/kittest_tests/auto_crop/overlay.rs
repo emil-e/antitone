@@ -166,7 +166,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 captured
             });
             for photo in &captured.photos {
-                let recipe = photo.intent.recipe(None).unwrap();
+                let recipe = photo.recipe.as_ref().unwrap();
                 assert_eq!(
                     recipe.composition.crop(),
                     before

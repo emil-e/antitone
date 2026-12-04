@@ -26,6 +26,10 @@ pub struct CameraCalculation {
     looks: Arc<Looks>,
     transform: drt::Target,
     source: Arc<ProcessingSource>,
+    #[cfg(all(feature = "raw", feature = "project"))]
+    corrections: Arc<crate::photographic::stages::flat_field::resources::Cache>,
+    #[cfg(all(feature = "raw", feature = "project"))]
+    identity: Option<crate::acquisition::camera::identity::Identity>,
     working: wgpu::Buffer,
     recording: std::sync::Mutex<Option<crate::rendering::recorded_image::Texture>>,
     camera: std::sync::Mutex<Option<crate::evaluation::Value>>,
@@ -118,6 +122,12 @@ impl CameraCalculation {
         })?;
         Ok(Self {
             texture,
+            #[cfg(all(feature = "raw", feature = "project"))]
+            corrections: Arc::new(
+                crate::photographic::stages::flat_field::resources::Cache::new(device),
+            ),
+            #[cfg(all(feature = "raw", feature = "project"))]
+            identity: None,
             evaluation,
             looks,
             transform: transform.clone(),
@@ -256,16 +266,27 @@ impl CameraCalculation {
     }
 
     #[cfg(all(feature = "raw", feature = "project"))]
+    pub(super) fn with_source(
+        mut self,
+        corrections: Arc<crate::photographic::stages::flat_field::resources::Cache>,
+        identity: crate::acquisition::camera::identity::Identity,
+    ) -> Self {
+        self.corrections = corrections;
+        self.identity = Some(identity);
+        self
+    }
+
+    #[cfg(all(feature = "raw", feature = "project"))]
     pub fn capture_calculation(
         &self,
         capture: &crate::photographic::graph::request::PhotographRequest,
-        field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Result<Value, Error> {
+        capture.require_sampled(self.identity.as_ref())?;
         capture.resident_output(
             &self.texture.device_limits,
             &self.source,
             self.texture.size(),
-            field,
+            &self.corrections,
             &self.looks,
             &self.transform,
         )

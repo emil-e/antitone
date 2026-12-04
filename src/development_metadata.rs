@@ -85,6 +85,8 @@ pub struct Development {
     #[cfg(all(feature = "gpu", feature = "raw"))]
     preview: Arc<OnceLock<crate::raw::SourcePreview>>,
     #[cfg(all(feature = "gpu", feature = "raw"))]
+    reference: Arc<OnceLock<crate::exposure_reference::ReferenceExposure>>,
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     resolving: Arc<std::sync::Mutex<Option<Resolution>>>,
 }
 
@@ -164,6 +166,8 @@ impl Development {
             #[cfg(all(feature = "gpu", feature = "raw"))]
             preview: Arc::default(),
             #[cfg(all(feature = "gpu", feature = "raw"))]
+            reference: Arc::default(),
+            #[cfg(all(feature = "gpu", feature = "raw"))]
             resolving: Arc::default(),
         }
     }
@@ -172,6 +176,38 @@ impl Development {
         self.value.get().ok_or(Error::UnusableSample(
             "source interpretation has not been acquired",
         ))
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
+    pub(crate) fn with_reference(
+        mut self,
+        reference: Arc<OnceLock<crate::exposure_reference::ReferenceExposure>>,
+    ) -> Self {
+        self.reference = reference;
+        self
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
+    pub(crate) fn reference(&self) -> &OnceLock<crate::exposure_reference::ReferenceExposure> {
+        &self.reference
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
+    pub(crate) fn reference_slot(
+        &self,
+    ) -> Arc<OnceLock<crate::exposure_reference::ReferenceExposure>> {
+        self.reference.clone()
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
+    pub(crate) fn origin(&self) -> &Path {
+        &self.definition.origin
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
+    pub(crate) fn matches_file(&self, file: &Path) -> bool {
+        let origin = &self.definition.origin;
+        origin == file
     }
 
     pub fn registered(&self) -> &SourceDevelopment {

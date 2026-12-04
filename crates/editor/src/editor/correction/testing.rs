@@ -4,8 +4,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-/// Hold an editor consumer at its correction await without starting the lazy GPU preparation.
-/// Releasing the gate leaves the real shared resource to prepare and publish its result.
+/// Park an accepted export before graph authoring while its cancellation remains live.
 #[derive(Clone, Default)]
 pub(in crate::editor) struct Hold {
     entered: Arc<AtomicUsize>,

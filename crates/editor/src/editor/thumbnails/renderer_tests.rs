@@ -344,7 +344,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             .unwrap();
         let photograph =
             PhotographRequest::Recipe(key.recipe.as_ref().unwrap().as_ref().unwrap().clone());
-        let calculation = image.capture_calculation(&photograph, None).unwrap();
+        let calculation = image.capture_calculation(&photograph).unwrap();
         let luts = photograph.luts();
         let composition = Composition::with_crop(
             ready.area,
@@ -377,14 +377,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             egui::Context::default(),
         )
         .unwrap();
-        let job = tests::service_job(
-            &seeded,
-            key.clone(),
-            paths[2].clone(),
-            source.clone(),
-            None,
-            true,
-        );
+        let job = tests::service_job(&seeded, key.clone(), paths[2].clone(), source.clone(), true);
         let mut encoder = device.create_command_encoder(&Default::default());
         scope.prepare_frame(&device, &mut encoder);
         assert!(
@@ -430,14 +423,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
             provider,
         );
-        let job = tests::service_job(
-            &restarted,
-            key,
-            paths[2].clone(),
-            source.clone(),
-            None,
-            true,
-        );
+        let job = tests::service_job(&restarted, key, paths[2].clone(), source.clone(), true);
         tests::complete_service_request(&mut restarted, &document, job);
         assert_eq!(restarted.ready_count(&document, OutputTarget::DisplayP3), 1);
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -494,7 +480,6 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
             key,
             document.source_path(id).unwrap(),
             source,
-            None,
             true,
         );
         tests::complete_service_request(&mut thumbnails, &document, job);

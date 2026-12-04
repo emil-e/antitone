@@ -171,7 +171,7 @@ pub(crate) fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<
         return Ok(None);
     };
     image.apply_orientation(orientation);
-    let edge = crate::scan::CameraProxy::MAX_EDGE;
+    let edge = crate::scan::CameraPixels::MAX_EDGE;
     if image.width() > edge || image.height() > edge {
         image = image.thumbnail(edge, edge);
     }

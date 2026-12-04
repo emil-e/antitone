@@ -105,7 +105,8 @@ impl DiskCache {
         if file.read(&mut tail)? != 0 || checksum(bytes)? != header.checksum {
             return Err(invalid("thumbnail cache pixel checksum/length"));
         }
-        let proxy = Proxy::from_cached(
+        let proxy = Proxy::from_verified_cache(
+            header.file,
             dimensions,
             pixels,
             glam::DMat3::from_cols_array_2d(&header.source.camera_to_ap1),

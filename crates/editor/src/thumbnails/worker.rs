@@ -7,12 +7,10 @@ use std::sync::Arc;
 
 pub(crate) struct Job {
     pub(crate) cancelled: crate::cancellation::Cancellation,
-    pub(crate) reference: Arc<std::sync::OnceLock<crate::exposure_reference::ReferenceExposure>>,
     pub(crate) ticket: u64,
     pub(crate) generation: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) key: ImageKey,
     pub(crate) physical: crate::source::Input,
-    pub(crate) correction: crate::photographic::stages::flat_field::resources::Resources,
     pub(crate) render: bool,
     pub(crate) priority: source_loading::Priority,
     pub(crate) previous: Option<Arc<Product>>,
@@ -105,7 +103,6 @@ struct Work {
     started: std::time::Instant,
     cache_hit: bool,
     metrics: ThumbnailMetrics,
-    prepared: Option<crate::scan::CameraProxy>,
 }
 
 pub(crate) struct Worker {
@@ -178,7 +175,6 @@ impl Worker {
             started,
             cache_hit,
             metrics,
-            prepared: None,
         }
     }
 
@@ -186,7 +182,7 @@ impl Worker {
         &self,
         job: &Job,
         recipe: &Arc<crate::image_recipe::ImageRecipe>,
-        proxy: Option<&crate::scan::CameraProxy>,
+        proxy: Option<&crate::scan::CameraPixels>,
         metrics: &mut ThumbnailMetrics,
     ) -> Result<Option<Arc<Product>>, Error> {
         if !self.active(job) {
@@ -195,20 +191,15 @@ impl Worker {
         let previous = job.previous.as_ref().and_then(|product| product.positive());
         let retired = || !self.active(job);
         let tick = std::time::Instant::now();
-        let field = job.correction.gpu()?;
         let view = match previous {
-            Some(frame) => self.gpu.render_retained_proxy(
-                frame,
-                recipe.clone(),
-                job.key.target,
-                field,
-                &retired,
-            )?,
+            Some(frame) => {
+                self.gpu
+                    .render_retained_proxy(frame, recipe.clone(), job.key.target, &retired)?
+            }
             None => self.gpu.render_camera_proxy(
                 proxy.ok_or_else(|| Error::Gpu("thumbnail requires a camera proxy".into()))?,
                 recipe.clone(),
                 job.key.target,
-                field,
                 &retired,
             )?,
         };
@@ -225,7 +216,6 @@ impl Worker {
     fn finish(&self, mut work: Work) -> Completion {
         let mut proper = false;
         let mut produced = None;
-        let mut captured = None;
         let job = &work.job;
         let image = (|| {
             let proxy = match work.input? {
@@ -238,11 +228,7 @@ impl Worker {
                         .map_err(|error| Error::Gpu(error.clone()))?
                         .as_ref()
                         .ok_or(Error::Gpu("positive thumbnail requires a recipe".into()))?;
-                    captured = Some(crate::photo_preparation::ready_image(
-                        recipe,
-                        &job.reference,
-                    ));
-                    return self.positive(job, captured.as_ref().unwrap(), None, &mut work.metrics);
+                    return self.positive(job, recipe, None, &mut work.metrics);
                 }
                 Input::Retired => return Ok(None),
                 Input::Proxy(proxy) => proxy,
@@ -267,25 +253,8 @@ impl Worker {
             if !job.render || !self.active(job) {
                 return Ok(None);
             }
-            if matches!(&job.key.recipe, Ok(Some(_))) {
-                let prepared = work.prepared.as_ref().ok_or(Error::UnusableSample(
-                    "positive proxy has not been acquired",
-                ))?;
-                let recipe = job.key.recipe.as_ref().unwrap().as_ref().unwrap();
-                // Acquisition resolved the reference; the recipe's recorded value still wins.
-                let (prepared, recipe) = crate::photo_preparation::proxy_image(
-                    recipe,
-                    &job.reference,
-                    &prepared.data,
-                    Ok(None),
-                );
-                captured = Some(recipe);
-                return self.positive(
-                    job,
-                    captured.as_ref().unwrap(),
-                    Some(&prepared),
-                    &mut work.metrics,
-                );
+            if let Ok(Some(recipe)) = &job.key.recipe {
+                return self.positive(job, recipe, Some(&proxy), &mut work.metrics);
             }
             make_image(
                 &self.gpu,
@@ -310,8 +279,10 @@ impl Worker {
             "thumbnail"
         );
         let mut key = job.key.clone();
-        if let Some(recipe) = captured {
-            key.recipe = Ok(Some(recipe));
+        if let Ok(Some(product)) = &image
+            && let Some(view) = product.positive()
+        {
+            key.recipe = Ok(view.capture().recipe().cloned());
         }
         Completion {
             outcome: Outcome {
@@ -368,28 +339,10 @@ impl Worker {
         let mut work = crate::background::run(move |_| worker.begin(job, cached))
             .await
             .map_err(|_| Stopped)?;
-        let positive = work.job.render && matches!(&work.job.key.recipe, Ok(Some(_)));
-        if positive
-            && matches!(
-                &work.input,
-                Ok(Input::Missing | Input::Proxy(_) | Input::Positive)
-            )
+        if work.job.render
+            && let Ok(Some(recipe)) = &work.job.key.recipe
+            && matches!(&work.input, Ok(Input::Missing | Input::Proxy(_)))
         {
-            let correction = futures_lite::future::or(
-                async {
-                    work.job.cancelled.wait().await;
-                    Ok(None)
-                },
-                async { work.job.correction.clone().acquire().await.map(Some) },
-            )
-            .await;
-            match correction {
-                Ok(Some(correction)) => work.job.correction = correction.into(),
-                Ok(None) => work.input = Ok(Input::Retired),
-                Err(error) => work.input = Err(Error::Gpu(error)),
-            }
-        }
-        if positive && matches!(&work.input, Ok(Input::Missing | Input::Proxy(_))) {
             let cached = match &work.input {
                 Ok(Input::Proxy(proxy)) => Some(proxy.clone()),
                 _ => None,
@@ -402,18 +355,14 @@ impl Worker {
                 async {
                     work.job
                         .physical
-                        .positive_proxy(sources.as_ref(), work.job.priority, cached)
+                        .metered_proxy(&recipe.neutral, sources.as_ref(), work.job.priority, cached)
                         .await
                         .map(Some)
                 },
             )
             .await;
             work.input = match prepared {
-                Ok(Some(prepared)) => {
-                    let pixels = prepared.data.clone();
-                    work.prepared = Some(prepared);
-                    Ok(Input::Proxy(pixels))
-                }
+                Ok(Some(pixels)) => Ok(Input::Proxy(pixels)),
                 Ok(None) => Ok(Input::Retired),
                 Err(error) => Err(error),
             };

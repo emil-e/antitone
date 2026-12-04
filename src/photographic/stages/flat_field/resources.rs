@@ -5,7 +5,41 @@ use futures_util::{
     FutureExt,
     future::{BoxFuture, Shared},
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
+
+/// Device-local reuse; active corrections and authored bindings own their own leases.
+pub(crate) struct Cache {
+    device: wgpu::Device,
+    fields: Mutex<Vec<Weak<GpuFlatField>>>,
+}
+
+impl Cache {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self {
+            device: device.clone(),
+            fields: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn gpu(
+        &self,
+        map: Option<&Arc<crate::flat_field::FlatField>>,
+    ) -> Result<Option<Arc<GpuFlatField>>, Error> {
+        let Some(map) = map else { return Ok(None) };
+        let mut entries = self.fields.lock().unwrap();
+        entries.retain(|entry| entry.strong_count() != 0);
+        if let Some(field) = entries
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|field| Arc::ptr_eq(field.field(), map) || field.field() == map)
+        {
+            return Ok(Some(field));
+        }
+        let field = Arc::new(GpuFlatField::new(&self.device, map.clone())?);
+        entries.push(Arc::downgrade(&field));
+        Ok(Some(field))
+    }
+}
 
 type PreparedCorrection = Result<Option<Arc<Correction>>, String>;
 
@@ -42,17 +76,29 @@ impl From<Option<Arc<Correction>>> for Resources {
 
 impl Resources {
     pub fn prepare(settings: Option<FlatFieldSettings>, device: Option<wgpu::Device>) -> Self {
-        let Some(settings) = settings else {
+        Self::for_map(
+            settings.map(|settings| settings.map),
+            device.map(|device| Arc::new(Cache::new(&device))),
+        )
+    }
+
+    pub(crate) fn for_map(
+        map: Option<Arc<crate::flat_field::FlatField>>,
+        cache: Option<Arc<Cache>>,
+    ) -> Self {
+        let Some(map) = map else {
             return Self::default();
         };
         Self {
-            map: Some(settings.map.clone()),
+            map: Some(map.clone()),
             preparation: Preparation::Pending(
                 async move {
-                    let device =
-                        device.ok_or_else(|| "Correction resources unavailable".to_owned())?;
+                    let cache =
+                        cache.ok_or_else(|| "Correction resources unavailable".to_owned())?;
                     crate::background::run(move |_| {
-                        Correction::prepare(&device, Some(&settings), None)
+                        cache
+                            .gpu(Some(&map))
+                            .map(|field| field.map(|gpu| Arc::new(Correction { gpu })))
                     })
                     .await
                     .map_err(|_| "Correction preparation worker panicked".to_owned())?

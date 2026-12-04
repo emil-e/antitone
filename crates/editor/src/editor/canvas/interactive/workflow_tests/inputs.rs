@@ -26,6 +26,9 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
     let (mut editor, clean) = fixture();
     let mut wanted = clean.clone();
     let correction = pending_correction(&mut editor, &mut wanted.pixels);
+    wanted.capture = wanted
+        .capture
+        .with_inspection_correction(correction.map().cloned());
     let services = editor.source_services.as_ref().unwrap().clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));

@@ -3,9 +3,7 @@ use super::*;
 use crate::{
     cancellation::Cancellation,
     export::{FileFormat, Overwrite, Plan},
-    exposure_reference::ReferenceExposure,
     image_recipe::ImageRecipe,
-    photographic::stages::flat_field::GpuFlatField,
     scan::DevelopedSource,
 };
 use std::{
@@ -17,7 +15,6 @@ use std::{
 
 pub(super) struct PhotoRequest {
     pub source: Arc<DevelopedSource>,
-    pub field: Option<Arc<GpuFlatField>>,
     pub path: PathBuf,
     pub plan: Plan,
     pub recipe: ImageRecipe,
@@ -166,12 +163,12 @@ impl Services {
         };
         let input = match photo.input {
             Input::Ready(context) => Ok(context),
-            Input::Acquire(request) => {
-                self.sources
-                    .clone()
-                    .acquire(*request, cancelled.clone())
-                    .await
-            }
+            Input::Acquire(request) => self
+                .sources
+                .clone()
+                .acquire(*request, cancelled.clone())
+                .await
+                .map(|context| context.source),
         };
         let input = match input {
             Ok(input) => input,
@@ -182,36 +179,8 @@ impl Services {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed { path, error }));
             }
         };
-        let field = match futures_lite::future::or(
-            async {
-                cancelled.wait().await;
-                Err("Export cancelled".to_owned())
-            },
-            async {
-                #[cfg(test)]
-                if let Some(hold) = photo.hold_correction {
-                    hold.wait().await;
-                }
-                photo.correction.acquire().await
-            },
-        )
-        .await
-        {
-            Ok(correction) => correction.map(|correction| correction.gpu.clone()),
-            Err(_) if cancelled.is_cancelled() => {
-                return ControlFlow::Break(PhotoResult::Cancelled);
-            }
-            Err(error) => {
-                return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed { path, error }));
-            }
-        };
-        let recipe = match crate::background::compute(cancelled, move || {
-            photo.intent.recipe(input.reference)
-        })
-        .await
-        {
-            Ok(Some(recipe)) => recipe,
-            Ok(None) => return ControlFlow::Break(PhotoResult::Cancelled),
+        let recipe = match photo.recipe {
+            Ok(recipe) => recipe,
             Err(error) => {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed {
                     path,
@@ -219,9 +188,15 @@ impl Services {
                 }));
             }
         };
+        #[cfg(test)]
+        if let Some(hold) = photo.hold_authoring {
+            futures_lite::future::or(hold.wait(), cancelled.wait()).await;
+        }
+        if cancelled.is_cancelled() {
+            return ControlFlow::Break(PhotoResult::Cancelled);
+        }
         ControlFlow::Continue(PhotoRequest {
-            source: input.source,
-            field,
+            source: input,
             path: photo.path,
             plan,
             recipe,
@@ -263,7 +238,6 @@ impl Services {
                 .write_one(
                     PhotoRequest {
                         source: photo.source.clone(),
-                        field: photo.field.clone(),
                         path: path.clone(),
                         plan: photo.plan,
                         recipe: photo.recipe.clone(),
@@ -332,7 +306,6 @@ impl Services {
                 .map_err(WriteFailure::Infrastructure)?
                 .write(
                     &request.source,
-                    request.field,
                     &request.recipe,
                     (&request.path, request.overwrite),
                     &|| cancelled.load(Ordering::Relaxed),
@@ -382,44 +355,16 @@ pub(super) enum Collision {
 }
 
 pub(super) enum Input {
-    Ready(source::Context),
+    Ready(Arc<DevelopedSource>),
     Acquire(Box<source::Request>),
 }
 
 pub(super) struct Photo {
     pub input: Input,
-    pub correction: super::correction::Resources,
     #[cfg(test)]
-    pub hold_correction: Option<super::correction::testing::Hold>,
-    pub intent: Intent,
+    pub hold_authoring: Option<super::correction::testing::Hold>,
+    pub recipe: Result<ImageRecipe, Error>,
     pub path: PathBuf,
-}
-
-/// Accepted edits and source identity frozen at confirmation, before any RAW work.
-pub(super) struct Intent {
-    pub project: editing::ProjectVersion,
-    source: SourceId,
-    development: crate::development_metadata::Development,
-}
-
-impl Intent {
-    pub(super) fn recipe(
-        &self,
-        reference: Option<ReferenceExposure>,
-    ) -> Result<ImageRecipe, Error> {
-        let reference = if self.project.input.is_negative() {
-            None
-        } else {
-            Some(reference.ok_or(Error::InvalidParameter(
-                "export requires resolved Digital starting exposure",
-            ))?)
-        };
-        self.project.image_recipe_with_source(
-            self.project.source(self.source)?,
-            self.development.clone(),
-            reference,
-        )
-    }
 }
 
 pub(super) struct Request {
@@ -657,31 +602,31 @@ impl Editor {
     }
 
     pub(super) fn capture_output_photo(&self, id: SourceId, path: PathBuf) -> Result<Photo, Error> {
-        let project = self.document.state.project.clone();
+        let project = &self.document.state.project;
         let registered = project.source(id)?;
-        let development = self.document.development_for(registered, project.input);
+        let physical = self.document.source_input(id)?;
+        let development = physical.development().expect("registered source capture");
         let ready = (self.document.visit.current_source == Some(id))
-            .then(|| self.source_context())
+            .then(|| self.document.visit.canvas.ready.as_ref())
             .flatten()
-            .filter(|context| project.input.is_negative() || context.reference.is_some());
+            .filter(|ready| physical.matches(&ready.path, &ready.file, &ready.record));
         let input = match ready {
-            Some(context) => Input::Ready(context),
+            Some(ready) => Input::Ready(ready.developed.clone()),
             None => Input::Acquire(Box::new(source::Request {
-                source: self.document.source_input(id)?,
+                source: physical,
                 sources: None,
                 correction: Default::default(),
             })),
         };
         Ok(Photo {
             input,
-            correction: self.correction(),
             #[cfg(test)]
-            hold_correction: None,
-            intent: Intent {
-                project,
-                source: id,
+            hold_authoring: None,
+            recipe: project.image_recipe_with_source(
+                registered,
                 development,
-            },
+                self.document.state.reference_exposure(registered).cloned(),
+            ),
             path,
         })
     }

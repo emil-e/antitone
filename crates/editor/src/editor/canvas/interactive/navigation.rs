@@ -81,7 +81,7 @@ mod tests {
         photographic::{parameters::ProcessingParameters, stages::look::Looks},
         rendering::{
             OutputTarget,
-            preview::{NativePreview, PhotographRequest, PreviewRenderer, ViewKernels, ViewWork},
+            preview::{PhotographRequest, PreviewRenderer, ViewKernels, ViewWork},
         },
         scan::DevelopedSource,
     };
@@ -118,16 +118,12 @@ mod tests {
             let targets = renderer.targets().unwrap();
             let capture = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
             let request = ViewWork::new(
-                context,
+                &renderer,
                 ViewKernels::new(&device).await.unwrap(),
-                NativePreview {
-                    developed: &source,
-                    reference_ev: None,
-                    correction: None,
-                },
+                &source,
                 &capture,
                 detail_area,
-                (&looks, targets.get(OutputTarget::Srgb)),
+                targets.get(OutputTarget::Srgb),
                 None,
             )
             .unwrap();

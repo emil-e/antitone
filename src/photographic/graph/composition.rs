@@ -181,6 +181,51 @@ pub fn measured_grade(
     recipe_grading(limits, recipe, Mapping::Originals)?.layers(roll)
 }
 
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+fn native_arguments(
+    corrections: &crate::photographic::stages::flat_field::resources::Cache,
+    developed: &Arc<crate::scan::DevelopedSource>,
+    recipe: &ImageRecipe,
+) -> Result<(Value, Option<Arc<GpuFlatField>>), Error> {
+    recipe.neutral.require_source(developed)?;
+    if !recipe
+        .neutral
+        .source_development
+        .matches_file(developed.path())
+    {
+        return Err(Error::Raw(
+            "captured recipe belongs to a different source file".into(),
+        ));
+    }
+    if recipe.composition.area() != developed.area() {
+        return Err(Error::InvalidParameter(
+            "composition belongs to a different source grid",
+        ));
+    }
+    if !recipe.neutral.input.is_negative() && recipe.neutral.starting_exposure().is_none() {
+        crate::photo_preparation::native(
+            None,
+            recipe.neutral.source_development.reference(),
+            recipe.neutral.input,
+            developed,
+        )?;
+    }
+    let source = crate::acquisition::camera::camera_source(developed)?;
+    let field = corrections.gpu(recipe.neutral.correction.as_ref())?;
+    Ok((source, field))
+}
+
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+pub(crate) fn native_originals(
+    device: &wgpu::Device,
+    corrections: &crate::photographic::stages::flat_field::resources::Cache,
+    developed: &Arc<crate::scan::DevelopedSource>,
+    recipe: &ImageRecipe,
+) -> Result<Value, Error> {
+    let (source, field) = native_arguments(corrections, developed, recipe)?;
+    processed_originals(&device.limits(), source, field, recipe)
+}
+
 #[cfg(feature = "project")]
 pub(crate) fn processed_originals(
     limits: &wgpu::Limits,
@@ -367,12 +412,12 @@ fn physical_view(
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn preview(
     limits: &wgpu::Limits,
+    corrections: &crate::photographic::stages::flat_field::resources::Cache,
     developed: &Arc<crate::scan::DevelopedSource>,
-    field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
     request: (FrameRaster, PreviewQuality),
 ) -> Result<(Value, crate::acquisition::Plan), Error> {
-    let source = crate::acquisition::camera::camera_source(developed)?;
+    let (source, field) = native_arguments(corrections, developed, recipe)?;
     if request.0.composition.area()
         != crate::geometry::SourceRegion::try_from(source.domain().finite()?)?
     {
