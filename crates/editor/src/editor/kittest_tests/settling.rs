@@ -108,6 +108,38 @@ fn open_fixture_returns_accepted_metadata_before_selected_photo_finishes() {
 }
 
 #[test]
+fn calibration_picker_can_start_as_soon_as_a_photo_is_selected() {
+    use egui::accesskit::Role;
+
+    let directory = tempfile::tempdir().unwrap();
+    let (path, _) = saved_roll(directory.path());
+    let mut held = HeldPhoto::new();
+    editor_harness(|mut harness, _| {
+        let picker = "Pick Dmin (film base)";
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Button, picker)
+                .accesskit_node()
+                .is_disabled()
+        );
+
+        held.install(&harness);
+        open_project(&mut harness, path);
+        held.wait_entered(&mut harness);
+        scroll_to_control(&mut harness, Role::Button, picker);
+        harness.get_by_role_and_label(Role::Button, picker).click();
+        wait_for(&mut harness, |editor| editor.picking());
+        harness.read(|editor| {
+            assert!(editor.document.visit.source.pending());
+            assert!(editor.document.visit.canvas.ready.is_none());
+        });
+
+        held.release();
+        wait_opened_photo(&mut harness);
+    });
+}
+
+#[test]
 fn analyze_shelf_click_starts_its_own_preparation_before_selected_photo_finishes() {
     let directory = tempfile::tempdir().unwrap();
     let (path, _) = saved_roll(directory.path());
@@ -159,11 +191,10 @@ fn open_fixture_presents_an_actionable_decision_during_independent_photo_loading
         held.install(&harness);
         open_project(&mut harness, path.clone());
         held.wait_entered(&mut harness);
-        harness.enter(|editor, cx| {
-            editor.roll_control(
+        harness.update(|editor| {
+            editor.roll_grade_control(
                 ui::ControlResponse::action(egui::Id::new("dirty-open"), true),
-                cx,
-                |project| project.roll.exposure = 0.25,
+                |roll| roll.exposure = 0.25,
             );
         });
         let before = harness.read(|editor| {

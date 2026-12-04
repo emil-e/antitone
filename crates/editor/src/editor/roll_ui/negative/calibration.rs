@@ -1,25 +1,85 @@
-use super::{
-    Balance, DVec3, Editor, InputSettings, UiContext, measurement,
-    picking::{self, Display},
-    ui, white_balance,
+use crate::{
+    application::UiContext,
+    color::Balance,
+    editor::{
+        Editor, measurement,
+        picking::{self, Display},
+        ui, white_balance,
+    },
+    processing::{FilmInterpretation, InputInterpretation, InputSettings},
 };
+use glam::DVec3;
 
 mod query;
 
 #[cfg(test)]
 mod tests;
 
-pub(super) const DMIN: Display = Display::sample("Dmin");
-pub(super) const DMAX: Display = Display::sample("Dmax");
-pub(super) const GAMMA: Display = Display {
+pub(in crate::editor) const DMIN: Display = Display::sample("Dmin");
+pub(in crate::editor) const DMAX: Display = Display::sample("Dmax");
+pub(in crate::editor) const GAMMA: Display = Display {
     help: Some(
         "Click a neutral patch, or drag a rectangle and choose Apply, to set gamma balance and Roll WB.",
     ),
     ..Display::sample("Roll balance")
 };
-pub(super) const GAMMA_PICK_LABEL: &str = "Balance roll from neutral patch";
+pub(in crate::editor) const GAMMA_PICK_LABEL: &str = "Balance roll from neutral patch";
 
-pub(super) fn reference_control(
+impl Editor {
+    pub(super) fn calibration_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+        let InputInterpretation::Film(FilmInterpretation::Negative { dmin, dmax, .. }) =
+            self.input().interpretation()
+        else {
+            return;
+        };
+        let can_pick = self.photo_pick_available();
+
+        let calibration_summary = match (dmin.is_some(), dmax.is_some()) {
+            (true, true) => "Dmin + Dmax measured",
+            (false, false) => "Dmin + Dmax not measured",
+            (false, true) => "Dmin not measured",
+            (true, false) => "Dmax not measured",
+        };
+        ui::section(
+            ui,
+            "roll-calibration",
+            "Calibration",
+            ui::SectionHeader {
+                summary: calibration_summary,
+                changed: false,
+                reset: None,
+                tool: None,
+                default_open: Some(true),
+            },
+            |ui| {
+                if reference_control(
+                    ui,
+                    "dmin",
+                    "Dmin (film base)",
+                    dmin,
+                    can_pick,
+                    "Measure an unexposed area of film base.",
+                ) && self.prepare_tool()
+                {
+                    self.retain_photo_interaction(cx.spawn(pick_dmin));
+                }
+                if reference_control(
+                    ui,
+                    "dmax",
+                    "Dmax",
+                    dmax,
+                    can_pick,
+                    "Measure the densest film reference.",
+                ) && self.prepare_tool()
+                {
+                    self.retain_photo_interaction(cx.spawn(pick_dmax));
+                }
+            },
+        );
+    }
+}
+
+fn reference_control(
     ui: &mut egui::Ui,
     id: &str,
     label: &str,
@@ -91,7 +151,7 @@ fn reference_swatch(rgb: DVec3) -> egui::Color32 {
     egui::Rgba::from_rgb(display.x, display.y, display.z).into()
 }
 
-pub(super) async fn pick_dmin(cx: UiContext<'_, Editor>) {
+pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
     let Some((region, captured)) = picking::pick_with(&cx, DMIN, |editor| {
         Ok::<_, String>((
             editor.capture_source_context()?,
@@ -135,7 +195,7 @@ pub(super) async fn pick_dmin(cx: UiContext<'_, Editor>) {
     });
 }
 
-pub(super) async fn pick_dmax(cx: UiContext<'_, Editor>) {
+pub(in crate::editor) async fn pick_dmax(cx: UiContext<'_, Editor>) {
     let Some((region, captured)) = picking::pick_with(&cx, DMAX, |editor| {
         Ok::<_, String>((
             editor.capture_source_context()?,
@@ -179,7 +239,7 @@ pub(super) async fn pick_dmax(cx: UiContext<'_, Editor>) {
     });
 }
 
-pub(super) async fn pick_gamma(cx: UiContext<'_, Editor>) {
+pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
     let Some((region, captured)) = picking::pick_with(&cx, GAMMA, |editor| {
         if editor.input().calibration().is_none() {
             return Err("Measure Dmin and Dmax before balancing the roll".into());
@@ -257,7 +317,7 @@ fn apply_roll_balance(editor: &mut Editor, fit: query::RollBalancePick) -> Resul
     Ok(())
 }
 
-pub(super) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
+pub(in crate::editor) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> {
     change_input(editor, |candidate| {
         let InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
@@ -273,7 +333,7 @@ pub(super) fn set_dmin(editor: &mut Editor, value: DVec3) -> Result<(), String> 
     Ok(())
 }
 
-pub(super) fn set_dmax(editor: &mut Editor, value: DVec3) -> Result<(), String> {
+pub(in crate::editor) fn set_dmax(editor: &mut Editor, value: DVec3) -> Result<(), String> {
     change_input(editor, |candidate| {
         let InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },

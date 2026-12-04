@@ -2220,8 +2220,9 @@ fn controls_frame_sized(
             ..Default::default()
         },
         |ui| {
-            egui::CentralPanel::default()
-                .show(ui, |ui| editor.controls(ui, &UiContext::render_only()));
+            egui::CentralPanel::default().show(ui, |ui| {
+                editor.inspector_contents(ui, &UiContext::render_only())
+            });
         },
     );
     output.textures_delta.clear();

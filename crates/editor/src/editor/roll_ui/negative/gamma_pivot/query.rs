@@ -1,5 +1,6 @@
 //! Bounded original evidence and shared-GPU forward responses for the gamma pivot.
 
+use crate::editor::measurement::Gpu;
 use crate::{
     Error,
     color::{AP1_TO_XYZ, Balance, ap1_to_cones, opponent_coordinates},
@@ -77,11 +78,7 @@ fn plan(coverage: Coverage, area: SourceRegion) -> Result<Vec<([u32; 2], f64)>, 
     Ok(cells.into_iter().collect())
 }
 
-fn read(
-    gpu: super::super::measurement::Gpu<'_>,
-    image: Value,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Vec<[f32; 4]>, Error> {
+fn read(gpu: Gpu<'_>, image: Value, cancelled: &dyn Fn() -> bool) -> Result<Vec<[f32; 4]>, Error> {
     let (context, queue) = gpu;
     let domain = image.domain();
     let request = context.request(
@@ -105,7 +102,7 @@ fn read(
 type Sample = ([f32; 4], f64);
 
 fn camera_samples(
-    gpu: super::super::measurement::Gpu<'_>,
+    gpu: Gpu<'_>,
     developed: &DevelopedSource,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -182,7 +179,7 @@ impl Evidence {
     }
 
     pub(super) fn capture_midtones(
-        gpu: super::super::measurement::Gpu<'_>,
+        gpu: Gpu<'_>,
         developed: &DevelopedSource,
         field: Option<Arc<GpuFlatField>>,
         coverage: Coverage,
@@ -202,7 +199,7 @@ impl Evidence {
 
     fn mean(
         &self,
-        gpu: super::super::measurement::Gpu<'_>,
+        gpu: Gpu<'_>,
         negative: NegativeInput,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<DVec3, Error> {
@@ -222,7 +219,7 @@ impl Evidence {
 
     pub(super) fn compensate(
         &self,
-        gpu: super::super::measurement::Gpu<'_>,
+        gpu: Gpu<'_>,
         from: NegativeInput,
         to: NegativeInput,
         matrix: DMat3,
@@ -245,7 +242,7 @@ impl Evidence {
 }
 
 fn positive_samples(
-    gpu: super::super::measurement::Gpu<'_>,
+    gpu: Gpu<'_>,
     camera: Value,
     negative: NegativeInput,
     cancelled: &dyn Fn() -> bool,

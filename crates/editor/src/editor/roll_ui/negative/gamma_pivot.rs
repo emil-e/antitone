@@ -1,10 +1,16 @@
-use super::{Editor, UiContext, measurement, ui::ControlResponse};
 use crate::{
     Error,
     color::Balance,
     coverage::Coverage,
     geometry::SourceRegion,
     processing::{FilmInterpretation, InputInterpretation},
+};
+use crate::{
+    application::UiContext,
+    editor::{
+        Editor, measurement,
+        ui::{self, ControlResponse},
+    },
 };
 use futures_util::{
     FutureExt,
@@ -32,12 +38,12 @@ struct Gesture {
 
 /// The roll owns the toggle and in-flight edit; reference work belongs to one gesture.
 #[derive(Default)]
-pub(super) struct State {
+pub(in crate::editor) struct State {
     bypassed: bool,
     gesture: Option<Gesture>,
     pending: Option<Pending>,
     #[cfg(test)]
-    pub(super) edit_gate: Option<measurement::testing::Gate>,
+    pub(in crate::editor) edit_gate: Option<measurement::testing::Gate>,
 }
 
 struct Pending {
@@ -47,21 +53,21 @@ struct Pending {
 }
 
 impl State {
-    pub(super) fn retire_gesture(&mut self) {
+    pub(in crate::editor) fn retire_gesture(&mut self) {
         self.gesture = None;
         self.pending = None;
     }
 
-    pub(super) fn requested_gamma(&self) -> Option<(f64, Balance)> {
+    pub(in crate::editor) fn requested_gamma(&self) -> Option<(f64, Balance)> {
         self.pending.as_ref().map(|pending| pending.gamma)
     }
 
     #[cfg(test)]
-    pub(super) fn calculating(&self) -> bool {
+    pub(in crate::editor) fn calculating(&self) -> bool {
         self.pending.is_some()
     }
 
-    pub(super) fn enabled(&self) -> bool {
+    pub(in crate::editor) fn enabled(&self) -> bool {
         !self.bypassed
     }
 
@@ -94,14 +100,11 @@ impl Editor {
                 .is_some_and(|calibration| calibration.validate().is_ok())
     }
 
-    pub(super) fn gamma_pivot_tool(
-        &self,
-        input: InputInterpretation,
-    ) -> super::ui::SectionTool<'static> {
+    pub(super) fn gamma_pivot_tool(&self, input: InputInterpretation) -> ui::SectionTool<'static> {
         let available = self.tool_start_available() && self.gamma_pivot_available(input);
         let enabled = self.document.gamma_pivot.enabled();
-        super::ui::SectionTool {
-            icon: super::ui::icons::Icon::Pin {
+        ui::SectionTool {
+            icon: ui::icons::Icon::Pin {
                 active: available && enabled,
                 filled: available && enabled,
             },
@@ -117,7 +120,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn toggle_gamma_pivot(&mut self) {
+    pub(in crate::editor) fn toggle_gamma_pivot(&mut self) {
         let state = &mut self.document.gamma_pivot;
         state.bypassed = !state.bypassed;
         if let Some(gesture) = state.gesture.take() {
@@ -145,7 +148,7 @@ impl Editor {
             && self.document.gamma_pivot.enabled()
     }
 
-    pub(super) fn gamma_input_pending(&self, response: ControlResponse) -> bool {
+    fn gamma_input_pending(&self, response: ControlResponse) -> bool {
         self.document
             .gamma_pivot
             .pending
@@ -153,7 +156,15 @@ impl Editor {
             .is_some_and(|pending| pending.response.id == response.id)
     }
 
-    pub(super) fn gamma_control_response(&mut self, response: ControlResponse) {
+    pub(super) fn prepare_gamma_control(&mut self, response: ControlResponse) -> Option<Pair> {
+        self.observe_gamma_control(response);
+        if !response.changed && self.gamma_input_pending(response) {
+            return None;
+        }
+        Some(self.gamma_control_initial(response))
+    }
+
+    fn observe_gamma_control(&mut self, response: ControlResponse) {
         let state = &mut self.document.gamma_pivot;
         if state.gesture(response).is_some_and(|_| {
             response.started || response.cancelled || (!response.active && !response.changed)
@@ -171,7 +182,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn gamma_control_initial(&self, response: ControlResponse) -> Pair {
+    fn gamma_control_initial(&self, response: ControlResponse) -> Pair {
         if let Some(gesture) = self.document.gamma_pivot.gesture(response) {
             return gesture.initial;
         }
@@ -179,11 +190,20 @@ impl Editor {
         (initial.input.interpretation(), initial.roll.wb)
     }
 
-    pub(super) fn clear_gamma_proposal(&mut self) {
-        self.document.gamma_pivot.pending = None;
+    pub(super) fn finish_direct_gamma_control(
+        &mut self,
+        response: ControlResponse,
+        changed: bool,
+    ) -> bool {
+        let supersedes_proposal = changed || self.gamma_input_pending(response);
+        if supersedes_proposal {
+            self.document.gamma_pivot.pending = None;
+        }
+        self.gamma_value_accepted(response);
+        supersedes_proposal
     }
 
-    pub(super) fn gamma_value_accepted(&mut self, response: ControlResponse) {
+    fn gamma_value_accepted(&mut self, response: ControlResponse) {
         let state = &mut self.document.gamma_pivot;
         if !response.active && state.gesture(response).is_some() {
             state.gesture = None;
@@ -291,8 +311,6 @@ impl Editor {
                             project.roll.wb = wb;
                         }
                     });
-                    Editor::validate_roll_values(&edit.preview().snapshot().unwrap())
-                        .map_err(|error| error.to_string())?;
                     editor.commit_control(edit, pending.response);
                     editor.gamma_value_accepted(pending.response);
                     Ok(())

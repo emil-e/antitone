@@ -97,7 +97,7 @@ pub(super) struct DocumentScope {
     pub thumbnails: super::Thumbnails,
     pub document_preview: super::editing::Preview<Document>,
     pub project_preview: super::editing::Preview<crate::project::Project>,
-    pub gamma_pivot: super::gamma_pivot::State,
+    pub gamma_pivot: super::roll_ui::negative::gamma_pivot::State,
 
     #[cfg(test)]
     pub auto_crop: super::auto_crop::State,

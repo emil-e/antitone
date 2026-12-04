@@ -1,70 +1,177 @@
-use super::{Editor, Error, RollOrientation, UiContext, auto_crop, ui};
-use crate::{photographic::stages::denoise::DenoiseSettings, processing::InputSettings};
+use super::{
+    Editor, Error, RollOrientation, UiContext, auto_crop,
+    ui::{self, SectionHeader},
+};
+use crate::{
+    photographic::stages::denoise::DenoiseSettings,
+    processing::{InputSettings, RollSettings},
+};
 
-pub(super) fn noise_reduction_controls(
-    editor: &mut Editor,
-    ui: &mut egui::Ui,
-    settings: DenoiseSettings,
-    editable: bool,
-) {
-    let defaults = DenoiseSettings::default();
-    let changed = !settings.is_default();
+pub(super) mod negative;
 
-    ui.add_enabled_ui(editable, |ui| {
+impl Editor {
+    pub(super) fn roll_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+        ui.push_id("roll", |ui| {
+            self.input_mode_control(ui, cx);
+            if self.dialogs.is_open() {
+                ui.disable();
+            }
+
+            let input = self.input();
+            if input.capabilities().flat_field {
+                self.flat_controls(ui, cx);
+            }
+            if input.is_negative() {
+                self.negative_interpretation_controls(ui, cx);
+            }
+            self.noise_reduction_controls(ui);
+            ui.scope(|ui| {
+                self.roll_white_balance_controls(ui, cx);
+                self.roll_exposure_controls(ui);
+            });
+        });
+    }
+
+    fn roll_white_balance_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+        let mut wb = self.document.project_snapshot().roll.wb;
+        let (responses, pick) = ui::white_balance_section(
+            ui,
+            "roll-white-balance",
+            &mut wb,
+            ui::ColorControl::RollWb,
+            !self.interaction_blocked(),
+            self.photo_pick_available(),
+        );
+        for response in responses {
+            self.roll_grade_control(response, |roll| roll.wb = wb);
+        }
+        if pick && self.prepare_tool() {
+            self.retain_photo_interaction(cx.spawn(super::white_balance::pick_roll));
+        }
+    }
+
+    pub(super) fn roll_grade_control(
+        &mut self,
+        response: ui::ControlResponse,
+        write: impl FnOnce(&mut RollSettings),
+    ) {
+        let Some(mut edit) = self.begin_control(response, false) else {
+            return;
+        };
+        edit.update(|project| write(&mut project.roll));
+        self.commit_control(edit, response);
+    }
+
+    fn roll_exposure_controls(&mut self, ui: &mut egui::Ui) {
+        let editable = !self.interaction_blocked();
+        let mut exposure = self.document.project_snapshot().roll.exposure;
         let (_, action) = ui::section(
             ui,
-            "roll-noise-reduction",
-            "Noise Reduction",
-            ui::SectionHeader {
-                summary: if settings.enabled() { "On" } else { "Off" },
-                changed,
-                reset: Some(changed && editable),
+            "roll-exposure",
+            "Exposure",
+            SectionHeader {
+                summary: &format!("{:+.2} EV", exposure),
+                changed: exposure != 0.,
+                reset: Some(exposure != 0. && editable),
                 tool: None,
                 default_open: Some(false),
             },
             |ui| {
-                let mut scale = settings.scale;
-                let response = ui::ParameterRow::new(
-                    "denoise-scale",
-                    "Scale",
-                    DenoiseSettings::MIN_SCALE..=DenoiseSettings::MAX_SCALE,
-                )
-                .default_value(defaults.scale)
-                .logarithmic(true)
-                .step(0.05)
-                .unit("px")
-                .help("Higher values target larger texture, measured in original-image pixels.")
-                .show(ui, &mut scale)
-                .edit;
-                edit_noise_reduction(editor, response, |settings| settings.scale = scale);
-
-                let (response, luminance) = noise_reduction_amount(
-                    ui,
-                    "denoise-luminance",
-                    "Luminance",
-                    "Reduce brightness variations in the targeted texture.",
-                    settings.luminance,
-                );
-                edit_noise_reduction(editor, response, |settings| settings.luminance = luminance);
-
-                let (response, chroma) = noise_reduction_amount(
-                    ui,
-                    "denoise-chroma",
-                    "Chroma",
-                    "Reduce colour variations without smoothing luminance grain.",
-                    settings.chroma,
-                );
-                edit_noise_reduction(editor, response, |settings| settings.chroma = chroma);
+                ui.add_enabled_ui(editable, |ui| {
+                    let response = ui::ParameterRow::new(
+                        "exposure",
+                        "Exposure",
+                        -crate::processing::MAX_EXPOSURE..=crate::processing::MAX_EXPOSURE,
+                    )
+                    .default_value(0.)
+                    .slider_range(-3.0..=3.0)
+                    .step(0.05)
+                    .speed(0.01)
+                    .unit("EV")
+                    .slider_help(
+                        "Slider: ±3 EV; type a value for up to ±16 EV. Shift-drag for finer steps.",
+                    )
+                    .show(ui, &mut exposure)
+                    .edit;
+                    self.roll_grade_control(response, |roll| roll.exposure = exposure);
+                });
             },
         );
         if action.reset {
-            edit_noise_reduction(
-                editor,
-                ui::ControlResponse::action(ui.make_persistent_id("reset-noise-reduction"), true),
-                |settings| *settings = defaults,
+            self.roll_grade_control(
+                ui::ControlResponse::action(ui.make_persistent_id("reset-roll-exposure"), true),
+                |roll| roll.exposure = 0.,
             );
         }
-    });
+    }
+
+    fn noise_reduction_controls(&mut self, ui: &mut egui::Ui) {
+        let Some(settings) = self.input().noise_reduction() else {
+            return;
+        };
+        let editable = !self.interaction_blocked();
+        let defaults = DenoiseSettings::default();
+        let changed = !settings.is_default();
+
+        ui.add_enabled_ui(editable, |ui| {
+            let (_, action) = ui::section(
+                ui,
+                "roll-noise-reduction",
+                "Noise Reduction",
+                ui::SectionHeader {
+                    summary: if settings.enabled() { "On" } else { "Off" },
+                    changed,
+                    reset: Some(changed && editable),
+                    tool: None,
+                    default_open: Some(false),
+                },
+                |ui| {
+                    let mut scale = settings.scale;
+                    let response = ui::ParameterRow::new(
+                        "denoise-scale",
+                        "Scale",
+                        DenoiseSettings::MIN_SCALE..=DenoiseSettings::MAX_SCALE,
+                    )
+                    .default_value(defaults.scale)
+                    .logarithmic(true)
+                    .step(0.05)
+                    .unit("px")
+                    .help("Higher values target larger texture, measured in original-image pixels.")
+                    .show(ui, &mut scale)
+                    .edit;
+                    edit_noise_reduction(self, response, |settings| settings.scale = scale);
+
+                    let (response, luminance) = noise_reduction_amount(
+                        ui,
+                        "denoise-luminance",
+                        "Luminance",
+                        "Reduce brightness variations in the targeted texture.",
+                        settings.luminance,
+                    );
+                    edit_noise_reduction(self, response, |settings| settings.luminance = luminance);
+
+                    let (response, chroma) = noise_reduction_amount(
+                        ui,
+                        "denoise-chroma",
+                        "Chroma",
+                        "Reduce colour variations without smoothing luminance grain.",
+                        settings.chroma,
+                    );
+                    edit_noise_reduction(self, response, |settings| settings.chroma = chroma);
+                },
+            );
+            if action.reset {
+                edit_noise_reduction(
+                    self,
+                    ui::ControlResponse::action(
+                        ui.make_persistent_id("reset-noise-reduction"),
+                        true,
+                    ),
+                    |settings| *settings = defaults,
+                );
+            }
+        });
+    }
 }
 
 fn noise_reduction_amount(
