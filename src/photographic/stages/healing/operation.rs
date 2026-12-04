@@ -15,7 +15,6 @@ pub(crate) mod kernel_observation;
 pub(crate) fn compose(base: Value, repairs: &[Repair]) -> Result<Value, Error> {
     let replacements = repairs
         .iter()
-        .filter(|repair| repair.enabled)
         .map(|repair| Ok((repair.support.clone(), healing_image(&base, repair)?)))
         .collect::<Result<Vec<_>, Error>>()?;
     compose_images(base, replacements)

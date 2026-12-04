@@ -92,7 +92,6 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
     });
     let repair = crate::dust_repair::Repair {
         id: crate::dust_repair::RepairId(1),
-        enabled: true,
         origin: crate::dust_repair::RepairOrigin::Manual,
         support: crate::dust_repair::SupportMask::new([32, 48], [16, 16], vec![true; 256]).unwrap(),
         offset: [48, 0],
@@ -528,7 +527,6 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
     let gpu_field = Arc::new(GpuFlatField::new(&device, field.clone()).unwrap());
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new([area.x + 20, area.y + 17], [12, 10], vec![true; 120]).unwrap(),
         offset: [25, 18],
@@ -789,7 +787,6 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
     .with_flat_field(Some(field.clone()));
     input.repairs = vec![Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new([20, 20], [3, 3], vec![true; 9]).unwrap(),
         offset: [16, 0],

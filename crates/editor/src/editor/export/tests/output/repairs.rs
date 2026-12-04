@@ -352,7 +352,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .source_mut(id)
             .unwrap()
             .repairs
-            .set_enabled(crate::dust_repair::RepairId(1), false)
+            .remove(crate::dust_repair::RepairId(1))
             .unwrap();
         let plain = directory.path().join("plain.tif");
         editor = wait(editor, |editor, cx| {

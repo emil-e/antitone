@@ -339,7 +339,6 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
     recipe.grade = crate::adjustment_layers::AdjustmentLayerSnapshot::new(layers).unwrap();
     recipe.repairs = vec![Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new([66, 86], [9, 9], vec![true; 81]).unwrap(),
         offset: [40, 0],

@@ -113,7 +113,6 @@ fn repairs(
     use antitone::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
         offset: [-64, 0],

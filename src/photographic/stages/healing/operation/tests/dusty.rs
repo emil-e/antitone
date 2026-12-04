@@ -40,7 +40,6 @@ impl DustyPhoto {
         let [x, y] = self.point(index);
         Repair {
             id: RepairId(u64::from(index) + 1),
-            enabled: true,
             origin: RepairOrigin::Manual,
             support: SupportMask::new(
                 [x - 1, y - 1],

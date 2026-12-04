@@ -77,10 +77,7 @@ impl Editor {
         source.repairs.validate(source.active_area.into())?;
         let repairs = self
             .dust_recipe_repairs(source)
-            .unwrap_or_else(|| source.repairs.repairs().to_vec())
-            .into_iter()
-            .filter(|repair| repair.enabled)
-            .collect();
+            .unwrap_or_else(|| source.repairs.repairs().to_vec());
         Ok(crate::image_recipe::ImageRecipe {
             neutral: crate::image_recipe::SourceRecipe {
                 source: source.id,

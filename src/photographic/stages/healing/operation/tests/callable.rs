@@ -151,7 +151,6 @@ fn repairing_a_reduced_rotated_view_does_not_materialize_a_source_sized_intermed
             .collect();
         let repair = Repair {
             id: RepairId(1),
-            enabled: true,
             origin: RepairOrigin::Manual,
             support: SupportMask::new([240, 240], [32, 32], mask).unwrap(),
             offset: [96, 0],

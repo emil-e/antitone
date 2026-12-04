@@ -393,7 +393,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
                 .source_mut(source)
                 .unwrap()
                 .repairs
-                .set_enabled(repair, false)
+                .remove(repair)
                 .unwrap()
         });
         h.step();

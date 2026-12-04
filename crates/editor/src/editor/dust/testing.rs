@@ -76,7 +76,7 @@ impl Editor {
             return "Repairs pending";
         };
         let mut pending = self.dust_pending_supports(source).next().is_some();
-        for repair in capture.repairs.iter().filter(|repair| repair.enabled) {
+        for repair in &capture.repairs {
             match self.dust_repair_feedback(&capture, repair) {
                 RepairFeedback::Failed => return "Repair failed",
                 RepairFeedback::Pending => pending = true,

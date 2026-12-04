@@ -769,10 +769,9 @@ fn history_idle_navigation_and_cancelled_input_preserve_repair_bearing_versions(
                 (0..4096).map(|index| index % 2 == 0).collect(),
             )
             .unwrap();
-            let repair = repairs
+            repairs
                 .insert(support, crate::dust_repair::RepairOrigin::Manual, [84, 0])
                 .unwrap();
-            repairs.set_enabled(repair, false).unwrap();
         });
         let original = h.read(|editor| editor.document.state.project.clone());
         let original_undo =

@@ -1567,8 +1567,6 @@ impl DustTool {
             let active = selected == Some(repair.id);
             let color = if mask_target.is_some() {
                 egui::Color32::from_white_alpha(45)
-            } else if !repair.enabled {
-                egui::Color32::from_white_alpha(65)
             } else if feedback == RepairFeedback::Failed {
                 ui.visuals().error_fg_color.linear_multiply(0.7)
             } else if feedback == RepairFeedback::Pending {
@@ -2106,12 +2104,12 @@ mod tests {
             .unwrap();
         assert_eq!(first, RepairId(1));
         assert_eq!(second, RepairId(1));
-        editor
-            .dust_repairs_mut(first_source)
-            .set_enabled(first, false)
-            .unwrap();
-        assert!(!editor.dust_repairs(first_source).unwrap().repairs()[0].enabled);
-        assert!(editor.dust_repairs(second_source).unwrap().repairs()[0].enabled);
+        editor.dust_repairs_mut(first_source).remove(first).unwrap();
+        assert!(editor.dust_repairs(first_source).is_none());
+        let surviving = editor.dust_repairs(second_source).unwrap().repairs();
+        assert_eq!(surviving.len(), 1);
+        assert_eq!(surviving[0].id, second);
+        assert_eq!(surviving[0].offset, [4, -2]);
     }
 
     #[test]

@@ -83,11 +83,9 @@ pub enum RepairOrigin {
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct Repair {
     pub id: RepairId,
-    pub enabled: bool,
     pub origin: RepairOrigin,
     pub support: SupportMask,
-    /// One donor translation for the whole repair, shared by every component.
-    /// Stored, not recomputed: healing is deterministic from it.
+    /// Donor translation shared by all components.
     pub offset: [i32; 2],
 }
 
@@ -96,7 +94,7 @@ pub struct Repair {
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct RepairSet {
     contract: String,
-    last_id: u64,
+    next_id: u64,
     repairs: Vec<Repair>,
 }
 
@@ -104,7 +102,7 @@ impl Default for RepairSet {
     fn default() -> Self {
         Self {
             contract: REPAIR_CONTRACT.into(),
-            last_id: 0,
+            next_id: 1,
             repairs: Vec::new(),
         }
     }
@@ -120,10 +118,13 @@ impl RepairSet {
             return Err(Error::InvalidParameter("unsupported repair contract"));
         }
 
+        if self.next_id == 0 {
+            return Err(Error::InvalidParameter("invalid repair ID allocator"));
+        }
         active.validate()?;
         let mut ids = std::collections::HashSet::new();
         for repair in &self.repairs {
-            if repair.id.0 == 0 || repair.id.0 > self.last_id || !ids.insert(repair.id) {
+            if repair.id.0 == 0 || repair.id.0 >= self.next_id || !ids.insert(repair.id) {
                 return Err(Error::InvalidParameter("invalid repair ID allocator"));
             }
             repair.support.validate()?;
@@ -165,19 +166,18 @@ impl RepairSet {
         offset: [i32; 2],
     ) -> Result<RepairId, Error> {
         self.require_independent(&support, None)?;
+        let id = RepairId(self.next_id);
         let next = self
-            .last_id
+            .next_id
             .checked_add(1)
             .ok_or(Error::InvalidParameter("repair ID space exhausted"))?;
-        let id = RepairId(next);
-        self.last_id = next;
         self.repairs.push(Repair {
             id,
-            enabled: true,
             origin,
             support,
             offset,
         });
+        self.next_id = next;
         Ok(id)
     }
 
@@ -188,11 +188,6 @@ impl RepairSet {
             .position(|repair| repair.id == id)
             .ok_or(Error::InvalidParameter("unknown repair ID"))?;
         Ok(self.repairs.remove(index))
-    }
-
-    pub fn set_enabled(&mut self, id: RepairId, enabled: bool) -> Result<(), Error> {
-        self.repair_mut(id)?.enabled = enabled;
-        Ok(())
     }
 
     pub fn set_offset(&mut self, id: RepairId, offset: [i32; 2]) -> Result<(), Error> {

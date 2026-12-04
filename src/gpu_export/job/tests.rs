@@ -651,6 +651,9 @@ fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
         Some(false),
         "the export fixture must actually fail healing"
     );
-    assert!(project.source(id).unwrap().repairs.repairs()[0].enabled);
+    assert_eq!(
+        project.source(id).unwrap().repairs.repairs(),
+        repaired.repairs.as_slice()
+    );
     assert_eq!(renderer.evaluation().retained_bytes(), 0);
 }

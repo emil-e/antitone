@@ -208,7 +208,6 @@ pub fn heal_ranked(
     let support = SupportMask::new([0, 0], size, mask.to_vec())?;
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support,
         offset,

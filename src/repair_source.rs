@@ -51,7 +51,6 @@ mod tests {
         let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
         let repair = Repair {
             id: RepairId(1),
-            enabled: true,
             origin: RepairOrigin::Manual,
             support: SupportMask::new([10, 10], [13, 13], vec![true; 13 * 13]).unwrap(),
             offset: [31, 31],

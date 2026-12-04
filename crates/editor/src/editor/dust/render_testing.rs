@@ -174,7 +174,6 @@ impl Editor {
         prepared
             .repairs
             .iter()
-            .filter(|repair| repair.enabled)
             .map(|repair| {
                 Arc::new(Image {
                     recipe: prepared.clone(),

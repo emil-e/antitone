@@ -20,7 +20,6 @@ fn repaired(
         SupportMask::new([124, 40], [9, 9], (0..81).map(|i| i % 3 != 0).collect()).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: [-50, 50],
         support,
@@ -314,7 +313,6 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             .collect::<Vec<_>>();
         let repair = Repair {
             id: RepairId(1),
-            enabled: true,
             origin: RepairOrigin::Manual,
             offset: [20, 0],
             support,
@@ -633,14 +631,12 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         let (first, _) = repaired(&scan);
         let first = Repair {
             id: RepairId(1),
-            enabled: true,
             origin: RepairOrigin::Manual,
             offset: [-50, 50],
             support: first[0].0.clone(),
         };
         let second = Repair {
             id: RepairId(2),
-            enabled: true,
             origin: RepairOrigin::Manual,
             offset: [-60, 60],
             support: SupportMask::new([134, 45], [3, 3], vec![true; 9]).unwrap(),

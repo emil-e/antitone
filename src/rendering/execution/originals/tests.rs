@@ -663,7 +663,6 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new(
             [start + 126, start + 32],

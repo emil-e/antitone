@@ -551,7 +551,6 @@ fn write_reference(
     let neutral = crate::processing::InputPipeline::new(input, matrix)?;
     let repairs = repairs
         .iter()
-        .filter(|repair| repair.enabled)
         .map(|repair| {
             crate::dust_repair::evaluate(repair, source.area(), |p| {
                 Ok(neutral.apply(camera(p)?)?.rgb.as_vec3().to_array())

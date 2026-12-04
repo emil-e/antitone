@@ -167,7 +167,6 @@ fn fine_texture_is_not_accepted_as_matching_blurred_background() {
     };
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support,
         offset,

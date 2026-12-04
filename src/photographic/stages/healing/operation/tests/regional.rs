@@ -48,7 +48,6 @@ impl Source for Plate {
 fn repair(x: u32, offset: i32) -> Repair {
     Repair {
         id: RepairId(u64::from(x)),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new(
             [x, 40],

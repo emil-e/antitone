@@ -284,7 +284,6 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             // An explicit neutral repair payload isolates raster reconstruction from healer fitting.
             let repair = Repair {
                 id: RepairId(1),
-                enabled: true,
                 origin: RepairOrigin::Manual,
                 offset: [32, 0],
                 support: SupportMask::new(point, [3, 3], vec![true; 9]).unwrap(),

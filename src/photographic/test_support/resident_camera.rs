@@ -79,7 +79,6 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
         let repaired = native.then(|| {
             let repair = Repair {
                 id: RepairId(1),
-                enabled: true,
                 origin: RepairOrigin::Manual,
                 support: SupportMask::new([region.x + 4, region.y + 4], [3, 3], vec![true; 9])
                     .unwrap(),

@@ -117,7 +117,6 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
     .unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new([a.x + 64, a.y + 100], [40, 40], vec![true; 1600]).unwrap(),
         offset: [48, -32],

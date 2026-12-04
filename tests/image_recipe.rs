@@ -183,7 +183,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     let mut metadata = serde_json::to_value(&project).unwrap();
     metadata["sources"][0]["repairs"]["repairs"][0]["id"] = 4.into();
     metadata["sources"][0]["repairs"]["repairs"][0]["origin"] = "detected".into();
-    metadata["sources"][0]["repairs"]["last_id"] = 8.into();
+    metadata["sources"][0]["repairs"]["next_id"] = 9.into();
     let metadata: Project = serde_json::from_value(metadata).unwrap();
     let captured_metadata = metadata.image_recipe(id).unwrap();
     assert_ne!(graded, captured_metadata);
@@ -193,11 +193,10 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
         .source_mut(id)
         .unwrap()
         .repairs
-        .set_enabled(repair, false)
+        .remove(repair)
         .unwrap();
     assert!(project.image_recipe(id).unwrap().repairs.is_empty());
-    project.source_mut(id).unwrap().repairs.clear();
-    assert!(project.image_recipe(id).unwrap().repairs.is_empty());
+    assert_eq!(repaired.repairs[0].id, repair);
 }
 
 #[test]

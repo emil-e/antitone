@@ -42,14 +42,12 @@ fn with_repairs() -> (Project, SourceId) {
         [64, 0],
     )
     .unwrap();
-    let manual = set
-        .insert(
-            SupportMask::new([150, 60], [2, 2], vec![true; 4]).unwrap(),
-            RepairOrigin::Detected,
-            [-40, 30],
-        )
-        .unwrap();
-    set.set_enabled(manual, false).unwrap();
+    set.insert(
+        SupportMask::new([150, 60], [2, 2], vec![true; 4]).unwrap(),
+        RepairOrigin::Detected,
+        [-40, 30],
+    )
+    .unwrap();
     (project, id)
 }
 
@@ -63,13 +61,24 @@ fn exact_instructions_survive_single_file_roundtrip_and_deleted_ids_are_not_reus
     assert_eq!(loaded, project);
 
     let wire = serde_json::to_value(&loaded).unwrap();
-    let support = &wire["sources"][0]["repairs"]["repairs"][0]["support"];
+    let stored = &wire["sources"][0]["repairs"];
+    assert_eq!(stored["next_id"], 3);
+    assert!(stored.get("last_id").is_none());
+    let repair = &stored["repairs"][0];
+    assert!(repair.get("enabled").is_none());
+    assert_eq!(repair["offset"], json!([64, 0]));
+    let support = &repair["support"];
     assert_eq!(support["runs"], json!([[1, 1], [4, 2], [11, 1]]));
     assert_eq!(support["origin"], json!([60, 60]));
     assert_eq!(support["size"], json!([4, 3]));
     assert!(support.get("bits").is_none());
 
     let set = &mut loaded.source_mut(id).unwrap().repairs;
+    let removed = set.remove(RepairId(1)).unwrap();
+    let replacement = set
+        .insert(removed.support, removed.origin, removed.offset)
+        .unwrap();
+    assert_eq!(replacement, RepairId(3));
     set.clear();
     loaded.save(&path, Save::Replace).unwrap();
     let mut reopened = Project::load(&path).unwrap();
@@ -83,7 +92,7 @@ fn exact_instructions_survive_single_file_roundtrip_and_deleted_ids_are_not_reus
             [64, 0],
         )
         .unwrap();
-    assert_eq!(next, RepairId(3));
+    assert_eq!(next, RepairId(4));
     serde_json::to_value(&reopened).unwrap();
 }
 
@@ -103,7 +112,8 @@ fn malformed_and_unsupported_repairs_reject_without_replacing_an_existing_file()
             "/sources/0/repairs/contract",
             json!("graded-ap1-boundary-ranked-score10-grow4-v1"),
         ),
-        ("/sources/0/repairs/last_id", json!(0)),
+        ("/sources/0/repairs/next_id", json!(0)),
+        ("/sources/0/repairs/next_id", json!(2)),
         ("/sources/0/repairs/repairs/0/id", json!(0)),
         ("/sources/0/repairs/repairs/1/id", json!(1)),
         ("/sources/0/repairs/repairs/0/support/runs", json!([])),
@@ -219,6 +229,25 @@ fn all_repair_fields_are_required_and_unknown_fields_reject() {
 }
 
 #[test]
+fn legacy_enabled_and_last_id_are_not_accepted_in_current_projects() {
+    let (project, _) = with_repairs();
+    let mut wire = serde_json::to_value(project).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("obsolete.antitone");
+
+    let mut enabled = wire.clone();
+    enabled["sources"][0]["repairs"]["repairs"][0]["enabled"] = json!(false);
+    std::fs::write(&path, serde_json::to_vec(&enabled).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
+
+    let repairs = wire["sources"][0]["repairs"].as_object_mut().unwrap();
+    repairs.remove("next_id");
+    repairs.insert("last_id".into(), json!(2));
+    std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
+}
+
+#[test]
 fn schema_five_reports_unsupported_schema_instead_of_missing_repair_state() {
     let (project, _) = fixture();
     let mut wire = serde_json::to_value(project).unwrap();
@@ -238,7 +267,7 @@ fn schema_five_reports_unsupported_schema_instead_of_missing_repair_state() {
 fn exhausted_allocator_is_retained_but_cannot_wrap_or_reuse_an_id() {
     let (project, id) = with_repairs();
     let mut wire = serde_json::to_value(&project).unwrap();
-    wire["sources"][0]["repairs"]["last_id"] = json!(u64::MAX);
+    wire["sources"][0]["repairs"]["next_id"] = json!(u64::MAX);
     let mut loaded: Project = serde_json::from_value(wire).unwrap();
     serde_json::to_value(&loaded).unwrap();
     let before = loaded.clone();

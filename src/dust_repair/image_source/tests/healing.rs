@@ -79,7 +79,6 @@ fn corrected_repair_evaluation_uses_only_the_ungraded_positive_and_retains_signe
     };
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         // Independently include the authored Dmax and above-base patch centres.
         support: SupportMask::new(
@@ -196,7 +195,6 @@ fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
         .enumerate()
         .map(|(index, origin)| Repair {
             id: RepairId(index as u64 + 1),
-            enabled: true,
             origin: RepairOrigin::Manual,
             support: SupportMask::new(origin, [3, 3], vec![true; 9]).unwrap(),
             offset: [30, 0],
@@ -275,7 +273,6 @@ fn healing_feedback_distinguishes_success_failure_and_cancellation_without_poiso
     let mut original = Source::from_recipe(None, &context, &queue, &scan, &recipe).unwrap();
     let repair = |id, origin| Repair {
         id: RepairId(id),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new(origin, [3, 3], vec![true; 9]).unwrap(),
         offset: [30, 0],

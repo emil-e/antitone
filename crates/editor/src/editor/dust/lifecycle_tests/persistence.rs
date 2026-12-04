@@ -70,13 +70,6 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
                     crate::project::Save::Replace,
                 )
                 .unwrap();
-            e.dust_repairs_mut(source)
-                .set_enabled(RepairId(1), false)
-                .unwrap();
-            assert!(e.document.dirty());
-            e.dust_repairs_mut(source)
-                .set_enabled(RepairId(1), true)
-                .unwrap();
             assert!(!e.document.dirty());
 
             e.select_dust_repair(RepairId(1));
@@ -85,7 +78,7 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
             assert!(e.dust_repairs(source).is_none());
             assert_ne!(e.document.state.project, changed);
             let set = &e.document.state.project.source(source).unwrap().repairs;
-            assert_eq!(serde_json::to_value(set).unwrap()["last_id"], 1);
+            assert_eq!(serde_json::to_value(set).unwrap()["next_id"], 2);
         });
     });
 }
@@ -202,7 +195,16 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             assert_eq!(e.dust_render_state(), "Repairs");
             let reopened = Document::open(&path).unwrap();
             assert_eq!(reopened.project, e.document.state.project);
-            assert!(reopened.project.source(source).unwrap().repairs.repairs()[0].enabled);
+            assert_eq!(
+                reopened
+                    .project
+                    .source(source)
+                    .unwrap()
+                    .repairs
+                    .repairs()
+                    .len(),
+                1
+            );
         });
     });
 }
@@ -224,7 +226,7 @@ fn save_as_baselines_only_its_snapshot_and_failures_preserve_later_edits_and_exi
             ));
             assert!(e.interaction_blocked() && e.document.write.pending());
             e.dust_repairs_mut(source)
-                .set_enabled(RepairId(1), false)
+                .set_offset(RepairId(1), [32, 0])
                 .unwrap();
             source
         });
@@ -233,9 +235,9 @@ fn save_as_baselines_only_its_snapshot_and_failures_preserve_later_edits_and_exi
         let before = app.enter(|e, cx| {
             assert!(e.document.dirty());
             assert_eq!(e.document.path.as_deref(), Some(path.as_path()));
-            assert!(!e.dust_repairs(source).unwrap().repairs()[0].enabled);
+            assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].offset, [32, 0]);
             e.dust_repairs_mut(source)
-                .set_enabled(RepairId(1), true)
+                .set_offset(RepairId(1), [30, 0])
                 .unwrap();
             assert!(!e.document.dirty());
             e.reset_dust_repairs(source);

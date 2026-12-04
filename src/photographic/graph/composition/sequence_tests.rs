@@ -83,7 +83,6 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
         base.clone(),
         &[Repair {
             id: RepairId(1),
-            enabled: true,
             origin: RepairOrigin::Manual,
             support: support.clone(),
             offset: [32, 0],
@@ -102,7 +101,6 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
         &neutral(changed),
         &Repair {
             id: RepairId(2),
-            enabled: true,
             origin: RepairOrigin::Manual,
             support: support.clone(),
             offset: [32, 0],

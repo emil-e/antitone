@@ -5,7 +5,6 @@ use crate::dust_repair::{donor_target, nearest_offset, test_support::*};
 fn healing_extreme_signed_context_remains_finite_without_range_preflight() {
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: [21, 0],
         support: SupportMask::new([60, 60], [5, 5], vec![true; 25]).unwrap(),
@@ -98,7 +97,6 @@ fn evaluate_uses_the_stored_offset_and_places_the_donor_once() {
     let offset = nearest_offset(&support, active).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: support.clone(),
         offset,

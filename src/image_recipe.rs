@@ -147,13 +147,7 @@ impl Project {
             grain: self.rendering.grain,
             halation: self.rendering.halation,
             luts: self.rendering.luts(),
-            repairs: source
-                .repairs
-                .repairs()
-                .iter()
-                .filter(|repair| repair.enabled)
-                .cloned()
-                .collect(),
+            repairs: source.repairs.repairs().to_vec(),
         })
     }
 }

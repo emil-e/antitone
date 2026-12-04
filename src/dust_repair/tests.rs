@@ -39,7 +39,6 @@ fn repair_set_keeps_stable_independent_repairs() {
         .unwrap();
     assert_eq!(set.repairs()[1].id, second);
     let unchanged = set.repairs()[1].clone();
-    set.set_enabled(first, false).unwrap();
     set.set_offset(first, [4, -2]).unwrap();
     assert_eq!(set.repairs()[1], unchanged);
     assert!(
@@ -104,7 +103,6 @@ fn search_then_stored_donor_preserves_a_crossing_wire() {
     let support = SupportMask::new([0, 0], size, mask.clone()).unwrap();
     let mut repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: initial_offset(&support, active(size)).unwrap(),
         support,
@@ -241,7 +239,6 @@ fn a_wide_stroke_can_follow_a_slanted_wire_instead_of_copying_plain_background()
     };
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support,
         offset,
@@ -279,7 +276,6 @@ fn search_reaches_a_matching_texture_beyond_the_immediate_margin() {
     let support = SupportMask::new([0, 0], size, mask.clone()).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: initial_offset(&support, active(size)).unwrap(),
         support,
@@ -334,7 +330,6 @@ fn comparable_context_matches_keep_local_texture_instead_of_a_distant_false_mini
     let support = SupportMask::new([0, 0], size, mask.clone()).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: initial_offset(&support, active(size)).unwrap(),
         support,
@@ -366,7 +361,6 @@ fn expired_search_can_reuse_a_valid_previous_donor_without_reading_pixels() {
     let support = SupportMask::new([0, 0], size, circle(size, [48, 48], 4)).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: [30, 0],
         support,
@@ -465,7 +459,6 @@ fn suggest_offset_returns_a_valid_translation_and_respects_its_deadline() {
     let offset = nearest_offset(&support, active).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support,
         offset,

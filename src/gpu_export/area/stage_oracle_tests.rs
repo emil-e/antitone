@@ -83,7 +83,6 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     let centre = [160, 96];
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         support: SupportMask::new([centre[0] - 8, centre[1] - 8], [16, 16], vec![true; 256])
             .unwrap(),
