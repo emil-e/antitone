@@ -162,7 +162,7 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnaps
                 tint: -0.003,
             },
             contrast: 1.01,
-            contrast_colour_mix: 0.25,
+            tone_colour_preservation: 0.25,
             saturation: 1.02,
             vibrance: 0.4,
             ..Default::default()

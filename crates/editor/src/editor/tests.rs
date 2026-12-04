@@ -2534,7 +2534,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         },
         contrast: 1.2,
         pivot: 0.25,
-        contrast_colour_mix: 1.,
+        tone_colour_preservation: 1.,
         shadows: 1.,
         highlights: -0.5,
         saturation: 1.3,
@@ -2554,7 +2554,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         AdjustmentLayerSettings {
             contrast: defaults.contrast,
             pivot: defaults.pivot,
-            contrast_colour_mix: defaults.contrast_colour_mix,
+            tone_colour_preservation: defaults.tone_colour_preservation,
             shadows: defaults.shadows,
             highlights: defaults.highlights,
             ..photo

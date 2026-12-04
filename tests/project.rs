@@ -211,7 +211,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
     let photo = AdjustmentLayerSettings {
         contrast: 1.923456789012345,
         pivot: 0.23456789012345,
-        contrast_colour_mix: 0.3456789012345,
+        tone_colour_preservation: 0.3456789012345,
         shadows: 2.56789012345,
         highlights: -2.6789012345,
         saturation: 1.23456789012345,
@@ -242,7 +242,28 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
             .photo,
         photo
     );
-    let mut json = serde_json::to_value(&project).unwrap();
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let pointer = "/sources/0/adjustment_layers/layers/0/adjustment/photo";
+    let saved_photo = json.pointer(pointer).unwrap();
+    assert_eq!(
+        saved_photo["tone_colour_preservation"],
+        serde_json::json!(photo.tone_colour_preservation)
+    );
+    assert!(saved_photo.get("contrast_colour_mix").is_none());
+
+    let mut obsolete = json.clone();
+    let fields = obsolete
+        .pointer_mut(pointer)
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    let preserve = fields.remove("tone_colour_preservation").unwrap();
+    fields.insert("contrast_colour_mix".into(), preserve);
+    let obsolete_path = directory.path().join("obsolete-tone.antitone");
+    std::fs::write(&obsolete_path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
+    assert!(Project::load(&obsolete_path).is_err());
+
     for source in json["sources"].as_array_mut().unwrap() {
         let fields = source["adjustment_layers"]["layers"][0]["adjustment"]["photo"]
             .as_object_mut()
@@ -250,7 +271,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
         for name in [
             "contrast",
             "pivot",
-            "contrast_colour_mix",
+            "tone_colour_preservation",
             "shadows",
             "highlights",
             "saturation",

@@ -851,7 +851,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             *editor.photo_settings_mut() = AdjustmentLayerSettings {
                 contrast: 0.4,
                 pivot: 0.25,
-                contrast_colour_mix: 0.75,
+                tone_colour_preservation: 0.75,
                 saturation: 1.3,
                 vibrance: 0.25,
                 ..AdjustmentLayerSettings::default()
@@ -893,7 +893,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 .photo = AdjustmentLayerSettings {
                 contrast: 1.6,
                 saturation: 0.7,
-                contrast_colour_mix: 0.25,
+                tone_colour_preservation: 0.25,
                 vibrance: 0.75,
                 ..AdjustmentLayerSettings::default()
             };
@@ -1005,7 +1005,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
         exposure: 7.123456789012345,
         contrast: 1.6,
         pivot: 0.25,
-        contrast_colour_mix: 0.75,
+        tone_colour_preservation: 0.75,
         saturation: 1.3,
         vibrance: 0.25,
         ..AdjustmentLayerSettings::default()

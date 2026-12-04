@@ -61,7 +61,7 @@ fn layers() -> Vec<AdjustmentLayer> {
             photo: AdjustmentLayerSettings {
                 exposure: 0.7,
                 contrast: 1.2,
-                contrast_colour_mix: 0.3,
+                tone_colour_preservation: 0.3,
                 ..Default::default()
             },
             enabled: true,

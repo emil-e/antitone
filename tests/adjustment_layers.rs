@@ -188,7 +188,7 @@ fn weighted_controls_retain_auxiliary_values_and_exact_endpoints() {
         },
         contrast: 1.6,
         pivot: 0.11,
-        contrast_colour_mix: 0.7,
+        tone_colour_preservation: 0.7,
         shadows: 1.5,
         highlights: -1.,
         saturation: 0.,
@@ -209,13 +209,16 @@ fn weighted_controls_retain_auxiliary_values_and_exact_endpoints() {
     assert_eq!(half.highlights, -0.5);
     assert_eq!(half.saturation, 0.5);
     assert_eq!(half.pivot, photo.pivot);
-    assert_eq!(half.contrast_colour_mix, photo.contrast_colour_mix);
+    assert_eq!(
+        half.tone_colour_preservation,
+        photo.tone_colour_preservation
+    );
     assert_eq!(half.vibrance, 0.5 * photo.vibrance);
     assert_eq!(
         weighted_settings(photo, 0.).unwrap(),
         AdjustmentLayerSettings {
             pivot: photo.pivot,
-            contrast_colour_mix: photo.contrast_colour_mix,
+            tone_colour_preservation: photo.tone_colour_preservation,
             ..AdjustmentLayerSettings::default()
         }
     );
@@ -288,7 +291,7 @@ fn empty_disabled_zero_strength_zero_coverage_and_identity_stages_bypass_exactly
     });
     let identity = adjustment(AdjustmentLayerSettings {
         pivot: 1.,
-        contrast_colour_mix: 1.,
+        tone_colour_preservation: 1.,
         ..AdjustmentLayerSettings::default()
     });
     let point = SourcePoint([14., 20.]);
@@ -334,7 +337,7 @@ fn full_weight_matches_existing_photographic_operators() {
         },
         contrast: 0.4,
         pivot: 0.11,
-        contrast_colour_mix: 0.7,
+        tone_colour_preservation: 0.7,
         saturation: 1.3,
         vibrance: 0.6,
         ..Default::default()
@@ -364,7 +367,7 @@ fn fractional_signed_hdr_stages_match_independent_control_space_reference() {
                     },
                     contrast,
                     pivot: 0.11,
-                    contrast_colour_mix: blend,
+                    tone_colour_preservation: blend,
                     saturation,
                     vibrance: blend,
                     ..Default::default()

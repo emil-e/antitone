@@ -260,7 +260,7 @@ fn photographic_tiff_pairs() {
                             tint: -0.1,
                         },
                         contrast: 0.8,
-                        contrast_colour_mix: colour,
+                        tone_colour_preservation: colour,
                         saturation: 1.2,
                         vibrance,
                         ..Default::default()
@@ -284,7 +284,7 @@ fn photographic_tiff_pairs() {
                                 tint: 0.05,
                             },
                             contrast: 1.1,
-                            contrast_colour_mix: colour,
+                            tone_colour_preservation: colour,
                             saturation: 0.9,
                             vibrance,
                             ..Default::default()

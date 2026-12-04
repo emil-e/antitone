@@ -206,7 +206,7 @@ fn all_ordered_photo_fields_control_the_warning_in_one_review_not_a_second_dialo
                         other.adjustment_layers.as_mut().unwrap().layers[0]
                             .adjustment
                             .photo
-                            .contrast_colour_mix = 0.4
+                            .tone_colour_preservation = 0.4
                     }
                     5 => {
                         other.adjustment_layers.as_mut().unwrap().layers[0]

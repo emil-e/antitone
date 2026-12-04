@@ -153,7 +153,9 @@ fn photographic_rows_keep_their_ranges_and_reset_only_the_edited_value() {
         ("Pivot", [0.01, 1.], 0.18, |p, v| p.pivot = v),
         ("Shadows", [-3., 3.], 0., |p, v| p.shadows = v),
         ("Highlights", [-3., 3.], 0., |p, v| p.highlights = v),
-        ("Preserve", [0., 1.], 0., |p, v| p.contrast_colour_mix = v),
+        ("Preserve", [0., 1.], 0., |p, v| {
+            p.tone_colour_preservation = v
+        }),
         ("Saturation", [0., 2.], 1., |p, v| p.saturation = v),
         ("Vibrance", [-1., 1.], 0., |p, v| p.vibrance = v),
     ];

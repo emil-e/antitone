@@ -9,7 +9,6 @@ use crate::{
 use glam::{DMat3, DVec2, DVec3};
 
 pub const DEFAULT_PIVOT: f64 = 0.18;
-pub const DEFAULT_COLOUR_MIX: f64 = 0.;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
@@ -21,8 +20,8 @@ pub struct AdjustmentLayerSettings {
     pub contrast: f64,
     #[cfg_attr(feature = "project", serde(default = "default_pivot"))]
     pub pivot: f64,
-    #[cfg_attr(feature = "project", serde(default = "default_colour_mix"))]
-    pub contrast_colour_mix: f64,
+    #[cfg_attr(feature = "project", serde(default))]
+    pub tone_colour_preservation: f64,
     #[cfg_attr(feature = "project", serde(default, skip_serializing_if = "zero_ev"))]
     pub shadows: f64,
     #[cfg_attr(feature = "project", serde(default, skip_serializing_if = "zero_ev"))]
@@ -40,7 +39,7 @@ impl std::hash::Hash for AdjustmentLayerSettings {
             self.exposure,
             self.contrast,
             self.pivot,
-            self.contrast_colour_mix,
+            self.tone_colour_preservation,
             self.shadows,
             self.highlights,
             self.saturation,
@@ -64,10 +63,6 @@ fn default_pivot() -> f64 {
     DEFAULT_PIVOT
 }
 
-fn default_colour_mix() -> f64 {
-    DEFAULT_COLOUR_MIX
-}
-
 impl Default for AdjustmentLayerSettings {
     fn default() -> Self {
         Self {
@@ -75,7 +70,7 @@ impl Default for AdjustmentLayerSettings {
             wb: Balance::default(),
             contrast: identity_amount(),
             pivot: default_pivot(),
-            contrast_colour_mix: default_colour_mix(),
+            tone_colour_preservation: 0.,
             shadows: 0.,
             highlights: 0.,
             saturation: identity_amount(),

@@ -820,7 +820,7 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         .photo = AdjustmentLayerSettings {
         contrast: 1.2,
         pivot: 0.25,
-        contrast_colour_mix: 0.5,
+        tone_colour_preservation: 0.5,
         saturation: 1.3,
         vibrance: 0.5,
         ..AdjustmentLayerSettings::default()
