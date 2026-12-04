@@ -2,9 +2,7 @@ use super::*;
 use crate::project::Project;
 use std::{
     cell::RefCell,
-    future::Future,
     ops::{Deref, DerefMut},
-    pin::Pin,
     rc::{Rc, Weak},
     sync::Arc,
 };
@@ -426,89 +424,7 @@ impl Editor {
     }
 }
 
-pub(super) type Interaction =
-    for<'scope> fn(UiContext<'scope, Editor>) -> Pin<Box<dyn Future<Output = ()> + 'scope>>;
-
 impl Editor {
-    /// Retain an otherwise-unowned interactive action until it finishes or its context retires.
-    pub(super) fn start_interaction<'scope, F, Fut>(
-        &mut self,
-        cx: &UiContext<'scope, Self>,
-        work: F,
-    ) -> Result<(), String>
-    where
-        F: FnOnce(UiContext<'scope, Editor>) -> Fut + 'scope,
-        Fut: Future<Output = ()> + 'scope,
-    {
-        if !self.prepare_tool() {
-            return Ok(());
-        }
-        self.document.visit.interaction_action = Some(cx.spawn(work).ok_or("Application stopped")?);
-        Ok(())
-    }
-}
-
-impl Editor {
-    pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
-        if self.document.analysis_review().is_some() {
-            self.status = "Analysis review cancelled; areas and grade unchanged".into();
-            self.end_analysis_review(cx);
-        } else if self.document.visit.picker.display().is_some() {
-            self.end_tool();
-        }
-    }
-
-    pub(super) fn apply_pick(&mut self, cx: &UiContext<'_, Self>) {
-        if self.current_tool().is_some() {
-            self.dispatch_tool(tool::Action::Primary, cx);
-        }
-    }
-}
-
-pub(super) enum PhotoAction {
-    TurnLeft,
-    TurnRight,
-    FlipHorizontal,
-    FlipVertical,
-    Crop,
-    Dust,
-}
-
-impl Editor {
-    pub(super) fn apply_photo_action(&mut self, action: PhotoAction, cx: &UiContext<'_, Self>) {
-        match action {
-            PhotoAction::Crop => {
-                if self.cropping() {
-                    self.dispatch_tool(tool::Action::Dismiss, cx);
-                } else {
-                    self.begin_crop();
-                }
-            }
-            PhotoAction::Dust => {
-                if self.dusting() {
-                    self.dispatch_tool(tool::Action::Dismiss, cx);
-                } else {
-                    self.begin_dust_cleanup();
-                }
-            }
-            _ => {
-                let result = self.edit_photo_geometry("Photo orientation", |orientation, _| {
-                    match action {
-                        PhotoAction::TurnLeft => orientation.turn_counterclockwise(),
-                        PhotoAction::TurnRight => orientation.turn_clockwise(),
-                        PhotoAction::FlipHorizontal => orientation.flips.horizontal ^= true,
-                        PhotoAction::FlipVertical => orientation.flips.vertical ^= true,
-                        _ => unreachable!(),
-                    }
-                    Ok(())
-                });
-                if let Err(error) = result {
-                    self.status = format!("Photo orientation rejected: {error}");
-                }
-            }
-        }
-    }
-
     pub(super) fn edit_photo_geometry(
         &mut self,
         label: &'static str,
@@ -554,18 +470,6 @@ impl Editor {
             source.crop = crop;
         });
         self.commit_project(draft)?;
-        self.fit_photo_view();
-        Ok(())
-    }
-
-    pub(super) fn accept_crop(&mut self, draft: Crop) -> Result<(), Error> {
-        let area = self
-            .selected_area()
-            .ok_or(Error::InvalidParameter("Crop source is unavailable"))?;
-        self.edit_photo_geometry("Crop", |_, crop| {
-            *crop = (draft != Crop::from_region(area)).then_some(draft);
-            Ok(())
-        })?;
         self.fit_photo_view();
         Ok(())
     }

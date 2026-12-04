@@ -196,6 +196,18 @@ impl Editor {
             self.status = "Crop draft; changes are not applied".into();
         }
     }
+
+    pub(super) fn accept_crop(&mut self, draft: Crop) -> Result<(), Error> {
+        let area = self
+            .selected_area()
+            .ok_or(Error::InvalidParameter("Crop source is unavailable"))?;
+        self.edit_photo_geometry("Crop", |_, crop| {
+            *crop = (draft != Crop::from_region(area)).then_some(draft);
+            Ok(())
+        })?;
+        self.fit_photo_view();
+        Ok(())
+    }
 }
 
 impl CropEdit {

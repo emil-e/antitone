@@ -217,7 +217,7 @@ fn gamma_calculation_does_not_reserve_tool_admission() {
         let solve = gate.next(app);
         app.enter(|editor, cx| {
             assert!(!editor.editing());
-            editor.apply_photo_action(super::super::editing::PhotoAction::Crop, cx);
+            editor.apply_photo_action(super::super::photo_ui::Action::Crop, cx);
             assert!(
                 editor.cropping(),
                 "ordinary tool admission remains available"

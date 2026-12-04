@@ -288,12 +288,11 @@ fn replacing_an_unpolled_action_drops_the_callers_continuation() {
     with_application(editor, |app| {
         let resumed = continued.clone();
         app.enter(|editor, cx| {
-            editor
-                .start_interaction(cx, move |cx| async move {
-                    let _ = pick(&cx, Display::sample("Retired action")).await;
-                    resumed.set(true);
-                })
-                .unwrap();
+            assert!(editor.prepare_tool());
+            editor.retain_photo_interaction(cx.spawn(move |cx| async move {
+                let _ = pick(&cx, Display::sample("Retired action")).await;
+                resumed.set(true);
+            }));
             editor.begin_crop();
         });
         app.pump();
@@ -464,28 +463,25 @@ fn only_the_current_caller_can_act_on_a_completed_measurement() {
             let done = applied.clone();
             let worker_cx = app.access();
             app.enter(|editor, cx| {
-                editor
-                    .start_interaction(cx, move |cx| async move {
-                        let Some(region) = pick(&cx, Display::sample("Caller reading")).await
-                        else {
-                            return;
-                        };
-                        let value = measurement::run(&cx, "Caller reading", async move {
-                            measurement::query(&worker_cx, move |_| Ok(region.corners().len()))
-                                .await
-                        })
-                        .await;
-                        assert_eq!(value, Some(4));
-                        got.set(true);
-                        if wait.await.is_err() {
-                            return;
-                        }
-                        cx.update(|editor| {
-                            editor.begin_crop();
-                            done.set(true);
-                        });
+                assert!(editor.prepare_tool());
+                editor.retain_photo_interaction(cx.spawn(move |cx| async move {
+                    let Some(region) = pick(&cx, Display::sample("Caller reading")).await else {
+                        return;
+                    };
+                    let value = measurement::run(&cx, "Caller reading", async move {
+                        measurement::query(&worker_cx, move |_| Ok(region.corners().len())).await
                     })
-                    .unwrap();
+                    .await;
+                    assert_eq!(value, Some(4));
+                    got.set(true);
+                    if wait.await.is_err() {
+                        return;
+                    }
+                    cx.update(|editor| {
+                        editor.begin_crop();
+                        done.set(true);
+                    });
+                }));
             });
             app.pump();
             submit(app);

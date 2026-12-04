@@ -1,5 +1,14 @@
 use super::*;
 
+pub(super) enum Action {
+    TurnLeft,
+    TurnRight,
+    FlipHorizontal,
+    FlipVertical,
+    Crop,
+    Dust,
+}
+
 impl Editor {
     pub(super) fn photo_tool_shelf(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         use ui::icons::Icon;
@@ -20,8 +29,6 @@ impl Editor {
             .and_then(|source| self.dust_repairs(source))
             .is_some_and(|set| !set.repairs().is_empty());
         let mut action = None;
-
-        use editing::PhotoAction as Action;
 
         ToolShelf::show(ui, |ui| {
             for (candidate, button) in [
@@ -101,6 +108,40 @@ impl Editor {
 
         if let Some(action) = action {
             self.apply_photo_action(action, cx);
+        }
+    }
+
+    pub(super) fn apply_photo_action(&mut self, action: Action, cx: &UiContext<'_, Self>) {
+        match action {
+            Action::Crop => {
+                if self.cropping() {
+                    self.dispatch_tool(tool::Action::Dismiss, cx);
+                } else {
+                    self.begin_crop();
+                }
+            }
+            Action::Dust => {
+                if self.dusting() {
+                    self.dispatch_tool(tool::Action::Dismiss, cx);
+                } else {
+                    self.begin_dust_cleanup();
+                }
+            }
+            _ => {
+                let result = self.edit_photo_geometry("Photo orientation", |orientation, _| {
+                    match action {
+                        Action::TurnLeft => orientation.turn_counterclockwise(),
+                        Action::TurnRight => orientation.turn_clockwise(),
+                        Action::FlipHorizontal => orientation.flips.horizontal ^= true,
+                        Action::FlipVertical => orientation.flips.vertical ^= true,
+                        _ => unreachable!(),
+                    }
+                    Ok(())
+                });
+                if let Err(error) = result {
+                    self.status = format!("Photo orientation rejected: {error}");
+                }
+            }
         }
     }
 }

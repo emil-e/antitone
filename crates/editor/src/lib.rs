@@ -5,7 +5,6 @@ use antitone::*;
 
 pub mod application;
 pub mod editor;
-#[path = "editor/paint.rs"]
 pub mod paint;
 pub mod platform;
 mod thumbnails;
