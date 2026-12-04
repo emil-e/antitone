@@ -144,86 +144,19 @@ fn source_saves_active_area_and_wb_without_decoder_identity() {
 }
 
 #[test]
-fn accepted_per_source_analysis_support_roundtrips_and_rejects_invalid_association_or_drafts() {
-    use antitone::{coverage::Coverage, scan_regions::Areas};
+fn analysis_support_is_not_part_of_the_project_format() {
     let directory = tempfile::tempdir().unwrap();
-    let (mut project, id, other) = fixture(directory.path());
-    let prior = project.source(other).unwrap().clone();
-    let active = project.source(id).unwrap().active_area.into();
-    let mut areas = Areas::default();
-    areas.edit_opening(Coverage::rectangle(active));
-    areas.edit_picture(Coverage::rectangle(active));
-    project
-        .analysis_regions
-        .push(SourceAnalysis { source: id, areas });
-    let path = directory.path().join("areas.antitone.json");
+    let (project, _, _) = fixture(directory.path());
+    let path = directory.path().join("roll.antitone");
     project.save(&path, Save::New).unwrap();
-    assert_eq!(Project::load(&path).unwrap(), project);
-    assert_eq!(project.source(other).unwrap(), &prior);
-    let mut old = serde_json::to_value(&project).unwrap();
-    old.as_object_mut().unwrap().remove("analysis_regions");
-    let old: Project = serde_json::from_value(old).unwrap();
-    assert!(old.analysis_regions.is_empty());
-    assert_eq!(old.source(other).unwrap(), &prior);
-    let mut duplicate = project.clone();
-    duplicate
-        .analysis_regions
-        .push(duplicate.analysis_regions[0].clone());
-    let invalid_path = directory.path().join("invalid-areas.antitone");
-    assert!(duplicate.save(&invalid_path, Save::New).is_err());
-    let mut unknown = project.clone();
-    unknown.analysis_regions[0].source = SourceId(999);
-    assert!(unknown.save(&invalid_path, Save::New).is_err());
-    for missing_picture in [true, false] {
-        let mut partial = project.clone();
-        let areas = &mut partial.analysis_regions[0].areas;
-        if missing_picture {
-            areas.picture = None;
-            areas.picture_edited = false;
-        } else {
-            areas.opening = None;
-            areas.opening_edited = false;
-        }
-        let encoded = serde_json::to_value(&partial).unwrap();
-        assert_eq!(serde_json::from_value::<Project>(encoded).unwrap(), partial);
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for field in ["analysis_area", "analysis_regions"] {
+        assert!(json.get(field).is_none());
+        let mut obsolete = json.clone();
+        obsolete[field] = serde_json::json!([]);
+        std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
+        assert!(Project::load(&path).is_err(), "{field}");
     }
-    let mut draft = project.clone();
-    draft.analysis_regions[0].areas = Areas::default();
-    assert!(draft.save(&invalid_path, Save::New).is_err());
-    let mut malformed = serde_json::to_value(&project).unwrap();
-    malformed["analysis_regions"][0]["areas"]["unknown_support"] = true.into();
-    assert!(serde_json::from_value::<Project>(malformed).is_err());
-    let a = &mut project.analysis_regions[0].areas;
-    a.opening_edited = false;
-    a.opening_shared = true;
-    a.picture_edited = false;
-    a.picture_geometry = Some(antitone::scan_regions::PictureGeometry {
-        size: [768, 512],
-        angle: 0.,
-        sides: [None; 4],
-    });
-    let path = directory.path().join("shared-areas.antitone.json");
-    project.save(&path, Save::New).unwrap();
-    assert_eq!(Project::load(&path).unwrap(), project);
-    let mut invalid = project.clone();
-    invalid.analysis_regions[0]
-        .areas
-        .picture_geometry
-        .as_mut()
-        .unwrap()
-        .sides[0] = Some(1.);
-    assert!(invalid.save(&invalid_path, Save::New).is_err());
-    let mut legacy = serde_json::to_value(&project).unwrap();
-    let a = legacy["analysis_regions"][0]["areas"]
-        .as_object_mut()
-        .unwrap();
-    for key in ["opening_shared", "opening_exception", "picture_geometry"] {
-        a.remove(key);
-    }
-    let legacy: Project = serde_json::from_value(legacy).unwrap();
-    assert!(!legacy.analysis_regions[0].areas.opening_shared);
-    assert!(legacy.analysis_regions[0].areas.picture_geometry.is_none());
-    serde_json::to_value(&legacy).unwrap();
 }
 
 #[test]

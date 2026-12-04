@@ -2,8 +2,7 @@ use super::*;
 use crate::{
     application::test_support::{TestApplication, with_application},
     editor::crop_editor::tests::request_auto_crop,
-    project::SourceAnalysis,
-    scan_regions::{Areas, PictureGeometry},
+    scan_regions::PictureGeometry,
     spatial_metadata::{Boundary, CommonSize, Metadata, Region, SourceRegions},
 };
 
@@ -20,38 +19,6 @@ fn suggest_photo_crop(app: &mut TestApplication<'_, Editor>) {
     app.run_until(Duration::from_secs(5), |editor| {
         !editor.document.crop_auto_crop_pending()
     });
-}
-
-fn measured_areas() -> Areas {
-    Areas {
-        picture_geometry: Some(PictureGeometry {
-            size: [768, 512],
-            angle: 0.75,
-            sides: [Some(80.), Some(680.), Some(60.), Some(450.)],
-        }),
-        picture_observed: [true; 4],
-        opening: Some(
-            Coverage::rectangle(Rect {
-                x: 12,
-                y: 7,
-                width: 864,
-                height: 576,
-            })
-            .corners()
-            .map(|p| p.0),
-        ),
-        picture: Some(
-            Coverage::rectangle(Rect {
-                x: 100,
-                y: 80,
-                width: 650,
-                height: 450,
-            })
-            .corners()
-            .map(|p| p.0),
-        ),
-        ..Default::default()
-    }
 }
 
 fn prepared_crop(editor: &Editor, source: SourceId) -> Crop {
@@ -112,18 +79,6 @@ fn edit_regions(editor: &mut Editor, edit: impl FnOnce(&mut Vec<SourceRegions>))
     edit(&mut group.sources);
     group.common_size = CommonSize::fit(&group.sources);
     publish_regions(editor, metadata);
-}
-
-fn retain_analyze_evidence(editor: &mut Editor) {
-    editor.document.state.project.analysis_regions = editor
-        .document
-        .project
-        .source_ids()
-        .map(|source| SourceAnalysis {
-            source,
-            areas: measured_areas(),
-        })
-        .collect();
 }
 
 pub(super) fn fixture() -> (Editor, tempfile::TempDir) {
@@ -386,11 +341,9 @@ fn all_failed_attempts_stay_selected_with_reasons_but_cannot_apply_or_edit_crops
 }
 
 #[test]
-fn applying_prepared_crops_preserves_saved_analyze_support() {
+fn applying_prepared_crops_saves_crops_without_spatial_evidence() {
     let (mut editor, directory) = fixture();
-    retain_analyze_evidence(&mut editor);
-    let prior = [1000, 1000, 64, 64];
-    editor.document.state.project.analysis_area = Some(prior);
+    let detected = editor.document.spatial.ready();
     let mut expected = editor.document.state.project.clone();
     let ids = expected.source_ids().collect::<Vec<_>>();
     editor.begin_auto_crop_review(ids.clone(), "Whole roll");
@@ -402,7 +355,7 @@ fn applying_prepared_crops_preserves_saved_analyze_support() {
     }
     apply(&mut editor);
     assert_eq!(editor.document.state.project, expected, "{}", editor.status);
-    assert_eq!(editor.document.state.project.analysis_area, Some(prior));
+    assert_eq!(*editor.document.spatial.ready(), *detected);
     let saved = editor
         .document
         .capture()
@@ -411,12 +364,9 @@ fn applying_prepared_crops_preserves_saved_analyze_support() {
             crate::project::Save::New,
         )
         .unwrap();
-    assert_eq!(
-        Document::open(saved.path.as_deref().unwrap())
-            .unwrap()
-            .project,
-        expected
-    );
+    let reopened = Document::open(saved.path.as_deref().unwrap()).unwrap();
+    assert_eq!(reopened.project, expected);
+    assert!(reopened.spatial_metadata.groups.is_empty());
 }
 
 #[test]
@@ -492,14 +442,9 @@ fn scopes_capture_drafts_and_apply_only_their_fixed_successful_sources() {
 }
 
 #[test]
-fn batch_skips_missing_and_unresolved_regions_even_with_saved_analyze_evidence() {
+fn batch_skips_missing_and_unresolved_framing() {
     let (mut e, _directory) = fixture();
-    retain_analyze_evidence(&mut e);
     let ids = e.document.state.project.source_ids().collect::<Vec<_>>();
-    let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
-    assert!(e.document.project.analysis_regions.iter().all(|evidence| {
-        framing::propose(active, &evidence.areas).is_ok_and(|proposal| proposal != small())
-    }));
     for &id in &ids {
         e.document.state.project.source_mut(id).unwrap().crop = Some(small());
     }
@@ -944,10 +889,6 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
 fn photo_keeps_its_manual_draft_when_preparation_cannot_offer_a_crop() {
     for missing in [true, false] {
         let (mut e, _directory) = unprepared_fixture();
-        retain_analyze_evidence(&mut e);
-        let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
-        let saved = &e.document.project.analysis_regions[0].areas;
-        assert_ne!(framing::propose(active, saved).unwrap(), small());
         let before = e.document.state.project.clone();
         let mut metadata = declared_regions(&e.document);
         let group = &mut metadata.groups[0];

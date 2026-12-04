@@ -1,7 +1,7 @@
 use super::*;
 use crate::{application::test_support::with_application, processing::Calibration};
 use crate::{
-    editor::{history::Direction, photo_ui},
+    editor::{Document, auto_crop, history::Direction, photo_ui},
     project_fixtures::ProjectFixture,
 };
 use std::time::Duration;
@@ -47,6 +47,65 @@ fn setup() -> (crate::fixture_path::FixturePath, Editor) {
     .into();
 
     (file, editor)
+}
+
+#[test]
+fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_open() {
+    let (_file, mut editor) = setup();
+    let id = editor.document.visit.current_source.unwrap();
+    let [x, y, width, height] = editor.document.project.source(id).unwrap().active_area;
+    let [dx, dy] = [width / 20, height / 20];
+    let fallback = Coverage::rectangle([x + dx, y + dy, width - 2 * dx, height - 2 * dy].into());
+    assert_eq!(automatic_reference(&editor).unwrap(), fallback);
+    assert!(editor.document.spatial_preparing.is_none());
+
+    let geometry = crate::scan_regions::PictureGeometry {
+        size: [width, height],
+        angle: 0.,
+        sides: [Some(8.), Some(52.), Some(10.), Some(48.)],
+    };
+    let detected = auto_crop::declared_picture_regions(&editor.document, &geometry);
+    let inputs = editor.document.spatial_inputs();
+    let request = editor.document.spatial.begin().unwrap();
+    assert!(
+        editor
+            .document
+            .spatial
+            .publish(request, detected, &editor.document.state.project, &inputs)
+            .unwrap()
+    );
+    assert_eq!(
+        automatic_reference(&editor).unwrap(),
+        Coverage::rectangle([x + 8, y + 10, 44, 38].into())
+    );
+
+    let source = editor.document.project.source_mut(id).unwrap();
+    let original = std::mem::replace(&mut source.path, "another-photo.dng".into());
+    assert_eq!(automatic_reference(&editor).unwrap(), fallback);
+    assert!(editor.document.spatial_preparing.is_none());
+    editor.document.project.source_mut(id).unwrap().path = original;
+
+    let crop = crate::crop::Crop::from_region([x + 10, y + 12, 24, 18].into());
+    editor.document.project.source_mut(id).unwrap().crop = Some(crop);
+    assert_eq!(
+        automatic_reference(&editor).unwrap(),
+        crop.coverage().unwrap()
+    );
+    editor.document.project.source_mut(id).unwrap().crop = None;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    editor
+        .document
+        .capture()
+        .save(&path, crate::project::Save::New)
+        .unwrap();
+    editor.document = editor
+        .document
+        .replacement(Document::open(&path).unwrap());
+    editor.document.visit.current_source = Some(id);
+    assert_eq!(automatic_reference(&editor).unwrap(), fallback);
+    assert!(editor.document.spatial_preparing.is_none());
 }
 
 #[test]

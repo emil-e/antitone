@@ -1,10 +1,7 @@
 use super::document_scope::SamplingInputs;
 use super::*;
 use crate::source::SourceProvider;
-use crate::{
-    background, cancellation::Cancellation, project::SourceAnalysis, scan_regions::Areas,
-    viewport::CanvasLayout,
-};
+use crate::{background, cancellation::Cancellation, scan_regions::Areas, viewport::CanvasLayout};
 use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -118,6 +115,7 @@ pub(super) fn sampling_inset(active: Rect) -> f64 {
     (2. * (f64::from(active.width) / 768.).max(f64::from(active.height) / 512.)).ceil()
 }
 
+#[cfg(test)]
 fn array(r: Rect) -> [u32; 4] {
     [r.x, r.y, r.width, r.height]
 }
@@ -154,7 +152,6 @@ fn require_picture_bounds(picture: Rect, active: Rect) -> Result<(), Error> {
 fn proposed_document(
     document: &Document,
     proposal: roll_analysis::Proposal,
-    picture: Option<Rect>,
 ) -> Result<Document, Error> {
     if proposal.photos.len() != document.project.sources.len() {
         return Err(Error::UnusableSample("analysis photo count changed"));
@@ -188,7 +185,6 @@ fn proposed_document(
             crate::adjustment_layers::AdjustmentLayer::global(photo),
         )?;
     }
-    candidate.project.analysis_area = picture.map(array);
     Ok(candidate)
 }
 
@@ -238,7 +234,7 @@ impl Editor {
                 .ready
                 .as_ref()
                 .is_some_and(|ready| ready.analysis_support.is_none()),
-            picture: self.document.state.project.analysis_area.map(rect),
+            picture: None,
             areas: None,
         })
     }
@@ -538,11 +534,11 @@ impl AnalyzeTool {
         match self.operation.phase {
             Phase::Regions => {
                 editor.cancel_spatial();
-                editor.status = "Analysis cancelled; areas and grade unchanged".into();
+                editor.status = "Analysis cancelled; grade unchanged".into();
                 editor.end_tool();
             }
             Phase::Review => {
-                editor.status = "Analysis review cancelled; areas and grade unchanged".into();
+                editor.status = "Analysis review cancelled; grade unchanged".into();
                 editor.end_tool();
             }
             Phase::Preparing | Phase::Fitting => {
@@ -624,16 +620,6 @@ pub(super) struct Approved {
 impl Approved {
     fn entry(&self, id: SourceId) -> Option<&ReviewedPhoto> {
         self.entries.iter().find(|entry| entry.source == id)
-    }
-
-    pub(super) fn records(&self) -> impl Iterator<Item = SourceAnalysis> + '_ {
-        self.entries
-            .iter()
-            .filter(|entry| entry.areas.opening.is_some() || entry.areas.picture.is_some())
-            .map(|entry| SourceAnalysis {
-                source: entry.source,
-                areas: entry.areas.clone(),
-            })
     }
 }
 
@@ -866,36 +852,8 @@ fn review_windows(
     regions: &crate::spatial_metadata::SourceRegions,
 ) -> Result<Areas, Error> {
     let project = &request.document.project;
-    let source = regions.input.source;
     let active = regions.input.development.layout.active_area.into();
-    let previous = project
-        .analysis_regions
-        .iter()
-        .find(|row| row.source == source);
-    let mut areas = match previous {
-        Some(row)
-            if row.areas.ready() && (row.areas.opening_edited || row.areas.opening_shared) =>
-        {
-            row.areas.clone()
-        }
-        _ => {
-            let mut suggested = regions.sampling_areas();
-            if let Some(previous) = previous {
-                if previous.areas.opening_edited
-                    && let Some(opening) = previous.areas.opening
-                {
-                    suggested.edit_opening(Areas::coverage(opening)?);
-                    suggested.refit_picture(active);
-                }
-                if previous.areas.picture_edited
-                    && let Some(picture) = previous.areas.picture
-                {
-                    suggested.edit_picture(Areas::coverage(picture)?);
-                }
-            }
-            suggested
-        }
-    };
+    let mut areas = regions.sampling_areas();
     if areas.opening.is_none()
         && let Some(field) = project.active_flat_field()
     {
@@ -905,16 +863,7 @@ fn review_windows(
                 .map(|p| p.0),
         );
     }
-    if let Some(explicit) = project.analysis_area {
-        let picture = analysis::rect(explicit);
-        require_picture_bounds(picture, active)?;
-        areas.edit_picture(Coverage::rectangle(picture));
-        if areas.opening.is_none() {
-            areas.opening = Some(Coverage::rectangle(active).corners().map(|p| p.0));
-        }
-    } else if !areas.picture_edited
-        && let Ok(picture) = regions.picture_sampling(analysis::sampling_inset(active))
-    {
+    if let Ok(picture) = regions.picture_sampling(analysis::sampling_inset(active)) {
         areas.picture = Some(picture);
         areas.picture_geometry = None;
         areas.picture_constraints.clear();

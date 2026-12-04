@@ -87,7 +87,7 @@ fn confirm_with_cached_camera_evidence(
     });
     app.read(|editor| {
         assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
-        assert_eq!(editor.document.project.analysis_regions.len(), 2);
+        assert!(editor.document.analysis_review().is_none());
         assert!(Arc::ptr_eq(&editor.document.spatial.ready(), &metadata));
         assert_eq!(editor.document.sampling_inputs.retained_bytes(), retained);
         assert_eq!(
@@ -99,8 +99,7 @@ fn confirm_with_cached_camera_evidence(
 }
 
 #[test]
-fn edited_review_uses_cached_camera_evidence_after_the_native_worker_closes_and_undo_restores_grade()
- {
+fn edited_review_reuses_cached_camera_evidence_but_the_next_review_starts_from_detection() {
     let (scheduler, starts) = observed();
     let mut editor = fixture(scheduler.clone());
     editor.photo_settings_mut().exposure = 0.75;
@@ -114,27 +113,41 @@ fn edited_review_uses_cached_camera_evidence_after_the_native_worker_closes_and_
             acquired > 0,
             "preparation must actually acquire missing sources"
         );
+        let suggested = app.read(|e| {
+            e.document.analysis_review().unwrap().approved.entries[0]
+                .areas
+                .clone()
+        });
         app.update(|e| {
             let areas = &mut e.document.analysis_review_mut().unwrap().approved.entries[0].areas;
             areas.edit_picture(crate::coverage::Coverage::rectangle(
                 crate::geometry::SourceRegion::from([112, 112, 288, 288]),
             ));
         });
-        let reviewed = app.read(|e| {
-            e.document
-                .analysis_review()
-                .unwrap()
-                .approved
-                .records()
-                .collect::<Vec<_>>()
+        app.read(|e| {
+            let areas = &e.document.analysis_review().unwrap().approved.entries[0].areas;
+            assert!(areas.picture_edited);
+            assert_ne!(areas.picture, suggested.picture);
         });
         scheduler.close();
         confirm_with_cached_camera_evidence(app, &starts);
         assert_eq!(starts.load(Ordering::SeqCst), acquired);
-        app.read(|e| {
+        let analyzed = app.read(|e| {
             assert_ne!(e.document.project, accepted);
-            assert_eq!(e.document.project.analysis_regions, reviewed);
+            e.document.project.clone()
         });
+        app.enter(|e, cx| e.request_analysis(cx));
+        app.run_until(LIMIT, |e| e.document.analysis_review().is_some());
+        app.read(|e| {
+            let areas = &e.document.analysis_review().unwrap().approved.entries[0].areas;
+            assert_eq!(
+                areas, &suggested,
+                "a new review must not inherit manual windows"
+            );
+            assert_eq!(e.document.project, analyzed);
+        });
+        assert_eq!(starts.load(Ordering::SeqCst), acquired);
+        app.enter(|e, cx| e.finish_pick(cx));
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| assert_eq!(e.document.project, accepted));
@@ -281,7 +294,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
 }
 
 #[test]
-fn reopening_with_saved_analyze_support_regenerates_framing_on_demand() {
+fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
     let (scheduler, starts) = observed();
     let editor = fixture(scheduler.clone());
     let directory = tempfile::tempdir().unwrap();
@@ -314,15 +327,6 @@ fn reopening_with_saved_analyze_support_regenerates_framing_on_demand() {
         let original = app.read(outcomes);
         let accepted = app.enter(|editor, cx| {
             editor.finish_auto_crop(false);
-            editor.document.state.project.analysis_regions = ready
-                .groups
-                .iter()
-                .flat_map(|group| &group.sources)
-                .map(|row| crate::project::SourceAnalysis {
-                    source: row.input.source,
-                    areas: row.sampling_areas(),
-                })
-                .collect();
             let accepted = editor.document.state.project.clone();
             editor.save_project(path.clone(), crate::project::Save::New, None, cx);
             accepted
@@ -340,7 +344,6 @@ fn reopening_with_saved_analyze_support_regenerates_framing_on_demand() {
         app.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
             assert!(editor.document.spatial.ready().groups.is_empty());
-            assert_eq!(editor.document.project.analysis_regions.len(), 2);
             assert_eq!(editor.document.state.project, accepted);
         });
         app.enter(|editor, cx| {

@@ -266,9 +266,6 @@ fn removal_is_staged_cancellable_and_uses_old_index_in_the_updated_order() {
                 expected_project
                     .sources
                     .retain(|source| !selection.contains(&source.id));
-                expected_project
-                    .analysis_regions
-                    .retain(|entry| !selection.contains(&entry.source));
                 assert_eq!(editor.document.project, expected_project);
                 assert!(editor.dialogs.is_open());
                 assert_eq!(
@@ -300,7 +297,6 @@ fn removing_every_photo_clears_working_images_and_stale_replies_but_keeps_roll_b
                 .collect::<Vec<_>>();
             let mut expected = editor.document.state.project.clone();
             expected.sources.clear();
-            expected.analysis_regions.clear();
             let obsolete = crate::editor::source::testing::pending(editor, cx);
             let ready = editor.document.visit.canvas.ready.take().unwrap();
             let source = Arc::downgrade(&ready.developed);

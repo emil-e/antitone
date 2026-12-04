@@ -111,14 +111,14 @@ fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_orde
     editor_harness(|mut h, _| {
         let ids = calibrated_roll(&mut h);
         show_confirmation(&mut h);
-        let reviewed: Vec<_> = h.read(|editor| {
+        let reviewed = h.read(|editor| {
             editor
                 .document
                 .analysis_review()
                 .unwrap()
                 .approved
-                .records()
-                .collect()
+                .entries
+                .clone()
         });
         let start = h.get_by_label("roll-0.dng").rect().center();
         let end = h.get_by_label("roll-1.dng").rect().right_center() - egui::vec2(4., 0.);
@@ -130,7 +130,7 @@ fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_orde
             );
             assert_eq!(editor.document.visit.current_source, Some(ids[0]));
             let review = editor.document.analysis_review().unwrap();
-            assert!(review.approved.records().eq(reviewed.iter().cloned()));
+            assert_eq!(review.approved.entries, reviewed);
         });
         let apply = h
             .get_all_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll")
@@ -149,7 +149,6 @@ fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_orde
                 editor.document.project.source_ids().collect::<Vec<_>>(),
                 [ids[1], ids[0]]
             );
-            assert_eq!(editor.document.project.analysis_regions, reviewed);
             assert_eq!(editor.document.visit.current_source, Some(ids[0]));
             assert_eq!(editor.history_label(Direction::Undo), Some("Analyze roll"));
         });

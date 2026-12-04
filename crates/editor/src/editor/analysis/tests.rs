@@ -34,7 +34,6 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         let selected = editor.document.visit.current_source;
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_dmax(Some(DVec3::splat(0.02)));
-        editor.document.state.project.analysis_area = Some([96, 96, 320, 320]);
         editor.set_gamma(0.7);
         editor.photo_settings_mut().exposure = 0.75;
         editor.document.project.orientation.turn_clockwise();
@@ -45,7 +44,12 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             angle: 0.05,
         });
         let before = editor.document.state.project.clone();
-        editor = click_analyze(editor, Duration::from_secs(60));
+        editor = click_analyze(editor, Duration::from_secs(60), |review| {
+            let picture = Coverage::rectangle(rect([96, 96, 320, 320]));
+            for entry in &mut review.approved.entries {
+                entry.areas.edit_picture(picture);
+            }
+        });
         assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
         assert_eq!(editor.document.visit.current_source, selected);
         assert_eq!(editor.gamma(), 0.7);
@@ -105,10 +109,11 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             |editor, cx| editor.open_project(path, cx),
         );
         assert_eq!(editor.document.state.project, accepted);
-        editor.document.state.project.analysis_area = Some([96, 96, 8, 8]);
         let sparse = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |editor, cx| {
-            editor.begin_analysis(cx)
+            let mut request = editor.analysis_request().unwrap();
+            request.picture = Some(rect([96, 96, 8, 8]));
+            editor.start_analysis(request, cx);
         });
         assert!(
             editor.status.contains("picture samples"),
@@ -116,7 +121,6 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             editor.status
         );
         assert_eq!(editor.document.state.project, sparse);
-        editor.document.state.project.analysis_area = accepted.analysis_area;
         let unvisited = editor.document.state.project.sources[1].id;
         let active_area = editor
             .document
@@ -240,7 +244,6 @@ fn outcome(request: &Request) -> Outcome {
             ..AdjustmentLayerSettings::default()
         };
     }
-    document.project.analysis_area = Some([52, 42, 720, 540]);
     let frames = document.project.sources.len();
     Outcome {
         document,
@@ -550,7 +553,6 @@ fn failed_or_cancelled_analysis_preserves_grading_without_requesting_original_vi
 fn missing_local_support_never_becomes_whole_camera_picture_statistics() {
     let editor = state();
     assert_eq!(editor.analysis_support(), None);
-    assert_eq!(editor.document.project.analysis_area, None);
     assert!(picture_area(None, None).is_err());
     let support = rect([1372, 46, 5950, 5576]);
     assert_eq!(picture_area(None, Some(support)).unwrap(), suggest(support));
@@ -754,9 +756,21 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
                 .analysis_support,
             None
         );
-        assert_eq!(editor.document.project.analysis_area, None);
         let before = editor.document.state.project.clone();
-        editor = click_analyze(editor, Duration::from_secs(180));
+        let active = before.sources[0].active_area.into();
+        editor = click_analyze(editor, Duration::from_secs(180), |review| {
+            let areas = &review.approved.entries[0].areas;
+            assert!(areas.opening_shared && !areas.opening_edited);
+            let coverage =
+                Areas::coverage(areas.picture.expect("first photo picture samples")).unwrap();
+            let Rect {
+                x,
+                y,
+                width,
+                height,
+            } = coverage.bounds(active).unwrap();
+            assert!(x > 1600 && y > 300 && width < 5500 && height < 5200);
+        });
         assert!(
             editor.status.starts_with("Analyzed 12"),
             "{}",
@@ -786,8 +800,6 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
                 .photo;
             assert_eq!(&after, prior);
         }
-        let [x, y, w, h] = editor.document.state.project.analysis_area.unwrap();
-        assert!(x > 1600 && y > 300 && w < 5500 && h < 5200);
         let dmax = editor.dmax().unwrap();
         assert!(
             dmax.x > 0.01 && dmax.y > 0.003 && dmax.z > 0.001,
@@ -798,8 +810,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             "holder-driven placement returned"
         );
         println!(
-            "Feedback roll: shared opening recovered from later frame, area={:?}, Dmin={:?} Dmax={dmax:?} balance={:?} EV={}",
-            editor.document.state.project.analysis_area,
+            "Feedback roll: shared opening recovered from later frame, Dmin={:?} Dmax={dmax:?} balance={:?} EV={}",
             editor.dmin(),
             editor.balance(),
             editor.document.project.roll.exposure
@@ -843,7 +854,7 @@ fn click_label(
     }
 }
 
-fn click_analyze(editor: Editor, limit: Duration) -> Editor {
+fn click_analyze(editor: Editor, limit: Duration, review: impl FnOnce(&mut Review)) -> Editor {
     let owner = std::cell::RefCell::new(Some(editor));
     {
         let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
@@ -852,7 +863,10 @@ fn click_analyze(editor: Editor, limit: Duration) -> Editor {
         app.run_until(Duration::from_secs(60), |e| {
             e.document.spatial_preparing.is_none() && !e.analysis_preparing()
         });
-        app.read(|e| assert!(e.document.analysis_review().is_some(), "{}", e.status));
+        app.update(|e| {
+            assert!(e.document.analysis_review().is_some(), "{}", e.status);
+            review(e.document.analysis_review_mut().unwrap());
+        });
         click_label(&mut app, &ctx, "Analyze roll");
         assert!(app.read(|e| e.analysis_fitting()));
         app.run_until(limit, |e| {

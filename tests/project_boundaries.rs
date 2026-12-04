@@ -42,7 +42,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
-        ("/schema", serde_json::json!(31)),
+        ("/schema", serde_json::json!(32)),
         ("/processing_model", serde_json::json!(0)),
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
@@ -72,24 +72,6 @@ fn loading_validates_records_and_cross_record_identity() {
     obsolete["order"] = serde_json::json!([1, 2]);
     std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
-}
-
-#[test]
-fn adding_a_smaller_photo_retains_the_shared_analysis_prior_and_remains_saveable() {
-    let mut project = project();
-    let prior = [24, 16, 32, 24];
-    project.analysis_area = Some(prior);
-    let mut smaller = project.sources[0].clone();
-    smaller.path = "smaller.dng".into();
-    smaller.active_area = [0, 0, 16, 16];
-    let id = project.add_source(smaller).unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("larger-roll.antitone");
-    project.save(&path, Save::New).unwrap();
-    let reopened = Project::load(&path).unwrap();
-    assert_eq!(reopened, project);
-    assert_eq!(reopened.analysis_area, Some(prior));
-    assert_eq!(reopened.source(id).unwrap().active_area, [0, 0, 16, 16]);
 }
 
 #[test]

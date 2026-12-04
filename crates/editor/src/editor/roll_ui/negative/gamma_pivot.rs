@@ -378,15 +378,21 @@ fn automatic_reference(editor: &Editor) -> Result<Coverage, String> {
     if let Some(crop) = source.crop {
         return crop.coverage().map_err(|error| error.to_string());
     }
-    if let Some(picture) = project
-        .analysis_regions
-        .iter()
-        .find(|entry| entry.source == id)
-        .and_then(|entry| entry.areas.picture)
-        .and_then(|quad| crate::scan_regions::Areas::coverage(quad).ok())
-        .filter(|coverage| coverage.bounds(active).is_ok())
+    let spatial = editor.document.spatial.ready();
+    if let Some((group, row)) = spatial.groups.iter().find_map(|group| {
+        let row = group.sources.iter().find(|row| row.input.source == id)?;
+        Some((group, row))
+    }) && let Some(picture) = row
+        .picture_crop()
+        .ok()
+        .and_then(|crop| crop.coverage().ok())
     {
-        return Ok(picture);
+        let inputs = editor
+            .document
+            .spatial_inputs_with(&editor.document.initialization);
+        if group.sources.iter().all(|row| inputs.contains(&row.input)) {
+            return Ok(picture);
+        }
     }
 
     // Without picture bounds, avoid the immediate scan border without starting detection.

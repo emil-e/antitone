@@ -85,14 +85,7 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
         app.run_until(LIMIT, |editor| {
             editor.document.analysis_review().is_some() && !editor.interaction_blocked()
         });
-        let reviewed = app.enter(|editor, cx| {
-            let reviewed = editor
-                .document
-                .analysis_review()
-                .unwrap()
-                .approved
-                .records()
-                .collect::<Vec<_>>();
+        app.enter(|editor, cx| {
             assert!(
                 !editor
                     .document
@@ -102,7 +95,6 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
                     .is_cancelled()
             );
             editor.confirm_analysis_review(cx);
-            reviewed
         });
         app.run_until(LIMIT, |editor| {
             editor.document.analysis_operation().is_none() && !editor.interaction_blocked()
@@ -110,7 +102,6 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
         app.read(|editor| {
             assert!(editor.document.analysis_review().is_none());
             assert!(editor.activities.view().is_none());
-            assert_eq!(editor.document.project.analysis_regions, reviewed);
             assert_ne!(editor.document.project.dmin(), before.dmin());
             assert_eq!(editor.history_label(Direction::Undo), Some("Analyze roll"));
         });
@@ -134,7 +125,7 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
     let before = editor.document.project.clone();
     with_application(editor, |app| {
         open(app);
-        let reviewed = app.enter(|editor, cx| {
+        app.enter(|editor, cx| {
             let reviewed = editor
                 .document
                 .analysis_review()
@@ -158,10 +149,8 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
             approved.entries = reviewed;
             approved.entries[0].areas.picture = None;
             approved.entries[1].areas.opening = None;
-            let records = approved.records().collect::<Vec<_>>();
             editor.confirm_analysis_review(cx);
             assert!(editor.analysis_fitting(), "{}", editor.status);
-            records
         });
         app.run_until(LIMIT, |editor| {
             editor.document.analysis_operation().is_none() && !editor.interaction_blocked()
@@ -173,7 +162,6 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
                 project.source_ids().collect::<Vec<_>>(),
                 before.source_ids().collect::<Vec<_>>()
             );
-            assert_eq!(project.analysis_regions, reviewed);
             assert_ne!(project.dmin(), before.dmin());
             let layers = project
                 .source(first)

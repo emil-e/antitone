@@ -41,6 +41,8 @@ struct Case {
     source: SourceId,
     observation: Observation,
     #[serde(default)]
+    areas: Option<crate::scan_regions::Areas>,
+    #[serde(default)]
     marks: Marks,
     #[serde(default)]
     windows: Vec<[u32; 4]>,
@@ -199,12 +201,12 @@ fn proposal(case: &CaseInput) -> Result<Crop> {
         return Err("source is not an ordinary filmstrip photo".into());
     }
     let areas = case
-        .project
-        .analysis_regions
-        .iter()
-        .find(|entry| entry.source == id)
-        .ok_or("retained analysis areas unavailable")?;
-    Ok(auto_crop::propose(source.active_area.into(), &areas.areas)?)
+        .spec
+        .areas
+        .as_ref()
+        .ok_or("analysis areas unavailable")?;
+    areas.validate(source.active_area.into())?;
+    Ok(auto_crop::propose(source.active_area.into(), areas)?)
 }
 
 /// Clip the mark in crop-local axes; a source bounding box would count unseen corners.

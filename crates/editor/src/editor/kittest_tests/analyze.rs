@@ -271,7 +271,7 @@ fn exercise_analyze(
     harness.step();
     harness.read(|editor| assert!(editor.document.analysis_review().is_none()));
     harness.read(|editor| assert!(!editor.analysis_fitting()));
-    harness.read(|editor| assert!(editor.status.contains("areas and grade unchanged")));
+    harness.read(|editor| assert!(editor.status.contains("grade unchanged")));
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
     show_confirmation(harness);
@@ -308,7 +308,18 @@ fn exercise_analyze(
         visit_review_photo(harness, id);
         draw_picture(harness, picture);
     }
-    let selected = harness.read(|editor| editor.document.visit.current_source);
+    let selected = harness.read(|editor| {
+        let review = editor.document.analysis_review().unwrap();
+        assert_eq!(review.approved.entries.len(), before.sources.len());
+        for entry in &review.approved.entries {
+            let active = before.source(entry.source).unwrap().active_area;
+            let coverage =
+                crate::scan_regions::Areas::coverage(entry.areas.picture.unwrap()).unwrap();
+            assert!(entry.areas.picture_edited);
+            assert_eq!(coverage.exact_rectangle(active.into()), Some(picture));
+        }
+        editor.document.visit.current_source
+    });
     confirm(harness);
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
     wait_for(harness, |editor| !editor.interaction_blocked());
@@ -326,16 +337,7 @@ fn exercise_analyze(
             after.source_ids().collect::<Vec<_>>(),
             before.source_ids().collect::<Vec<_>>()
         );
-        assert!(after.analysis_area.is_none());
-        assert_eq!(after.analysis_regions.len(), after.sources.len());
-        for entry in &after.analysis_regions {
-            let active = after.source(entry.source).unwrap().active_area;
-            let coverage = crate::scan_regions::Areas::coverage(entry.areas.picture.unwrap());
-            assert_eq!(
-                coverage.unwrap().exact_rectangle(active.into()),
-                Some(picture)
-            );
-        }
+        assert!(editor.document.analysis_review().is_none());
         assert_eq!(after.input.gamma(), before.input.gamma());
         assert_eq!(
             Editor::response_of(after.input),

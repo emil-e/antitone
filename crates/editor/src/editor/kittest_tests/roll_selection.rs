@@ -189,9 +189,6 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         expected
             .sources
             .retain(|source| source.id != ids[0] && source.id != ids[2]);
-        expected
-            .analysis_regions
-            .retain(|entry| entry.source != ids[0] && entry.source != ids[2]);
         harness.read(|editor| assert_eq!(editor.document.state.project, expected));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[4])));
         harness.read(|editor| assert_eq!(editor.document.active_index(), Some(2)));
@@ -228,7 +225,6 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             editor.document.project.sources.is_empty()
         });
         expected.sources.clear();
-        expected.analysis_regions.clear();
         harness.read(|editor| assert_eq!(editor.document.state.project, expected));
         harness.read(|editor| {
             assert!(

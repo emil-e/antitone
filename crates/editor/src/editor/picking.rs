@@ -108,7 +108,7 @@ impl Editor {
 
     pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
         if self.document.analysis_review().is_some() {
-            self.status = "Analysis review cancelled; areas and grade unchanged".into();
+            self.status = "Analysis review cancelled; grade unchanged".into();
             self.end_analysis_review(cx);
         } else if self.document.visit.picker.display().is_some() {
             self.end_tool();

@@ -24,7 +24,7 @@ pub use json::Save;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 32;
+pub const SCHEMA_VERSION: u32 = 33;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -232,13 +232,6 @@ pub use flat::FlatFieldSettings;
 mod adjustment_layers;
 pub use adjustment_layers::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SourceAnalysis {
-    pub source: SourceId,
-    pub areas: crate::scan_regions::Areas,
-}
-
 /// Saved project data. [`Project::load`] and [`Project::save`] validate the assembled document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -256,10 +249,6 @@ pub struct Project {
     pub rendering: Rendering,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flat_field: Option<FlatFieldSettings>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub analysis_area: Option<[u32; 4]>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub analysis_regions: Vec<SourceAnalysis>,
 }
 
 impl Default for Project {
@@ -274,8 +263,6 @@ impl Default for Project {
             orientation: RollOrientation::default(),
             rendering: Rendering::default(),
             flat_field: None,
-            analysis_area: None,
-            analysis_regions: Vec::new(),
         }
     }
 }
@@ -352,11 +339,10 @@ impl Project {
         Ok(())
     }
 
-    /// Delete the photo and its analysis support; correction provenance is independent.
+    /// Delete the photo; correction provenance is independent.
     pub fn remove_from_filmstrip(&mut self, id: SourceId) -> Result<()> {
         self.source(id)?;
         self.sources.retain(|source| source.id != id);
-        self.analysis_regions.retain(|entry| entry.source != id);
         Ok(())
     }
 
@@ -411,27 +397,6 @@ impl Project {
                 "duplicate/invalid source ID allocator",
             )?;
             source.validate()?;
-        }
-        if let Some(region) = self.analysis_area {
-            require(
-                region[2] >= 8 && region[3] >= 8,
-                "analysis area is smaller than a capture footprint",
-            )?;
-            SourceRegion::from(region).validate()?;
-        }
-        let mut analysis_ids = HashSet::new();
-        for entry in &self.analysis_regions {
-            require(
-                analysis_ids.insert(entry.source),
-                "duplicate source analysis support",
-            )?;
-            entry
-                .areas
-                .validate(self.source(entry.source)?.active_area.into())?;
-            require(
-                entry.areas.opening.is_some() || entry.areas.picture.is_some(),
-                "empty accepted analysis support",
-            )?;
         }
         Ok(())
     }

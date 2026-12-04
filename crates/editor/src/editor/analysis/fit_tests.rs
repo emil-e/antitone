@@ -35,7 +35,7 @@ fn gated() -> (Arc<ProviderFixture>, Arc<AtomicBool>, HeldSources) {
 }
 
 #[test]
-fn reviewed_fit_keeps_the_browsed_photo_and_undoes_support_and_grade_together() {
+fn reviewed_fit_keeps_the_browsed_photo_and_undo_restores_the_grade() {
     reviewed_fit_with_browsing(false);
 }
 
@@ -110,7 +110,6 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
                 !e.document.roll_selection.contains(first)
                     && e.document.roll_selection.contains(other)
             );
-            assert_eq!(e.document.state.project.analysis_regions.len(), 2);
             assert_ne!(e.document.state.project.dmin(), before.dmin());
             assert_eq!(
                 e.history_label(Direction::Undo),
@@ -212,7 +211,6 @@ fn fresh_negative_analysis_measures_both_anchors_and_undo_restores_the_uncalibra
                     <= 2. / 65535.
             );
             assert!(e.document.project.input.ready());
-            assert_eq!(e.document.state.project.analysis_regions.len(), 2);
         });
         app.enter(|e, access| e.restore_history(Direction::Undo, access));
         app.run_until(LIMIT, |e| !e.interaction_blocked());
@@ -395,7 +393,6 @@ fn new_document_supersedes_a_queued_fit_without_consuming_its_areas_or_history()
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(e.document.state.project.sources.is_empty());
-            assert!(e.document.state.project.analysis_regions.is_empty());
             assert!(e.history_label(Direction::Undo).is_none());
         });
     });

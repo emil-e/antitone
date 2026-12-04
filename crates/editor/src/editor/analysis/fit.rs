@@ -545,17 +545,7 @@ impl Fit {
         for (source, reason) in &wb_rejections {
             log::debug!(source = source.0, reason = reason.as_str(); "analysis_wb_abstained");
         }
-        let mut candidate = proposed_document(&request.document, proposal, self.picture)?;
-        if let Some(approved) = &request.areas {
-            candidate
-                .project
-                .analysis_regions
-                .retain(|e| !project.contains_source(e.source));
-            candidate
-                .project
-                .analysis_regions
-                .extend(approved.records());
-        }
+        let candidate = proposed_document(&request.document, proposal)?;
         analysis::verify(request)?;
         for (index, record) in candidate.project.sources.iter().enumerate() {
             if cancelled() {

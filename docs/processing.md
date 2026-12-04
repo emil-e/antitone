@@ -113,7 +113,7 @@ Standalone WB picks estimate a replacement at their own scope. The Photo pick me
 
 **Hold midtone colour** compensates Roll WB for changes to gamma and gamma balance. It holds the selected photo's existing midtone chromaticity after Roll WB and before Photo layers, look and output. Brightness, other densities and other photos can still shift.
 
-Each gesture samples the selected photo's crop, accepted picture area, or inset active raster, in that order. From up to 4096 original samples it retains corrected camera RGB for the middle luminance half of usable ungraded positives. The evidence and camera matrix stay fixed for the gesture.
+Each gesture samples the selected photo's crop, already-detected picture bounds, or active raster inset by 5% per side, in that order. The pivot does not start detection. From up to 4096 original samples it retains corrected camera RGB for the middle luminance half of usable ungraded positives. The evidence and camera matrix stay fixed for the gesture.
 
 Each proposed gamma inverts the frozen originals through the shared GPU response before positive averaging. Camera-to-AP1 and Bradford conversion give log-cone opponents; the difference between starting and proposed chromaticity is added to Roll WB. The edit requires defined chromaticity and compensation within the Roll WB range. A continuous gesture references its starting gamma/WB pair, allowing an exact return with no net edit.
 

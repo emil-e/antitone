@@ -86,12 +86,11 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         ..crate::processing::Response::film()
     });
     let before = editor.document.state.project.clone();
-    let picture = rect([52, 42, 720, 540]);
     let mut analyzed = proposal(&editor.document);
     analyzed.roll.exposure = 0.5;
     analyzed.negative.balance.warmth = 0.21;
     let fitted = analyzed.negative;
-    let candidate = proposed_document(&editor.document, analyzed, Some(picture)).unwrap();
+    let candidate = proposed_document(&editor.document, analyzed).unwrap();
     assert_eq!(editor.document.state.project, before);
     assert_eq!(candidate.project.roll.exposure, 0.5);
     let negative = candidate.project.input.negative_input().unwrap();
@@ -144,11 +143,10 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         candidate.project.source_ids().collect::<Vec<_>>(),
         before.source_ids().collect::<Vec<_>>()
     );
-    assert_eq!(candidate.project.analysis_area, Some(array(picture)));
     serde_json::to_value(&candidate.project).unwrap();
     let mut malformed = proposal(&editor.document);
     malformed.photos.pop();
-    assert!(proposed_document(&editor.document, malformed, Some(picture)).is_err());
+    assert!(proposed_document(&editor.document, malformed).is_err());
     assert_eq!(editor.document.state.project, before);
 }
 
@@ -266,12 +264,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
         let settings_before = editor.photo_settings();
         let before = editor.document.state.project.clone();
         let request = capture_request(&editor);
-        let candidate = proposed_document(
-            &editor.document,
-            proposal(&editor.document),
-            Some(rect([52, 42, 720, 540])),
-        )
-        .unwrap();
+        let candidate = proposed_document(&editor.document, proposal(&editor.document)).unwrap();
         serde_json::to_value(&candidate.project).unwrap();
         let result = if mode == 0 {
             Err("sampling failed".into())

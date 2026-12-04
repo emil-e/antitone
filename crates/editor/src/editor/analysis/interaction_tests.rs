@@ -183,14 +183,12 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                 let (returned, returns) = mpsc::channel();
                 let probe = ContinuationProbe::default();
                 let (before, proposed) = app.enter(|editor, cx| {
-                    let reviewed = editor.document.analysis_review().unwrap().approved.clone();
                     let sources = editor.source_provider().unwrap();
                     let initialization = editor.document.initialization.clone();
                     let before = editor.document.project.clone();
                     if fitting {
                         let mut document = editor.document.capture();
                         document.project.roll.exposure += 0.75;
-                        document.project.analysis_regions = reviewed.records().collect();
                         serde_json::to_value(&document.project).unwrap();
                         let proposed = document.project.clone();
                         editor.document.analysis_fit_work = Some(held_work(
@@ -210,6 +208,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         editor.confirm_analysis_review(cx);
                         (before, Some(proposed))
                     } else {
+                        let reviewed = editor.document.analysis_review().unwrap().approved.clone();
                         editor.finish_pick(cx);
                         editor.document.analysis_preparation_work = Some(held_work(
                             sources,

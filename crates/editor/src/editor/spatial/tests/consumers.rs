@@ -70,10 +70,6 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let regions = supplied(&mut editor);
-    assert!(
-        editor.document.state.project.analysis_regions.is_empty(),
-        "this must not rely on accepted Analyze evidence"
-    );
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
@@ -125,7 +121,6 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                 editor.status
             );
             assert_eq!(*editor.document.spatial.ready(), regions);
-            assert!(editor.document.state.project.analysis_regions.is_empty());
         });
         app.enter(|editor, cx| editor.restore_history(history::Direction::Redo, cx));
         app.run_until(LIMIT, |editor| !editor.document.write.pending());

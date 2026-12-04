@@ -112,36 +112,6 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
 }
 
 #[test]
-fn analysis_area_roundtrips_without_changing_processing_and_old_documents_default_to_none() {
-    let mut p = project();
-    let old = serde_json::to_value(&p).unwrap();
-    assert!(old.get("analysis_area").is_none());
-    assert_eq!(
-        serde_json::from_value::<Project>(old)
-            .unwrap()
-            .analysis_area,
-        None
-    );
-    let before = p.clone();
-    p.analysis_area = Some([40, 30, 820, 540]);
-    serde_json::to_value(&p).unwrap();
-    let saved = serde_json::to_string(&p).unwrap();
-    assert_eq!(serde_json::from_str::<Project>(&saved).unwrap(), p);
-    assert_eq!(p.roll, before.roll);
-    assert_eq!(p.sources, before.sources);
-    assert_eq!(p.calibration().unwrap(), before.calibration().unwrap());
-    p.analysis_area = Some([0, 0, 901, 600]);
-    let encoded = serde_json::to_string(&p).unwrap();
-    assert_eq!(serde_json::from_str::<Project>(&encoded).unwrap(), p);
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("invalid-area.antitone");
-    for area in [[40, 30, 7, 540], [u32::MAX, 0, 8, 8]] {
-        p.analysis_area = Some(area);
-        assert!(p.save(&path, Save::New).is_err());
-    }
-}
-
-#[test]
 fn roll_wb_roundtrips_defaults_missing_optional_values_to_zero_and_rejects_invalid_values() {
     use antitone::color::Balance;
     let mut p = project();

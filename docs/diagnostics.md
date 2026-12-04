@@ -58,7 +58,7 @@ The second exercise exports/reopens full-size images and is more expensive. Thes
 
 ## Analyze roll
 
-Use [authored analysis checks](development.md#roll-analysis) for transaction and estimator regressions; they cover review and exception edits, layouts, cancellation and failure, atomic support/grade installation, Save/Open and both targets. They are offscreen — [native-host completion checks](development.md#explicit-native-host-checks) are separate.
+Use [authored analysis checks](development.md#roll-analysis) for transaction and estimator regressions; they cover review and exception edits, layouts, cancellation and failure, atomic grade installation, Save/Open and both targets. They are offscreen — [native-host completion checks](development.md#explicit-native-host-checks) are separate.
 
 An optional regression checks opening recovery and holder-tail exclusion on one twelve-frame feedback scan set:
 
@@ -73,12 +73,13 @@ Its named files and area/Dmax assertions apply only to that case; neither route 
 A unity-WB project can compare the current Negative analysis against the former first-scan as-shot basis on one complete read-only roll:
 
 ```sh
-ANTITONE_UNITY_WB_PROJECT=/absolute/roll.antitone cargo test --locked --offline --release \
+ANTITONE_UNITY_WB_PROJECT=/absolute/roll.antitone ANTITONE_UNITY_WB_AREAS=/absolute/areas.json \
+  cargo test --locked --offline --release \
   -p antitone-editor --test unity_wb_roll_compare \
   -- --ignored --nocapture
 ```
 
-It uses the project's accepted analysis areas, redevelops the roll in both bases, and checks that the analyzed frame means and chroma remain within diagnostic general-look bounds. Equal eligible sample populations are required; differing populations make the comparison inconclusive rather than evidence about WB.
+The areas file is a JSON object mapping source IDs to [sampling areas](../src/scan_regions.rs). The comparison redevelops the roll in both bases, and checks that the analyzed frame means and chroma remain within diagnostic general-look bounds. Equal eligible sample populations are required; differing populations make the comparison inconclusive rather than evidence about WB.
 
 ### Retained area evidence and complete native review
 
@@ -103,7 +104,7 @@ ANTITONE_REGION_IMAGES=DSC04331,DSC01635 \
 
 The output directory must be new and outside the frozen evidence tree. The comparison checks expected shared-support/abstention counts and spatial population adequacy; optional PNGs (old local opening in red, conservative opening in gold, picture statistics in cyan) are evidence for software behavior, not photographic appearance.
 
-For one explicitly named complete retained roll, the Editor worker regression performs real native preparation, browsing, Analyze, return to the working photo, Save/Open and accepted-support reuse, preserving RAW size/mtime snapshots and writing only temporary project data under `.cache/`:
+For one explicitly named complete retained roll, the Editor worker regression performs real native preparation, browsing, Analyze, return to the working photo, and fresh preparation after Save/Open, preserving RAW size/mtime snapshots and writing only temporary project data under `.cache/`:
 
 ```sh
 ANTITONE_REGION_EVIDENCE=/absolute/retained-evidence \
@@ -115,7 +116,7 @@ ANTITONE_RAW_ROOT=/absolute/read-only-samples ANTITONE_REGION_ROLL=roll-name \
 
 ### Marked crop quality and original-pixel inspection
 
-Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../native/crop_quality/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest and marks/windows in **original developed-source coordinates** (including any active-area origin — not oriented, cropped or preview coordinates):
+Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../native/crop_quality/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, optional `areas` (a [sampling areas](../src/scan_regions.rs) record for scoring a proposal), and marks/windows in **original developed-source coordinates** (including any active-area origin — not oriented, cropped or preview coordinates):
 
 ```json
 {"margins_percent":[0,0.5],"cases":[{

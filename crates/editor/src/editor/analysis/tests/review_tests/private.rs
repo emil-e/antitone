@@ -64,8 +64,8 @@ fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
             .analysis_review()
             .unwrap()
             .approved
-            .records()
-            .collect::<Vec<_>>();
+            .entries
+            .clone();
         assert_eq!(approved.len(), count);
         assert!(
             approved.iter().all(|e| e.areas.ready()),
@@ -100,8 +100,7 @@ fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
             accepted.source_ids().collect::<Vec<_>>(),
             before.source_ids().collect::<Vec<_>>()
         );
-        assert_eq!(accepted.analysis_regions, approved);
-        assert!(accepted.analysis_area.is_none());
+        assert!(editor.document.analysis_review().is_none());
         assert_eq!(accepted.orientation, before.orientation);
         assert_eq!(accepted.flat_field(), before.flat_field());
         eprintln!(
@@ -139,9 +138,11 @@ fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
                 .analysis_review()
                 .unwrap()
                 .approved
-                .records()
+                .entries
+                .iter()
+                .map(|entry| entry.source)
                 .collect::<Vec<_>>(),
-            approved
+            accepted.source_ids().collect::<Vec<_>>(),
         );
         editor.finish_pick(&crate::application::UiContext::render_only());
         assert_eq!(editor.document.state.project, accepted);

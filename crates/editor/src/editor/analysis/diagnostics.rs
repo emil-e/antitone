@@ -41,10 +41,13 @@ fn write_preview(
     Ok(())
 }
 
-fn render_roll(editor: &Editor, output: &Path) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+fn render_roll(
+    editor: &Editor,
+    output: &Path,
+    picture: Rect,
+) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     let project = &editor.document.state.project;
     let calibration = project.calibration()?.ok_or("no installed calibration")?;
-    let picture = rect(project.analysis_area.ok_or("no installed picture area")?);
     let loader = crate::source::SourceLoader::new();
     let renderer = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?;
     let mut frames = Vec::new();
@@ -182,11 +185,15 @@ fn diagnose_sample_rolls() {
                     prepared = false;
                 }
             }
-            editor.document.state.project.analysis_area = case.area;
             let before = editor.document.state.project.clone();
             let started = std::time::Instant::now();
             if prepared {
-                editor = wait(editor, |editor, cx| editor.begin_analysis(cx));
+                editor = wait(editor, |editor, cx| {
+                    if let Some(mut request) = editor.analysis_request() {
+                        request.picture = case.area.map(rect);
+                        editor.start_analysis(request, cx);
+                    }
+                });
             }
             let installed = editor.status.starts_with("Analyzed ");
             if installed {
@@ -210,7 +217,9 @@ fn diagnose_sample_rolls() {
                 assert_eq!(editor.document.state.project, before);
             }
             let render = if installed {
-                render_roll(&editor, &directory)
+                picture_area(case.area.map(rect), editor.analysis_support())
+                    .map_err(Into::into)
+                    .and_then(|picture| render_roll(&editor, &directory, picture))
             } else {
                 Ok(Vec::new())
             };

@@ -126,8 +126,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     let mut proposed = proposal(&fit);
     proposed.roll.exposure = 16.;
     proposed.photos.last_mut().unwrap().exposure = 16.;
-    let candidate =
-        proposed_document(&fit.request.document, proposed.clone(), fit.picture).unwrap();
+    let candidate = proposed_document(&fit.request.document, proposed.clone()).unwrap();
     serde_json::to_value(&candidate.project).unwrap();
     let last = candidate.project.source_ids().next_back().unwrap();
     super::super::super::super::processing::validate_source_with_matrix(

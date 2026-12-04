@@ -50,6 +50,11 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         std::env::var_os("ANTITONE_UNITY_WB_PROJECT").expect("set ANTITONE_UNITY_WB_PROJECT"),
     );
     let project = Project::load(&project_path).unwrap();
+    let support_path = std::env::var_os("ANTITONE_UNITY_WB_AREAS").expect(
+        "set ANTITONE_UNITY_WB_AREAS to a JSON object mapping source IDs to sampling areas",
+    );
+    let support: std::collections::HashMap<u64, antitone::scan_regions::Areas> =
+        serde_json::from_slice(&std::fs::read(support_path).unwrap()).unwrap();
     assert!(project.input.is_negative());
     let first_path = &project.sources.first().unwrap().path;
     let first_shot = DevelopedSource::open(first_path, None).unwrap();
@@ -61,11 +66,10 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
     let mut unity_samples = (Vec::new(), Vec::new());
     let mut as_shot_samples = (Vec::new(), Vec::new());
     for source in &project.sources {
-        let entry = project
-            .analysis_regions
-            .iter()
-            .find(|entry| entry.source == source.id)
-            .unwrap();
+        let areas = support
+            .get(&source.id.0)
+            .expect("sampling areas for source");
+        areas.validate(source.active_area.into()).unwrap();
         let area = Rect::from(source.active_area);
         for (target, wb) in [
             (&mut unity_samples, Some(UNITY_WB)),
@@ -73,7 +77,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         ] {
             let scan = DevelopedSource::open(&source.path, wb).unwrap();
             assert_eq!(scan.camera_to_ap1(), matrix);
-            let (film, picture) = samples(&scan, area, &entry.areas);
+            let (film, picture) = samples(&scan, area, areas);
             target.0.push(film);
             target.1.push(picture);
         }

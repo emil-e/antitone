@@ -189,7 +189,6 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         2
     );
 
-    editor.document.state.project.analysis_area = Some([96, 96, 320, 320]);
     let before_analysis = editor.history_snapshot();
     editor = crate::editor::tests::complete_analysis_operation(
         editor,

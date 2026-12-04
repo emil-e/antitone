@@ -290,15 +290,6 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
             .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.)
     );
     assert_eq!(after.input.gamma(), 0.7);
-    assert_eq!(
-        after.analysis_regions,
-        request
-            .areas
-            .as_ref()
-            .unwrap()
-            .records()
-            .collect::<Vec<_>>()
-    );
     for id in before.source_ids() {
         assert_eq!(
             after

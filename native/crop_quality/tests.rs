@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     geometry::SourcePoint,
-    project::{Save, Source, SourceAnalysis},
+    project::{Save, Source},
     scan_regions::{Areas, PictureGeometry},
 };
 
@@ -33,29 +33,26 @@ fn fixture(directory: &Path) -> PathBuf {
         angle: 0.,
         sides: [Some(22.), Some(182.), Some(30.), Some(100.)],
     };
-    project.analysis_regions.push(SourceAnalysis {
-        source: id,
-        areas: Areas {
-            opening: Some(Coverage::rectangle(active).corners().map(|p| p.0)),
-            picture: geometry.frame(active),
-            picture_geometry: Some(geometry),
-            picture_observed: [true; 4],
-            picture_constraints: vec![
-                [1., 0., 34.],
-                [-1., 0., -194.],
-                [0., 1., 50.],
-                [0., -1., -120.],
-            ],
-            ..Default::default()
-        },
-    });
+    let areas = Areas {
+        opening: Some(Coverage::rectangle(active).corners().map(|p| p.0)),
+        picture: geometry.frame(active),
+        picture_geometry: Some(geometry),
+        picture_observed: [true; 4],
+        picture_constraints: vec![
+            [1., 0., 34.],
+            [-1., 0., -194.],
+            [0., 1., 50.],
+            [0., -1., -120.],
+        ],
+        ..Default::default()
+    };
     project
         .save(&directory.join("roll.antitone"), Save::New)
         .unwrap();
     let manifest = directory.join("marks.json");
     fs::write(&manifest,serde_json::to_vec(&json!({
         "margins_percent":[0,0.5],
-        "cases":[{"project":"roll.antitone","source":id,"observation":"visible_frame",
+        "cases":[{"project":"roll.antitone","source":id,"observation":"visible_frame","areas":areas,
             "marks":{"wanted":[[[34,50],[36,50],[36,52],[34,52]]],"unwanted":[[[32,50],[34,50],[34,52],[32,52]]]},
             "windows":[[12,20,32,24]]}]
     })).unwrap()).unwrap();
@@ -108,7 +105,7 @@ fn censored_labels_flag_proposals_but_do_not_override_the_normal_evidence_gate()
         result["cases"][0]["proposals"][0]["proposal_on_uncertain_source"],
         true
     );
-    let areas = &mut cases[0].project.analysis_regions[0].areas;
+    let areas = cases[0].spec.areas.as_mut().unwrap();
     areas.picture_observed[2] = false;
     areas.picture_geometry.as_mut().unwrap().sides[2] = None;
     areas.picture_constraints.remove(2);
