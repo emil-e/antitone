@@ -49,7 +49,7 @@ jobs:
       - name: Contributor-tool and package-boundary tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Numerical core tests
-        run: cargo test --locked --no-default-features
+        run: cargo test --locked --no-default-features -p antitone -p antitone-dust-detection
 
   editor-checks:
     name: native adapter tests and clippy
@@ -92,7 +92,8 @@ jobs:
       - name: Editor, evaluation and native packages clippy
         run: >-
           cargo clippy --locked --package antitone-editor --package antitone-dng-sdk
-          --package antitone-evaluation --package antitone-raw --package antitone-native-logging --all-targets -- -D warnings
+          --package antitone-evaluation --package antitone-raw --package antitone-native-logging
+          --package antitone-dust-detection --all-targets -- -D warnings
       - name: OCIO tools tests
         run: cargo test --locked --package antitone-ocio-tools
       - name: All-features and OCIO tools clippy

@@ -173,7 +173,7 @@ impl tool::Tool for PickTool {
                 title: state.display.label,
             },
             actions: tool::Actions::Confirm(tool::Primary {
-                label: "Apply",
+                label: "Apply".into(),
                 enabled: state.region.is_some() && !editor.interaction_blocked(),
             }),
             warning: None,

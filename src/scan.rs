@@ -16,6 +16,7 @@ pub use analysis::AnalysisInput;
 #[cfg(all(feature = "project", test))]
 pub use analysis::AnalysisWindow;
 mod identity;
+mod transmission;
 pub use identity::CameraIdentity;
 mod image_source;
 pub use image_source::{ImageIdentity, ImageSource};

@@ -192,6 +192,7 @@ impl ToolIdentity<'_> {
             .fill(active_tool_fill(ui))
             .inner_margin(TOOL_FRAME_MARGIN)
             .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 let header = icons::row(ui, |ui| {
                     self.icon(ui, false);
                     ui.strong(self.title);
@@ -272,7 +273,7 @@ fn tool_identity_badge(
 }
 
 impl ToolGroup<'_> {
-    fn apply(self, label: &'static str) -> TextAction<'static> {
+    fn apply(self, label: &str) -> TextAction<'_> {
         TextAction::new(label)
             .enabled(self.apply_enabled)
             .primary()
@@ -296,7 +297,7 @@ impl ToolGroup<'_> {
     pub(in crate::editor) fn width_actions(
         self,
         ui: &Ui,
-        primary: Option<&'static str>,
+        primary: Option<&str>,
         dismiss: &'static str,
     ) -> f32 {
         self.minimum_width_actions(ui, primary, dismiss)
@@ -312,7 +313,7 @@ impl ToolGroup<'_> {
     pub(in crate::editor) fn minimum_width_actions(
         self,
         ui: &Ui,
-        primary: Option<&'static str>,
+        primary: Option<&str>,
         dismiss: &'static str,
     ) -> f32 {
         TOOL_ICON_SIZE
@@ -325,7 +326,7 @@ impl ToolGroup<'_> {
     pub(in crate::editor) fn show_actions(
         self,
         ui: &mut Ui,
-        primary: Option<&'static str>,
+        primary: Option<&str>,
         dismiss: &'static str,
         warning: Option<&str>,
     ) -> egui::InnerResponse<RoleActions> {

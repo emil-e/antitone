@@ -133,6 +133,7 @@ dependencies = [
 name = "antitone"
 version = "0.2.0"
 dependencies = [
+ "antitone-dust-detection",
  "antitone-evaluation",
  "antitone-gpu",
  "antitone-ocio-reference",
@@ -178,10 +179,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "antitone-dust-detection"
+version = "0.2.0"
+dependencies = [
+ "rayon",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "antitone-editor"
 version = "0.2.0"
 dependencies = [
  "antitone",
+ "antitone-dust-detection",
  "antitone-ocio-reference",
  "async-executor",
  "async-io",

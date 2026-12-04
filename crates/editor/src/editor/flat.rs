@@ -208,7 +208,7 @@ impl tool::Tool for FlatTool {
                 title: "Flat-field",
             },
             actions: tool::Actions::Confirm(tool::Primary {
-                label: "Apply",
+                label: "Apply".into(),
                 enabled: state.view.ready.is_some()
                     && state.region.is_some()
                     && !editor.interaction_blocked(),

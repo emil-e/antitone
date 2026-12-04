@@ -129,6 +129,7 @@ fn check() -> Result {
     ])?;
     cargo(&["test", "--locked", "--package", "antitone-gpu"])?;
     cargo(&["test", "--locked", "--package", "antitone-evaluation"])?;
+    cargo(&["test", "--locked", "--package", "antitone-dust-detection"])?;
     cargo(&["test", "--locked", "--package", "antitone-editor"])?;
     cargo(&[
         "clippy",
@@ -143,6 +144,8 @@ fn check() -> Result {
         "antitone-evaluation",
         "--package",
         "antitone-raw",
+        "--package",
+        "antitone-dust-detection",
         "--package",
         "antitone-native-logging",
         "--all-targets",

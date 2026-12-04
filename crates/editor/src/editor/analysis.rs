@@ -375,7 +375,7 @@ impl tool::Tool for AnalyzeTool {
                 title: "Analyze",
             },
             actions: tool::Actions::Confirm(tool::Primary {
-                label: "Analyze roll",
+                label: "Analyze roll".into(),
                 enabled: !editor.interaction_blocked()
                     && !self.fitting()
                     && self.review.is_some()

@@ -197,7 +197,7 @@ impl Tool for ShortcutProbe {
                 icon: ui::icons::Icon::Pick,
                 title: "Shortcut probe",
             },
-            actions: self.actions,
+            actions: self.actions.clone(),
             fit_label: "Fit",
             warning: None,
             help: "",
@@ -222,7 +222,7 @@ impl Tool for ShortcutProbe {
 fn standard_tool_keys_follow_declared_actions_unless_the_tool_consumes_the_key() {
     let confirm = Actions::Confirm("Measure".into());
     let disabled = Actions::Confirm(Primary {
-        label: "Measure",
+        label: "Measure".into(),
         enabled: false,
     });
     for (actions, enter, escape) in [
@@ -237,7 +237,7 @@ fn standard_tool_keys_follow_declared_actions_unless_the_tool_consumes_the_key()
             assert!(editor.activate_tool(
                 Placement::Photo,
                 Box::new(ShortcutProbe {
-                    actions,
+                    actions: actions.clone(),
                     dispatched: dispatched.clone(),
                     intercept_once: expected.map(|_| key),
                 }),
