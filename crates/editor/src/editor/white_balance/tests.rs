@@ -825,7 +825,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
         editor.document.visit.measurement_gate = Some(gate.clone());
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
-                editor.start_interaction(cx, pick_layer).unwrap();
+                editor.begin_test_picker(crate::editor::PickerCase::Wb, cx);
             });
             app.pump();
             app.enter(|editor, cx| {

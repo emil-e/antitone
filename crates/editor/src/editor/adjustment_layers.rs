@@ -403,10 +403,11 @@ impl Editor {
     fn photographic_controls(
         &mut self,
         ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
         mut photo: AdjustmentLayerSettings,
         editable: bool,
         can_pick: bool,
-    ) -> bool {
+    ) {
         ui.add_enabled_ui(editable, |ui| {
             let (_, action) = ui::section(
                 ui,
@@ -460,6 +461,9 @@ impl Editor {
         );
         for response in responses {
             self.photo_control(response, |adjustment| adjustment.photo.wb = photo.wb);
+        }
+        if pick && self.prepare_tool() {
+            self.retain_photo_interaction(cx.spawn(super::white_balance::pick_layer));
         }
         ui.add_enabled_ui(editable, |ui| {
             let defaults = AdjustmentLayerSettings::default();
@@ -611,7 +615,6 @@ impl Editor {
                 );
             }
         });
-        pick
     }
 
     pub(super) fn adjustment_layer_controls(
@@ -620,7 +623,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
         editable: bool,
         can_pick: bool,
-    ) -> bool {
+    ) {
         let target = self.adjustment_layer_target();
         let records = self
             .document
@@ -933,24 +936,23 @@ impl Editor {
                 .is_some_and(|record| record.adjustment.enabled && record.adjustment.strength > 0.)
             && self.adjustment_layer_actions_available();
 
-        let pick = ui
-            .push_id(
-                ("photo-input", self.document.visit.current_source, target),
-                |ui| {
-                    self.photographic_controls(
-                        ui,
-                        adjustment
-                            .map(|adjustment| adjustment.photo)
-                            .unwrap_or_default(),
-                        editable,
-                        can_pick
-                            && selected.is_some_and(|record| {
-                                record.adjustment.enabled && record.adjustment.strength > 0.
-                            }),
-                    )
-                },
-            )
-            .inner;
+        ui.push_id(
+            ("photo-input", self.document.visit.current_source, target),
+            |ui| {
+                self.photographic_controls(
+                    ui,
+                    cx,
+                    adjustment
+                        .map(|adjustment| adjustment.photo)
+                        .unwrap_or_default(),
+                    editable,
+                    can_pick
+                        && selected.is_some_and(|record| {
+                            record.adjustment.enabled && record.adjustment.strength > 0.
+                        }),
+                )
+            },
+        );
         if let Some((id, invert)) = invert_action
             && let Err(error) = self.edit_adjustment_layers(|layers| {
                 record_mut(layers, id)?.adjustment.invert = invert;
@@ -990,7 +992,6 @@ impl Editor {
             }
             ui.ctx().request_repaint();
         }
-        pick
     }
 
     fn request_adjustment_layer_deletion(

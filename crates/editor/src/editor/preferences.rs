@@ -1,3 +1,4 @@
+use super::{Editor, cache_limits, ui};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io::Write, path::PathBuf};
 
@@ -92,6 +93,94 @@ impl Store {
         temporary.persist(&self.path)?;
         self.saved = Some(preferences.clone());
         Ok(())
+    }
+}
+
+impl Editor {
+    pub fn restore_ui_preferences(&mut self) {
+        match Store::open_default() {
+            Ok((store, preferences)) => {
+                self.apply_preferences(preferences);
+                self.preference_store = Some(store);
+                self.persist_preferences();
+                if !self.document.files.opening() {
+                    self.preferences
+                        .sections
+                        .insert("roll-calibration".into(), true);
+                }
+            }
+            Err(error) => log::warn!(error = error.to_string().as_str(); "preferences_load_failed"),
+        }
+    }
+
+    pub(super) fn apply_preferences(&mut self, mut preferences: Preferences) {
+        let limits = *preferences.cache_limits.get_or_insert(self.cache_limits());
+        self.set_cache_limits(limits);
+        self.scopes.visible = preferences.scopes_visible;
+        self.scopes.height_ratio = preferences.scope_height_ratio;
+        self.preferences = preferences;
+    }
+
+    pub(super) fn persist_preferences(&mut self) {
+        if let Some(store) = &mut self.preference_store
+            && let Err(error) = store.save(&self.preferences)
+        {
+            self.status = format!("Unable to save application preferences: {error}");
+            log::warn!(error = self.status.as_str(); "preferences_save_failed");
+        }
+    }
+
+    pub(super) fn cache_preferences(&mut self, ui: &mut egui::Ui) {
+        use cache_limits::{MAX_MIB, MIB};
+        let mut limits = self.cache_limits();
+        let mut changed = false;
+        for (label, bytes) in [
+            ("CPU cache", &mut limits.cpu_bytes),
+            ("GPU cache", &mut limits.gpu_bytes),
+        ] {
+            let mut mib = *bytes / MIB;
+            let response = ui::labelled_row(
+                ui,
+                label,
+                Some("Optional retained storage; not total application memory."),
+                |ui, _| {
+                    ui.add(
+                        egui::DragValue::new(&mut mib)
+                            .range(0..=MAX_MIB)
+                            .speed(32.)
+                            .update_while_editing(false)
+                            .suffix(" MiB"),
+                    )
+                },
+            )
+            .inner;
+            response.widget_info(|| {
+                let mut info = egui::WidgetInfo::drag_value(response.enabled(), mib as f64);
+                info.label = Some(label.into());
+                info
+            });
+            let cancelled = ui::numeric_cancelled(ui, &response);
+            if response.changed() && response.enabled() && !cancelled && *bytes != mib * MIB {
+                *bytes = mib * MIB;
+                changed = true;
+            }
+        }
+        if ui::TextAction::new("Reset cache limits").show(ui).clicked() {
+            limits = cache_limits::Hardware::current(
+                self.source_services
+                    .as_ref()
+                    .map(|services| &services.device),
+            )
+            .defaults();
+            changed = true;
+        }
+        ui.label(
+            "0 disables optional retention. Selected and visible work may exceed these limits.",
+        );
+        if changed {
+            self.set_cache_limits(limits);
+            self.persist_preferences();
+        }
     }
 }
 

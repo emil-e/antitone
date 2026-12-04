@@ -84,21 +84,21 @@ impl PickerCase {
             Self::Wb => white_balance::LAYER,
         }
     }
-    fn action(self) -> editing::Interaction {
-        match self {
-            Self::Dmin => |cx| Box::pin(calibration::pick_dmin(cx)),
-            Self::Dmax => |cx| Box::pin(calibration::pick_dmax(cx)),
-            Self::Gamma => |cx| Box::pin(calibration::pick_gamma(cx)),
-            Self::RollWb => |cx| Box::pin(white_balance::pick_roll(cx)),
-            Self::Wb => |cx| Box::pin(white_balance::pick_layer(cx)),
-        }
-    }
 }
+
 impl Editor {
     pub(super) fn begin_test_picker(&mut self, case: PickerCase, cx: &UiContext<'_, Self>) {
-        if let Err(error) = self.start_interaction(cx, case.action()) {
-            self.status = error;
+        if !self.prepare_tool() {
+            return;
         }
+        let task = match case {
+            PickerCase::Dmin => cx.spawn(calibration::pick_dmin),
+            PickerCase::Dmax => cx.spawn(calibration::pick_dmax),
+            PickerCase::Gamma => cx.spawn(calibration::pick_gamma),
+            PickerCase::RollWb => cx.spawn(white_balance::pick_roll),
+            PickerCase::Wb => cx.spawn(white_balance::pick_layer),
+        };
+        self.retain_photo_interaction(task);
     }
 }
 

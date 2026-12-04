@@ -29,6 +29,13 @@ pub(super) struct PhotoScope {
 }
 
 impl Editor {
+    pub(super) fn retain_photo_interaction(&mut self, task: Option<async_executor::Task<()>>) {
+        if task.is_none() {
+            self.status = "Application stopped".into();
+        }
+        self.document.visit.interaction_action = task;
+    }
+
     #[cfg(test)]
     pub(super) fn visit_lifetime(&self) -> std::sync::Weak<()> {
         std::sync::Arc::downgrade(&self.document.visit.lifetime)

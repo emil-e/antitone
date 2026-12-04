@@ -43,7 +43,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             assert!(editor.dusting());
             editor.end_tool();
             let previous = editor.photo_orientation();
-            editor.apply_photo_action(crate::editor::editing::PhotoAction::TurnRight, cx);
+            editor.apply_photo_action(crate::editor::photo_ui::Action::TurnRight, cx);
             assert_ne!(editor.photo_orientation(), previous);
             let before = editor.history_snapshot();
             editor.photo_settings_mut().exposure = 0.75;
@@ -152,9 +152,7 @@ fn cancelling_measurement_waiting_for_source_withdraws_only_its_acquisition() {
         let held = wait_selected(&control, app);
         let before = app.read(|editor| editor.document.project.clone());
         app.enter(|editor, cx| {
-            editor
-                .start_interaction(cx, crate::editor::calibration::pick_dmin)
-                .unwrap();
+            editor.begin_test_picker(crate::editor::PickerCase::Dmin, cx);
         });
         app.pump();
         app.enter(|editor, cx| {

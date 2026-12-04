@@ -427,22 +427,6 @@ impl Editor {
         editor
     }
 
-    pub fn restore_ui_preferences(&mut self) {
-        match preferences::Store::open_default() {
-            Ok((store, preferences)) => {
-                self.apply_preferences(preferences);
-                self.preference_store = Some(store);
-                self.persist_preferences();
-                if !self.document.files.opening() {
-                    self.preferences
-                        .sections
-                        .insert("roll-calibration".into(), true);
-                }
-            }
-            Err(error) => log::warn!(error = error.to_string().as_str(); "preferences_load_failed"),
-        }
-    }
-
     fn validate_roll_values(project: &crate::project::Project) -> Result<(), Error> {
         project.input.interpretation().validate_controls()?;
         crate::processing::exposure_multiplier(project.roll.exposure)?;
@@ -673,76 +657,6 @@ impl Editor {
                 ui::ControlResponse::action(ui.make_persistent_id("reset-grain"), true),
                 |output| output.grain = Default::default(),
             );
-        }
-    }
-
-    fn apply_preferences(&mut self, mut preferences: preferences::Preferences) {
-        let limits = *preferences.cache_limits.get_or_insert(self.cache_limits());
-        self.set_cache_limits(limits);
-        self.scopes.visible = preferences.scopes_visible;
-        self.scopes.height_ratio = preferences.scope_height_ratio;
-        self.preferences = preferences;
-    }
-
-    fn persist_preferences(&mut self) {
-        if let Some(store) = &mut self.preference_store
-            && let Err(error) = store.save(&self.preferences)
-        {
-            self.status = format!("Unable to save application preferences: {error}");
-            log::warn!(error = self.status.as_str(); "preferences_save_failed");
-        }
-    }
-
-    fn cache_preferences(&mut self, ui: &mut egui::Ui) {
-        use cache_limits::{MAX_MIB, MIB};
-        let mut limits = self.cache_limits();
-        let mut changed = false;
-        for (label, bytes) in [
-            ("CPU cache", &mut limits.cpu_bytes),
-            ("GPU cache", &mut limits.gpu_bytes),
-        ] {
-            let mut mib = *bytes / MIB;
-            let response = ui::labelled_row(
-                ui,
-                label,
-                Some("Optional retained storage; not total application memory."),
-                |ui, _| {
-                    ui.add(
-                        egui::DragValue::new(&mut mib)
-                            .range(0..=MAX_MIB)
-                            .speed(32.)
-                            .update_while_editing(false)
-                            .suffix(" MiB"),
-                    )
-                },
-            )
-            .inner;
-            response.widget_info(|| {
-                let mut info = egui::WidgetInfo::drag_value(response.enabled(), mib as f64);
-                info.label = Some(label.into());
-                info
-            });
-            let cancelled = ui::numeric_cancelled(ui, &response);
-            if response.changed() && response.enabled() && !cancelled && *bytes != mib * MIB {
-                *bytes = mib * MIB;
-                changed = true;
-            }
-        }
-        if ui::TextAction::new("Reset cache limits").show(ui).clicked() {
-            limits = cache_limits::Hardware::current(
-                self.source_services
-                    .as_ref()
-                    .map(|services| &services.device),
-            )
-            .defaults();
-            changed = true;
-        }
-        ui.label(
-            "0 disables optional retention. Selected and visible work may exceed these limits.",
-        );
-        if changed {
-            self.set_cache_limits(limits);
-            self.persist_preferences();
         }
     }
 
@@ -1069,7 +983,6 @@ impl Editor {
 
         let editable = !self.interaction_blocked();
         let can_pick = self.tool_start_available() && self.selected_area().is_some();
-        let mut start_pick: Option<editing::Interaction> = None;
 
         egui::ScrollArea::vertical()
             .id_salt(("inspector", self.tab))
@@ -1123,9 +1036,8 @@ impl Editor {
                                             dmin,
                                             can_pick,
                                             "Measure an unexposed area of film base.",
-                                        ) {
-                                            start_pick =
-                                                Some(|cx| Box::pin(calibration::pick_dmin(cx)));
+                                        ) && self.prepare_tool() {
+                                            self.retain_photo_interaction(cx.spawn(calibration::pick_dmin));
                                         }
                                         if calibration::reference_control(
                                             ui,
@@ -1134,9 +1046,8 @@ impl Editor {
                                             dmax,
                                             can_pick,
                                             "Measure the densest film reference.",
-                                        ) {
-                                            start_pick =
-                                                Some(|cx| Box::pin(calibration::pick_dmax(cx)));
+                                        ) && self.prepare_tool() {
+                                            self.retain_photo_interaction(cx.spawn(calibration::pick_dmax));
                                         }
                                     },
                                 );
@@ -1229,8 +1140,8 @@ impl Editor {
                                         );
                                     },
                                 );
-                                if reset.tool {
-                                    start_pick = Some(|cx| Box::pin(calibration::pick_gamma(cx)));
+                                if reset.tool && self.prepare_tool() {
+                                    self.retain_photo_interaction(cx.spawn(calibration::pick_gamma));
                                 }
                                 toggle_pivot |= reset.secondary_tool;
                                 if reset.reset {
@@ -1348,8 +1259,8 @@ impl Editor {
                             for response in responses {
                                 self.roll_control(response, cx, |project| project.roll.wb = wb);
                             }
-                            if pick {
-                                start_pick = Some(|cx| Box::pin(white_balance::pick_roll(cx)));
+                            if pick && self.prepare_tool() {
+                                self.retain_photo_interaction(cx.spawn(white_balance::pick_roll));
                             }
                             let mut exposure = grade.roll.exposure;
                             let (_, action) = ui::section(
@@ -1400,9 +1311,7 @@ impl Editor {
                         });
                     });
                 } else if self.tab == 1 {
-                    if self.adjustment_layer_controls(ui, cx, editable, can_pick) {
-                        start_pick = Some(|cx| Box::pin(white_balance::pick_layer(cx)));
-                    }
+                    self.adjustment_layer_controls(ui, cx, editable, can_pick);
                 } else {
                     let show_texture = grade.input.capabilities().grain;
                     if show_texture {
@@ -1533,11 +1442,6 @@ impl Editor {
         }
         if toggle_pivot {
             self.toggle_gamma_pivot();
-        }
-        if let Some(start) = start_pick
-            && let Err(error) = self.start_interaction(cx, start)
-        {
-            self.status = error;
         }
         self.tab = next_tab;
         scope_slot
