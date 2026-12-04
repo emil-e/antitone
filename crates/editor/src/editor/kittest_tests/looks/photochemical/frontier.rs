@@ -286,6 +286,8 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         h.key_press(egui::Key::Escape);
         h.step();
         h.read(|e| assert_state(e, Some(portra), Variant::B));
+        choose_component(&mut h, "Paper", Variant::A.name());
+        h.read(|e| assert_state(e, Some(portra), Variant::A));
 
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("frontier-negative.antitone");
@@ -293,7 +295,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.dialogs.is_open() && !e.document.dirty()));
         let saved = crate::project::Project::load(&path).unwrap();
-        assert_eq!(saved.output.film_and_paper.as_ref(), Some(&b));
+        assert_eq!(saved.output.film_and_paper.as_ref(), Some(&a));
         assert_eq!(saved.output.lut, before.output.lut);
         let export = |h: &mut Harness<'_, Editor>, name: &str| {
             let output = directory.path().join(name);
@@ -327,8 +329,8 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         });
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            assert_state(e, Some(portra), Variant::B);
-            assert_eq!(e.document.project.output.film_and_paper.as_ref(), Some(&b));
+            assert_state(e, Some(portra), Variant::A);
+            assert_eq!(e.document.project.output.film_and_paper.as_ref(), Some(&a));
             assert!(e.document.film_and_paper.pending.is_none());
         });
         assert_eq!(export(&mut h, "reopened.tif"), treated);

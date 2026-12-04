@@ -47,7 +47,7 @@
     "stock_scale": "Generic-reference Frontier/A neutral exposure curve aligned to Fuji Crystal Archive TypeII/None over33 exposures from-5to+3EV. Selected stocks inherit the density readout, not individually fitted tone curves.",
     "positive_scale": "Already-positive encoding aligned to that frozen neutral reference, with separate bank neutral slopes.",
     "stock_scale_artifact_sha256": "2b29dfd19b5de44df8fc9dcb89c4f91edc4c26927ef081f4c53ff8bc7b17d5aa",
-    "rendering": "Native A/B last, without output gamma or pedestal subtraction. Grey anchors fix scene18%grey; off-axis stock neutral curves, native floors and colour-brightness coupling remain."
+    "rendering": "Shared A/B response after formation, without output gamma or pedestal subtraction. Grey anchors fix scene 18% grey. Stock floors and colour-brightness coupling follow from formed codes rather than stock-specific correction."
   },
   "response_derivation": {
     "input_domain_RGB": [
@@ -90,15 +90,16 @@
     },
     "final_grid": 65,
     "downsampling": "even nodes",
+    "A_toe": "After downsampling, reallocates near-neutral shadow codes using a fixed positive-input reference, with a fade for saturated codes. Both input adapters sample this same A volume.",
     "preparation_interpolation": "trilinear",
     "spatial_blur": false,
     "generator": "antitone-frontier-bake; user-supplied ColorData.dat and ez171autoc-nega.dat",
     "asset_sha256": {
-      "density-a.f32.z": "4b9f02cd22ad3ab902c3b125c36f5a12843a89431beb4bb6e40b8f80988340ac",
+      "density-a.f32.z": "c898953da5843efd0d591e17b69c0e5bef8d4384ac371a3177ad75377eb523c3",
       "density-b.f32.z": "419941d72f1482e410c30dc616a5778bea965944c7baf6d3c0d9e444ccf4c0a5"
     },
     "raw_samples_sha256": {
-      "a": "e5da8e73f8bd17e78b4ba964e6bf415052ae6528ce68af390ad3254ea4f74d56",
+      "a": "300efe746afdde38d6ed874e6c3f6ba4c97d574f1f4a11b9a96d8eed7168bb4b",
       "b": "8584c0243743e0ab6c310150ed726f80290b27a4f2184cf2f9b6258e2304ae10"
     }
   }
