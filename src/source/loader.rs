@@ -385,9 +385,16 @@ impl SourceLoader {
                 } else {
                     #[cfg(test)]
                     observe(&task.request.path, NativePhase::Open, None)?;
-                    let (record, mut raw) =
+                    let (record, mut raw) = if let Some(key) = &task.request.key {
+                        source_metadata::open_source_with_wb(
+                            &task.request.path,
+                            key.development().mode,
+                            task.request.wb,
+                        )
+                    } else {
                         source_metadata::open_source(&task.request.path, task.request.wb)
-                            .map_err(|e| e.to_string())?;
+                    }
+                    .map_err(|error| error.to_string())?;
                     // The bridge serializes SDK transactions process-wide, so the
                     // develop phase must not share native execution with anything.
                     task.sdk.store(raw.metadata().uses_sdk(), Ordering::Relaxed);
@@ -539,7 +546,7 @@ impl SourceLoader {
         self.submit_request(
             Request {
                 path: key.path().to_owned(),
-                wb: Some(key.development().decode.white_balance),
+                wb: Some(key.development().white_balance),
                 expected: None,
                 key: Some(key),
             },
@@ -713,7 +720,7 @@ fn run(
 }
 
 struct Unpacked {
-    record: Source,
+    record: crate::source::ResolvedSource,
     raw: crate::raw::RawFile,
 }
 

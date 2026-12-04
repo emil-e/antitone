@@ -220,11 +220,9 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 )
                 .unwrap()
                 .into_parts();
-                assert_eq!(record.development, expected.development);
-                assert_eq!(
-                    prepared.source.white_balance(),
-                    expected.development.decode.white_balance
-                );
+                assert_eq!(record.development.layout.active_area, expected.active_area);
+                assert_eq!(record.development.white_balance, expected.white_balance);
+                assert_eq!(prepared.source.white_balance(), expected.white_balance);
             }
             app.read(|e| {
                 assert_eq!(e.document.project.sources, baseline);
@@ -261,12 +259,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 .source(e.document.visit.current_source.unwrap())
                 .unwrap();
             let map = Arc::new(
-                FlatField::from_nodes(
-                    source.development.active_area,
-                    [2, 2],
-                    vec![glam::DVec3::splat(2.); 4],
-                )
-                .unwrap(),
+                FlatField::from_nodes(source.active_area, [2, 2], vec![glam::DVec3::splat(2.); 4])
+                    .unwrap(),
             );
             let field = FlatFieldSettings::new(source.path.clone(), map);
             candidate.project.set_flat_field(Some(field));
@@ -288,7 +282,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 &services.queue,
                 ready.path.clone(),
                 e.document.project.acquisition_wb(),
-                Some(&ready.record),
+                Some(&ready.record.clone().source),
                 None,
             )
             .unwrap();
@@ -428,15 +422,23 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         };
         project.rendering.grain.enabled = false;
         project.rendering.halation.enabled = false;
+        let source = ready.record.clone().source;
+        let metadata = crate::development_metadata::Metadata {
+            entries: vec![crate::development_metadata::Entry {
+                source: source.id,
+                development: ready.record.development.clone(),
+            }],
+        };
+        let development = crate::development_metadata::Capture::for_source(
+            &source,
+            ready.developed.path(),
+            ready.record.development.mode,
+            &metadata,
+        );
         let mut recipe = project
             .image_recipe_with_source(
-                &ready.record,
-                crate::development_metadata::Development::captured(
-                    &ready.record,
-                    ready.developed.path(),
-                    ready.record.development_mode,
-                    &Default::default(),
-                ),
+                &source,
+                development,
                 ready.reference.clone().or(Some(
                     crate::exposure_reference::ReferenceExposure::Unavailable(
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,

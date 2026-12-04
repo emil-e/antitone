@@ -13,7 +13,7 @@ fn document() -> Document {
 }
 
 fn set_map(document: &mut Document, gain: f64) {
-    let area = document.project.sources[0].development.active_area;
+    let area = document.project.sources[0].active_area;
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(gain); 4])
             .unwrap(),
@@ -83,7 +83,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
             document.project.input,
             document.project.roll,
             &document.project.sources[0],
-            glam::DMat3::from_cols_array_2d(&document.project.sources[0].development.camera_to_ap1),
+            glam::DMat3::IDENTITY,
         )
         .is_err(),
         "the captured photograph must really fail shader-constant admission"
@@ -175,7 +175,7 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
         .unwrap()
         .unwrap();
     let mut candidate = document.clone();
-    let area = candidate.project.sources[0].development.active_area;
+    let area = candidate.project.sources[0].active_area;
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [11, 11], vec![DVec3::ONE; 121]).unwrap(),
     );
@@ -237,18 +237,7 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
         .unwrap()
         .unwrap()
     ));
-    document
-        .project
-        .source_mut(id)
-        .unwrap()
-        .development
-        .camera_to_ap1[0][0] *= 2.;
-    document
-        .project
-        .source_mut(id)
-        .unwrap()
-        .development
-        .camera_model = "Another camera".into();
+    document.project.source_mut(id).unwrap().active_area[2] += 1;
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
     for previous in [None, Some(&prepared)] {
@@ -269,8 +258,12 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     let device = editor.document.visit.working_view.device().unwrap().clone();
     let mut document = document();
-    document.project.sources[0].development.camera_to_ap1 =
-        (glam::DMat3::IDENTITY * 1e15).to_cols_array_2d();
+    let source = &document.project.sources[0];
+    let development = crate::source::Development::synthetic(
+        source,
+        (glam::DMat3::IDENTITY * 1e15).to_cols_array_2d(),
+    );
+    document.record_development(source.id, development);
 
     set_map(&mut document, 1.);
     let prepared = Correction::prepare(&device, document.project.active_flat_field(), None)

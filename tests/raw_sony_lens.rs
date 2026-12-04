@@ -419,8 +419,12 @@ fn resampled_measurements_accept_finite_developed_samples_from_clipped_sensor_si
 }
 
 #[cfg(feature = "project")]
-fn development(scan: &antitone::scan::DevelopedSource) -> antitone::project::SourceDevelopment {
-    antitone::project::SourceDevelopment::from_developed(scan).unwrap()
+fn development(scan: &antitone::scan::DevelopedSource) -> antitone::source::Development {
+    antitone::source::Development::from_developed(
+        scan,
+        antitone::project::DevelopmentWhiteBalance::AsShot,
+    )
+    .unwrap()
 }
 
 #[cfg(feature = "project")]
@@ -465,9 +469,11 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         .add_source(Source {
             id: SourceId(0),
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: file.path().into(),
-            development: first_development,
+            active_area: first_development.layout.active_area,
+            white_balance: first_development.white_balance,
 
             orientation: Default::default(),
             crop: None,
@@ -500,10 +506,10 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     let recipe = reopened.image_recipe(id).unwrap();
     assert_eq!(recipe, project.image_recipe(id).unwrap());
     recipe.neutral.require_source(&scan).unwrap();
-    recipe.neutral.require_source(&other).unwrap();
+    assert!(recipe.neutral.require_source(&other).is_err());
     let mut different = recipe.neutral.clone();
     let mut development = different.source_development.resolved().unwrap().clone();
-    development.decode.white_balance[0] *= 2.;
+    development.white_balance[0] *= 2.;
     different.source_development = development.into();
     assert!(different.require_source(&scan).is_err());
 }

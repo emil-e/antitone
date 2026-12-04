@@ -483,9 +483,9 @@ mod retention_tests {
     use crate::{
         exposure_reference::{ReferenceExposure, StartingExposure},
         processing::InputSettings,
-        project::SourceDevelopment,
         raw::{RawFile, fixture},
         scan::DevelopedSource,
+        source::Development,
     };
     use std::sync::OnceLock;
 
@@ -518,7 +518,9 @@ mod retention_tests {
         );
         let original = scan.clone();
         let pixels = Arc::new(CameraPixels::from_source(&scan).unwrap());
-        let development = SourceDevelopment::from_developed(&original).unwrap();
+        let development =
+            Development::from_developed(&original, crate::project::DevelopmentWhiteBalance::AsShot)
+                .unwrap();
         let key = SourceKey::capture(file.path(), &development).unwrap();
         let cache = Arc::new(SourceCache::new(64 << 20));
         cache.publish_source(key.clone(), original.clone()).unwrap();

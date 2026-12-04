@@ -46,13 +46,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     editor.set_dmin(Some(DVec3::splat(0.8)));
     editor.set_dmax(Some(DVec3::splat(0.02)));
     let id = editor.document.visit.current_source.unwrap();
-    let area = editor
-        .document
-        .project
-        .source(id)
-        .unwrap()
-        .development
-        .active_area;
+    let area = editor.document.project.source(id).unwrap().active_area;
     let area = Rect {
         x: area[0],
         y: area[1],

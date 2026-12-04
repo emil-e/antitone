@@ -6,7 +6,7 @@ use crate::{
     geometry::{Composition, FramePoint},
     photographic::stages::look::Looks,
     processing::{Calibration, NegativeInput},
-    project::{DevelopmentMode, Project, Source, SourceDevelopment, SourceId},
+    project::{DevelopmentWhiteBalance, Project, Source, SourceId},
     rendering::OutputTarget,
     rendering::preview::PreviewRenderer,
 };
@@ -28,9 +28,11 @@ fn photo() -> (Arc<DevelopedSource>, Project, SourceId, FrameRaster) {
         .add_source(Source {
             id: SourceId(0),
             path,
-            development: SourceDevelopment::from_developed(&developed).unwrap(),
+            active_area: developed.layout().unwrap().active_area,
+            white_balance: developed.white_balance(),
             capture_time: None,
-            development_mode: DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: DevelopmentWhiteBalance::Unity,
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
@@ -620,9 +622,11 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
         .add_source(Source {
             id: SourceId(0),
             path: file.path().into(),
-            development: SourceDevelopment::from_developed(&scan).unwrap(),
+            active_area: scan.layout().unwrap().active_area,
+            white_balance: scan.white_balance(),
             capture_time: None,
-            development_mode: DevelopmentMode::AsShot,
+            starting_ev: None,
+            development_wb: DevelopmentWhiteBalance::AsShot,
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
@@ -630,6 +634,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
         })
         .unwrap();
     let recipe = Arc::new(project.image_recipe(id).unwrap());
+    recipe.neutral.require_source(&scan).unwrap();
     crate::photo_preparation::native(
         None,
         recipe.neutral.source_development.reference(),

@@ -329,7 +329,7 @@ fn exercise_analyze(
         assert!(after.analysis_area.is_none());
         assert_eq!(after.analysis_regions.len(), after.sources.len());
         for entry in &after.analysis_regions {
-            let active = after.source(entry.source).unwrap().development.active_area;
+            let active = after.source(entry.source).unwrap().active_area;
             let coverage = crate::scan_regions::Areas::coverage(entry.areas.picture.unwrap());
             assert_eq!(
                 coverage.unwrap().exact_rectangle(active.into()),
@@ -549,7 +549,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             assert_eq!(
                 *composition,
                 Composition::new(
-                    source.development.active_area.into(),
+                    source.active_area.into(),
                     before.orientation,
                     source.orientation,
                 )

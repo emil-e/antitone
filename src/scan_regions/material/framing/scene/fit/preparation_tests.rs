@@ -1,8 +1,7 @@
 //! Supplied native candidates exercise preparation/qualification, not blind line discovery.
 use super::*;
 use crate::{
-    project::{SourceDevelopment, SourceId},
-    scan_regions::film_support::Cell,
+    project::SourceId, scan_regions::film_support::Cell, source::Development,
     spatial_metadata::Boundary,
 };
 
@@ -16,11 +15,13 @@ fn inputs() -> (tempfile::TempDir, Vec<Input>) {
                 source: SourceId(id),
                 source_path: path,
                 correction: None,
-                development: SourceDevelopment {
-                    decode: crate::project::Development::new([1.; 4]),
-                    dimensions: [1300, 1000],
-                    active_area: [11, 17, 1280, 960],
-                    camera_model: "fixture".into(),
+                development: Development {
+                    mode: crate::project::DevelopmentWhiteBalance::Unity,
+                    white_balance: [1.; 4],
+                    layout: crate::source::SourceLayout {
+                        dimensions: [1300, 1000],
+                        active_area: [11, 17, 1280, 960],
+                    },
                     camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
                 },
             }
@@ -102,7 +103,7 @@ fn frames(inputs: &[Input], kind: &str) -> Vec<FrameInput> {
 }
 
 fn run(frames: Vec<FrameInput>) -> Metadata {
-    prepare_spatial(frames, Development::new([1.; 4]), || Ok(())).unwrap()
+    prepare_spatial(frames, [1.; 4], || Ok(())).unwrap()
 }
 
 #[test]
@@ -138,7 +139,7 @@ fn shared_preparation_produces_common_geometry_and_independent_consumer_insets()
                     width: 8,
                     height: 8
                 },
-                source.input.development.active_area.into(),
+                source.input.development.layout.active_area.into(),
                 true,
             ),
             "known centre of the supplied picture must remain sampleable"
@@ -155,13 +156,20 @@ fn shared_preparation_produces_common_geometry_and_independent_consumer_insets()
                 .abs()
                 < 1e-6
         );
-        let margin =
-            crate::auto_crop::inward_margin(crop, source.input.development.active_area.into(), 0.5)
-                .unwrap();
+        let margin = crate::auto_crop::inward_margin(
+            crop,
+            source.input.development.layout.active_area.into(),
+            0.5,
+        )
+        .unwrap();
         assert!(margin.size[0] < crop.size[0] && margin.size[1] < crop.size[1]);
         assert_eq!(
-            crate::auto_crop::inward_margin(crop, source.input.development.active_area.into(), 0.)
-                .unwrap(),
+            crate::auto_crop::inward_margin(
+                crop,
+                source.input.development.layout.active_area.into(),
+                0.
+            )
+            .unwrap(),
             crop
         );
         assert_eq!(*source, before);
@@ -221,7 +229,7 @@ fn native_frames_choose_clear_film_over_recurring_bare_light_after_roll_rgb_scal
         let recovered = group.sources[0].sampling_areas();
         assert!(recovered.opening_shared && recovered.opening.is_some());
         assert!(recovered.material.is_some());
-        let active: crate::geometry::SourceRegion = inputs[1].development.active_area.into();
+        let active: crate::geometry::SourceRegion = inputs[1].development.layout.active_area.into();
         let support = group.sources[1].sampling.film_support.as_ref().unwrap();
         let sample = |x, y, inset| {
             support.classify([active.x + x, active.y + y, 4, 4].into(), active, inset)
@@ -294,7 +302,7 @@ fn all_clipped_photos_can_supply_both_dimensions_and_use_native_joint_fit_withou
         assert!(((q[3][0] - q[0][0]).hypot(q[3][1] - q[0][1]) - 720.).abs() < 1e-6);
         crate::auto_crop::propose_spatial(source)
             .unwrap()
-            .region(source.input.development.active_area.into())
+            .region(source.input.development.layout.active_area.into())
             .unwrap();
     }
 }
@@ -312,7 +320,7 @@ fn common_height_can_stay_unknown_while_camera_limited_visible_picture_remains_u
         assert_eq!(
             crate::auto_crop::propose_spatial(source)
                 .unwrap()
-                .region(source.input.development.active_area.into())
+                .region(source.input.development.layout.active_area.into())
                 .unwrap(),
             SourceRegion::from([171, 17, 960, 840])
         );
@@ -419,7 +427,7 @@ fn learning_common_dimensions_does_not_erase_an_opposite_only_camera_limited_mem
     let crop = crate::auto_crop::propose_spatial(source)
         .expect("visible-only geometry remains useful when the full frame cannot be located");
     assert_eq!(
-        crop.region(source.input.development.active_area.into())
+        crop.region(source.input.development.layout.active_area.into())
             .unwrap(),
         SourceRegion::from([171, 17, 960, 960])
     );
@@ -442,7 +450,7 @@ fn known_dimensions_recover_nominal_picture_without_measuring_the_cut_as_its_edg
     assert_eq!(
         crate::auto_crop::propose_spatial(cut)
             .unwrap()
-            .region(cut.input.development.active_area.into())
+            .region(cut.input.development.layout.active_area.into())
             .unwrap(),
         SourceRegion::from([171, 137, 960, 720])
     );
@@ -467,7 +475,7 @@ fn parallel_photo_work_preserves_source_order_and_cancels_inside_the_pool() {
     let run = |workers, checkpoint: &(dyn Fn() -> Result<(), String> + Sync)| {
         SpatialWorkers::with_limit(workers).prepare(
             frames(&inputs, "cut_member"),
-            Development::new([1.; 4]),
+            [1.; 4],
             checkpoint,
         )
     };
@@ -508,17 +516,13 @@ fn preparation_is_source_keyed_and_cancelled_work_has_no_partial_result() {
     for stop in [1, 8] {
         use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
         let calls = AtomicUsize::new(0);
-        let result = prepare_spatial(
-            frames(&inputs, "complete"),
-            Development::new([1.; 4]),
-            || {
-                if calls.fetch_add(1, Relaxed) + 1 >= stop {
-                    Err("cancelled".into())
-                } else {
-                    Ok(())
-                }
-            },
-        );
+        let result = prepare_spatial(frames(&inputs, "complete"), [1.; 4], || {
+            if calls.fetch_add(1, Relaxed) + 1 >= stop {
+                Err("cancelled".into())
+            } else {
+                Ok(())
+            }
+        });
         assert!(matches!(result,Err(reason) if reason=="cancelled"));
     }
 }

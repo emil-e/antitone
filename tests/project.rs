@@ -14,7 +14,6 @@ use antitone::{
 use glam::DVec3;
 
 fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
-    let decode = Development::new([1.; 4]);
     let mut project = Project {
         input: InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
@@ -41,19 +40,12 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
         std::fs::write(&path, b"test source bytes").unwrap();
         Source {
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             id: SourceId(0),
             path: name.into(),
-            development: SourceDevelopment {
-                decode: antitone::project::Development {
-                    white_balance: [1.; 4],
-                    ..decode.clone()
-                },
-                dimensions: [900, 600],
-                active_area: [12, 12, 864, 576],
-                camera_model: "test-camera".into(),
-                camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-            },
+            white_balance: [1.; 4],
+            active_area: [12, 12, 864, 576],
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 AdjustmentLayerSettings::default(),
             )),
@@ -115,22 +107,40 @@ fn incomplete_calibration_still_validates_its_curve_controls() {
 }
 
 #[test]
-fn project_development_stores_only_white_balance_and_a_known_backend() {
+fn source_saves_active_area_and_wb_without_decoder_identity() {
     let directory = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(directory.path());
     let current = serde_json::to_value(&project).unwrap();
+    let source = &current["sources"][0];
+
+    assert_eq!(source["development_wb"], "unity");
+    assert_eq!(source["white_balance"], serde_json::json!([1., 1., 1., 1.]));
     assert_eq!(
-        current["sources"][0]["development"]["decode"],
-        serde_json::json!({ "backend": "lib_raw", "white_balance": [1., 1., 1., 1.] })
+        source["active_area"],
+        serde_json::json!(project.sources[0].active_area)
+    );
+    assert!(source.get("layout").is_none());
+    assert!(source.get("development").is_none());
+    assert!(current.get("development_metadata").is_none());
+    assert_eq!(
+        serde_json::from_value::<Project>(current.clone()).unwrap(),
+        project
     );
 
-    let mut retired_field = current.clone();
-    retired_field["sources"][0]["development"]["decode"]["backend_version"] = "old".into();
-    assert!(serde_json::from_value::<Project>(retired_field).is_err());
-
-    let mut unknown_backend = current;
-    unknown_backend["sources"][0]["development"]["decode"]["backend"] = "unknown_backend".into();
-    assert!(serde_json::from_value::<Project>(unknown_backend).is_err());
+    for field in [
+        "camera_to_ap1",
+        "layout",
+        "dimensions",
+        "development",
+        "decode",
+    ] {
+        let mut obsolete = current.clone();
+        obsolete["sources"][0][field] = serde_json::json!({});
+        assert!(
+            serde_json::from_value::<Project>(obsolete).is_err(),
+            "{field}"
+        );
+    }
 }
 
 #[test]
@@ -139,7 +149,7 @@ fn accepted_per_source_analysis_support_roundtrips_and_rejects_invalid_associati
     let directory = tempfile::tempdir().unwrap();
     let (mut project, id, other) = fixture(directory.path());
     let prior = project.source(other).unwrap().clone();
-    let active = project.source(id).unwrap().development.active_area.into();
+    let active = project.source(id).unwrap().active_area.into();
     let mut areas = Areas::default();
     areas.edit_opening(Coverage::rectangle(active));
     areas.edit_picture(Coverage::rectangle(active));
@@ -735,7 +745,7 @@ fn crops_roundtrip_by_source_id_and_reject_outside_fractional_or_empty_coverage(
     assert!(!saved_crop.contains_key("angle"));
     saved_crop.insert("basis".into(), serde_json::json!(1.));
     assert!(serde_json::from_value::<Project>(value).is_err());
-    let active: SourceRegion = restored.source(one).unwrap().development.active_area.into();
+    let active: SourceRegion = restored.source(one).unwrap().active_area.into();
     let rotated = Crop::from_region(active)
         .straightened(active, 0.231)
         .unwrap();
@@ -769,12 +779,7 @@ fn crops_roundtrip_by_source_id_and_reject_outside_fractional_or_empty_coverage(
     }
     let mut replacement = restored.clone();
     let before = replacement.source(one).unwrap().clone();
-    let small = SourceDevelopment {
-        dimensions: [64, 64],
-        active_area: [0, 0, 64, 64],
-        ..before.development.clone()
-    };
-    replacement.source_mut(one).unwrap().development = small;
+    replacement.source_mut(one).unwrap().active_area = [0, 0, 64, 64];
     assert!(replacement.save(&path, Save::Replace).is_err());
     assert_eq!(restored.source(one).unwrap(), &before);
 }
@@ -819,13 +824,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
             project.input,
             project.roll,
             layers,
-            glam::DMat3::from_cols_array_2d(
-                &project
-                    .source(dmax_source_id)
-                    .unwrap()
-                    .development
-                    .camera_to_ap1,
-            ),
+            glam::DMat3::IDENTITY,
         )
     })
     .unwrap()
@@ -859,13 +858,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
             restored.input,
             restored.roll,
             layers,
-            glam::DMat3::from_cols_array_2d(
-                &restored
-                    .source(dmax_source_id)
-                    .unwrap()
-                    .development
-                    .camera_to_ap1,
-            ),
+            glam::DMat3::IDENTITY,
         )
     })
     .unwrap()
@@ -1150,11 +1143,7 @@ fn malformed_source_records_and_rgb_references_are_rejected() {
         .warmth = f64::INFINITY;
     assert!(numeric.save(&path, Save::New).is_err());
     let mut dimensions = project.clone();
-    dimensions
-        .source_mut(source_id)
-        .unwrap()
-        .development
-        .active_area = [u32::MAX, 0, u32::MAX, 1];
+    dimensions.source_mut(source_id).unwrap().active_area = [u32::MAX, 0, u32::MAX, 1];
     assert!(dimensions.save(&path, Save::New).is_err());
     for rgb in [[f64::NAN, 0.1, 0.1], [0., 0.1, 0.1], [-1e-8, 0.1, 0.1]] {
         let mut partial = project.clone();
@@ -1203,21 +1192,17 @@ fn incompatible_reference_pairs_roundtrip_without_admitting_undefined_inversion(
     }
 }
 
-fn mixed_source(path: &str, camera: &str, red_gain: f64, matrix: [[f64; 3]; 3]) -> Source {
+fn mixed_source(path: &str, red_gain: f64) -> Source {
     let path = std::path::PathBuf::from(path);
     std::fs::write(&path, b"mixed source bytes").unwrap();
     Source {
         capture_time: None,
-        development_mode: antitone::project::DevelopmentMode::Unity,
+        starting_ev: None,
+        development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
         id: SourceId(0),
         path,
-        development: SourceDevelopment {
-            decode: Development::new([red_gain, 1., 1., 1.]),
-            dimensions: [900, 600],
-            active_area: [0, 0, 900, 600],
-            camera_model: camera.into(),
-            camera_to_ap1: matrix,
-        },
+        white_balance: [red_gain, 1., 1., 1.],
+        active_area: [0, 0, 900, 600],
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             AdjustmentLayerSettings::default(),
         )),
@@ -1237,47 +1222,22 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
     let first = project
         .add_source(mixed_source(
             directory.path().join("camera-a.ARW").to_str().unwrap(),
-            "camera-a",
             2.,
-            [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         ))
         .unwrap();
     let second = project
         .add_source(mixed_source(
             directory.path().join("camera-b.ARW").to_str().unwrap(),
-            "camera-b",
             2.1,
-            [[0.9, 0., 0.1], [0., 1.1, 0.], [0.05, 0., 0.95]],
         ))
         .unwrap();
 
     assert_eq!(
-        project.source(first).unwrap().development.camera_model,
-        "camera-a"
-    );
-    assert_eq!(
-        project
-            .source(second)
-            .unwrap()
-            .development
-            .decode
-            .white_balance,
+        project.source(second).unwrap().white_balance,
         [2.1, 1., 1., 1.]
     );
-    assert_eq!(
-        project
-            .source(second)
-            .unwrap()
-            .development
-            .camera_basis()
-            .camera_model,
-        "camera-b"
-    );
     let recipe = project.image_recipe(second).unwrap();
-    assert_eq!(
-        recipe.neutral.source_development.resolved().unwrap(),
-        &project.source(second).unwrap().development
-    );
+    assert!(recipe.neutral.source_development.resolved().is_err());
     assert_eq!(
         recipe.neutral.input,
         InputSettings::Digital.interpretation()
@@ -1288,9 +1248,8 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
             .unwrap()
             .neutral
             .source_development
-            .resolved()
-            .unwrap(),
-        &project.source(first).unwrap().development
+            .active_area(),
+        project.source(first).unwrap().active_area
     );
 
     let baselines = project.sources.clone();
@@ -1310,50 +1269,23 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
 }
 
 #[test]
-fn camera_descriptor_depends_on_coordinates_not_development_wb() {
-    let directory = tempfile::tempdir().unwrap();
-    let source = mixed_source(
-        directory.path().join("basis.ARW").to_str().unwrap(),
-        "camera-a",
-        1.,
-        [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-    );
-    let basis = source.development.camera_basis();
-    let mut other_balance = source.development.clone();
-    other_balance.decode.white_balance[0] *= 2.;
-    assert_ne!(source.development, other_balance);
-    assert_eq!(basis, other_balance.camera_basis());
-    let mut other_basis = source.development;
-    other_basis.camera_model.push_str(" other camera");
-    assert_ne!(basis, other_basis.camera_basis());
-}
-
-#[test]
 fn default_negative_preserves_each_mixed_camera_development() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project::default();
     assert!(matches!(project.input, InputSettings::Film { .. }));
     assert!(project.flat_field.is_none());
 
-    let first = project
+    project
         .add_source(mixed_source(
             directory.path().join("roll-a.ARW").to_str().unwrap(),
-            "camera-a",
             1.,
-            [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         ))
         .unwrap();
-    assert_eq!(
-        project.source(first).unwrap().development.camera_model,
-        "camera-a"
-    );
 
     project
         .add_source(mixed_source(
             directory.path().join("roll-b.ARW").to_str().unwrap(),
-            "camera-a",
             1.,
-            [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         ))
         .unwrap();
 
@@ -1361,9 +1293,7 @@ fn default_negative_preserves_each_mixed_camera_development() {
     let third = project
         .add_source(mixed_source(
             directory.path().join("camera-b.ARW").to_str().unwrap(),
-            "camera-b",
             1.,
-            [[0.9, 0., 0.1], [0., 1.1, 0.], [0.05, 0., 0.95]],
         ))
         .unwrap();
     assert_eq!(project.input, input);
@@ -1373,8 +1303,7 @@ fn default_negative_preserves_each_mixed_camera_development() {
             .unwrap()
             .neutral
             .source_development
-            .resolved()
-            .unwrap(),
-        &project.source(third).unwrap().development
+            .active_area(),
+        project.source(third).unwrap().active_area
     );
 }

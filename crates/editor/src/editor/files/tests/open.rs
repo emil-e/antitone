@@ -241,12 +241,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
             "missing" => std::fs::remove_file(first_path).unwrap(),
             "corrupt" => std::fs::write(first_path, b"not a RAW photograph").unwrap(),
             "incompatible" => {
-                saved
-                    .project
-                    .source_mut(first)
-                    .unwrap()
-                    .development
-                    .dimensions[0] += 1;
+                saved.project.source_mut(first).unwrap().active_area[2] += 1;
                 saved
                     .project
                     .save(saved.path.as_ref().unwrap(), Save::Replace)
@@ -293,7 +288,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
     let record = saved.project.source(reference).unwrap().clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            record.development.active_area,
+            record.active_area,
             [256, 256],
             vec![glam::DVec3::new(1.1, 0.9, 1.05); 256 * 256],
         )

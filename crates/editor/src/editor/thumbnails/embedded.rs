@@ -166,7 +166,6 @@ impl EmbeddedPreviews {
         let [width, height] = texture.size();
         std::mem::size_of::<SourceKey>()
             + key.file.retained_path_bytes()
-            + key.development.registered().camera_model.capacity()
             + 1024
             + width * height * 4
     }

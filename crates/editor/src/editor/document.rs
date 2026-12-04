@@ -60,10 +60,17 @@ impl Document {
     pub fn register_with_development(
         &mut self,
         mut source: Source,
-        development: crate::project::Development,
+        white_balance: [f64; 4],
     ) -> Result<SourceId> {
-        source.development.decode = development;
-        self.register(source)
+        source.white_balance = white_balance;
+        let development = crate::source::Development::synthetic(
+            &source,
+            glam::DMat3::IDENTITY.to_cols_array_2d(),
+        );
+        self.register_resolved(crate::source::ResolvedSource {
+            source,
+            development,
+        })
     }
 }
 
@@ -134,21 +141,21 @@ impl Document {
     fn inspect_source(
         path: &Path,
         wb: Option<[f64; 4]>,
-    ) -> Result<(Source, crate::raw::SourcePreview)> {
+    ) -> Result<(crate::source::ResolvedSource, crate::raw::SourcePreview)> {
         let (source, raw) = open_source(path, wb)?;
         let preview = raw
             .metadata()
-            .source_preview(source.development.decode.white_balance);
+            .source_preview(source.development.white_balance);
         Ok((source, preview))
     }
 
     pub(super) fn image_recipe(&self, id: SourceId) -> Result<crate::image_recipe::ImageRecipe> {
         let source = self.project.source(id)?;
         let origin = self.exposure_origin(id).expect("registered photo locator");
-        let development = crate::development_metadata::Development::captured(
+        let development = crate::development_metadata::Capture::for_source(
             source,
             &origin,
-            crate::project::DevelopmentMode::for_input(self.project.input),
+            crate::project::DevelopmentWhiteBalance::for_input(self.project.input),
             &self.development_metadata,
         );
         self.project.image_recipe_with_source(
@@ -201,10 +208,18 @@ impl Document {
             metadata.entries.push(entry);
         }
         self.exposure_metadata = Arc::new(metadata.for_project(&self.project));
-        let developments = initialization
+        let snapshot = initialization
             .developments
             .snapshot(&self.project, |id| self.exposure_origin(id));
-        self.development_metadata = Arc::new(developments);
+        let developments = &mut Arc::make_mut(&mut self.development_metadata).entries;
+        developments.retain(|entry| self.project.contains_source(entry.source));
+        for entry in snapshot.entries {
+            developments.retain(|existing| {
+                existing.source != entry.source
+                    || existing.development.mode != entry.development.mode
+            });
+            developments.push(entry);
+        }
     }
 
     pub(super) fn reference_exposure(
@@ -289,20 +304,15 @@ impl Document {
     pub fn open(path: &Path) -> Result<Self> {
         let path = absolute(path)?;
         let mut project = Project::load(&path)?;
-        let exposure_metadata = project
-            .exposure_metadata
-            .take()
-            .unwrap_or_default()
-            .for_project(&project);
-        let mut project = super::editing::ProjectVersion::from(project);
-        let development_metadata = project.development_metadata.take().unwrap_or_default();
+        let exposure_metadata = crate::exposure_metadata::Metadata::take_from_project(&mut project);
+        let project = super::editing::ProjectVersion::from(project);
         let mut document = Self {
             saved: project.clone(),
             project,
             path: Some(path),
             spatial_metadata: Arc::default(),
             exposure_metadata: Arc::new(exposure_metadata),
-            development_metadata: Arc::new(development_metadata),
+            development_metadata: Arc::default(),
             source_files: Default::default(),
             #[cfg(test)]
             fixture_directory: None,
@@ -338,7 +348,7 @@ impl Document {
             if self.find_source(path).is_none() {
                 let wb = self.project.acquisition_wb();
                 let (source, preview) = Self::inspect_source(path, wb)?;
-                let id = self.register(source)?;
+                let id = self.register_resolved(source)?;
                 previews.insert(self.source_key(id)?, preview);
             }
             progress(index + 1, paths.len());
@@ -347,6 +357,26 @@ impl Document {
             return Err(Error::Cancelled);
         }
         Ok(previews)
+    }
+
+    pub fn register_resolved(&mut self, source: crate::source::ResolvedSource) -> Result<SourceId> {
+        let id = self.register(source.source)?;
+        self.record_development(id, source.development);
+        Ok(id)
+    }
+
+    pub(super) fn record_development(
+        &mut self,
+        source: SourceId,
+        development: crate::source::Development,
+    ) {
+        let entries = &mut Arc::make_mut(&mut self.development_metadata).entries;
+        entries
+            .retain(|entry| entry.source != source || entry.development.mode != development.mode);
+        entries.push(crate::development_metadata::Entry {
+            source,
+            development,
+        });
     }
 
     pub fn register(&mut self, source: Source) -> Result<SourceId> {
@@ -394,10 +424,7 @@ impl Document {
 
         let metadata = self.ready_spatial_metadata();
         let mut snapshot = candidate.project.clone();
-        let exposure = self.exposure_metadata.for_project(&self.project);
-        snapshot.exposure_metadata = (!exposure.entries.is_empty()).then_some(exposure);
-        let development = self.development_metadata.for_project(&self.project);
-        snapshot.development_metadata = (!development.entries.is_empty()).then_some(development);
+        self.exposure_metadata.apply_to_project(&mut snapshot);
         #[cfg(test)]
         if let Some(observer) = &self.write_observer {
             observer(super::save::WritePhase::BeforeWrite);
@@ -481,7 +508,7 @@ fn rebase_relative(path: &Path, old_parent: &Path, new_parent: &Path) -> Result<
 
 #[cfg(test)]
 pub(super) fn read_source(path: &Path, wb: Option<[f64; 4]>) -> Result<Source> {
-    open_source(path, wb).map(|(source, _)| source)
+    open_source(path, wb).map(|(source, _)| source.source)
 }
 
 #[cfg(test)]

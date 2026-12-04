@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn expected_crop(h: &Harness<'_, Editor>, source: SourceId, percent: f64) -> Crop {
     h.read(|e| {
         let p = &e.document.state.project;
-        let active = p.source(source).unwrap().development.active_area.into();
+        let active = p.source(source).unwrap().active_area.into();
         // This is the UI/adaptor consistency oracle, not independent border truth. Pure
         // geometry tests separately check source conversion, containment and rounding.
         let metadata = e.document.spatial.ready();

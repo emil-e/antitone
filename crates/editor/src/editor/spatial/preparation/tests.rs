@@ -1,6 +1,7 @@
 use super::*;
 
-use crate::project::{Development, SourceDevelopment, SourceId};
+use crate::project::SourceId;
+use crate::source::Development;
 
 #[derive(Clone)]
 struct AuthoredGeometry {
@@ -19,11 +20,13 @@ fn authored(
     let input = crate::spatial_metadata::Input {
         source: SourceId(id),
         source_path: "authored".into(),
-        development: SourceDevelopment {
-            decode: Development::new([1.; 4]),
-            dimensions: [area.x + area.width, area.y + area.height],
-            active_area: [area.x, area.y, area.width, area.height],
-            camera_model: "authored".into(),
+        development: Development {
+            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            white_balance: [1.; 4],
+            layout: crate::source::SourceLayout {
+                dimensions: [area.x + area.width, area.y + area.height],
+                active_area: [area.x, area.y, area.width, area.height],
+            },
             camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
         },
         correction: None,
@@ -87,7 +90,10 @@ fn geometry_resampling_preserves_full_source_extent_and_affine_colour() {
     let camera = authored(1, area, size, pixels);
     let frames = geometry_frames(vec![camera], &|| Ok(())).unwrap();
     let frame = &frames[0];
-    assert_eq!(frame.input.development.active_area, [101, 53, 1536, 1024]);
+    assert_eq!(
+        frame.input.development.layout.active_area,
+        [101, 53, 1536, 1024]
+    );
     assert_eq!(frame.size, [768, 512]);
     assert_eq!(frame.rgb.len(), 768 * 512);
     for [x, y] in [[0_u32, 0], [767, 0], [0, 511], [767, 511], [333, 171]] {

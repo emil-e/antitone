@@ -1,6 +1,5 @@
 use super::*;
 use crate::photographic::parameters::ProcessingParameters;
-use crate::project::Development;
 
 mod correction;
 
@@ -147,16 +146,12 @@ pub(super) fn fixture() -> Document {
             .register_with_development(
                 Source {
                     capture_time: None,
-                    development_mode: crate::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+                    development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                     id: SourceId(0),
                     path,
-                    development: SourceDevelopment {
-                        decode: Development::new([1.; 4]),
-                        dimensions: [900, 600],
-                        active_area: [0, 0, 900, 600],
-                        camera_model: "test-camera".into(),
-                        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                    },
+                    white_balance: [1.; 4],
+                    active_area: [0, 0, 900, 600],
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
@@ -164,7 +159,7 @@ pub(super) fn fixture() -> Document {
                     orientation: Default::default(),
                     crop: None,
                 },
-                Development::new([1.; 4]),
+                [1.; 4],
             )
             .unwrap();
     }
@@ -195,9 +190,9 @@ fn transient_reference_with_the_same_development_cannot_seed_the_working_photo()
     let mut editor = super::super::tests::fixture();
     super::super::tests::add_ready_fixture(&mut editor);
     let ready = editor.document.visit.canvas.ready.as_mut().unwrap();
-    ready.record.path = "different-reference.ARW".into();
+    ready.record.source.path = "different-reference.ARW".into();
     ready.thumbnail = Some((
-        FileKey::new(&ready.record.path),
+        FileKey::new(&ready.record.source.path),
         Arc::new(Proxy::from_cached([1, 1], vec![[0.; 4]], glam::DMat3::IDENTITY).unwrap()),
     ));
     editor.seed_thumbnail();
@@ -230,13 +225,7 @@ fn queued_thumbnail_results_do_not_install_after_source_development_changes() {
     let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, key) = typed_ticket(&mut thumbnails, key(&document, id));
-    document
-        .project
-        .source_mut(id)
-        .unwrap()
-        .development
-        .decode
-        .white_balance[0] = 2.;
+    document.project.source_mut(id).unwrap().white_balance[0] = 2.;
     thumbnails.complete(
         Outcome {
             proxy: None,
@@ -303,13 +292,13 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
     document.project.source_mut(id).unwrap().path = "moved.ARW".into();
     assert_ne!(key(&document, id), original);
     let mut candidate = original.clone();
-    let mut development = original.source.development.registered().clone();
+    let mut development = original.source.development.resolved().unwrap().clone();
     development.camera_to_ap1[0][0] += 0.1;
     candidate.source.development = development.into();
     assert_ne!(candidate, original);
     candidate = original.clone();
-    let mut development = original.source.development.registered().clone();
-    development.decode.white_balance = [2., 1., 1., 1.];
+    let mut development = original.source.development.resolved().unwrap().clone();
+    development.white_balance = [2., 1., 1., 1.];
     candidate.source.development = development.into();
     assert_ne!(candidate, original);
     candidate = original.clone();
@@ -343,7 +332,7 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     let id = document.project.sources[0].id;
     let plain = key(&document, id);
     let source = document.project.source(id).unwrap();
-    let a = source.development.active_area;
+    let a = source.active_area;
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(a, [2, 2], vec![DVec3::splat(1.1); 4]).unwrap(),
     );
@@ -407,7 +396,7 @@ fn changed_document_identity_rejects_result_and_typed_worker_stop_clears_pending
     let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, old_key) = typed_ticket(&mut thumbnails, key(&document, id));
-    document.project.development_mut().unwrap().white_balance[0] = 2.;
+    document.project.white_balance_mut().unwrap()[0] = 2.;
     thumbnails.complete(
         Outcome {
             proxy: None,
@@ -842,7 +831,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         editor.source_white_balance = SourceWhiteBalance::AsShot;
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
-        assert_eq!(ready.record.development.decode.uses_sdk(), uses_sdk);
+        assert_eq!(ready.developed.metadata().uses_sdk(), uses_sdk);
         assert_eq!(ready.developed.white_balance(), crate::project::UNITY_WB);
 
         // Use a separate as-shot development as the reference, not SourcePreview.
@@ -851,7 +840,11 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         let source_ap1 = ready.developed.camera_to_ap1() * ready.developed.pixel(32, 32).unwrap();
         let balanced_ap1 = balanced.camera_to_ap1() * balanced.pixel(32, 32).unwrap();
         assert!((balanced_ap1 - source_ap1).abs().max_element() > 0.01);
-        let source = editor.document.project.source(ready.record.id).unwrap();
+        let source = editor
+            .document
+            .project
+            .source(ready.record.source.id)
+            .unwrap();
         let view = ready
             .developed
             .metadata()
@@ -912,18 +905,25 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
         editor.source_exposure = 0.37;
         let id = editor.document.state.project.sources[0].id;
         let source = editor.document.state.project.source(id).unwrap().clone();
-        assert_eq!(source.development.decode.uses_sdk(), uses_sdk);
-        assert_ne!(
-            source.development.decode.white_balance,
-            crate::project::UNITY_WB
+        assert_eq!(
+            crate::raw::RawFile::open(&source.path)
+                .unwrap()
+                .metadata()
+                .uses_sdk(),
+            uses_sdk
         );
+        assert_ne!(source.white_balance, crate::project::UNITY_WB);
         let expected = ProcessingParameters::source_inspection(1.37).unwrap();
         let positive = editor.thumbnail_recipe(id).unwrap().unwrap();
         assert_eq!(
             positive.neutral.processing_transform().unwrap(),
             (
                 crate::processing::InputInterpretation::Digital,
-                glam::DMat3::from_cols_array_2d(&source.development.camera_to_ap1),
+                crate::raw::RawFile::open(&source.path)
+                    .unwrap()
+                    .metadata()
+                    .camera_to_ap1()
+                    .unwrap(),
             ),
             "the graded card must use the recorded as-shot development without a second white balance"
         );
@@ -1826,9 +1826,7 @@ fn camera_product_forecast_bounds_a_square_continuous_source() {
             .unwrap();
         let mut document = fixture();
         let id = document.project.sources[0].id;
-        let development = &mut document.project.source_mut(id).unwrap().development;
-        development.dimensions = [256, 256];
-        development.active_area = [0, 0, 256, 256];
+        document.project.source_mut(id).unwrap().active_area = [0, 0, 256, 256];
         let image = CameraCalculation::new_continuous_shared(
             renderer.evaluation().clone(),
             renderer.looks().clone(),
@@ -1959,7 +1957,7 @@ fn critical_pressure_releases_the_seed_when_the_working_source_is_gone() {
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.sources.set_budget(0);
     thumbnails.seed(
-        source,
+        document.source_key(source.id).unwrap().development(),
         FileKey::new(&document.source_path(source.id).unwrap()),
         Arc::new(Proxy::from_cached([1, 1], vec![[0.; 4]], glam::DMat3::IDENTITY).unwrap()),
     );
@@ -1979,7 +1977,7 @@ fn obsolete_scroll_work_is_replaced_once_without_dropping_valid_source_seeds() {
     let (thumbnails, requests) = controlled();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.document.thumbnails.seed(
-        editor.document.state.project.source(id).unwrap(),
+        editor.document.source_key(id).unwrap().development(),
         FileKey::new(&editor.document.source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([1, 1], vec![[1.; 4]], glam::DMat3::IDENTITY).unwrap()),
     );
@@ -2032,9 +2030,8 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let mut document = Document::default();
         let mut source = fixture().project.sources.remove(0);
         source.path = path.clone();
-        source.development.dimensions = [2, 1];
-        source.development.active_area = [0, 0, 2, 1];
-        let development = Development::new([1.; 4]);
+        source.active_area = [0, 0, 2, 1];
+        let development = [1.; 4];
         let id = document
             .register_with_development(source, development.clone())
             .unwrap();
@@ -2051,7 +2048,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(
-            &SourceKey::new(&source, FileKey::new(&path)),
+            &SourceKey::new(&source, FileKey::new(&path), &document.development_metadata),
             &Proxy::from_cached([2, 1], vec![[1., 2., 3., 0.]; 2], glam::DMat3::IDENTITY).unwrap(),
         )
         .unwrap();
@@ -2113,7 +2110,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             .renderer(&queue)
             .resident_proxy(
                 &pixels,
-                ready.record.development.active_area,
+                ready.record.development.layout.active_area,
                 editor.document.target(),
             )
             .unwrap();

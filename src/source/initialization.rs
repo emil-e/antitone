@@ -42,14 +42,18 @@ impl Initialization {
         origin: &std::path::Path,
         input: crate::processing::InputSettings,
         metadata: &development_metadata::Metadata,
-    ) -> development_metadata::Development {
+    ) -> development_metadata::Capture {
+        let reference = self.exposures.memo(source.id, origin);
+        if let Some(ev) = source.starting_ev {
+            let _ = reference.set(crate::exposure_reference::ReferenceExposure::Recorded(ev));
+        }
         self.developments
             .request(
                 source,
                 origin,
-                crate::project::DevelopmentMode::for_input(input),
+                crate::project::DevelopmentWhiteBalance::for_input(input),
                 metadata,
             )
-            .with_reference(self.exposures.memo(source.id, origin))
+            .with_reference(reference)
     }
 }

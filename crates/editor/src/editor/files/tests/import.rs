@@ -94,13 +94,7 @@ fn import_keeps_an_unusable_shared_analysis_prior_without_gating_metadata_or_sav
             assert_eq!(editor.document.project.analysis_area, Some(prior));
             let id = editor.document.project.sources[1].id;
             assert_eq!(editor.document.source_path(id).unwrap(), small);
-            let active = editor
-                .document
-                .project
-                .source(id)
-                .unwrap()
-                .development
-                .active_area;
+            let active = editor.document.project.source(id).unwrap().active_area;
             assert!(!crate::geometry::SourceRegion::from(active).contains_region(prior.into()));
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
@@ -415,12 +409,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         app.enter(|e, _| {
             let mut changed = Document::open(saved.path.as_deref().unwrap()).unwrap();
             changed.project.input = crate::processing::InputSettings::Digital;
-            changed
-                .project
-                .source_mut(id)
-                .unwrap()
-                .development
-                .camera_to_ap1[0][0] *= 1.1;
+            changed.project.source_mut(id).unwrap().active_area[2] += 1;
             serde_json::to_value(&changed.project).unwrap();
             e.document.install(changed);
             assert_eq!(

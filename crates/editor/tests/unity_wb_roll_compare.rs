@@ -66,7 +66,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
             .iter()
             .find(|entry| entry.source == source.id)
             .unwrap();
-        let area = Rect::from(source.development.active_area);
+        let area = Rect::from(source.active_area);
         for (target, wb) in [
             (&mut unity_samples, Some(UNITY_WB)),
             (&mut as_shot_samples, Some(as_shot_wb)),

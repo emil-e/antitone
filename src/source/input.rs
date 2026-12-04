@@ -2,12 +2,13 @@
 use super::{FileKey, Priority, SourceKey, SourceProvider};
 use crate::{
     Error,
-    development_metadata::Development,
+    development_metadata::Capture,
     exposure_reference::ReferenceExposure,
     photo_preparation::PreparedSource,
     processing::InputInterpretation,
-    project::{DevelopmentMode, Source},
+    project::{DevelopmentWhiteBalance, Source},
     scan::CameraPixels,
+    source::ResolvedSource,
 };
 use std::{
     path::{Path, PathBuf},
@@ -19,7 +20,7 @@ enum Definition {
     Photo(Arc<Photograph>),
     Reference {
         white_balance: Option<[f64; 4]>,
-        header: Arc<OnceLock<(Source, FileKey)>>,
+        header: Arc<OnceLock<(ResolvedSource, FileKey)>>,
         reference: Arc<OnceLock<ReferenceExposure>>,
     },
 }
@@ -27,7 +28,7 @@ enum Definition {
 #[derive(Debug)]
 pub(crate) struct Photograph {
     pub record: Source,
-    pub development: Development,
+    pub development: Capture,
 }
 
 #[derive(Clone, Debug)]
@@ -40,7 +41,7 @@ pub struct Input {
 
 pub struct Acquired {
     pub(crate) prepared: PreparedSource,
-    pub(crate) record: Source,
+    pub(crate) record: ResolvedSource,
     pub(crate) file: FileKey,
     #[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
     capture_observer: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -51,7 +52,7 @@ pub struct Acquired {
 #[derive(Clone)]
 pub struct CameraSamples {
     key: SourceKey,
-    development: crate::project::SourceDevelopment,
+    development: crate::source::Development,
     pixels: Arc<crate::scan::AnalysisInput>,
 }
 
@@ -60,7 +61,7 @@ impl CameraSamples {
     pub fn key(&self) -> &SourceKey {
         &self.key
     }
-    pub fn development(&self) -> &crate::project::SourceDevelopment {
+    pub fn development(&self) -> &crate::source::Development {
         &self.development
     }
     pub fn pixels(&self) -> Arc<crate::scan::AnalysisInput> {
@@ -77,7 +78,7 @@ impl Acquired {
         &self.prepared.source
     }
 
-    pub fn into_parts(self) -> (PreparedSource, Source, FileKey) {
+    pub fn into_parts(self) -> (PreparedSource, ResolvedSource, FileKey) {
         (self.prepared, self.record, self.file)
     }
 
@@ -115,7 +116,7 @@ impl Input {
         file: FileKey,
         input: impl Into<InputInterpretation>,
         record: Source,
-        development: Development,
+        development: Capture,
     ) -> Self {
         Self {
             path,
@@ -150,7 +151,8 @@ impl Input {
     pub fn same_request(&self, other: &Self) -> bool {
         self.path == other.path
             && self.file == other.file
-            && DevelopmentMode::for_input(self.input) == DevelopmentMode::for_input(other.input)
+            && DevelopmentWhiteBalance::for_input(self.input)
+                == DevelopmentWhiteBalance::for_input(other.input)
             && match (&self.definition, &other.definition) {
                 (Definition::Photo(a), Definition::Photo(b)) => a.development == b.development,
                 (
@@ -175,21 +177,19 @@ impl Input {
         }
     }
 
-    pub fn development(&self) -> Option<Development> {
+    pub fn development(&self) -> Option<Capture> {
         match &self.definition {
             Definition::Photo(photo) => Some(photo.development.clone()),
             Definition::Reference { .. } => None,
         }
     }
 
-    pub fn record(&self) -> Result<Source, Error> {
+    pub fn record(&self) -> Result<ResolvedSource, Error> {
         match &self.definition {
-            Definition::Photo(photo) => {
-                let mut record = photo.record.clone();
-                record.development = photo.development.resolved()?.clone();
-                record.development_mode = photo.development.mode();
-                Ok(record)
-            }
+            Definition::Photo(photo) => Ok(ResolvedSource {
+                source: photo.record.clone(),
+                development: photo.development.resolved()?.clone(),
+            }),
             Definition::Reference { header, .. } => header
                 .get()
                 .map(|(record, _)| record.clone())
@@ -228,13 +228,14 @@ impl Input {
                 if header.get().is_none() {
                     let path = self.path.clone();
                     let white_balance = *white_balance;
-                    let (mut record, file) = crate::background::run(move |_| {
-                        let (record, raw) = super::open_source(&path, white_balance)?;
+                    let mode = DevelopmentWhiteBalance::for_input(self.input);
+                    let (record, file) = crate::background::run(move |_| {
+                        let (record, raw) =
+                            super::metadata::open_source_with_wb(&path, mode, white_balance)?;
                         Ok::<_, Error>((record, raw.file.clone()))
                     })
                     .await
                     .map_err(|_| Error::UnusableSample("source header worker panicked"))??;
-                    record.development_mode = DevelopmentMode::for_input(self.input);
                     let _ = header.set((record, file));
                 }
                 let (record, file) = header.get().expect("resolved reference header");
@@ -314,7 +315,7 @@ impl Input {
             && stored == key
         {
             let development = self.record()?.development;
-            if pixels.area() != development.active_area.into() {
+            if pixels.area() != development.layout.active_area.into() {
                 return Err(Error::InvalidParameter(
                     "captured camera grid differs from source",
                 ));
@@ -397,7 +398,7 @@ impl Input {
         provider.load_preview(key).await
     }
 
-    pub fn matches(&self, path: &Path, file: &FileKey, record: &Source) -> bool {
+    pub fn matches(&self, path: &Path, file: &FileKey, record: &ResolvedSource) -> bool {
         self.path == path
             && self
                 .record()

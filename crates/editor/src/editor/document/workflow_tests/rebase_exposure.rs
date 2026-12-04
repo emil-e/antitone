@@ -39,8 +39,11 @@ fn range_stack(document: &mut Document, id: crate::project::SourceId) {
     let source = document.project.source_mut(id).unwrap();
     source.adjustment_layers = Some(layers);
     // Isolate packed conversion admission from the bounded shader's exposure arithmetic.
-    source.development.camera_to_ap1 =
-        glam::DMat3::from_diagonal(glam::DVec3::splat(1e38)).to_cols_array_2d();
+    let development = crate::source::Development::synthetic(
+        source,
+        (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
+    );
+    document.record_development(id, development);
     assert!((1e38_f64 as f32).is_finite());
     assert!(!((1e38_f64 * 3_f64.exp2()) as f32).is_finite());
 }
@@ -95,12 +98,12 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
     assert!(matches!(&cold[0], ReferenceExposure::Matched(_)));
     assert!((cold[0].ev() - 1.3).abs() < 0.03);
     let warm = open(&[forced, plain]);
-    assert_eq!(warm[0], unavailable);
+    assert_eq!(warm[0], ReferenceExposure::Recorded(0.));
     assert_eq!(warm[1], cold[0]);
 }
 
 #[test]
-fn reopening_keeps_the_recorded_baseline_when_legacy_fingerprints_differ() {
+fn reopening_and_saving_again_keep_the_source_baseline() {
     let raw = crate::exposure_fixture::neutral_dng(1.3);
     let directory = tempfile::tempdir().unwrap();
     let project = directory.path().join("recorded.antitone");
@@ -113,22 +116,8 @@ fn reopening_keeps_the_recorded_baseline_when_legacy_fingerprints_differ() {
             source: id,
             reference: baseline.clone(),
         }],
-        ..Default::default()
     });
     document.save(&project, crate::project::Save::New).unwrap();
-
-    // Older projects carried decoder/file checks alongside the value. Keep the
-    // real source compatible, but make both saved estimator fingerprints differ.
-    let mut encoded: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&project).unwrap()).unwrap();
-    encoded["exposure_metadata"]["entries"][0]["development"] =
-        serde_json::to_value(&document.project.source(id).unwrap().development).unwrap();
-    encoded["exposure_metadata"]["entries"][0]["development"]["decode"]["white_balance"] =
-        serde_json::json!([2., 1., 1., 1.]);
-    encoded["exposure_metadata"]["entries"][0]["revision"] = serde_json::json!({
-        "bytes": 42, "modified": { "secs_since_epoch": 0, "nanos_since_epoch": 0 }
-    });
-    std::fs::write(&project, serde_json::to_vec(&encoded).unwrap()).unwrap();
 
     let loader = source_loading::SourceLoader::new();
     with_application(editor(loader.clone()), |app| {
@@ -146,7 +135,7 @@ fn reopening_keeps_the_recorded_baseline_when_legacy_fingerprints_differ() {
                     .expect("opened photo")
                     .reference
                     .as_ref(),
-                Some(&baseline)
+                Some(&ReferenceExposure::Recorded(baseline.ev()))
             );
             assert_eq!(e.document.state.project.roll.exposure, 0.);
             e.document
@@ -157,8 +146,8 @@ fn reopening_keeps_the_recorded_baseline_when_legacy_fingerprints_differ() {
     });
     let restored = crate::project::Project::load(&saved_again).unwrap();
     assert_eq!(
-        restored.exposure_metadata.unwrap().entries[0].reference,
-        baseline
+        restored.source(id).unwrap().starting_ev,
+        Some(baseline.ev())
     );
     loader.close();
 }
@@ -189,11 +178,12 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
     );
     for path in [&old, &new] {
         let saved = snapshot.save(path, crate::project::Save::New).unwrap();
-        let reopened = Document::open(path).unwrap();
+        let mut reopened = Document::open(path).unwrap();
         assert_eq!(reopened.project, saved.project);
+        range_stack(&mut reopened, id);
         assert_eq!(
             reopened.reference_exposure(reopened.project.source(id).unwrap()),
-            Some(&reference(3.))
+            Some(&ReferenceExposure::Recorded(3.))
         );
         assert!(crate::editor::tests::photograph(&reopened, id, &Default::default()).is_err());
     }

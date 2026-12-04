@@ -30,7 +30,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     document.project.roll.exposure = 0.375;
     let selected = document.project.sources[1].id;
     let source = document.project.source_mut(selected).unwrap();
-    let [x, y, width, height] = source.development.active_area;
+    let [x, y, width, height] = source.active_area;
     source.crop = Some(crate::crop::Crop {
         center: [f64::from(x + width / 2), f64::from(y + height / 2)],
         size: [16, 16],
@@ -188,7 +188,7 @@ fn replacing_the_document_retires_the_input_continuation_but_not_its_unanswered_
 }
 
 #[test]
-fn acquisition_shares_lazy_wb_and_persists_it_without_dirtying_or_redefaulting() {
+fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let changed = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [4, 1, 2]);
     let directory = tempfile::tempdir().unwrap();
@@ -227,7 +227,6 @@ fn acquisition_shares_lazy_wb_and_persists_it_without_dirtying_or_redefaulting()
             .unwrap()
             .resolved()
             .unwrap()
-            .decode
             .white_balance,
         scan.white_balance()
     );
@@ -259,17 +258,14 @@ fn acquisition_shares_lazy_wb_and_persists_it_without_dirtying_or_redefaulting()
         .unwrap();
     let reopened = Document::open(saved.path.as_ref().unwrap()).unwrap();
     assert!(!reopened.dirty());
-    assert_eq!(
+    assert!(
         reopened
             .image_recipe(id)
             .unwrap()
             .neutral
             .source_development
             .resolved()
-            .unwrap()
-            .decode
-            .white_balance,
-        [2., 1., 3., 1.]
+            .is_err()
     );
     std::fs::copy(changed.path(), &path).unwrap();
     let changed_default = DevelopedSource::open(&path, None).unwrap();
@@ -286,17 +282,10 @@ fn acquisition_shares_lazy_wb_and_persists_it_without_dirtying_or_redefaulting()
         source_loading::Priority::Foreground,
     ))
     .unwrap();
+    assert_eq!(acquired.developed().white_balance(), [4., 1., 2., 1.]);
     assert_eq!(
-        acquired.developed().clone().white_balance(),
-        [2., 1., 3., 1.]
-    );
-    assert_eq!(
-        acquired
-            .developed()
-            .clone()
-            .pixel(point[0], point[1])
-            .unwrap(),
-        pixel
+        acquired.developed().pixel(point[0], point[1]).unwrap(),
+        changed_default.pixel(point[0], point[1]).unwrap(),
     );
     cold.close();
     loader.close();
@@ -362,8 +351,8 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
                 .expect("new interpretation");
             assert_eq!(ready.developed.white_balance(), [2., 1., 3., 1.]);
             assert_eq!(
-                ready.record.development_mode,
-                crate::project::DevelopmentMode::AsShot
+                ready.record.development.mode,
+                crate::project::DevelopmentWhiteBalance::AsShot
             );
             assert_eq!(editor.document.project.input, InputSettings::Digital);
         });

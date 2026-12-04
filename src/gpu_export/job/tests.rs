@@ -21,8 +21,9 @@ fn fixture_render(format: Format, renderer: &crate::render_fixture::RenderFixtur
 use crate::{
     dust_repair::{RepairOrigin, SupportMask},
     photographic::test_inputs::AuthoredPhotograph,
-    project::{Project, Source, SourceDevelopment, SourceId},
+    project::{Project, Source, SourceId},
     scan::DevelopedSource,
+    source::Development,
 };
 mod cancellation;
 #[cfg(feature = "ocio-reference")]
@@ -32,7 +33,8 @@ mod starting_exposure;
 
 fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
     let a = scan.area();
-    let source_development = SourceDevelopment::from_developed(scan).unwrap();
+    let source_development =
+        Development::from_developed(scan, crate::project::DevelopmentWhiteBalance::AsShot).unwrap();
     let mut project = Project {
         input: crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
@@ -50,10 +52,12 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
     let id = project
         .add_source(Source {
             capture_time: None,
-            development_mode: crate::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: crate::project::DevelopmentWhiteBalance::Unity,
             id: SourceId(0),
             path: scan.path().to_owned(),
-            development: source_development,
+            active_area: source_development.layout.active_area,
+            white_balance: source_development.white_balance,
 
             orientation: Default::default(),
             crop: Some(crate::crop::Crop {
@@ -192,6 +196,7 @@ fn repair_demand(
     index: usize,
 ) -> Vec<crate::evaluation::CellRegion> {
     use crate::evaluation::{CellRegion, Domain, Grid, Tiling};
+    recipe.neutral.require_source(scan).unwrap();
     let photo = crate::photographic::graph::authoring::PhotographTaps::from_recipe(
         &device.limits(),
         crate::acquisition::camera::camera_source(scan).unwrap(),
@@ -353,12 +358,7 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
     let mut stale_project = project.clone();
-    stale_project
-        .source_mut(id)
-        .unwrap()
-        .development
-        .decode
-        .white_balance[0] *= 2.;
+    stale_project.source_mut(id).unwrap().white_balance[0] *= 2.;
     let stale = stale_project.image_recipe(id).unwrap();
     assert!(
         write(
@@ -461,10 +461,12 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         let id = project
             .add_source(Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                 id: SourceId(0),
                 path: file.path().into(),
-                development: SourceDevelopment::from_developed(&scan).unwrap(),
+                active_area: scan.layout().unwrap().active_area,
+                white_balance: scan.white_balance(),
                 adjustment_layers: None,
                 repairs: Default::default(),
                 orientation: Default::default(),

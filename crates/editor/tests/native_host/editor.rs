@@ -1,12 +1,17 @@
 use super::*;
-use antitone::project::{Project, Save, Source, SourceDevelopment, SourceId};
+use antitone::project::{Project, Save, Source, SourceId};
+use antitone::source::Development;
 use antitone_editor::editor::Editor;
 use std::path::{Path, PathBuf};
 
 pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
     let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    let (_, development) = SourceDevelopment::read_header(&path, Some([1.; 4]))?;
+    let (_, development) = Development::read_header(
+        &path,
+        antitone::project::DevelopmentWhiteBalance::Unity,
+        Some([1.; 4]),
+    )?;
     let mut project = Project {
         input: antitone::processing::InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
@@ -23,9 +28,11 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
     project.add_source(Source {
         id: SourceId(0),
         capture_time: None,
-        development_mode: antitone::project::DevelopmentMode::Unity,
+        starting_ev: None,
+        development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
         path,
-        development,
+        active_area: development.layout.active_area,
+        white_balance: development.white_balance,
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
         )),

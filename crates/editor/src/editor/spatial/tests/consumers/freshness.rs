@@ -41,7 +41,6 @@ fn a_completed_reply_cannot_publish_after_supporting_geometry_changes() {
                 .project
                 .source_mut(peer)
                 .unwrap()
-                .development
                 .active_area[2] -= 1;
         });
         reply.send(Ok(Some(metadata))).unwrap();
@@ -88,7 +87,6 @@ fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
         .project
         .source_mut(peer)
         .unwrap()
-        .development
         .active_area[2] -= 1;
     assert!(
         analysis::verify(&request).is_err(),

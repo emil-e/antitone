@@ -196,6 +196,11 @@ impl DocumentScope {
         document
     }
 
+    #[cfg(test)]
+    pub fn source_key(&self, id: SourceId) -> Result<crate::source::SourceKey, crate::Error> {
+        self.state.source_key_with(id, &self.initialization)
+    }
+
     pub fn source_input(&self, id: SourceId) -> Result<crate::source::Input, crate::Error> {
         self.state.source_input(id, &self.initialization)
     }
@@ -204,7 +209,7 @@ impl DocumentScope {
         &self,
         source: &crate::project::Source,
         input: crate::processing::InputSettings,
-    ) -> crate::development_metadata::Development {
+    ) -> crate::development_metadata::Capture {
         let origin = self
             .state
             .exposure_origin(source.id)
@@ -239,6 +244,11 @@ impl DocumentScope {
 
     pub fn install(&mut self, document: Document) {
         self.retire_edits();
+        self.initialization.developments.restore(
+            &document.development_metadata,
+            &document.project,
+            |id| document.exposure_origin(id),
+        );
         self.sampling_inputs.retain(&document, &self.initialization);
         self.initialization
             .exposures
@@ -262,12 +272,12 @@ impl DocumentScope {
         let Ok(path) = self.state.source_path(source.id) else {
             return Default::default();
         };
-        let development = self.development_for(source, self.state.project.input);
-        let Ok(development) = development.resolved() else {
+        let capture = self.development_for(source, self.state.project.input);
+        let Ok(development) = capture.resolved() else {
             return Default::default();
         };
         let key = SourceKey::for_load(&path, self.state.file_key(&path), development);
-        self.development_for(source, self.state.project.input)
+        capture
             .source_preview()
             .unwrap_or_else(|| self.source_previews.get(&key))
     }
@@ -280,14 +290,17 @@ impl DocumentScope {
                 .exposure_slot(&self.initialization, id)
                 .set(reference.clone());
         }
-        if let Ok(source) = self.state.project.source(ready.record.id) {
-            self.development_for(source, self.state.project.input)
-                .observe_preview(
-                    ready
-                        .developed
-                        .metadata()
-                        .source_preview(ready.developed.white_balance()),
-                );
+        let preview = ready
+            .developed
+            .metadata()
+            .source_preview(ready.developed.white_balance());
+        if let Ok(source) = self.state.project.source(ready.record.source.id) {
+            let capture = self.development_for(source, self.state.project.input);
+            if capture.mode() == ready.record.development.mode
+                && capture.observe_native(&ready.developed).is_ok()
+            {
+                capture.observe_preview(preview);
+            }
         }
         self.state.capture_initialization(&self.initialization);
         let key = crate::source::SourceKey::for_load(
@@ -295,13 +308,7 @@ impl DocumentScope {
             ready.file.clone(),
             &ready.record.development,
         );
-        self.source_previews.insert(
-            key.clone(),
-            ready
-                .developed
-                .metadata()
-                .source_preview(ready.developed.white_balance()),
-        );
+        self.source_previews.insert(key.clone(), preview);
         if let Err(error) = self
             .cache
             .publish_source(key.clone(), ready.developed.clone())

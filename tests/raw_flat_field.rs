@@ -209,11 +209,14 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
     {
         use antitone::{
             processing::{DEFAULT_GAMMA, InputSettings, Response},
-            project::{FlatFieldSettings, Project, Save, Source, SourceDevelopment, SourceId},
+            project::{FlatFieldSettings, Project, Save, Source, SourceId},
+            source::Development,
         };
-        let development = SourceDevelopment::from_developed(&scan).unwrap();
-        assert_eq!(development.dimensions, [384, 320]);
-        assert_eq!(development.active_area, [8, 8, 368, 304]);
+        let development =
+            Development::from_developed(&scan, antitone::project::DevelopmentWhiteBalance::AsShot)
+                .unwrap();
+        assert_eq!(development.layout.dimensions, [384, 320]);
+        assert_eq!(development.layout.active_area, [8, 8, 368, 304]);
         let mut project = Project {
             input: InputSettings::Film {
                 interpretation: antitone::processing::FilmInterpretation::Negative {
@@ -233,10 +236,12 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             let id = project
                 .add_source(Source {
                     capture_time: None,
-                    development_mode: antitone::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+                    development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
                     id: SourceId(0),
                     path: fixture(name),
-                    development: development.clone(),
+                    active_area: development.layout.active_area,
+                    white_balance: development.white_balance,
                     adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),

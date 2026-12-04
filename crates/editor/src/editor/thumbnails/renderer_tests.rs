@@ -334,16 +334,12 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             Some(disk::DiskCache::at(directory.path().into())),
         );
         let (file, proxy) = ready.thumbnail.clone().unwrap();
-        seeded.seed(source, file, proxy.clone());
+        seeded.seed(&ready.record.development, file, proxy.clone());
         let key = tests::key(&document, source.id);
 
         let image = renderers
             .renderer(&queue)
-            .resident_proxy(
-                &proxy,
-                source.development.active_area,
-                OutputTarget::DisplayP3,
-            )
+            .resident_proxy(&proxy, source.active_area, OutputTarget::DisplayP3)
             .unwrap();
         let photograph =
             PhotographRequest::Recipe(key.recipe.as_ref().unwrap().as_ref().unwrap().clone());

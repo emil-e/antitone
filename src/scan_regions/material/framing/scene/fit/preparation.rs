@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    project::Development,
     scan_regions::film_support::{Cell, FilmSupport},
     spatial_metadata::{Boundary, Group, Input, Region, SamplingAreas, SourceRegions},
 };
@@ -60,7 +59,7 @@ pub(in super::super::super) fn run(
     captures: &[Capture],
     evidence: &[Evidence],
     inputs: Vec<Input>,
-    development: Development,
+    white_balance: [f64; 4],
     workers: &SpatialWorkers,
     checkpoint: &(impl Fn() -> Result<(), String> + Sync),
 ) -> Result<Group, String> {
@@ -163,7 +162,7 @@ pub(in super::super::super) fn run(
         source.material = areas.material.clone();
     }
     Ok(Group {
-        development,
+        white_balance,
         sources,
         common_size,
     })

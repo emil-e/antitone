@@ -1,7 +1,5 @@
 use super::*;
 use crate::photographic::parameters::ProcessingParameters;
-use crate::project::Development;
-use crate::project::SourceDevelopment;
 
 #[test]
 fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_open_state() {
@@ -120,21 +118,18 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert_eq!(editor.document.state.project, sparse);
         editor.document.state.project.analysis_area = accepted.analysis_area;
         let unvisited = editor.document.state.project.sources[1].id;
-        let camera = editor
+        let active_area = editor
             .document
             .project
             .source(unvisited)
             .unwrap()
-            .development
-            .camera_model
-            .clone();
+            .active_area;
         editor
             .document
             .project
             .source_mut(unvisited)
             .unwrap()
-            .development
-            .camera_model = "incompatible-camera".into();
+            .active_area[2] += 1;
         let incompatible = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
@@ -147,8 +142,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             .project
             .source_mut(unvisited)
             .unwrap()
-            .development
-            .camera_model = camera;
+            .active_area = active_area;
         let before_cancel = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
@@ -170,16 +164,12 @@ fn state() -> Editor {
         .register_with_development(
             Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                 id: SourceId(0),
                 path: "scene.ARW".into(),
-                development: SourceDevelopment {
-                    decode: Development::new([1.; 4]),
-                    dimensions: [824, 624],
-                    active_area: [12, 12, 800, 600],
-                    camera_model: "test-camera".into(),
-                    camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-                },
+                white_balance: [1.; 4],
+                active_area: [12, 12, 800, 600],
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -187,7 +177,7 @@ fn state() -> Editor {
                 orientation: Default::default(),
                 crop: None,
             },
-            Development::new([1.; 4]),
+            [1.; 4],
         )
         .unwrap();
     editor.document.visit.current_source = Some(id);
@@ -415,8 +405,8 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         assert_eq!(&after, prior);
     }
     assert_eq!(
-        editor.document.state.project.development(),
-        before.development()
+        editor.document.state.project.white_balance(),
+        before.white_balance()
     );
     assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.7));
     assert!(!editor.document.source);
@@ -600,7 +590,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     let editor = state();
     let request = capture_request(&editor);
     let source = request.document.project.source(request.selected).unwrap();
-    let active: Rect = source.development.active_area.into();
+    let active: Rect = source.active_area.into();
     let picture = Region::from_picture(
         &crate::scan_regions::PictureGeometry {
             size: [128, 96],
@@ -615,7 +605,10 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
         input: Input {
             source: source.id,
             source_path: source.path.clone(),
-            development: source.development.clone(),
+            development: crate::source::Development::synthetic(
+                &source,
+                glam::DMat3::IDENTITY.to_cols_array_2d(),
+            ),
             correction: None,
         },
         picture: Some(picture),

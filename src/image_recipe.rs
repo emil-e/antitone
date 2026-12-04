@@ -15,7 +15,7 @@ pub(crate) mod quality;
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceRecipe {
     pub source: SourceId,
-    pub source_development: crate::development_metadata::Development,
+    pub source_development: crate::development_metadata::Capture,
     pub input: InputInterpretation,
     pub reference: Option<crate::exposure_reference::ReferenceExposure>,
     pub correction: Option<Arc<FlatField>>,
@@ -41,13 +41,7 @@ impl SourceRecipe {
     #[cfg(feature = "raw")]
     pub fn require_source(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
         source.require_input(&self.input)?;
-        let actual = crate::project::SourceDevelopment::from_developed(source)?;
-        if self.source_development.resolved()? != &actual {
-            return Err(Error::Raw(
-                "captured recipe differs from developed source".into(),
-            ));
-        }
-        Ok(())
+        self.source_development.observe_native(source)
     }
 
     pub fn starting_exposure(&self) -> Option<&crate::exposure_reference::ReferenceExposure> {
@@ -76,9 +70,7 @@ impl ImageRecipe {
 
     /// Conservative cache charge including referenced correction payload, without deduplicating Arcs.
     pub fn retained_bytes(&self) -> usize {
-        let registered = self.neutral.source_development.registered();
         std::mem::size_of::<Self>()
-            + registered.camera_model.capacity()
             + self
                 .neutral
                 .correction
@@ -102,13 +94,11 @@ impl ImageRecipe {
 impl Project {
     /// Capture accepted intent without acquiring pixels or resolving repairs.
     pub fn image_recipe(&self, id: SourceId) -> Result<ImageRecipe, Error> {
-        let reference = self
-            .exposure_metadata
-            .as_ref()
-            .filter(|metadata| metadata.valid())
-            .and_then(|metadata| metadata.entries.iter().find(|entry| entry.source == id))
-            .map(|entry| entry.reference.clone());
-        self.image_recipe_with_reference(self.source(id)?, reference)
+        let source = self.source(id)?;
+        let reference = source
+            .starting_ev
+            .map(crate::exposure_reference::ReferenceExposure::Recorded);
+        self.image_recipe_with_reference(source, reference)
     }
 
     pub fn image_recipe_with_reference(
@@ -121,13 +111,11 @@ impl Project {
         let file = crate::source::FileKey::new(origin);
         #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
         let origin = file.path();
-        let development = crate::development_metadata::Development::captured(
+        let development = crate::development_metadata::Capture::for_source(
             source,
             origin,
-            crate::project::DevelopmentMode::for_input(self.input),
-            self.development_metadata
-                .as_ref()
-                .unwrap_or(&Default::default()),
+            crate::project::DevelopmentWhiteBalance::for_input(self.input),
+            &Default::default(),
         );
         self.image_recipe_with_source(source, development, reference)
     }
@@ -135,12 +123,10 @@ impl Project {
     pub fn image_recipe_with_source(
         &self,
         source: &Source,
-        development: crate::development_metadata::Development,
+        development: crate::development_metadata::Capture,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
-        source
-            .repairs
-            .validate(source.development.active_area.into())?;
+        source.repairs.validate(source.active_area.into())?;
         Ok(ImageRecipe {
             neutral: SourceRecipe {
                 source: source.id,
@@ -153,7 +139,7 @@ impl Project {
             roll: self.roll,
             grade: source.grade_snapshot()?,
             composition: Composition::with_crop(
-                source.development.active_area.into(),
+                source.active_area.into(),
                 self.orientation,
                 source.orientation,
                 source.crop,

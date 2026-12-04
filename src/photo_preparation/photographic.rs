@@ -15,9 +15,11 @@ fn photographic_reference_initialization() {
     }
     for path in std::env::split_paths(&paths) {
         let start = Instant::now();
-        let (raw, development) = SourceDevelopment::read_header(&path, None).unwrap();
+        let (raw, development) =
+            Development::read_header(&path, crate::project::DevelopmentWhiteBalance::AsShot, None)
+                .unwrap();
         let file = raw.file.clone();
-        let wb = development.decode.white_balance;
+        let wb = development.white_balance;
         let header_ms = start.elapsed().as_secs_f64() * 1000.;
         let store = Arc::new(SourceCache::new(128 << 20));
         let tick = Instant::now();

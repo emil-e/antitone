@@ -175,9 +175,21 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             );
             assert_eq!(editor.document.visit.current_source, selected);
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            use crate::{project::DevelopmentWhiteBalance, source::SourceKey};
+            assert_eq!(development.mode, DevelopmentWhiteBalance::Unity);
             assert_eq!(
-                ready.record.development, development,
-                "recorded development stays unchanged when both modes resolve the same WB"
+                ready.record.development.mode,
+                DevelopmentWhiteBalance::AsShot
+            );
+            assert_eq!(
+                ready.record.source.development_wb,
+                DevelopmentWhiteBalance::Unity,
+                "switching input must not overwrite the saved WB policy"
+            );
+            assert_eq!(
+                SourceKey::new(first.path(), &ready.record.development),
+                SourceKey::new(first.path(), &development),
+                "identical physical development remains reusable across the two policies"
             );
             assert!(
                 Arc::ptr_eq(&native, &ready.developed),
@@ -198,7 +210,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
 #[test]
 fn opening_same_source_with_different_normalization_replaces_navigation_pixels_and_regrades() {
     use crate::{
-        exposure_reference::{ReferenceExposure, UnavailableReference as Unavailable},
+        exposure_reference::ReferenceExposure,
         project::{Project, Save},
     };
     let file = crate::exposure_fixture::neutral_dng(1.3);
@@ -220,9 +232,9 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     .unwrap();
     document.capture().save(&first, Save::New).unwrap();
     let mut saved = Project::load(&first).unwrap();
-    let entry = &mut saved.exposure_metadata.as_mut().unwrap().entries[0];
-    assert!((entry.reference.ev() - 1.3).abs() < 0.03);
-    entry.reference = ReferenceExposure::Unavailable(Unavailable::NoUsablePreview);
+    let source = saved.source_mut(id).unwrap();
+    assert!((source.starting_ev.unwrap() - 1.3).abs() < 0.03);
+    source.starting_ev = Some(0.);
     saved.save(&second, Save::New).unwrap();
 
     editor_harness_with_thumbnails(true, |mut h, capture| {
@@ -270,9 +282,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
                             .unwrap()
                             .reference
                             .as_ref(),
-                        Some(&ReferenceExposure::Unavailable(
-                            Unavailable::NoUsablePreview
-                        ))
+                        Some(&ReferenceExposure::Recorded(0.))
                     );
                 }
                 editor
@@ -355,7 +365,9 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     assert!(
         crate::project::Project::load(&path)
             .unwrap()
-            .exposure_metadata
+            .source(id)
+            .unwrap()
+            .starting_ev
             .is_none()
     );
     let accepted =

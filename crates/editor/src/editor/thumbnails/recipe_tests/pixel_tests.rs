@@ -97,13 +97,22 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     let mut thumbnails = Thumbnails::with_provider(&device, &queue, &renderers, None, provider);
     let mut fixture = tests::fixture();
     let id = fixture.project.sources[0].id;
-    fixture.development_metadata = Arc::new(crate::development_metadata::Metadata {
-        entries: vec![crate::development_metadata::Entry {
-            source: id,
-            mode: crate::project::DevelopmentMode::AsShot,
-            development: fixture.project.source(id).unwrap().development.clone(),
-        }],
-    });
+    let mut development = fixture
+        .image_recipe(id)
+        .unwrap()
+        .neutral
+        .source_development
+        .resolved()
+        .unwrap()
+        .clone();
+    development.mode = crate::project::DevelopmentWhiteBalance::AsShot;
+    let alternate = crate::development_metadata::Entry {
+        source: id,
+        development,
+    };
+    Arc::make_mut(&mut fixture.development_metadata)
+        .entries
+        .push(alternate);
     let mut document: crate::editor::document_scope::DocumentScope = fixture.into();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
@@ -179,7 +188,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .collect::<Vec<_>>();
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
-        document.project.source(id).unwrap(),
+        document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([size[0], size[1]], pixels.clone(), DMat3::IDENTITY).unwrap()),
     );

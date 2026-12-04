@@ -1,6 +1,6 @@
 //! Processed thumbnails: image retention, preparation and worker execution.
 use crate::{
-    project::{Source, SourceId},
+    project::SourceId,
     rendering::OutputTarget,
     rendering::preview::{CameraCalculation, DisplayFrame, DisplayTexture, PreviewRenderer},
     source::{self as source_loading, FileKey, SourceKey as NativeKey},
@@ -339,7 +339,7 @@ impl Processed {
 pub(crate) struct SourceKey {
     pub(crate) id: SourceId,
     pub(crate) file: FileKey,
-    pub(crate) development: crate::development_metadata::Development,
+    pub(crate) development: crate::development_metadata::Capture,
 }
 
 impl SourceKey {
@@ -354,21 +354,23 @@ impl SourceKey {
 
     pub(crate) fn same_pixels(&self, other: &Self) -> bool {
         self.id == other.id
-            && self.file == other.file
             && self
-                .development
-                .resolved()
-                .ok()
-                .zip(other.development.resolved().ok())
+                .store_key()
+                .zip(other.store_key())
                 .is_some_and(|(a, b)| a == b)
     }
 
-    pub(crate) fn new(source: &Source, file: FileKey) -> Self {
-        let development = crate::development_metadata::Development::captured(
+    #[cfg(test)]
+    pub(crate) fn new(
+        source: &crate::project::Source,
+        file: FileKey,
+        metadata: &crate::development_metadata::Metadata,
+    ) -> Self {
+        let development = crate::development_metadata::Capture::for_source(
             source,
             file.path(),
-            source.development_mode,
-            &Default::default(),
+            source.development_wb,
+            metadata,
         );
         Self {
             id: source.id,
@@ -463,7 +465,6 @@ impl ImageKey {
     pub(crate) fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.source.file.retained_path_bytes()
-            + self.source.development.registered().camera_model.capacity()
             + match &self.recipe {
                 Ok(Some(recipe)) => recipe.retained_bytes(),
                 Err(reason) => reason.capacity(),

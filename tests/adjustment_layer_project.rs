@@ -6,10 +6,7 @@ use antitone::{
     },
     geometry::SourcePoint,
     processing::{Calibration, DEFAULT_GAMMA, InputSettings, Pipeline, Response, RollSettings},
-    project::{
-        AdjustmentLayerId, AdjustmentLayers, Development, Project, Save, Source, SourceDevelopment,
-        SourceId,
-    },
+    project::{AdjustmentLayerId, AdjustmentLayers, Project, Save, Source, SourceId},
 };
 use glam::{DMat3, DVec3};
 
@@ -36,15 +33,11 @@ fn fixture() -> (Project, SourceId) {
         .add_source(Source {
             id: SourceId(0),
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: "one.ARW".into(),
-            development: SourceDevelopment {
-                decode: Development::new([1.; 4]),
-                dimensions: [900, 600],
-                active_area: [12, 7, 864, 576],
-                camera_model: "test-camera".into(),
-                camera_to_ap1: DMat3::IDENTITY.to_cols_array_2d(),
-            },
+            white_balance: [1.; 4],
+            active_area: [12, 7, 864, 576],
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 AdjustmentLayerSettings::default(),
             )),

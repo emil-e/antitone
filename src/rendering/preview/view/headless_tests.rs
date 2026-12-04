@@ -1,7 +1,8 @@
 use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, ViewKernels, rendering};
 use crate::processing::InputSettings;
-use crate::project::{DevelopmentMode, Project, Source, SourceDevelopment, SourceId};
+use crate::project::{DevelopmentWhiteBalance, Project, Source, SourceId};
 use crate::rendering::preview::readback::image_pixels;
+use crate::source::Development;
 use std::sync::{Arc, atomic::Ordering, mpsc};
 use std::time::Duration;
 
@@ -29,8 +30,10 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
             id: SourceId(0),
             path: original.path().into(),
             capture_time: None,
-            development_mode: DevelopmentMode::AsShot,
-            development: SourceDevelopment::from_developed(&source).unwrap(),
+            starting_ev: None,
+            development_wb: DevelopmentWhiteBalance::AsShot,
+            active_area: source.layout().unwrap().active_area,
+            white_balance: source.white_balance(),
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
@@ -38,7 +41,12 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
         })
         .unwrap();
     let recipe = Arc::new(project.image_recipe(id).unwrap());
-    recipe.neutral.require_source(&different).unwrap();
+    assert_eq!(
+        Development::from_developed(&source, crate::project::DevelopmentWhiteBalance::AsShot)
+            .unwrap(),
+        Development::from_developed(&different, crate::project::DevelopmentWhiteBalance::AsShot)
+            .unwrap()
+    );
     let frame = FrameRaster::full(recipe.composition).unwrap();
     let (device, queue) = crate::gpu::test_device();
     let renderer = PreviewRenderer::new(
@@ -91,8 +99,10 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
             id: SourceId(0),
             path: file.path().into(),
             capture_time: None,
-            development_mode: DevelopmentMode::Unity,
-            development: SourceDevelopment::from_developed(&developed).unwrap(),
+            starting_ev: None,
+            development_wb: DevelopmentWhiteBalance::Unity,
+            active_area: developed.layout().unwrap().active_area,
+            white_balance: developed.white_balance(),
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
@@ -206,8 +216,10 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             id: SourceId(0),
             path: file.path().into(),
             capture_time: None,
-            development_mode: DevelopmentMode::AsShot,
-            development: SourceDevelopment::from_developed(&developed).unwrap(),
+            starting_ev: None,
+            development_wb: DevelopmentWhiteBalance::AsShot,
+            active_area: developed.layout().unwrap().active_area,
+            white_balance: developed.white_balance(),
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
@@ -217,11 +229,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     let target = OutputTarget::Srgb;
     let resident = renderer
-        .resident_proxy(
-            &proxy,
-            project.source(id).unwrap().development.active_area,
-            target,
-        )
+        .resident_proxy(&proxy, project.source(id).unwrap().active_area, target)
         .unwrap();
     let mut encoder = device.create_command_encoder(&Default::default());
     resident.encode(
@@ -235,6 +243,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
 
     let recipe = Arc::new(project.image_recipe(id).unwrap());
+    recipe.neutral.require_source(&developed).unwrap();
     let baseline = renderer
         .render_camera_proxy(&proxy, recipe, target, &|| false)
         .unwrap();
@@ -244,6 +253,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
 
     project.roll.exposure = 1.;
     let recipe = Arc::new(project.image_recipe(id).unwrap());
+    recipe.neutral.require_source(&developed).unwrap();
     let changed = renderer
         .render_retained_proxy(&baseline, recipe.clone(), target, &|| false)
         .unwrap();

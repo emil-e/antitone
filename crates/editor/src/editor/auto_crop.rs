@@ -393,7 +393,7 @@ impl Draft {
                         "source changed; Cancel and start Auto-crop again",
                     ));
                 }
-                let active = entry.development.active_area.into();
+                let active = entry.development.layout.active_area.into();
                 framing::inward_margin(entry.proposal, active, percent)
                     .map(|crop| accepted(crop, active))
             })

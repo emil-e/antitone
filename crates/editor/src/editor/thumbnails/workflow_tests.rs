@@ -184,7 +184,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
 
 #[test]
 fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_key() {
-    use crate::{project::DevelopmentMode, sony_fixture};
+    use crate::{project::DevelopmentWhiteBalance, sony_fixture};
 
     let raw = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
     let mut document = Document::default();
@@ -205,7 +205,10 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let unity_input = editor.thumbnail_source_input(&accepted);
     let unity = pollster::block_on(unity_input.proxy(provider.as_ref(), priority)).unwrap();
     let unity_key = accepted.source.store_key().unwrap();
-    assert_eq!(accepted.source.development.mode(), DevelopmentMode::Unity);
+    assert_eq!(
+        accepted.source.development.mode(),
+        DevelopmentWhiteBalance::Unity
+    );
     assert!(unity_input.reference_exposure().get().is_none());
     assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
 
@@ -216,7 +219,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let physical = editor.thumbnail_source_input(&key);
     assert_eq!(
         recipe.neutral.source_development.mode(),
-        DevelopmentMode::AsShot
+        DevelopmentWhiteBalance::AsShot
     );
     assert_eq!(
         recipe.neutral.input,
@@ -224,7 +227,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     );
     assert_eq!(
         physical.development().unwrap().mode(),
-        DevelopmentMode::AsShot
+        DevelopmentWhiteBalance::AsShot
     );
     assert!(recipe.neutral.source_development.resolved().is_err());
 
@@ -240,7 +243,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         "the physical request must use Digital interpretation"
     );
     let resolved = recipe.neutral.source_development.resolved().unwrap();
-    assert_eq!(resolved.decode.white_balance, [2., 1., 3., 1.]);
+    assert_eq!(resolved.white_balance, [2., 1., 3., 1.]);
     let cache_key = key.source.store_key().unwrap();
     assert_eq!(cache_key, physical.cached_key().unwrap());
     assert_ne!(cache_key, unity_key);

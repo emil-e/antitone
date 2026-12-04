@@ -144,8 +144,9 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
     editor.document.state.project.source_mut(id).unwrap().path = path.clone();
     let ready = editor.document.visit.canvas.ready.as_mut().unwrap();
     ready.path = path.clone();
-    ready.record.path = path.clone();
+    ready.record.source.path = path.clone();
     ready.file = thumbnails::FileKey::new(&path);
+    let development = ready.record.development.clone();
     for i in 1..4 {
         let mut s = editor.document.state.project.source(id).unwrap().clone();
         s.id = SourceId(0);
@@ -155,7 +156,13 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
             .photo
             .exposure = i as f64 / 10.;
         std::fs::write(&s.path, b"metadata-only source fixture").unwrap();
-        editor.document.register(s).unwrap();
+        editor
+            .document
+            .register_resolved(crate::source::ResolvedSource {
+                source: s,
+                development: development.clone(),
+            })
+            .unwrap();
     }
     editor.document.capture_source_files().unwrap();
 
@@ -181,10 +188,10 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
     editor.select_roll_photo(index, egui::Modifiers::NONE, cx);
     let id = editor.document.visit.current_source.unwrap();
     let source = editor.document.state.project.source(id).unwrap();
-    ready.record = source.clone();
+    ready.record.source = source.clone();
     ready.path = editor.document.source_path(id).unwrap();
     ready.file = thumbnails::FileKey::new(&ready.path);
-    ready.area = source.development.active_area.into();
+    ready.area = source.active_area.into();
     crate::editor::source::testing::complete(editor, Ok(Box::new(ready)));
 }
 
@@ -273,7 +280,7 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
         if apply {
             for source in &mut expected.sources {
                 source.crop = Some(default_crop(
-                    source.development.active_area.into(),
+                    source.active_area.into(),
                     prepared_crop(&e, source.id),
                 ));
             }
@@ -390,7 +397,7 @@ fn applying_prepared_crops_preserves_saved_analyze_support() {
     for id in ids {
         let crop = preview(&editor, id).expect("measured proposal");
         let source = expected.source_mut(id).unwrap();
-        crop.region(source.development.active_area.into()).unwrap();
+        crop.region(source.active_area.into()).unwrap();
         source.crop = Some(crop);
     }
     apply(&mut editor);
@@ -555,14 +562,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
                 assert_eq!(e.document.state.project, before);
                 assert_eq!(e.document.visit.canvas.viewport, viewport);
                 for (&id, &original) in [ids[0], ids[2]].iter().zip(&proposals) {
-                    let active = e
-                        .document
-                        .project
-                        .source(id)
-                        .unwrap()
-                        .development
-                        .active_area
-                        .into();
+                    let active = e.document.project.source(id).unwrap().active_area.into();
                     assert_eq!(
                         preview(e, id),
                         Some(framing::inward_margin(original, active, percent).unwrap())
@@ -651,7 +651,6 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
                     .project
                     .source_mut(ids[1])
                     .unwrap()
-                    .development
                     .active_area[2] -= 1
             }
             3 => e.document.state.project.source_mut(ids[1]).unwrap().crop = Some(small()),
@@ -704,12 +703,7 @@ fn development_change_and_invalid_margins_do_not_mutate_the_draft_or_document() 
         assert_eq!(e.auto_crop_margin, framing::DEFAULT_MARGIN_PERCENT);
         assert_eq!(e.document.state.project, before);
     }
-    e.document
-        .state
-        .project
-        .development_mut()
-        .unwrap()
-        .white_balance[0] = 2.;
+    e.document.state.project.white_balance_mut().unwrap()[0] = 2.;
     let changed = e.document.state.project.clone();
     e.adjust_auto_crop_margin(2.);
     apply(&mut e);
@@ -908,16 +902,9 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
     e.document.crop_edit_mut().unwrap().draft = small();
     let before = e.document.state.project.clone();
     let viewport = e.document.visit.canvas.viewport;
-    e.document
-        .visit
-        .canvas
-        .ready
-        .as_mut()
-        .unwrap()
-        .record
-        .development
-        .camera_model
-        .push_str(" incompatible");
+    let ready = e.document.visit.canvas.ready.as_mut().unwrap();
+    let development = ready.record.development.clone();
+    ready.record.development.camera_to_ap1[0][0] *= 1.01;
     with_application(e, |app| {
         suggest_photo_crop(app);
         app.update(|e| {
@@ -935,13 +922,6 @@ fn unavailable_photo_proposal_does_not_replace_a_manual_draft() {
 
             let path = directory.path().join("photo-0.ARW");
             let file = e.document.file_key(&path);
-            let development = e
-                .document
-                .project
-                .source(photo)
-                .unwrap()
-                .development
-                .clone();
             let ready = e.document.visit.canvas.ready.as_mut().unwrap();
             ready.record.development = development;
             ready.file = file;

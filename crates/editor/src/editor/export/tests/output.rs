@@ -54,9 +54,15 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             editor.status
         );
         assert!(
-            editor.document.state.project.sources[0]
-                .development
-                .decode
+            editor
+                .document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .unwrap()
+                .developed
+                .metadata()
                 .uses_sdk()
         );
         editor.set_dmin(Some(DVec3::splat(0.75)));

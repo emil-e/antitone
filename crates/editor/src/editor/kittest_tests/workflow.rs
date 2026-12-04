@@ -651,6 +651,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .as_ref()
                 .unwrap()
                 .record
+                .source
                 .adjustment_layers
                 .clone()
         });
@@ -731,6 +732,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                         .as_ref()
                         .unwrap()
                         .record
+                        .source
                         .adjustment_layers,
                     original_layers,
                     "Ready remains the original accepted-load record"
@@ -747,9 +749,9 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .unwrap();
             // A capture for a different camera basis must never publish over live detail.
             let mut incompatible = bad.neutral.source_development.resolved().unwrap().clone();
-            incompatible.camera_model.push_str(" (different camera)");
+            incompatible.camera_to_ap1[0][0] *= 1.01;
             bad.neutral.source_development =
-                crate::development_metadata::Development::fixed(incompatible);
+                crate::development_metadata::Capture::fixed(incompatible);
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let frame = editor.document.visit.working_view.current_frame().unwrap();
             let error = editor

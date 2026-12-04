@@ -215,7 +215,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
                 .unwrap();
             let map = std::sync::Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    photo.development.active_area,
+                    photo.active_area,
                     [2, 2],
                     vec![DVec3::splat(2.); 4],
                 )

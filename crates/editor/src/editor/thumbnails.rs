@@ -2,8 +2,6 @@ use super::*;
 #[cfg(test)]
 use crate::gpu::submission::Queue;
 use crate::photographic::parameters::ProcessingParameters;
-#[cfg(test)]
-use crate::project::SourceDevelopment;
 use crate::rendering::preview::PhotographRequest;
 use crate::rendering::preview::{CameraCalculation, DisplayTexture, PreviewRenderer};
 pub(super) use crate::source::FileKey;
@@ -174,7 +172,7 @@ impl Thumbnails {
         // Selected and filmstrip outputs have independent mutable processing state.
         let preview = SelectedPreview {
             key: key.clone(),
-            proxy: gpu.camera_proxy(&proxy, source.development.active_area)?,
+            proxy: gpu.camera_proxy(&proxy, source.active_area)?,
         };
         if !preview.current_source(document, Some(id)) {
             return Ok(None);
@@ -197,22 +195,24 @@ impl Thumbnails {
     }
 
     #[cfg(test)]
-    pub fn seed(&mut self, source: &Source, file: FileKey, proxy: Arc<Proxy>) {
+    pub fn seed(
+        &mut self,
+        development: &crate::source::Development,
+        file: FileKey,
+        proxy: Arc<Proxy>,
+    ) {
         let path = file.path().to_path_buf();
-        self.seed_at_path(source, &path, file, proxy);
+        self.seed_at_path(development, &path, file, proxy);
     }
 
     pub(super) fn seed_at_path(
         &mut self,
-        source: &Source,
+        development: &crate::source::Development,
         path: &std::path::Path,
         file: FileKey,
         proxy: Arc<Proxy>,
     ) {
-        let source_key = SourceKey::new(source, file);
-        let Some(key) = source_key.store_key_at(path) else {
-            return;
-        };
+        let key = crate::source::SourceKey::for_load(path, file, development);
         self.selected_key = Some(key.clone());
         self.protect_cpu();
         // Readmit a live candidate/selected native by-product after the accepted budget is bound.
@@ -486,7 +486,7 @@ impl Editor {
         };
         if crop.is_some() {
             Composition::with_crop(
-                source.development.active_area.into(),
+                source.active_area.into(),
                 self.document.project.orientation,
                 photo_orientation,
                 crop,

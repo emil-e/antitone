@@ -51,6 +51,7 @@ mod preferences;
 mod tool;
 mod ui;
 use crate::project::{Source, SourceId};
+use crate::source::ResolvedSource;
 use document::Document;
 mod files;
 use files::FileAction;
@@ -147,13 +148,13 @@ struct Ready {
     // None: not requested; Some(None): no local hint (or explicit roll-search reset).
     analysis_support: Option<Option<Rect>>,
     proxy: crate::rendering::preview::GpuProxy,
-    record: Source,
+    record: ResolvedSource,
 }
 
 #[cfg(test)]
 impl Ready {
-    fn development(&self) -> &crate::project::Development {
-        &self.record.development.decode
+    fn white_balance(&self) -> &[f64; 4] {
+        &self.record.development.white_balance
     }
 }
 
@@ -219,17 +220,22 @@ fn prepare_source_scheduled(
     let input = InputSettings::default();
     let physical = match expected {
         Some(source) => {
-            if wb.is_some_and(|wb| wb != source.development.decode.white_balance) {
+            if wb.is_some_and(|wb| wb != source.white_balance) {
                 return Err(Error::Project(
                     "source WB differs from accepted development".into(),
                 ));
             }
             crate::source::Input::photo(
                 path,
-                file,
+                file.clone(),
                 input,
                 source.clone(),
-                source.development.clone().into(),
+                crate::development_metadata::Capture::for_source(
+                    source,
+                    file.path(),
+                    crate::project::DevelopmentWhiteBalance::for_input(input),
+                    &Default::default(),
+                ),
             )
         }
         None => crate::source::Input::reference(path, file, wb, input, Arc::default()),
@@ -575,30 +581,27 @@ impl Editor {
     }
 
     fn seed_thumbnail(&mut self) {
+        let key = self
+            .document
+            .visit
+            .current_source
+            .and_then(|id| self.document.source_input(id).ok()?.cached_key());
         let Some(ready) = &mut self.document.visit.canvas.ready else {
             return;
         };
         let Some((file, proxy)) = ready.thumbnail.take() else {
             return;
         };
-        let Some(id) = self.document.visit.current_source else {
-            return;
-        };
-        let Ok(source) = self.document.state.project.source(id) else {
-            return;
-        };
         // Flat-field editing displays a reference while retaining the working source ID.
-        let path = self
-            .document
-            .state
-            .source_path(id)
-            .expect("accepted source locator");
-        if document::same_path(&path, &ready.record.path)
-            && source.development == ready.record.development
-        {
-            self.document
-                .thumbnails
-                .seed_at_path(source, &ready.path, file, proxy);
+        if key.is_some_and(|key| {
+            key.file() == &file && key.development() == &ready.record.development
+        }) {
+            self.document.thumbnails.seed_at_path(
+                &ready.record.development,
+                &ready.path,
+                file,
+                proxy,
+            );
         }
     }
 

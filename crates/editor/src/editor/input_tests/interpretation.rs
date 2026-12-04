@@ -100,13 +100,23 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
     let ids = document.project.source_ids().collect::<Vec<_>>();
     let first = document.project.source(ids[0]).unwrap();
     let second = document.project.source(ids[1]).unwrap();
-    assert_eq!(
-        first.development.camera_model,
-        second.development.camera_model
-    );
     assert_ne!(
-        first.development.camera_to_ap1,
-        second.development.camera_to_ap1
+        document
+            .image_recipe(first.id)
+            .unwrap()
+            .neutral
+            .source_development
+            .resolved()
+            .unwrap()
+            .camera_to_ap1,
+        document
+            .image_recipe(second.id)
+            .unwrap()
+            .neutral
+            .source_development
+            .resolved()
+            .unwrap()
+            .camera_to_ap1
     );
     let loader = source_loading::SourceLoader::new();
     let mut editor = Editor::state();
@@ -279,7 +289,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             crate::source::open_source(raw.path(), Some(crate::project::UNITY_WB)).unwrap();
         let expected = header
             .metadata()
-            .source_preview(record.development.decode.white_balance)
+            .source_preview(record.development.white_balance)
             .transform(crate::raw::SourceWhiteBalance::AsShot);
         assert_ne!(
             expected,
@@ -310,7 +320,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
                     .development()
                     .unwrap()
                     .resolved()
-                    .is_ok()
+                    .is_err()
             );
             pollster::block_on(cold.source_input(id).unwrap().proxy(
                 loader.provider(None).as_ref(),

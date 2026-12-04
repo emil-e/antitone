@@ -58,7 +58,23 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .clone();
         other.id = SourceId(0);
         other.path = "another-film-seed.ARW".into();
-        let other = editor.document.state.project.add_source(other).unwrap();
+        let development = editor
+            .document
+            .visit
+            .canvas
+            .ready
+            .as_ref()
+            .unwrap()
+            .record
+            .development
+            .clone();
+        let other = editor
+            .document
+            .register_resolved(crate::source::ResolvedSource {
+                source: other,
+                development,
+            })
+            .unwrap();
         editor.document.visit.current_source = Some(other);
         let changed = editor
             .validated_positive_recipe(

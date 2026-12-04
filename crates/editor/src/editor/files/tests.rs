@@ -1,6 +1,5 @@
 use super::*;
 use crate::application::test_support::with_application;
-use crate::project::Development;
 
 mod departure;
 mod import;
@@ -821,16 +820,12 @@ fn fixture() -> Editor {
         .register_with_development(
             Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
-                development: crate::project::SourceDevelopment {
-                    decode: Development::new([1.; 4]),
-                    dimensions: [900, 600],
-                    active_area: [0, 0, 900, 600],
-                    camera_model: "test-camera".into(),
-                    camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                },
+                white_balance: [1.; 4],
+                active_area: [0, 0, 900, 600],
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -838,7 +833,7 @@ fn fixture() -> Editor {
                 orientation: Default::default(),
                 crop: None,
             },
-            Development::new([1.; 4]),
+            [1.; 4],
         )
         .unwrap();
     editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
@@ -1066,7 +1061,7 @@ fn new_resets_development_and_replaces_the_previous_document() {
         app.update(|e| {
             assert_eq!(e.document.state.project, crate::project::Project::default());
             assert!(
-                e.document.state.project.development().is_none()
+                e.document.state.project.white_balance().is_none()
                     && e.document.visit.current_source.is_none()
             );
             assert!(!e.document.dirty());

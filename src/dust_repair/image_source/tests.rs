@@ -5,13 +5,17 @@ use crate::processing::InputSettings;
 use glam::{DMat3, DVec3};
 
 fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
-    let source = crate::source::developed_record(scan).unwrap();
+    let policy = crate::project::DevelopmentWhiteBalance::for_input(input);
+    let source = crate::source::developed_record(scan, policy).unwrap();
     let mut project = crate::project::Project {
         input,
         ..Default::default()
     };
-    let id = project.add_source(source).unwrap();
-    project.image_recipe(id).unwrap()
+    let development = source.development.clone();
+    let id = project.add_source(source.source).unwrap();
+    project
+        .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
+        .unwrap()
 }
 
 #[test]

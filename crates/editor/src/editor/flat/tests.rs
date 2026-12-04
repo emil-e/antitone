@@ -1,20 +1,15 @@
 use super::*;
-use crate::project::Development;
-use crate::{application::test_support::with_application, project::SourceDevelopment};
+use crate::application::test_support::with_application;
 
 fn record(path: &str) -> Source {
     Source {
         capture_time: None,
-        development_mode: crate::project::DevelopmentMode::Unity,
+        starting_ev: None,
+        development_wb: crate::project::DevelopmentWhiteBalance::Unity,
         id: SourceId(0),
         path: path.into(),
-        development: SourceDevelopment {
-            decode: Development::new([1.; 4]),
-            dimensions: [824, 624],
-            active_area: [12, 12, 800, 600],
-            camera_model: "test-camera".into(),
-            camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-        },
+        white_balance: [1.; 4],
+        active_area: [12, 12, 800, 600],
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
@@ -33,7 +28,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
         let source = editor.document.project.source(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.development.active_area,
+                source.active_area,
                 [2, 2],
                 vec![DVec3::ONE; 4],
             )
@@ -71,7 +66,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
 #[test]
 fn removed_reference_preview_does_not_reuse_a_deleted_record() {
     use crate::{
-        project::DevelopmentMode,
+        project::DevelopmentWhiteBalance,
         source::{Priority, SourceLoader},
     };
 
@@ -100,18 +95,15 @@ fn removed_reference_preview_does_not_reuse_a_deleted_record() {
 
     editor.document.project.input = crate::processing::InputSettings::Digital;
     let digital = acquire(&editor);
-    assert_eq!(digital.development_mode, DevelopmentMode::AsShot);
+    assert_eq!(digital.development.mode, DevelopmentWhiteBalance::AsShot);
 
     editor.document.project.input = crate::project::Project::default().input;
     let negative = acquire(&editor);
-    assert_eq!(negative.development_mode, DevelopmentMode::Unity);
-    assert_eq!(
-        negative.development.decode.white_balance,
-        crate::project::UNITY_WB
-    );
+    assert_eq!(negative.development.mode, DevelopmentWhiteBalance::Unity);
+    assert_eq!(negative.development.white_balance, crate::project::UNITY_WB);
     assert_ne!(
-        digital.development.decode.white_balance,
-        negative.development.decode.white_balance
+        digital.development.white_balance,
+        negative.development.white_balance
     );
 }
 
@@ -289,8 +281,8 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
     let area = ready.area;
     let mut reference = ready.clone();
-    reference.record.path = "light.ARW".into();
-    reference.path = reference.record.path.clone();
+    reference.record.source.path = "light.ARW".into();
+    reference.path = reference.record.source.path.clone();
     reference.file = thumbnails::FileKey::new(&reference.path);
     let region = Rect {
         x: 37,

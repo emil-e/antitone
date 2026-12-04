@@ -182,7 +182,7 @@ fn analyze_uses_an_independent_shared_picture_inset_and_preserves_authored_sampl
     let mut editor = fixture(scheduler.clone());
     let mut metadata = supplied(&mut editor);
     for row in &mut metadata.groups[0].sources {
-        assert_eq!(row.input.development.active_area, [8, 8, 496, 496]);
+        assert_eq!(row.input.development.layout.active_area, [8, 8, 496, 496]);
         let picture = Region {
             angle: 0.,
             skew: 0.,

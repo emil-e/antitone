@@ -2,7 +2,7 @@
 
 use antitone::{
     dust_repair::{RepairId, RepairOrigin, RepairSet, SupportMask, evaluate, nearest_offset},
-    project::{Development, Project, Save, Source, SourceDevelopment, SourceId},
+    project::{Project, Save, Source, SourceId},
 };
 use serde_json::json;
 
@@ -12,15 +12,11 @@ fn fixture() -> (Project, SourceId) {
         .add_source(Source {
             id: SourceId(0),
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: "negative.ARW".into(),
-            development: SourceDevelopment {
-                decode: Development::new([1.; 4]),
-                dimensions: [900, 600],
-                active_area: [12, 12, 864, 576],
-                camera_model: "test-camera".into(),
-                camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-            },
+            white_balance: [1.; 4],
+            active_area: [12, 12, 864, 576],
 
             repairs: RepairSet::default(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
@@ -269,7 +265,7 @@ fn stored_offset_reproduces_donors_and_f32_bits() {
     let offset = source.repairs.repairs()[0].offset;
     let before = evaluate(
         &source.repairs.repairs()[0],
-        source.development.active_area.into(),
+        source.active_area.into(),
         base,
     )
     .unwrap();
@@ -281,7 +277,7 @@ fn stored_offset_reproduces_donors_and_f32_bits() {
     assert_eq!(source.repairs.repairs()[0].offset, offset);
     let after = evaluate(
         &source.repairs.repairs()[0],
-        source.development.active_area.into(),
+        source.active_area.into(),
         base,
     )
     .unwrap();
@@ -318,7 +314,7 @@ fn uneven_36_photo_roll_with_fragmented_masks_saves_beyond_the_former_eight_mib_
                 bits,
             )
             .unwrap();
-            let active: antitone::geometry::SourceRegion = source.development.active_area.into();
+            let active: antitone::geometry::SourceRegion = source.active_area.into();
             let offset = nearest_offset(&support, active).unwrap();
             source
                 .repairs
@@ -335,7 +331,7 @@ fn uneven_36_photo_roll_with_fragmented_masks_saves_beyond_the_former_eight_mib_
             vec![true],
         )
         .unwrap();
-        let active: antitone::geometry::SourceRegion = dusty.development.active_area.into();
+        let active: antitone::geometry::SourceRegion = dusty.active_area.into();
         let offset = nearest_offset(&support, active).unwrap();
         dusty
             .repairs

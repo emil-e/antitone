@@ -23,7 +23,7 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
         let record = document.project.source(reference).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                record.development.active_area,
+                record.active_area,
                 [2, 2],
                 vec![DVec3::ONE; 4],
             )

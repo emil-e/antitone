@@ -465,7 +465,7 @@ impl Editor {
             source.crop
         };
         Composition::with_crop(
-            source.development.active_area.into(),
+            source.active_area.into(),
             self.document.project.orientation,
             photo_orientation,
             crop,

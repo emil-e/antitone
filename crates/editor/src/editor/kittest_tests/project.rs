@@ -390,7 +390,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         save_existing_project(&mut harness);
         native_file_action(&mut harness, crate::platform::menu::Action::New);
         wait_for(&mut harness, |e| !e.interaction_blocked());
-        harness.read(|editor| assert!(editor.document.state.project.development().is_none()));
+        harness.read(|editor| assert!(editor.document.state.project.white_balance().is_none()));
         harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_none()));
         harness.enter(|editor, cx| editor.add_raws(vec![paths[0].clone()], cx));
         wait_opened_photo(&mut harness);

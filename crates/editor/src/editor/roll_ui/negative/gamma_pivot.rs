@@ -374,7 +374,7 @@ fn automatic_reference(editor: &Editor) -> Result<Coverage, String> {
         .current_source
         .ok_or("No selected photo")?;
     let source = project.source(id).map_err(|error| error.to_string())?;
-    let active: SourceRegion = source.development.active_area.into();
+    let active: SourceRegion = source.active_area.into();
     if let Some(crop) = source.crop {
         return crop.coverage().map_err(|error| error.to_string());
     }

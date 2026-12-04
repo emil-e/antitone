@@ -162,7 +162,7 @@ fn the_awaiting_calibration_feature_uses_its_captured_source_without_painting() 
         editor.document.visit.current_source = Some(
             editor
                 .document
-                .register_with_development(ready.record.clone(), ready.development().clone())
+                .register_resolved(ready.record.clone())
                 .unwrap(),
         );
         editor.set_dmin(Some(expected * 1.05));

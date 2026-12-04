@@ -101,7 +101,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(other));
             let ready = e.document.visit.canvas.ready.as_ref().expect(&e.status);
-            assert_eq!(ready.record.id, other);
+            assert_eq!(ready.record.source.id, other);
             assert!(view.upgrade().is_some());
             assert!(e.document.analysis_review().is_none());
             assert_eq!(e.tab, 0);

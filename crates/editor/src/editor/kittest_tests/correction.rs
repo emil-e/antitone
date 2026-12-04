@@ -176,7 +176,7 @@ fn reopened_photographic_overflow_keeps_the_map_and_recovers_when_correction_is_
                 .unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    source.development.active_area,
+                    source.active_area,
                     [2, 2],
                     vec![DVec3::splat(1e37); 4],
                 )

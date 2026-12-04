@@ -127,7 +127,6 @@ fn approved(request: &mut Request) {
                 .project
                 .source(id)
                 .unwrap()
-                .development
                 .active_area
                 .into();
             let mut areas = Areas::default();

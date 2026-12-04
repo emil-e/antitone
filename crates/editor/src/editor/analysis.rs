@@ -671,7 +671,7 @@ fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
             ));
         }
         row.areas
-            .validate(document.project.source(id)?.development.active_area.into())?;
+            .validate(document.project.source(id)?.active_area.into())?;
     }
     Ok(())
 }
@@ -867,7 +867,7 @@ fn review_windows(
 ) -> Result<Areas, Error> {
     let project = &request.document.project;
     let source = regions.input.source;
-    let active = regions.input.development.active_area.into();
+    let active = regions.input.development.layout.active_area.into();
     let previous = project
         .analysis_regions
         .iter()

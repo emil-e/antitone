@@ -1,11 +1,11 @@
 use super::*;
-use crate::project::Development;
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::SourcePoint,
     image_recipe::ImageRecipe,
-    project::{AdjustmentLayers, SourceDevelopment},
+    project::AdjustmentLayers,
     rendering::preview::PhotographRequest,
+    source::Development,
 };
 
 pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::submission::Queue) {
@@ -16,18 +16,23 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .unwrap();
     let mut editor = super::super::tests::fixture();
     editor.initialize_viewer(&device, &queue);
-    let record = Source {
-        capture_time: None,
-        development_mode: crate::project::DevelopmentMode::Unity,
-        id: SourceId(0),
-        path: "local-fixture.ARW".into(),
-        development: SourceDevelopment {
-            decode: Development::new([1.; 4]),
+    let development = Development {
+        mode: crate::project::DevelopmentWhiteBalance::Unity,
+        white_balance: [1.; 4],
+        layout: crate::source::SourceLayout {
             dimensions: [150, 100],
             active_area: [120, 73, 23, 19],
-            camera_model: "test-camera".into(),
-            camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
         },
+        camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
+    };
+    let registration = Source {
+        capture_time: None,
+        starting_ev: None,
+        development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+        id: SourceId(0),
+        path: "local-fixture.ARW".into(),
+        active_area: development.layout.active_area,
+        white_balance: development.white_balance,
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
         )),
@@ -35,11 +40,11 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         orientation: Default::default(),
         crop: None,
     };
-    let development = crate::project::Development::new([1.; 4]);
-    let id = editor
-        .document
-        .register_with_development(record.clone(), development.clone())
-        .unwrap();
+    let record = crate::source::ResolvedSource {
+        source: registration,
+        development,
+    };
+    let id = editor.document.register_resolved(record.clone()).unwrap();
     editor.document.visit.current_source = Some(id);
     let display = crate::editor::display::DisplayFixture::for_device(&device);
     let pixels = Arc::new(
@@ -52,15 +57,15 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     );
     let proxy = display
         .renderer(&queue)
-        .camera_proxy(&pixels, record.development.active_area)
+        .camera_proxy(&pixels, record.development.layout.active_area)
         .unwrap();
     editor.document.visit.canvas.ready = Some(Ready {
         reference: None,
         developed: crate::editor::tests::developed_fixture(),
-        file: thumbnails::FileKey::new(&record.path),
+        file: thumbnails::FileKey::new(&record.source.path),
         thumbnail: None,
-        path: record.path.clone(),
-        area: record.development.active_area.into(),
+        path: record.source.path.clone(),
+        area: record.development.layout.active_area.into(),
         analysis_support: None,
         proxy,
         record,
@@ -244,7 +249,23 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
         source.id = SourceId(0);
         source.path = "coarser-source.ARW".into();
         source.adjustment_layers = None;
-        let second = editor.document.project.add_source(source).unwrap();
+        let development = editor
+            .document
+            .visit
+            .canvas
+            .ready
+            .as_ref()
+            .unwrap()
+            .record
+            .development
+            .clone();
+        let second = editor
+            .document
+            .register_resolved(crate::source::ResolvedSource {
+                source,
+                development,
+            })
+            .unwrap();
         let calibration = Calibration {
             dmax: DVec3::splat(0.5 / 65535.),
             ..editor.calibration().unwrap()
@@ -261,7 +282,7 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
                 AdjustmentLayerSettings::default(),
             )
             .unwrap();
-        let document_recipe = editor.document.project.image_recipe(second).unwrap();
+        let document_recipe = editor.document.capture().image_recipe(second).unwrap();
         assert_eq!(actual.neutral, document_recipe.neutral);
         assert_eq!(actual.neutral.input.calibration(), Some(calibration));
         assert_eq!(
@@ -273,7 +294,7 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
             .unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.development.active_area,
+                source.active_area,
                 [2, 2],
                 vec![DVec3::splat(5.235436781787922); 4],
             )
@@ -300,7 +321,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         let source = editor.document.project.source(id).unwrap();
         let field = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.development.active_area,
+                source.active_area,
                 [2, 2],
                 vec![DVec3::new(1.1, 0.9, 1.2); 4],
             )

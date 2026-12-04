@@ -19,23 +19,12 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
     let source = project.source(id).unwrap();
     let white_balance = project.input.is_negative().then_some([1.; 4]);
     let scan = crate::scan::DevelopedSource::open(&source.path, white_balance).unwrap();
-    let scan_reference = project.exposure_metadata.as_ref().and_then(|m| {
-        m.entries
-            .iter()
-            .find(|e| e.source == id)
-            .map(|e| e.reference.clone())
-    });
+    let scan_reference = source.starting_ev;
     assert!(
         project.input.is_negative() || scan_reference.is_some(),
         "Digital must retain its recorded starting exposure"
     );
-    let image = crate::scan::ImageSource::new(
-        &scan,
-        project.input,
-        scan_reference.as_ref().map(|reference| reference.ev()),
-        None,
-    )
-    .unwrap();
+    let image = crate::scan::ImageSource::new(&scan, project.input, scan_reference, None).unwrap();
     let roll = crate::processing::RollPipeline::new(project.roll).unwrap();
     let area = image.area();
     let mut inputs = Vec::new();

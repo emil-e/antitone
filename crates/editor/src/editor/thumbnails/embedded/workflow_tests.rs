@@ -181,7 +181,7 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
                 project.orientation.turn_clockwise();
                 let source = project.source_mut(second).unwrap();
                 source.orientation.flips.horizontal = true;
-                let area: Rect = source.development.active_area.into();
+                let area: Rect = source.active_area.into();
                 source.crop = Some(Crop::from_region(Rect {
                     width: area.width / 2,
                     ..area

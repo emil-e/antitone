@@ -25,7 +25,7 @@ fn switching_input_stage_preserves_corrected_rw2_geometry() {
     document.import(&[path.to_owned()]).unwrap();
     let id = document.project.sources[0].id;
     assert_eq!(
-        document.project.source(id).unwrap().development.active_area,
+        document.project.source(id).unwrap().active_area,
         [0, 0, 82, 82]
     );
     let dir = tempfile::tempdir().unwrap();

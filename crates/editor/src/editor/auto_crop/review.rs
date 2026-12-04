@@ -2,8 +2,9 @@ use crate::{
     Error, auto_crop as framing,
     crop::Crop,
     editor::document::Document,
-    project::{Project, SourceDevelopment, SourceId},
+    project::{Project, SourceId},
     raw::Rect,
+    source::Development,
     source::{FileKey, Initialization},
     spatial_metadata::{Input, Metadata},
 };
@@ -11,7 +12,7 @@ use std::{cell::OnceCell, collections::HashSet, sync::Arc};
 
 pub(super) struct LoadedPhoto<'a> {
     pub(super) file: &'a FileKey,
-    pub(super) development: &'a SourceDevelopment,
+    pub(super) development: &'a Development,
     pub(super) area: Rect,
 }
 
@@ -61,11 +62,14 @@ impl<'a> Inputs<'a> {
             .filter(|photo| photo.id == id)
             .and_then(|photo| photo.loaded.as_ref());
         loaded.is_none_or(|loaded| {
-            self.document.project.source(id).is_ok_and(|source| {
-                loaded.development == &source.development
-                    && loaded.area == Rect::from(source.development.active_area)
-                    && loaded.file == file
-            })
+            self.document
+                .source_input(id, self.initialization)
+                .and_then(|input| input.record())
+                .is_ok_and(|source| {
+                    loaded.development == &source.development
+                        && loaded.area == Rect::from(source.development.layout.active_area)
+                        && loaded.file == file
+                })
         })
     }
 
@@ -81,7 +85,7 @@ pub(super) struct Entry {
     pub(super) proposal: Crop,
     pub(super) draft: Option<Crop>,
     pub(super) file: FileKey,
-    pub(super) development: SourceDevelopment,
+    pub(super) development: Development,
     before: Option<Crop>,
 }
 
@@ -102,15 +106,18 @@ impl Entry {
             .flat_map(|group| &group.sources)
             .find(|row| row.input.source == id)
             .ok_or(Error::UnusableSample("no prepared picture regions"))?;
-        if regions.input.development != source.development
-            || file.path() != regions.input.source_path
-        {
+        let development = inputs
+            .document
+            .source_input(id, inputs.initialization)?
+            .record()?
+            .development;
+        if regions.input.development != development || file.path() != regions.input.source_path {
             return Err(Error::UnusableSample(
                 "shared picture regions are out of date",
             ));
         }
 
-        let active = source.development.active_area.into();
+        let active = source.active_area.into();
         let proposal = framing::propose_spatial(regions)?;
         let crop = framing::inward_margin(proposal, active, margin)?;
         Ok(Self {
@@ -119,7 +126,7 @@ impl Entry {
             before: source.crop,
             draft: accepted(crop, active),
             file,
-            development: source.development.clone(),
+            development,
         })
     }
 
@@ -134,12 +141,16 @@ impl Entry {
                 .selected
                 .as_ref()
                 .is_none_or(|photo| photo.id != self.source || photo.effective_crop == self.before)
-            && source.development == self.development
+            && inputs
+                .document
+                .source_input(self.source, inputs.initialization)
+                .and_then(|input| input.record())
+                .is_ok_and(|resolved| resolved.development == self.development)
     }
 
     pub(super) fn crop(&self) -> Crop {
         self.draft
-            .unwrap_or_else(|| Crop::from_region(self.development.active_area.into()))
+            .unwrap_or_else(|| Crop::from_region(self.development.layout.active_area.into()))
     }
 }
 
@@ -222,7 +233,7 @@ impl Draft {
                 )));
             }
             if let Some(crop) = entry.draft {
-                crop.region(entry.development.active_area.into())
+                crop.region(entry.development.layout.active_area.into())
                     .map_err(reject)?;
             }
             candidate.source_mut(entry.source).map_err(reject)?.crop = entry.draft;
@@ -342,14 +353,19 @@ mod tests {
         );
 
         let foreign_file = FileKey::from_locator(std::path::Path::new("foreign.ARW"));
-        let development = &document.project.source(target).unwrap().development;
+        let resolved = document
+            .source_input(target, &initialization)
+            .unwrap()
+            .record()
+            .unwrap();
+        let development = &resolved.development;
         let selected = SelectedPhoto {
             id: target,
             effective_crop: None,
             loaded: Some(LoadedPhoto {
                 file: &foreign_file,
                 development,
-                area: development.active_area.into(),
+                area: development.layout.active_area.into(),
             }),
         };
         let inputs = Inputs::new(&document, Some(selected), spatial.clone(), &initialization);

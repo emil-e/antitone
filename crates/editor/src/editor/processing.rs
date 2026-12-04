@@ -8,13 +8,7 @@ pub(super) fn validate_source(
     roll: RollSettings,
     source: &Source,
 ) -> Result<(), Error> {
-    validate_source_with_matrix(
-        device,
-        input.into(),
-        roll,
-        source,
-        glam::DMat3::from_cols_array_2d(&source.development.camera_to_ap1),
-    )
+    validate_source_with_matrix(device, input.into(), roll, source, glam::DMat3::IDENTITY)
 }
 
 #[cfg(test)]
@@ -35,7 +29,7 @@ pub(super) fn validate_source_with_matrix(
         roll,
         &snapshot,
         matrix,
-        source.development.active_area.into(),
+        source.active_area.into(),
     )
     .map(|_| ())
 }
@@ -80,9 +74,7 @@ impl Editor {
         grade: AdjustmentLayerSnapshot,
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let project = self.document.project_snapshot();
-        source
-            .repairs
-            .validate(source.development.active_area.into())?;
+        source.repairs.validate(source.active_area.into())?;
         let repairs = self
             .dust_recipe_repairs(source)
             .unwrap_or_else(|| source.repairs.repairs().to_vec())
@@ -103,7 +95,7 @@ impl Editor {
             roll,
             grade,
             composition: Composition::with_crop(
-                source.development.active_area.into(),
+                source.active_area.into(),
                 project.orientation,
                 source.orientation,
                 source.crop,

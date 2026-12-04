@@ -301,7 +301,11 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
         crate::scan::DevelopedSource::open(&path, document.project.acquisition_wb()).unwrap();
     let key = crate::source::SourceKey::capture(
         &path,
-        &document.project.source(source).unwrap().development,
+        &crate::source::Development::from_developed(
+            &scan,
+            crate::project::DevelopmentWhiteBalance::AsShot,
+        )
+        .unwrap(),
     )
     .unwrap();
     parent.publish_source(key.clone(), scan.clone()).unwrap();

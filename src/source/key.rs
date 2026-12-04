@@ -1,8 +1,8 @@
 //! Identity shared by source acquisition and retained pixel storage.
 use super::FileKey;
 use crate::{
-    project::SourceDevelopment,
     scan::{CameraPixels, DevelopedSource},
+    source::Development,
 };
 use std::path::{Path, PathBuf};
 
@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 pub struct SourceKey {
     pub(super) locator: PathBuf,
     pub(super) file: FileKey,
-    pub(super) source: SourceDevelopment,
+    pub(super) source: Development,
 }
 
 impl SourceKey {
     /// Capture identity when opening a source. Reuse the key for acquisitions in that session.
-    pub fn new(path: &Path, source: &SourceDevelopment) -> Self {
+    pub fn new(path: &Path, source: &Development) -> Self {
         let locator = if path.is_absolute() {
             path.to_path_buf()
         } else {
@@ -25,7 +25,7 @@ impl SourceKey {
         Self::for_load(&locator, FileKey::new(&locator), source)
     }
 
-    pub fn for_load(path: &Path, file: FileKey, source: &SourceDevelopment) -> Self {
+    pub fn for_load(path: &Path, file: FileKey, source: &Development) -> Self {
         Self {
             locator: path.to_path_buf(),
             file,
@@ -42,11 +42,11 @@ impl SourceKey {
         &self.file
     }
 
-    pub fn development(&self) -> &SourceDevelopment {
+    pub fn development(&self) -> &Development {
         &self.source
     }
 
-    pub fn capture(path: &Path, source: &SourceDevelopment) -> Option<Self> {
+    pub fn capture(path: &Path, source: &Development) -> Option<Self> {
         let locator = if path.is_absolute() {
             path.to_path_buf()
         } else {
@@ -56,7 +56,8 @@ impl SourceKey {
     }
 
     pub(crate) fn matches(&self, source: &DevelopedSource) -> bool {
-        SourceDevelopment::from_developed(source).is_ok_and(|actual| self.source == actual)
+        Development::from_developed(source, self.source.mode)
+            .is_ok_and(|actual| self.source == actual)
     }
 
     pub(super) fn matches_proxy(&self, proxy: &CameraPixels) -> bool {
@@ -71,6 +72,6 @@ impl SourceKey {
 
 impl PartialEq for SourceKey {
     fn eq(&self, other: &Self) -> bool {
-        self.file == other.file && self.source == other.source
+        self.file == other.file && self.source.same_pixels(&other.source)
     }
 }

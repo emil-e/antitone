@@ -2,7 +2,7 @@
 
 use antitone::{
     processing::InputSettings,
-    project::{Development, DevelopmentMode, Project, Save, Source, SourceDevelopment, SourceId},
+    project::{DevelopmentWhiteBalance, Project, Save, Source, SourceId},
 };
 
 fn project() -> Project {
@@ -13,14 +13,10 @@ fn project() -> Project {
                 id: SourceId(0),
                 path: path.into(),
                 capture_time: None,
-                development_mode: DevelopmentMode::Unity,
-                development: SourceDevelopment {
-                    decode: Development::new([1.; 4]),
-                    dimensions: [64, 48],
-                    active_area: [0, 0, 64, 48],
-                    camera_model: "test camera".into(),
-                    camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                },
+                starting_ev: None,
+                development_wb: DevelopmentWhiteBalance::Unity,
+                white_balance: [1.; 4],
+                active_area: [0, 0, 64, 48],
                 repairs: Default::default(),
                 adjustment_layers: None,
                 orientation: Default::default(),
@@ -46,6 +42,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
+        ("/schema", serde_json::json!(31)),
         ("/processing_model", serde_json::json!(0)),
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
@@ -55,8 +52,12 @@ fn loading_validates_records_and_cross_record_identity() {
         ("/input/interpretation/response/toe", serde_json::json!(4.1)),
         ("/roll/exposure", serde_json::json!(17.)),
         (
-            "/sources/0/development/active_area",
-            serde_json::json!([63, 0, 8, 8]),
+            "/sources/0/active_area",
+            serde_json::json!([u32::MAX, 0, 8, 8]),
+        ),
+        (
+            "/sources/0/white_balance",
+            serde_json::json!([1., 0., 1., 1.]),
         ),
         ("/sources/0/path", serde_json::json!("")),
         ("/sources/1/id", serde_json::json!(1)),
@@ -80,8 +81,7 @@ fn adding_a_smaller_photo_retains_the_shared_analysis_prior_and_remains_saveable
     project.analysis_area = Some(prior);
     let mut smaller = project.sources[0].clone();
     smaller.path = "smaller.dng".into();
-    smaller.development.dimensions = [16, 16];
-    smaller.development.active_area = [0, 0, 16, 16];
+    smaller.active_area = [0, 0, 16, 16];
     let id = project.add_source(smaller).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("larger-roll.antitone");
@@ -89,10 +89,7 @@ fn adding_a_smaller_photo_retains_the_shared_analysis_prior_and_remains_saveable
     let reopened = Project::load(&path).unwrap();
     assert_eq!(reopened, project);
     assert_eq!(reopened.analysis_area, Some(prior));
-    assert_eq!(
-        reopened.source(id).unwrap().development.active_area,
-        [0, 0, 16, 16]
-    );
+    assert_eq!(reopened.source(id).unwrap().active_area, [0, 0, 16, 16]);
 }
 
 #[test]

@@ -1,9 +1,6 @@
 //! Physical frame qualification and fixed-size posing from immutable bounded captures.
 use super::*;
-use crate::{
-    project::Development,
-    spatial_metadata::{Input, Metadata},
-};
+use crate::spatial_metadata::{Input, Metadata};
 use serde::Serialize;
 
 mod scene;
@@ -29,7 +26,7 @@ impl FrameInput {
     ) -> Result<Self, Error> {
         input.development.validate()?;
         let capture = Capture::new(
-            input.development.active_area.into(),
+            input.development.layout.active_area.into(),
             size,
             rgb,
             evidence.clone(),
@@ -46,20 +43,20 @@ impl FrameInput {
 /// must be safe to call concurrently from photo workers.
 pub fn prepare_spatial(
     frames: Vec<FrameInput>,
-    development: Development,
+    white_balance: [f64; 4],
     checkpoint: impl Fn() -> Result<(), String> + Sync,
 ) -> Result<Metadata, String> {
-    SpatialWorkers::new(frames.len()).prepare(frames, development, checkpoint)
+    SpatialWorkers::new(frames.len()).prepare(frames, white_balance, checkpoint)
 }
 
 impl SpatialWorkers {
     pub fn prepare(
         &self,
         mut frames: Vec<FrameInput>,
-        development: Development,
+        white_balance: [f64; 4],
         checkpoint: impl Fn() -> Result<(), String> + Sync,
     ) -> Result<Metadata, String> {
-        development.validate().map_err(|e| e.to_string())?;
+        crate::project::validate_white_balance(white_balance).map_err(|error| error.to_string())?;
         frames.sort_by_key(|frame| frame.input.source.0);
         if frames
             .windows(2)
@@ -73,8 +70,8 @@ impl SpatialWorkers {
             if let Some(group) = groups.iter_mut().find(|group| {
                 group[0].capture.area == frame.capture.area
                     && group[0].capture.size == frame.capture.size
-                    && group[0].input.development.camera_basis()
-                        == frame.input.development.camera_basis()
+                    && group[0].input.development.camera_to_ap1
+                        == frame.input.development.camera_to_ap1
             }) {
                 group.push(frame);
             } else {
@@ -97,7 +94,7 @@ impl SpatialWorkers {
                 &captures,
                 &evidence,
                 inputs,
-                development.clone(),
+                white_balance,
                 self,
                 &checkpoint,
             )?);

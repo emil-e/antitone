@@ -96,7 +96,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
             assert_eq!(editor.photo_settings().exposure, 0.);
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
             assert_eq!(ready.developed.white_balance(), [4., 1., 2., 1.]);
-            assert!(!ready.record.development.decode.uses_sdk());
+            assert!(!ready.developed.metadata().uses_sdk());
             editor.document.state.project.clone()
         });
         h.get_by_label("View source").click();
@@ -142,7 +142,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                     .iter()
                     .all(|layer| layer.photo.exposure == 0.)
             );
-            assert_eq!(opened.project.sources[0].development, record.development);
+            assert_eq!(opened.project.sources[0].active_area, record.active_area);
         });
     });
 }

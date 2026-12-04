@@ -1,7 +1,5 @@
 use super::{FileKey, Proxy, SOURCE_SIZE, SourceKey};
-#[cfg(test)]
-use crate::project::Development;
-use crate::project::SourceDevelopment;
+use crate::source::Development;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -19,10 +17,38 @@ const LIMIT: u64 = 128 << 20;
 #[serde(deny_unknown_fields)]
 struct Header {
     file: FileKey,
-    source: SourceDevelopment,
+    source: CachedDevelopment,
     width: u32,
     height: u32,
     checksum: String,
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CachedDevelopment {
+    decode: CachedWhiteBalance,
+    dimensions: [u32; 2],
+    active_area: [u32; 4],
+    camera_to_ap1: [[f64; 3]; 3],
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CachedWhiteBalance {
+    white_balance: [f64; 4],
+}
+
+impl From<&Development> for CachedDevelopment {
+    fn from(development: &Development) -> Self {
+        Self {
+            decode: CachedWhiteBalance {
+                white_balance: development.white_balance,
+            },
+            dimensions: development.layout.dimensions,
+            active_area: development.layout.active_area,
+            camera_to_ap1: development.camera_to_ap1,
+        }
+    }
 }
 
 pub(crate) struct DiskCache {
@@ -51,10 +77,10 @@ impl DiskCache {
     }
 
     fn path_at_revision(&self, key: &SourceKey, revision: u32) -> io::Result<PathBuf> {
-        let source = resolved_development(key)?;
+        let source = cached_development(key)?;
         let identity = serde_json::to_vec(&(
             revision,
-            crate::exposure_metadata::VERSION,
+            crate::exposure_metadata::CACHE_REVISION,
             SOURCE_SIZE,
             Proxy::SAMPLING_VERSION,
             &key.file,
@@ -84,7 +110,7 @@ impl DiskCache {
         let mut bytes = vec![0; length];
         file.read_exact(&mut bytes)?;
         let header: Header = serde_json::from_slice(&bytes)?;
-        let source = resolved_development(key)?;
+        let source = cached_development(key)?;
         let [_, _, width, height] = source.active_area;
         let scale = (SOURCE_SIZE as f64 / width.max(height) as f64).min(1.);
         let dimensions = [
@@ -92,7 +118,7 @@ impl DiskCache {
             (height as f64 * scale).round().max(1.) as u32,
         ];
         if header.file != key.file
-            || &header.source != source
+            || header.source != source
             || [header.width, header.height] != dimensions
             || dimensions.iter().any(|n| *n == 0 || *n > SOURCE_SIZE)
         {
@@ -131,7 +157,7 @@ impl DiskCache {
 
         let header = serde_json::to_vec(&Header {
             file: key.file.clone(),
-            source: resolved_development(key)?.clone(),
+            source: cached_development(key)?,
             width,
             height,
             checksum: checksum(bytes)?,
@@ -178,9 +204,10 @@ fn checksum(pixels: &[u8]) -> io::Result<String> {
     Ok(digest.finalize().to_hex().to_string())
 }
 
-fn resolved_development(key: &SourceKey) -> io::Result<&SourceDevelopment> {
+fn cached_development(key: &SourceKey) -> io::Result<CachedDevelopment> {
     key.development
         .resolved()
+        .map(CachedDevelopment::from)
         .map_err(|error| invalid(&error.to_string()))
 }
 
@@ -193,11 +220,13 @@ mod tests {
     use super::*;
 
     fn fixture() -> (SourceKey, Proxy) {
-        let development = SourceDevelopment {
-            decode: Development::new([1.; 4]),
-            dimensions: [2, 1],
-            active_area: [0, 0, 2, 1],
-            camera_model: "test".into(),
+        let development = Development {
+            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            white_balance: [1.; 4],
+            layout: crate::source::SourceLayout {
+                dimensions: [2, 1],
+                active_area: [0, 0, 2, 1],
+            },
             camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
         };
         let key = SourceKey {
@@ -223,6 +252,19 @@ mod tests {
     }
 
     #[test]
+    fn existing_camera_cache_key_keeps_its_development_encoding() {
+        let (key, _) = fixture();
+        let encoded = serde_json::to_string(&cached_development(&key).unwrap()).unwrap();
+        assert_eq!(
+            encoded,
+            concat!(
+                r#"{"decode":{"white_balance":[1.0,1.0,1.0,1.0]},"dimensions":[2,1],"#,
+                r#""active_area":[0,0,2,1],"camera_to_ap1":[[1.0,0.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0]]}"#,
+            )
+        );
+    }
+
+    #[test]
     fn exact_pixels_survive_restart_and_source_ids_do_not_affect_disk_identity() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache {
@@ -237,8 +279,8 @@ mod tests {
             budget: LIMIT,
         };
         assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
-        let mut development = resolved_development(&key).unwrap().clone();
-        development.decode.white_balance = [2., 1., 1., 1.];
+        let mut development = key.development.resolved().unwrap().clone();
+        development.white_balance = [2., 1., 1., 1.];
         key.development = development.into();
         assert!(cache.load(&key).unwrap().is_none());
     }
@@ -264,7 +306,7 @@ mod tests {
         let (key, proxy) = fixture();
         cache.store(&key, &proxy).unwrap();
         // The preceding derivation identity had no camera-proxy sampling revision.
-        let source = resolved_development(&key).unwrap();
+        let source = cached_development(&key).unwrap();
         let legacy = serde_json::to_vec(&(3, SOURCE_SIZE, &key.file, source)).unwrap();
         let legacy_path = directory
             .path()
@@ -283,8 +325,8 @@ mod tests {
         changed.file = FileKey::from_locator(std::path::Path::new("/other-card/fixture.ARW"));
         assert!(cache.load(&changed).unwrap().is_none());
         changed = key.clone();
-        let mut development = resolved_development(&changed).unwrap().clone();
-        development.decode.white_balance[0] *= 2.;
+        let mut development = changed.development.resolved().unwrap().clone();
+        development.white_balance[0] *= 2.;
         changed.development = development.into();
         assert!(cache.load(&changed).unwrap().is_none());
         assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
@@ -338,7 +380,7 @@ mod tests {
         }
         cache.store(&key, &proxy).unwrap();
         let mut other = key.clone();
-        let mut development = resolved_development(&other).unwrap().clone();
+        let mut development = other.development.resolved().unwrap().clone();
         development.camera_to_ap1[0][0] = 2.;
         other.development = development.into();
         fs::copy(cache.path(&key).unwrap(), cache.path(&other).unwrap()).unwrap();

@@ -84,7 +84,7 @@ fn shading_curve_provenance_differs_even_with_equal_geometry() {
     let b = antitone::scan::DevelopedSource::open(b.path(), Some([1.; 4])).unwrap();
     let first = development(&a);
     let second = development(&b);
-    assert_eq!(first.dimensions, second.dimensions);
+    assert_eq!(first.layout.dimensions, second.layout.dimensions);
     assert_ne!(
         a.metadata().lens_identity().unwrap(),
         b.metadata().lens_identity().unwrap()
@@ -213,9 +213,11 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         .add_source(Source {
             id: SourceId(0),
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: file.path().into(),
-            development: development(&scan),
+            active_area: scan.layout().unwrap().active_area,
+            white_balance: development(&scan).white_balance,
 
             repairs: Default::default(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(

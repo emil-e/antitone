@@ -41,10 +41,7 @@ pub(super) fn declared(editor: &Editor) -> Metadata {
     let metadata = Metadata {
         version: VERSION,
         groups: vec![Group {
-            development: editor.document.state.project.sources[0]
-                .development
-                .decode
-                .clone(),
+            white_balance: editor.document.state.project.sources[0].white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }],
@@ -188,7 +185,6 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                 .project
                 .source_mut(peer)
                 .unwrap()
-                .development
                 .active_area[2] -= 1;
             let accepted = editor.document.state.project.clone();
             editor.finish_auto_crop(true);
@@ -293,13 +289,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
         app.update(|editor| {
             assert!(editor.auto_crop_valid(), "{}", editor.status);
             let crop = editor.auto_crop_preview(first).unwrap().unwrap();
-            let active = editor
-                .document
-                .project
-                .source(first)
-                .unwrap()
-                .development
-                .active_area;
+            let active = editor.document.project.source(first).unwrap().active_area;
             assert_eq!(
                 crop.region(active.into()).unwrap(),
                 [96, active[1], 320, 416 - active[1]].into()

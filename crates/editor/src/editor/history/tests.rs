@@ -388,12 +388,15 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     document.project = history.undo.last().unwrap().before.clone();
     let restored = document.file_key(&document.source_path(removed).unwrap());
     assert_eq!(restored, identity);
-    assert!(
-        document
-            .spatial_inputs()
-            .iter()
-            .any(|input| input.source == removed)
+    let loader = crate::source::SourceLoader::new();
+    let physical = document.source_input(removed, &Default::default()).unwrap();
+    let acquired =
+        pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
+    assert_eq!(
+        acquired.into_parts().1.development.layout.active_area,
+        document.project.source(removed).unwrap().active_area
     );
+    loader.close();
 }
 
 #[test]
@@ -855,6 +858,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let id = state.project.sources[0].id;
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
+    let registered = editor.document.state.development_metadata.clone();
     let physical = editor.document.source_input(id).unwrap();
     let loader = SourceLoader::new();
     let camera = pollster::block_on(physical.camera_samples(&loader, None, &Default::default()))
@@ -863,14 +867,9 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     loader.close();
     let pixels = camera.pixels();
     editor.document.sampling_inputs.record(id, &camera);
-    assert!(
-        editor
-            .document
-            .state
-            .development_metadata
-            .entries
-            .is_empty(),
-        "facts belong to live initialization, not a captured document"
+    assert_eq!(
+        editor.document.state.development_metadata, registered,
+        "alternate development belongs to live initialization, not the document snapshot"
     );
     let before = editor.history_snapshot();
     editor.document.project.roll.exposure = 0.75;
@@ -888,14 +887,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                     .get(id, camera.key())
                     .unwrap()
             ));
-            assert!(
-                editor
-                    .document
-                    .state
-                    .development_metadata
-                    .entries
-                    .is_empty()
-            );
+            assert_eq!(editor.document.state.development_metadata, registered);
         });
     });
 }
@@ -912,7 +904,7 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
     let source = &state.project.sources[0];
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            source.development.active_area,
+            source.active_area,
             [2, 2],
             vec![DVec3::splat(2.); 4],
         )

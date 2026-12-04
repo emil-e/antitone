@@ -3,8 +3,9 @@ use crate::{
     Error,
     crop::Crop,
     geometry::SourceRegion,
-    project::{Development, Project, SourceDevelopment, SourceId},
+    project::{Project, SourceId},
     scan_regions::{PictureGeometry, Quad},
+    source::Development,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf};
@@ -248,7 +249,7 @@ impl Region {
 pub struct Input {
     pub source: SourceId,
     pub source_path: PathBuf,
-    pub development: SourceDevelopment,
+    pub development: Development,
     /// Identity only when correction participated in measurement; grades are never dependencies.
     pub correction: Option<[u8; 32]>,
 }
@@ -280,7 +281,7 @@ impl SourceRegions {
             .picture
             .as_ref()
             .ok_or(Error::UnusableSample("picture region is unavailable"))?;
-        picture.visible_crop(self.input.development.active_area.into(), &[])
+        picture.visible_crop(self.input.development.layout.active_area.into(), &[])
     }
 
     /// Nominal picture sampling window; consumers still qualify film/material footprints.
@@ -317,10 +318,10 @@ impl CommonSize {
             let mut values: Vec<_> = sources
                 .iter()
                 .filter_map(|source| {
-                    let size = source
-                        .observation
-                        .as_ref()?
-                        .measured_extent(source.input.development.active_area.into(), axis)?;
+                    let size = source.observation.as_ref()?.measured_extent(
+                        source.input.development.layout.active_area.into(),
+                        axis,
+                    )?;
                     Some((source.input.source, size))
                 })
                 .collect();
@@ -361,7 +362,7 @@ impl CommonSize {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Group {
-    pub development: Development,
+    pub white_balance: [f64; 4],
     pub sources: Vec<SourceRegions>,
     pub common_size: CommonSize,
 }
@@ -389,7 +390,7 @@ impl Metadata {
         }
         let mut identities = HashSet::new();
         for group in &self.groups {
-            group.development.validate()?;
+            crate::project::validate_white_balance(group.white_balance)?;
             if group.sources.is_empty()
                 || group
                     .common_size
@@ -407,12 +408,12 @@ impl Metadata {
                     material.validate()?;
                 }
                 if !identities.insert(source.input.source)
-                    || source.input.development.active_area != basis.active_area
-                    || source.input.development.camera_basis() != basis.camera_basis()
+                    || source.input.development.layout.active_area != basis.layout.active_area
+                    || source.input.development.camera_to_ap1 != basis.camera_to_ap1
                 {
                     return Err(invalid("invalid spatial metadata source association"));
                 }
-                let active = SourceRegion::from(source.input.development.active_area);
+                let active = SourceRegion::from(source.input.development.layout.active_area);
                 active.validate()?;
                 source.sampling.validate(active)?;
                 if let Some(observation) = &source.observation {
@@ -468,8 +469,8 @@ impl Metadata {
         result.groups.retain(|group| {
             group.sources.iter().all(|source| {
                 project.source(source.input.source).is_ok_and(|record| {
-                    crate::development_metadata::require_geometry(
-                        &record.development,
+                    crate::development_metadata::require_active_area(
+                        record.active_area,
                         &source.input.development,
                     )
                     .is_ok()

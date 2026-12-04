@@ -1,76 +1,31 @@
-//! Recorded interpretation-specific developments, independent of optional pixel retention.
+//! Session-local interpretation-specific developments, independent of pixel retention.
+#[cfg(all(feature = "gpu", feature = "raw"))]
+use crate::project::Project;
 use crate::{
     Error,
-    project::{DevelopmentMode, Project, Source, SourceDevelopment, SourceId},
+    project::{DevelopmentWhiteBalance, Source, SourceId},
+    source::Development,
 };
-use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub source: SourceId,
-    pub mode: DevelopmentMode,
-    pub development: SourceDevelopment,
+    pub development: Development,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Metadata {
     pub entries: Vec<Entry>,
 }
 
-impl Metadata {
-    pub fn validate(&self, project: &Project) -> Result<(), Error> {
-        let mut seen = std::collections::HashSet::new();
-        for entry in &self.entries {
-            if !seen.insert((entry.source, entry.mode)) {
-                return Err(Error::Project("duplicate recorded development".into()));
-            }
-            let source = project.source(entry.source)?;
-            entry.development.validate()?;
-            require_geometry(&source.development, &entry.development)?;
-            if entry.mode == source.development_mode && entry.development != source.development {
-                return Err(Error::Project(
-                    "recorded development differs from the registered baseline".into(),
-                ));
-            }
-            if entry.mode == DevelopmentMode::Unity
-                && entry.development.decode.white_balance != crate::project::UNITY_WB
-            {
-                return Err(Error::Project(
-                    "recorded scan development requires unity WB".into(),
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    pub fn for_project(&self, project: &Project) -> Self {
-        Self {
-            entries: self
-                .entries
-                .iter()
-                .filter(|entry| project.source(entry.source).is_ok())
-                .cloned()
-                .collect(),
-        }
-    }
-}
-
-pub(crate) fn require_geometry(
-    declared: &SourceDevelopment,
-    actual: &SourceDevelopment,
-) -> Result<(), Error> {
-    if declared.dimensions != actual.dimensions
-        || declared.active_area != actual.active_area
-        || declared.camera_model != actual.camera_model
-    {
+pub(crate) fn require_active_area(declared: [u32; 4], actual: &Development) -> Result<(), Error> {
+    if declared != actual.layout.active_area {
         return Err(Error::Project(
-            "source geometry or camera differs from the registered photograph".into(),
+            "source geometry differs from the saved photograph's active area".into(),
         ));
     }
     Ok(())
@@ -79,9 +34,9 @@ pub(crate) fn require_geometry(
 /// A captured interpretation and its once-recorded result. Equality describes the request,
 /// never the changing availability of the resolution.
 #[derive(Clone, Debug)]
-pub struct Development {
+pub struct Capture {
     definition: Definition,
-    value: Arc<OnceLock<SourceDevelopment>>,
+    value: Arc<OnceLock<Development>>,
     #[cfg(all(feature = "gpu", feature = "raw"))]
     preview: Arc<OnceLock<crate::raw::SourcePreview>>,
     #[cfg(all(feature = "gpu", feature = "raw"))]
@@ -94,73 +49,89 @@ pub struct Development {
 struct Definition {
     source: SourceId,
     origin: PathBuf,
-    registered: SourceDevelopment,
-    mode: DevelopmentMode,
+    active_area: [u32; 4],
+    mode: DevelopmentWhiteBalance,
+    requested_wb: Option<[f64; 4]>,
+    fixed: Option<Development>,
 }
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
 type Resolution = futures_util::future::Shared<
-    futures_util::future::BoxFuture<'static, Result<SourceDevelopment, Error>>,
+    futures_util::future::BoxFuture<'static, Result<Development, Error>>,
 >;
 
-impl PartialEq for Development {
+impl PartialEq for Capture {
     fn eq(&self, other: &Self) -> bool {
-        self.definition.source == other.definition.source
-            && self.definition.origin == other.definition.origin
-            && self.definition.registered == other.definition.registered
-            && self.definition.mode == other.definition.mode
+        self.definition == other.definition
     }
 }
 
-impl Development {
-    pub fn captured(
+fn requested_white_balance(source: &Source, mode: DevelopmentWhiteBalance) -> Option<[f64; 4]> {
+    if source.development_wb == mode {
+        Some(source.white_balance)
+    } else {
+        mode.white_balance()
+    }
+}
+
+impl Capture {
+    pub fn for_source(
         source: &Source,
         origin: &Path,
-        mode: DevelopmentMode,
+        mode: DevelopmentWhiteBalance,
         metadata: &Metadata,
     ) -> Self {
-        let recorded = (source.development_mode == mode)
-            .then(|| source.development.clone())
-            .or_else(|| {
-                metadata
-                    .entries
-                    .iter()
-                    .find(|entry| entry.source == source.id && entry.mode == mode)
-                    .map(|entry| entry.development.clone())
-            });
+        let requested_wb = requested_white_balance(source, mode);
+        let recorded = metadata
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.source == source.id
+                    && entry.development.mode == mode
+                    && require_active_area(source.active_area, &entry.development).is_ok()
+                    && requested_wb.is_none_or(|wb| entry.development.white_balance == wb)
+            })
+            .map(|entry| entry.development.clone());
         Self::new(
             source.id,
             origin.to_owned(),
-            source.development.clone(),
+            source.active_area,
             mode,
+            requested_wb,
             recorded,
         )
     }
 
-    pub fn fixed(development: SourceDevelopment) -> Self {
-        Self::new(
+    pub fn fixed(development: Development) -> Self {
+        let mut fixed = Self::new(
             SourceId(0),
             PathBuf::new(),
-            development.clone(),
-            DevelopmentMode::Unity,
-            Some(development),
-        )
+            development.layout.active_area,
+            development.mode,
+            Some(development.white_balance),
+            Some(development.clone()),
+        );
+        fixed.definition.fixed = Some(development);
+        fixed
     }
 
     fn new(
         source: SourceId,
         origin: PathBuf,
-        registered: SourceDevelopment,
-        mode: DevelopmentMode,
-        recorded: Option<SourceDevelopment>,
+        active_area: [u32; 4],
+        mode: DevelopmentWhiteBalance,
+        requested_wb: Option<[f64; 4]>,
+        recorded: Option<Development>,
     ) -> Self {
-        let value = Arc::new(recorded.clone().map_or_else(OnceLock::new, OnceLock::from));
+        let value = Arc::new(recorded.map_or_else(OnceLock::new, OnceLock::from));
         Self {
             definition: Definition {
                 source,
                 origin,
-                registered,
+                active_area,
                 mode,
+                requested_wb,
+                fixed: None,
             },
             value,
             #[cfg(all(feature = "gpu", feature = "raw"))]
@@ -172,7 +143,46 @@ impl Development {
         }
     }
 
-    pub fn resolved(&self) -> Result<&SourceDevelopment, Error> {
+    /// Bind an acquired camera source to this capture, or verify its existing binding.
+    #[cfg(feature = "raw")]
+    pub fn observe_native(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
+        self.require_native_file(source.path())?;
+        self.require_native(Development::from_developed(source, self.definition.mode)?)
+    }
+
+    #[cfg(feature = "raw")]
+    fn require_native_file(&self, path: &Path) -> Result<(), Error> {
+        if self.definition.fixed.is_none() && self.definition.origin != path {
+            return Err(Error::Raw(
+                "captured recipe belongs to a different source file".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "raw")]
+    fn require_native(&self, actual: Development) -> Result<(), Error> {
+        actual.validate()?;
+        require_active_area(self.definition.active_area, &actual)?;
+        if self
+            .definition
+            .requested_wb
+            .is_some_and(|wb| wb != actual.white_balance)
+        {
+            return Err(Error::Raw(
+                "developed source uses a different white balance".into(),
+            ));
+        }
+        let value = self.value.get_or_init(|| actual.clone());
+        if value != &actual {
+            return Err(Error::Raw(
+                "captured recipe differs from developed source".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn resolved(&self) -> Result<&Development, Error> {
         self.value.get().ok_or(Error::UnusableSample(
             "source interpretation has not been acquired",
         ))
@@ -210,18 +220,15 @@ impl Development {
         origin == file
     }
 
-    pub fn registered(&self) -> &SourceDevelopment {
-        &self.definition.registered
-    }
-    pub fn mode(&self) -> DevelopmentMode {
+    pub fn mode(&self) -> DevelopmentWhiteBalance {
         self.definition.mode
     }
     pub fn active_area(&self) -> [u32; 4] {
-        self.definition.registered.active_area
+        self.definition.active_area
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) async fn acquire(&self) -> Result<SourceDevelopment, Error> {
+    pub(crate) async fn acquire(&self) -> Result<Development, Error> {
         if let Some(value) = self.value.get() {
             return Ok(value.clone());
         }
@@ -247,15 +254,16 @@ impl Development {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    async fn resolve_header(&self) -> Result<SourceDevelopment, Error> {
+    async fn resolve_header(&self) -> Result<Development, Error> {
         use futures_util::FutureExt;
         let resolution = {
             let mut resolving = self.resolving.lock().unwrap();
             resolving
                 .get_or_insert_with(|| {
                     let path = self.definition.origin.clone();
+                    let requested_wb = self.definition.requested_wb;
+                    let active_area = self.definition.active_area;
                     let mode = self.definition.mode;
-                    let registered = self.definition.registered.clone();
                     let value = self.value.clone();
                     let known = value.get().cloned();
                     let preview = self.preview.clone();
@@ -263,29 +271,28 @@ impl Development {
                         let (development, viewing) = crate::background::run(move |_| {
                             let wb = known
                                 .as_ref()
-                                .map(|development| development.decode.white_balance)
-                                .or_else(|| mode.white_balance());
-                            let (source, raw) = crate::source::open_source(&path, wb)?;
-                            require_geometry(&registered, &source.development)?;
-                            if known
-                                .as_ref()
-                                .is_some_and(|known| known != &source.development)
-                            {
+                                .map(|development| development.white_balance)
+                                .or(requested_wb);
+                            let (raw, development) = Development::read_header(&path, mode, wb)?;
+                            require_active_area(active_area, &development)?;
+                            if known.as_ref().is_some_and(|known| known != &development) {
                                 return Err(Error::UnusableSample(
                                     "source viewing metadata differs from its recorded development",
                                 ));
                             }
-                            let viewing = raw
-                                .metadata()
-                                .source_preview(source.development.decode.white_balance);
-                            Ok::<_, Error>((source.development, viewing))
+                            let viewing = raw.metadata().source_preview(development.white_balance);
+                            Ok::<_, Error>((development, viewing))
                         })
                         .await
                         .map_err(|_| {
                             Error::UnusableSample("source interpretation worker panicked")
                         })??;
+                        if value.get_or_init(|| development.clone()) != &development {
+                            return Err(Error::Raw(
+                                "captured recipe differs from source inspection".into(),
+                            ));
+                        }
                         let _ = preview.set(viewing);
-                        let _ = value.set(development);
                         Ok(value
                             .get()
                             .expect("successful development resolution")
@@ -310,16 +317,50 @@ impl Development {
     }
 }
 
-impl From<SourceDevelopment> for Development {
-    fn from(value: SourceDevelopment) -> Self {
+impl From<Development> for Capture {
+    fn from(value: Development) -> Self {
         Self::fixed(value)
+    }
+}
+
+#[cfg(all(test, feature = "gpu", feature = "raw"))]
+mod tests {
+    use super::*;
+    use crate::source::SourceKey;
+
+    #[test]
+    fn only_the_saved_active_rectangle_constrains_cold_acquisition() {
+        let raw = crate::raw::fixture::bayer_dng();
+        let (resolved, _) = crate::source::open_source(raw.path(), None).unwrap();
+        let capture = Capture::for_source(
+            &resolved.source,
+            raw.path(),
+            resolved.development.mode,
+            &Metadata::default(),
+        );
+
+        let mut shifted = resolved.development.clone();
+        shifted.layout.dimensions[0] += 4;
+        shifted.layout.active_area[0] += 1;
+        assert!(capture.require_native(shifted).is_err());
+        assert!(capture.resolved().is_err());
+
+        let mut padded = resolved.development.clone();
+        padded.layout.dimensions[0] += 4;
+        assert_ne!(
+            SourceKey::new(raw.path(), &padded),
+            SourceKey::new(raw.path(), &resolved.development),
+            "different rasters must not reuse cached pixels"
+        );
+        capture.require_native(padded.clone()).unwrap();
+        assert_eq!(capture.resolved().unwrap(), &padded);
     }
 }
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
 #[derive(Default)]
 pub struct Store {
-    values: std::sync::Mutex<Vec<Development>>,
+    values: std::sync::Mutex<Vec<Capture>>,
 }
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
@@ -330,32 +371,39 @@ impl Store {
         origin: impl Fn(SourceId) -> Option<PathBuf>,
     ) -> Self {
         let store = Self::default();
+        store.restore(metadata, project, origin);
+        store
+    }
+
+    pub fn restore(
+        &self,
+        metadata: &Metadata,
+        project: &Project,
+        origin: impl Fn(SourceId) -> Option<PathBuf>,
+    ) {
         for entry in &metadata.entries {
             if let (Ok(source), Some(origin)) = (project.source(entry.source), origin(entry.source))
             {
-                store.request(source, &origin, entry.mode, metadata);
+                self.request(source, &origin, entry.development.mode, metadata);
             }
         }
-        store
     }
 
     pub fn request(
         &self,
         source: &Source,
         origin: &Path,
-        mode: DevelopmentMode,
+        mode: DevelopmentWhiteBalance,
         recorded: &Metadata,
-    ) -> Development {
+    ) -> Capture {
         let mut values = self.values.lock().unwrap();
-        if let Some(value) = values.iter().find(|value| {
-            value.definition.source == source.id
-                && value.definition.origin == origin
-                && value.definition.registered == source.development
-                && value.mode() == mode
-        }) {
-            return value.clone();
+        let value = Capture::for_source(source, origin, mode, recorded);
+        if let Some(existing) = values.iter().find(|existing| **existing == value) {
+            if let Ok(development) = value.resolved() {
+                let _ = existing.value.set(development.clone());
+            }
+            return existing.clone();
         }
-        let value = Development::captured(source, origin, mode, recorded);
         values.push(value.clone());
         value
     }
@@ -374,17 +422,15 @@ impl Store {
                 .filter_map(|value| {
                     let definition = &value.definition;
                     let source = project.source(definition.source).ok()?;
-                    if definition.mode == source.development_mode {
-                        return None;
-                    }
                     if origin(source.id).as_ref() != Some(&definition.origin)
-                        || source.development != definition.registered
+                        || source.active_area != definition.active_area
+                        || requested_white_balance(source, definition.mode)
+                            != definition.requested_wb
                     {
                         return None;
                     }
                     Some(Entry {
                         source: source.id,
-                        mode: definition.mode,
                         development: value.value.get()?.clone(),
                     })
                 })

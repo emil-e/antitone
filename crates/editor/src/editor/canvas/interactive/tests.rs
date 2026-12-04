@@ -15,24 +15,29 @@ pub(super) fn recipe(
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
     let path = pixels.source.path();
-    let mode = crate::project::DevelopmentMode::for_input(input);
+    let mode = crate::project::DevelopmentWhiteBalance::for_input(input);
+    let development = crate::source::Development::from_developed(&pixels.source, mode).unwrap();
     let record = crate::project::Source {
         id: SourceId(0),
         path: path.into(),
         capture_time: None,
-        development_mode: mode,
-        development: crate::project::SourceDevelopment::from_developed(&pixels.source).unwrap(),
+        starting_ev: None,
+        development_wb: mode,
+        active_area: development.layout.active_area,
+        white_balance: development.white_balance,
         orientation: Default::default(),
         crop: None,
         repairs: Default::default(),
         adjustment_layers: None,
     };
-    let development = crate::development_metadata::Development::captured(
-        &record,
-        path,
-        mode,
-        &Default::default(),
-    );
+    let metadata = crate::development_metadata::Metadata {
+        entries: vec![crate::development_metadata::Entry {
+            source: record.id,
+            development,
+        }],
+    };
+    let development =
+        crate::development_metadata::Capture::for_source(&record, path, mode, &metadata);
     crate::image_recipe::ImageRecipe {
         neutral: crate::image_recipe::SourceRecipe {
             source: SourceId(0),

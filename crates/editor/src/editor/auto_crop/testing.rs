@@ -13,9 +13,12 @@ pub(in crate::editor) fn declared_picture_regions(
         .spatial_inputs()
         .into_iter()
         .map(|input| {
-            let region =
-                Region::from_picture(geometry, input.development.active_area.into(), [true; 4])
-                    .unwrap();
+            let region = Region::from_picture(
+                geometry,
+                input.development.layout.active_area.into(),
+                [true; 4],
+            )
+            .unwrap();
             SourceRegions {
                 input,
                 observation: Some(region.clone()),
@@ -30,7 +33,7 @@ pub(in crate::editor) fn declared_picture_regions(
     Metadata {
         version: VERSION,
         groups: vec![Group {
-            development: sources[0].input.development.decode.clone(),
+            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }],

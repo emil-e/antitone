@@ -737,7 +737,7 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
         let record = before.source(source).unwrap();
         let projection = h.read(|editor| {
             Composition::with_crop(
-                record.development.active_area.into(),
+                record.active_area.into(),
                 before.orientation,
                 record.orientation,
                 editor.auto_crop_preview(source).unwrap(),

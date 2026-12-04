@@ -3,7 +3,6 @@ use crate::{
     adjustment_layers::AdjustmentLayerSettings,
     color::Balance,
     dust_repair::{RepairId, RepairOrigin, SupportMask},
-    project::{Development, SourceDevelopment},
     scan::DevelopedSource,
 };
 
@@ -130,16 +129,12 @@ fn fixture(directory: &Path) -> Document {
             .register_with_development(
                 Source {
                     capture_time: None,
-                    development_mode: crate::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+                    development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                     id: SourceId(0),
                     path,
-                    development: SourceDevelopment {
-                        decode: Development::new([1.; 4]),
-                        dimensions: [900, 600],
-                        active_area: [0, 0, 900, 600],
-                        camera_model: "test-camera".into(),
-                        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                    },
+                    white_balance: [1.; 4],
+                    active_area: [0, 0, 900, 600],
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
@@ -147,7 +142,7 @@ fn fixture(directory: &Path) -> Document {
                     orientation: Default::default(),
                     crop: None,
                 },
-                Development::new([1.; 4]),
+                [1.; 4],
             )
             .unwrap();
     }
@@ -229,7 +224,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         .unwrap();
     let reopened = Document::open(other.path.as_ref().unwrap()).unwrap();
     for document in [opened, other, reopened] {
-        let mut document: crate::editor::document_scope::DocumentScope = document.into();
+        let document: crate::editor::document_scope::DocumentScope = document.into();
         let accepted = document.project.clone();
         assert_eq!(
             document
@@ -237,11 +232,10 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
                 .transform(SourceWhiteBalance::AsShot),
             glam::DMat3::IDENTITY
         );
-        let scan = acquired_source(&document, id);
-        document.source_previews.insert(
-            document.source_key(id).unwrap(),
-            scan.metadata().source_preview(scan.white_balance()),
-        );
+        let loader = crate::source::SourceLoader::new();
+        let physical = document.source_input(id).unwrap();
+        pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
+        loader.close();
         let actual = document.source_preview(document.project.source(id).unwrap());
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
             assert_eq!(actual.transform(white), preview.transform(white));
@@ -324,8 +318,8 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     assert_ne!(readded, removed_id);
     assert!(document.project.contains_source(readded));
     assert_eq!(
-        document.project.source(readded).unwrap().development,
-        read_source(&removed, None).unwrap().development
+        document.project.source(readded).unwrap().active_area,
+        read_source(&removed, None).unwrap().active_area
     );
 }
 
@@ -351,7 +345,7 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
     let record = document.project.source(ids[1]).unwrap();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            record.development.active_area,
+            record.active_area,
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )
@@ -422,7 +416,7 @@ fn save_open_restores_accepted_development_wb_without_capture_metadata() {
         assert!(!json.contains("pre_applied_wb"));
         let payload: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(
-            payload["sources"][0]["development"]["decode"]["white_balance"],
+            payload["sources"][0]["white_balance"],
             serde_json::json!(expected)
         );
         let opened = Document::open(&path).unwrap();
@@ -432,8 +426,7 @@ fn save_open_restores_accepted_development_wb_without_capture_metadata() {
         assert_eq!(scan.white_balance(), expected);
         // Observations are accepted as metadata; source compatibility is checked on acquisition.
         let mut bad = opened;
-        bad.project.sources[0].development.dimensions[0] += 1;
-        bad.project.sources[0].development.camera_to_ap1[0][0] *= 1.01;
+        bad.project.sources[0].active_area[2] += 1;
         serde_json::to_value(&bad.project).unwrap();
         let bad_path = directory.path().join(format!("{index}-bad.antitone"));
         bad.project.save(&bad_path, Save::New).unwrap();
@@ -672,7 +665,7 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
     let reference = document.project.sources[1].clone();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            reference.development.active_area,
+            reference.active_area,
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )
@@ -716,7 +709,7 @@ fn correction_provenance_can_be_imported_and_removed_as_an_independent_photo() {
     std::fs::copy(&fixture, &photo).unwrap();
     let mut document = Document::default();
     document.import(std::slice::from_ref(&photo)).unwrap();
-    let area = document.project.sources[0].development.active_area;
+    let area = document.project.sources[0].active_area;
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
     );
@@ -825,11 +818,14 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
         DevelopedSource::open(&first, None).unwrap().white_balance()
     );
     assert_ne!(
-        read_source(&first, None).unwrap().development.camera_model,
-        read_source(&other_camera, None)
+        crate::raw::RawFile::open(&first)
             .unwrap()
-            .development
-            .camera_model
+            .metadata()
+            .camera_model(),
+        crate::raw::RawFile::open(&other_camera)
+            .unwrap()
+            .metadata()
+            .camera_model()
     );
 
     for paths in [
@@ -860,10 +856,10 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     assert!(existing.project.input.is_negative());
     for source in &existing.project.sources {
         assert_eq!(
-            source.development,
+            source.active_area,
             read_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
-                .development,
+                .active_area,
             "{}",
             source.path.display()
         );
@@ -883,10 +879,10 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     assert!(readded.project.input.is_negative());
     for source in &readded.project.sources {
         assert_eq!(
-            source.development,
+            source.active_area,
             read_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
-                .development,
+                .active_area,
             "{}",
             source.path.display()
         );
@@ -967,15 +963,29 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
             assert_eq!(document.project.input, input);
             assert_eq!(document.project.flat_field, correction);
             assert_ne!(
-                document.project.sources[0].development.camera_to_ap1,
-                document.project.sources[1].development.camera_to_ap1
+                document
+                    .image_recipe(document.project.sources[0].id)
+                    .unwrap()
+                    .neutral
+                    .source_development
+                    .resolved()
+                    .unwrap()
+                    .camera_to_ap1,
+                document
+                    .image_recipe(document.project.sources[1].id)
+                    .unwrap()
+                    .neutral
+                    .source_development
+                    .resolved()
+                    .unwrap()
+                    .camera_to_ap1
             );
             for source in &document.project.sources {
                 assert_eq!(
-                    source.development,
+                    source.active_area,
                     read_source(&source.path, Some(crate::project::UNITY_WB))
                         .unwrap()
-                        .development
+                        .active_area
                 );
             }
         }
@@ -989,7 +999,7 @@ fn save_as_keeps_the_reference_filename_and_adopts_the_written_baseline() {
     let reference = document.project.sources[0].clone();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            reference.development.active_area,
+            reference.active_area,
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )

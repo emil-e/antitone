@@ -154,7 +154,9 @@ fn workload(
                 .map_err(|e| e.to_string())?;
         calibration::source_bound(&raw.metadata())?;
         drop(raw);
-        document.register(source).map_err(|e| e.to_string())?;
+        document
+            .register_resolved(source)
+            .map_err(|e| e.to_string())?;
     }
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();

@@ -50,7 +50,6 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
                 .source_development
                 .resolved()
                 .unwrap()
-                .decode
                 .white_balance,
             crate::project::UNITY_WB
         );
@@ -83,8 +82,8 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
             .all(|value| (value - 3000. / 4031.).abs() <= 2. / 65535.)
     );
     assert_eq!(
-        outcome.document.project.sources[0].development_mode,
-        crate::project::DevelopmentMode::AsShot
+        outcome.document.project.sources[0].development_wb,
+        crate::project::DevelopmentWhiteBalance::AsShot
     );
     assert_eq!(developments.load(Ordering::Relaxed), requests_before_fit);
     assert_eq!(request.document.project, before);
@@ -209,15 +208,15 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         document.project.input = InputSettings::Digital;
         document.import(&paths[1..]).unwrap();
         assert_eq!(
-            document.project.sources[0].development_mode,
-            crate::project::DevelopmentMode::Unity
+            document.project.sources[0].development_wb,
+            crate::project::DevelopmentWhiteBalance::Unity
         );
         assert_eq!(
-            document.project.sources[1].development_mode,
-            crate::project::DevelopmentMode::AsShot
+            document.project.sources[1].development_wb,
+            crate::project::DevelopmentWhiteBalance::AsShot
         );
         assert_ne!(
-            document.project.sources[1].development.decode.white_balance,
+            document.project.sources[1].white_balance,
             crate::project::UNITY_WB
         );
         document.project.input = request.document.project.input;
@@ -238,10 +237,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
             let camera = pollster::block_on(acquired.camera_samples(&Cancellation::default()))
                 .unwrap()
                 .unwrap();
-            assert_eq!(
-                camera.development().decode.white_balance,
-                crate::project::UNITY_WB
-            );
+            assert_eq!(camera.development().white_balance, crate::project::UNITY_WB);
             assert_eq!(
                 matrix,
                 glam::DMat3::from_cols_array_2d(&camera.development().camera_to_ap1),
@@ -323,14 +319,14 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 (
                     after.id,
                     &after.path,
-                    &after.development,
-                    after.development_mode
+                    after.active_area,
+                    after.development_wb
                 ),
                 (
                     before.id,
                     &before.path,
-                    &before.development,
-                    before.development_mode
+                    before.active_area,
+                    before.development_wb
                 )
             );
         }

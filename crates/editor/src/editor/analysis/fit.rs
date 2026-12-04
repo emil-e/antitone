@@ -183,7 +183,6 @@ impl Fit {
                     .project
                     .source(self.request.selected)
                     .expect("selected roll source")
-                    .development
                     .active_area,
             )
         }));
@@ -206,7 +205,6 @@ impl Fit {
                 .document
                 .project
                 .source(self.request.document.project.sources[index].id)?
-                .development
                 .active_area
                 .into()
         {
@@ -569,17 +567,14 @@ impl Fit {
                 candidate.project.roll,
                 &record.grade_snapshot()?,
                 self.cameras[index].camera_to_ap1,
-                record.development.active_area.into(),
+                record.active_area.into(),
             )?;
             if let Some(correction) = &self.correction {
                 correction.gpu.validate_matrix(
                     self.cameras[index].camera_to_ap1,
                     crate::processing::MAX_SOURCE_GAIN,
                 )?;
-                crate::acquisition::camera::SourceGeometry::new(
-                    record.development.active_area,
-                    [1, 1],
-                )?;
+                crate::acquisition::camera::SourceGeometry::new(record.active_area, [1, 1])?;
             }
         }
         if cancelled() {

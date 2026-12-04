@@ -56,7 +56,7 @@ fn geometry_frame(
     pixel_at: impl Fn(usize) -> Result<[f32; 3], Error>,
     checkpoint: &impl Fn() -> Result<(), String>,
 ) -> Result<GeometryFrame, Error> {
-    let [_, _, width, height] = input.development.active_area;
+    let [_, _, width, height] = input.development.layout.active_area;
     let scale = (768. / f64::from(width.max(height))).min(1.);
     let size = [width, height].map(|v| (f64::from(v) * scale).round().max(1.) as u32);
     let mut rgb = Vec::with_capacity((size[0] * size[1]) as usize);
@@ -149,12 +149,10 @@ pub(in crate::editor) async fn prepare(
         let inputs = document.spatial_inputs_with(&initialization);
         let retired = cancelled.clone();
         let Some(metadata) = background::compute(&cancelled, move || {
-            let development = inputs
+            let white_balance = inputs
                 .first()
                 .ok_or(Error::UnusableSample("no roll development"))?
-                .development
-                .decode
-                .clone();
+                .development.white_balance;
             let checkpoint = || {
                 if retired.is_cancelled() {
                     Err("spatial preparation cancelled".into())
@@ -173,7 +171,7 @@ pub(in crate::editor) async fn prepare(
                 FrameInput::new(frame.input, frame.size, frame.rgb, evidence)
             })?;
             log::debug!(seconds = started.elapsed().as_secs_f64(), photos = frames.len(); "spatial line discovery");
-            let metadata = workers.prepare(frames, development, checkpoint).map_err(Error::Project)?;
+            let metadata = workers.prepare(frames, white_balance, checkpoint).map_err(Error::Project)?;
             if metadata.matching(&document.project, &inputs) != metadata {
                 return Err(Error::UnusableSample(
                     "source changed during spatial preparation",

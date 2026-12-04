@@ -1,5 +1,4 @@
 use super::*;
-use crate::project::Development;
 
 mod interactions;
 
@@ -12,16 +11,12 @@ fn fixture(index: usize) -> Editor {
             .register_with_development(
                 Source {
                     capture_time: None,
-                    development_mode: crate::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+                    development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                     id: SourceId(0),
                     path: format!("photo-{index}.ARW").into(),
-                    development: crate::project::SourceDevelopment {
-                        decode: Development::new([1.; 4]),
-                        dimensions: [900, 600],
-                        active_area: [0, 0, 900, 600],
-                        camera_model: "test-camera".into(),
-                        camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-                    },
+                    white_balance: [1.; 4],
+                    active_area: [0, 0, 900, 600],
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
@@ -29,7 +24,7 @@ fn fixture(index: usize) -> Editor {
                     orientation: PhotoOrientation::default(),
                     crop: None,
                 },
-                crate::project::Development::new([1.; 4]),
+                [1.; 4],
             )
             .unwrap();
     }

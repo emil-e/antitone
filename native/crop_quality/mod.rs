@@ -141,7 +141,7 @@ fn load(path: &Path, inputs: &mut Inputs) -> Result<(Vec<CaseInput>, Vec<f64>)> 
             return Err("duplicate project/source case".into());
         }
         let project = Project::load(&target)?;
-        let active = project.source(spec.source)?.development.active_area.into();
+        let active = project.source(spec.source)?.active_area.into();
         for marks in [
             &spec.marks.wanted,
             &spec.marks.unwanted,
@@ -204,10 +204,7 @@ fn proposal(case: &CaseInput) -> Result<Crop> {
         .iter()
         .find(|entry| entry.source == id)
         .ok_or("retained analysis areas unavailable")?;
-    Ok(auto_crop::propose(
-        source.development.active_area.into(),
-        &areas.areas,
-    )?)
+    Ok(auto_crop::propose(source.active_area.into(), &areas.areas)?)
 }
 
 /// Clip the mark in crop-local axes; a source bounding box would count unseen corners.
@@ -288,7 +285,7 @@ fn report(cases: &[CaseInput], margins: &[f64]) -> Result<Value> {
     let mut results = vec![];
     for case in cases {
         let source = case.project.source(case.spec.source)?;
-        let active = source.development.active_area.into();
+        let active = source.active_area.into();
         let base = proposal(case).map_err(|error| error.to_string());
         let mut proposals = vec![];
         for &margin in margins {

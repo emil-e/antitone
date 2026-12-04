@@ -104,7 +104,7 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
     let source = editor.document.project.source(id).unwrap().clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            source.development.active_area,
+            source.active_area,
             [2, 2],
             vec![glam::DVec3::splat(1.2); 4],
         )
@@ -187,7 +187,7 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     let source = editor.document.project.source(id).unwrap().clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            source.development.active_area,
+            source.active_area,
             [2, 2],
             vec![glam::DVec3::new(1.1, 0.9, 1.05); 4],
         )

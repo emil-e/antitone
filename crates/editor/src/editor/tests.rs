@@ -103,7 +103,6 @@ impl Editor {
 }
 
 use crate::photographic::parameters::ProcessingParameters;
-use crate::project::Development;
 mod viewer;
 mod workspace;
 
@@ -137,25 +136,18 @@ pub(super) fn dng_with_red_as_shot(bytes: &[u8]) -> Vec<u8> {
 }
 
 pub(super) fn with_registered_photo(editor: &mut Editor) {
-    let development = Development::new([1.; 4]);
+    let development = [1.; 4];
     editor
         .document
         .register_with_development(
             crate::project::Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
-                development: crate::project::SourceDevelopment {
-                    decode: Development {
-                        white_balance: [1.; 4],
-                        ..development.clone()
-                    },
-                    dimensions: [900, 600],
-                    active_area: [0, 0, 900, 600],
-                    camera_model: "test-camera".into(),
-                    camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-                },
+                white_balance: [1.; 4],
+                active_area: [0, 0, 900, 600],
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -623,28 +615,23 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .renderer(&queue)
         .camera_proxy(&pixels, [12, 7, 864, 576])
         .unwrap();
-    let development = editor
-        .document
-        .project
-        .sources
-        .first()
-        .map(|source| source.development.decode.clone())
-        .unwrap_or_else(|| Development::new([1.; 4]));
-    let record = Source {
-        capture_time: None,
-        development_mode: crate::project::DevelopmentMode::Unity,
-        id: SourceId(0),
-        path: "current.ARW".into(),
-        development: crate::project::SourceDevelopment {
-            decode: Development {
-                white_balance: [1.; 4],
-                ..development.clone()
-            },
+    let development = crate::source::Development {
+        mode: crate::project::DevelopmentWhiteBalance::Unity,
+        white_balance: [1.; 4],
+        layout: crate::source::SourceLayout {
             dimensions: [900, 600],
             active_area: [12, 7, 864, 576],
-            camera_model: "test-camera".into(),
-            camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         },
+        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+    };
+    let registration = Source {
+        capture_time: None,
+        starting_ev: None,
+        development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+        id: SourceId(0),
+        path: "current.ARW".into(),
+        active_area: development.layout.active_area,
+        white_balance: development.white_balance,
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
         )),
@@ -652,19 +639,19 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         orientation: editor.photo_orientation(),
         crop: editor.photo_crop(),
     };
-    editor.document.visit.current_source = Some(
-        editor
-            .document
-            .register_with_development(record.clone(), development.clone())
-            .unwrap(),
-    );
+    let record = crate::source::ResolvedSource {
+        source: registration,
+        development,
+    };
+    editor.document.visit.current_source =
+        Some(editor.document.register_resolved(record.clone()).unwrap());
     editor.document.visit.canvas.ready = Some(Ready {
         reference: None,
         developed: developed_fixture(),
-        file: thumbnails::FileKey::new(&record.path),
+        file: thumbnails::FileKey::new(&record.source.path),
         thumbnail: None,
-        path: record.path.clone(),
-        area: record.development.active_area.into(),
+        path: record.source.path.clone(),
+        area: record.development.layout.active_area.into(),
         analysis_support: None,
         proxy,
         record,
@@ -2001,16 +1988,16 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
             editor.load("new.ARW".into(), cx);
             assert!(editor.document.visit.source.pending());
             let mut record = ready.record;
-            record.id = SourceId(0);
-            record.path = "new.ARW".into();
+            record.source.id = SourceId(0);
+            record.source.path = "new.ARW".into();
             crate::editor::source::testing::complete(
                 editor,
                 Ok(Box::new(Ready {
                     reference: None,
                     developed: ready.developed,
-                    file: thumbnails::FileKey::new(&record.path),
+                    file: thumbnails::FileKey::new(&record.source.path),
                     thumbnail: None,
-                    path: record.path.clone(),
+                    path: record.source.path.clone(),
                     area: ready.area,
                     analysis_support: None,
                     proxy: ready.proxy,
@@ -2118,16 +2105,12 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
             .register_with_development(
                 Source {
                     capture_time: None,
-                    development_mode: crate::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+                    development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                     id: SourceId(0),
                     path: path.into(),
-                    development: crate::project::SourceDevelopment {
-                        decode: Development::new([1.; 4]),
-                        dimensions: [900, 600],
-                        active_area: [0, 0, 900, 600],
-                        camera_model: "test-camera".into(),
-                        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                    },
+                    white_balance: [1.; 4],
+                    active_area: [0, 0, 900, 600],
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
@@ -2135,7 +2118,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
                     orientation: Default::default(),
                     crop: None,
                 },
-                Development::new([1.; 4]),
+                [1.; 4],
             )
             .unwrap();
     }

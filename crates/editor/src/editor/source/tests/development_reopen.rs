@@ -22,7 +22,7 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     document.import(std::slice::from_ref(&path)).unwrap();
     let id = document.project.sources[0].id;
     let record = document.project.source(id).unwrap();
-    assert_eq!(record.development.decode.white_balance, [2., 1., 3., 1.]);
+    assert_eq!(record.white_balance, [2., 1., 3., 1.]);
     let project_path = directory.path().join("accepted.antitone");
     document.save(&project_path, Save::New).unwrap();
     let baseline = DevelopedSource::open(&path, None).unwrap();
@@ -46,10 +46,7 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     let opened = Document::open(&project_path).unwrap();
     assert!(!opened.dirty());
     let record = opened.project.source(id).unwrap().clone();
-    assert_eq!(
-        record.development.decode.white_balance,
-        baseline.white_balance()
-    );
+    assert_eq!(record.white_balance, baseline.white_balance());
     let loader = source_loading::SourceLoader::new();
     // No runtime WB override: the accepted descriptor must be authoritative even on a cold load.
     let developed = Request {
@@ -66,6 +63,137 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
 }
 
 #[test]
+fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
+    let original =
+        sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
+    let updated = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [4, 1, 2]);
+    let directory = tempfile::tempdir().unwrap();
+    let raw = directory.path().join("source.arw");
+    std::fs::copy(original.path(), &raw).unwrap();
+    let mut document = Document::default();
+    document.import(std::slice::from_ref(&raw)).unwrap();
+    let id = document.project.sources[0].id;
+    assert_eq!(document.project.sources[0].white_balance, [1.; 4]);
+    document.project.input = InputSettings::Digital;
+    let scope: DocumentScope = document.into();
+    let ev = 1.25;
+    scope
+        .exposure_slot(&scope.initialization, id)
+        .set(ReferenceExposure::Recorded(ev))
+        .unwrap();
+    let loader = source_loading::SourceLoader::new();
+    let load = |scope: &DocumentScope| {
+        Request {
+            source: scope.source_input(id).unwrap(),
+            sources: None,
+            correction: Default::default(),
+        }
+        .load(&loader, &|| false)
+        .unwrap()
+    };
+    let first = load(&scope);
+    assert_eq!(first.context.source.white_balance(), [2., 1., 3., 1.]);
+    assert_eq!(
+        first.record.development.mode,
+        crate::project::DevelopmentWhiteBalance::AsShot
+    );
+    assert_eq!(&first.record.source, scope.project.source(id).unwrap());
+    assert_eq!(first.record.source.white_balance, [1.; 4]);
+    let path = directory.path().join("roll.antitone");
+    scope.capture().save(&path, Save::New).unwrap();
+    let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(wire.get("development_metadata").is_none());
+    assert_eq!(wire["sources"][0]["starting_ev"], ev);
+
+    std::fs::copy(updated.path(), &raw).unwrap();
+    let reopened: DocumentScope = Document::open(&path).unwrap().into();
+    let second = load(&reopened);
+    assert_eq!(second.context.source.white_balance(), [4., 1., 2., 1.]);
+    assert_eq!(
+        second.context.reference,
+        Some(ReferenceExposure::Recorded(ev))
+    );
+    assert!(second.camera_proxy.is_none());
+    let recipe = reopened.image_recipe(id).unwrap();
+    let (_, matrix) = recipe.neutral.processing_transform().unwrap();
+    assert_eq!(matrix, second.context.source.camera_to_ap1() * ev.exp2());
+    assert!(!reopened.dirty());
+    loader.close();
+}
+
+#[test]
+fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
+    let rgb = [8000, 16000, 24000];
+    let original = crate::raw_fixture::bayer_dng_with_rgb(rgb);
+    let updated = crate::raw_fixture::bayer_dng_with_camera(
+        rgb,
+        [2.4, -0.8, -0.3, -0.5, 1.4, 0.1, 0.1, -0.15, 1.2],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let raw = dir.path().join("source.dng");
+    std::fs::copy(original.path(), &raw).unwrap();
+    let mut document = Document::default();
+    document.project.input = InputSettings::Digital;
+    document.import(std::slice::from_ref(&raw)).unwrap();
+    let id = document.project.sources[0].id;
+    let ev = 0.75;
+    document.exposure_metadata = Arc::new(Metadata {
+        entries: vec![Entry {
+            source: id,
+            reference: ReferenceExposure::Recorded(ev),
+        }],
+    });
+    let original_matrix = DevelopedSource::open(&raw, None).unwrap().camera_to_ap1();
+    let path = dir.path().join("roll.antitone");
+    document.save(&path, Save::New).unwrap();
+    let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(wire["sources"][0]["development_wb"], "as_shot");
+    assert!(wire["sources"][0].get("camera_to_ap1").is_none());
+
+    std::fs::remove_file(&raw).unwrap();
+    let missing = Document::open(&path).unwrap();
+    assert!(
+        missing
+            .image_recipe(id)
+            .unwrap()
+            .neutral
+            .processing_transform()
+            .is_err()
+    );
+    std::fs::copy(updated.path(), &raw).unwrap();
+    let reopened: DocumentScope = Document::open(&path).unwrap().into();
+    let preview = reopened.image_recipe(id).unwrap();
+    let loader = source_loading::SourceLoader::new();
+    let acquired = Request {
+        source: reopened.source_input(id).unwrap(),
+        sources: None,
+        correction: Default::default(),
+    }
+    .load(&loader, &|| false)
+    .unwrap();
+    let current_matrix = acquired.context.source.camera_to_ap1();
+    assert_ne!(original_matrix, current_matrix);
+    assert_eq!(
+        preview.neutral.processing_transform().unwrap().1,
+        current_matrix * ev.exp2()
+    );
+
+    let project = Project::load(&path).unwrap();
+    let export = crate::photo_preparation::native_recipe(
+        &acquired.context.source,
+        None,
+        &project.image_recipe(id).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        export.neutral.processing_transform().unwrap().1,
+        current_matrix * ev.exp2()
+    );
+    assert!(!reopened.dirty());
+    loader.close();
+}
+
+#[test]
 fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
     let directory = tempfile::tempdir().unwrap();
     let photo = directory.path().join("photo.dng");
@@ -77,19 +205,10 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
     document.import(&[photo, reference.clone()]).unwrap();
     let photo_id = document.project.sources[0].id;
     let reference_id = document.project.sources[1].id;
-    let actual = document
-        .project
-        .source(photo_id)
-        .unwrap()
-        .development
-        .clone();
+    let actual = document.project.source(photo_id).unwrap().active_area;
     let map = Arc::new(
-        crate::flat_field::FlatField::from_nodes(
-            actual.active_area,
-            [2, 2],
-            vec![DVec3::splat(1.1); 4],
-        )
-        .unwrap(),
+        crate::flat_field::FlatField::from_nodes(actual, [2, 2], vec![DVec3::splat(1.1); 4])
+            .unwrap(),
     );
     let settings = FlatFieldSettings::new(
         document.project.source(reference_id).unwrap().path.clone(),
@@ -101,21 +220,14 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
         .remove_from_filmstrip(reference_id)
         .unwrap();
     document.project.roll.exposure = 0.375;
-    let observed = &mut document.project.source_mut(photo_id).unwrap().development;
-    observed.camera_to_ap1[0][0] *= 1.01;
-    let recorded = document
-        .project
-        .source(photo_id)
-        .unwrap()
-        .development
-        .clone();
+    let recorded = document.project.source(photo_id).unwrap().active_area;
     let path = directory.path().join("map.antitone");
     document.save(&path, Save::New).unwrap();
     std::fs::remove_file(reference).unwrap();
     let opened = Document::open(&path).unwrap();
     assert!(!opened.dirty());
     assert_eq!(
-        opened.project.source(photo_id).unwrap().development,
+        opened.project.source(photo_id).unwrap().active_area,
         recorded
     );
     assert_eq!(opened.project.roll.exposure, 0.375);
@@ -148,19 +260,22 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
             };
             document.import(std::slice::from_ref(&path)).unwrap();
             let id = document.project.sources[0].id;
-            let record = document.project.source_mut(id).unwrap();
             assert_eq!(
-                record.development.decode.uses_sdk(),
+                crate::raw::RawFile::open(&path)
+                    .unwrap()
+                    .metadata()
+                    .uses_sdk(),
                 sdk,
                 "the fixture must exercise the named decoder"
             );
+            let record = document.project.source_mut(id).unwrap();
             record.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment
                 .photo
                 .exposure = 0.375;
             document.project.roll.exposure = 0.25;
             if !digital {
-                let area = document.project.source(id).unwrap().development.active_area;
+                let area = document.project.source(id).unwrap().active_area;
                 let map = Arc::new(
                     crate::flat_field::FlatField::from_nodes(
                         area,
@@ -184,7 +299,6 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                         source: id,
                         reference: baseline.clone(),
                     }],
-                    ..Default::default()
                 });
             }
             let project_path = directory
@@ -196,7 +310,10 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
             let opened = Document::open(&project_path).unwrap();
             assert!(!opened.dirty(), "opening metadata must not edit the grade");
             assert_eq!(opened.project, saved.project);
-            assert_eq!(opened.exposure_metadata, saved.exposure_metadata);
+            assert_eq!(
+                reopened_project.source(id).unwrap().starting_ev,
+                digital.then(|| baseline.ev())
+            );
             let opened: DocumentScope = opened.into();
             let correction =
                 Correction::prepare(&device, opened.project.active_flat_field(), None).unwrap();
@@ -217,18 +334,22 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
             .unwrap();
             let context = developed.context.clone();
             assert_eq!(
-                crate::project::SourceDevelopment::from_developed(&context.source).unwrap(),
-                record.development
+                context.source.layout().unwrap().active_area,
+                record.active_area
             );
+            assert_eq!(context.source.white_balance(), record.white_balance);
             if digital {
-                assert_eq!(developed.context.reference, Some(baseline));
+                assert_eq!(
+                    developed.context.reference,
+                    Some(ReferenceExposure::Recorded(baseline.ev()))
+                );
             }
             let ready = developed.prepare_gpu(&renderer, &|| false).unwrap();
             assert_eq!(ready.area, context.source.area());
             let recipe = reopened_project.image_recipe(id).unwrap();
             assert_eq!(
-                recipe.neutral.source_development.resolved().unwrap(),
-                &record.development
+                recipe.neutral.source_development.active_area(),
+                record.active_area
             );
             let prepared_recipe = crate::photo_preparation::native_recipe(
                 &context.source,

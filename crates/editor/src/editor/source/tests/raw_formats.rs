@@ -61,7 +61,6 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
                     .source_key_with(source.id, &initialization)
                     .unwrap()
                     .development()
-                    .decode
                     .white_balance,
                 expected
             );
@@ -262,8 +261,8 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 .unwrap();
             let reopened: DocumentScope = Document::open(&project_path).unwrap().into();
             assert_eq!(
-                reopened.project.source(id).unwrap().development,
-                captured.project.source(id).unwrap().development
+                reopened.project.source(id).unwrap().active_area,
+                captured.project.source(id).unwrap().active_area
             );
             assert_eq!(reopened.project.input, document.project.input);
             let misses = Arc::new(AtomicUsize::new(0));
@@ -285,7 +284,17 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 reopened_pixels == *bases.last().unwrap(),
                 "save/reopen must preserve developed camera pixels"
             );
-            assert_eq!(reopened.context.reference, ready.reference);
+            assert_eq!(
+                reopened
+                    .context
+                    .reference
+                    .as_ref()
+                    .map(crate::exposure_reference::ReferenceExposure::ev),
+                ready
+                    .reference
+                    .as_ref()
+                    .map(crate::exposure_reference::ReferenceExposure::ev)
+            );
             let area = scan.area();
             let export_size = [area.width.min(192), area.height.min(128)];
             let crop = Composition::with_crop(

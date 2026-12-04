@@ -3,9 +3,9 @@ use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     flat_field::FlatField,
     processing::{DEFAULT_GAMMA, InputSettings, NegativeInput, Response},
-    project::{Development, FlatFieldSettings, Project, Save, Source, SourceDevelopment, SourceId},
+    project::{FlatFieldSettings, Project, Save, Source, SourceId},
 };
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 use std::sync::Arc;
 
 fn fixture() -> Project {
@@ -24,16 +24,12 @@ fn fixture() -> Project {
     };
     let source = Source {
         capture_time: None,
-        development_mode: antitone::project::DevelopmentMode::Unity,
+        starting_ev: None,
+        development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
         id: SourceId(0),
         path: "photo.ARW".into(),
-        development: SourceDevelopment {
-            decode: Development::new([1.; 4]),
-            dimensions: [824, 624],
-            active_area: [12, 12, 800, 600],
-            camera_model: "test-camera".into(),
-            camera_to_ap1: DMat3::IDENTITY.to_cols_array_2d(),
-        },
+        white_balance: [1.; 4],
+        active_area: [12, 12, 800, 600],
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             AdjustmentLayerSettings::default(),
         )),
@@ -118,12 +114,7 @@ fn map_and_development_validate_independently() {
     changed.flat_field_mut().unwrap().reference_name = "reference.ARW".into();
     changed.save(&path, Save::New).unwrap();
     changed = project.clone();
-    changed.sources[0].development.decode.white_balance[0] = 2.;
-    assert!(changed.save(&path, Save::Replace).is_err());
-    changed = project.clone();
-    changed.sources[0].development.camera_to_ap1[0][0] += 0.1;
-    changed.save(&path, Save::Replace).unwrap();
-    changed.sources[0].development.camera_to_ap1 = DMat3::ZERO.to_cols_array_2d();
+    changed.sources[0].white_balance[0] = 2.;
     assert!(changed.save(&path, Save::Replace).is_err());
     changed = project.clone();
     changed.flat_field_mut().unwrap().map =
@@ -131,7 +122,7 @@ fn map_and_development_validate_independently() {
     changed.save(&path, Save::Replace).unwrap();
     changed = project.clone();
     let mut other = changed.sources[0].clone();
-    other.development.dimensions = [1024, 824];
+    other.active_area = [12, 12, 1000, 800];
     other.path = "other.ARW".into();
     changed.add_source(other).unwrap();
     changed.flat_field_mut().unwrap().enabled = false;
@@ -249,7 +240,7 @@ fn digital_roundtrip_retains_flat_field_without_applying_it() {
 
     let mut other = project.sources[0].clone();
     other.path = "other-camera.ARW".into();
-    other.development.camera_model = "another camera".into();
+    other.active_area[2] += 1;
     let other_id = project.add_source(other).unwrap();
     serde_json::to_value(&project).unwrap();
     assert!(
@@ -273,13 +264,13 @@ fn digital_roundtrip_retains_flat_field_without_applying_it() {
 }
 
 #[test]
-fn negative_interpretation_uses_saved_correction_with_independent_source_dimensions() {
+fn negative_interpretation_uses_saved_correction_with_independent_active_areas() {
     let mut project = fixture();
     let negative = project.input;
     project.input = InputSettings::Digital;
     let mut other = project.sources[0].clone();
     other.path = "larger-same-camera.ARW".into();
-    other.development.dimensions = [1024, 824];
+    other.active_area = [12, 12, 1000, 800];
     project.add_source(other).unwrap();
     serde_json::to_value(&project).unwrap();
     assert!(project.active_flat_field().is_none());

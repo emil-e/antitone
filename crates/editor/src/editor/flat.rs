@@ -354,7 +354,7 @@ impl tool::Tool for FlatTool {
                     region,
                     document: change.edit.initial().as_ref().clone(),
                     source: reference.developed.clone(),
-                    reference: reference.record.path.clone(),
+                    reference: reference.record.source.path.clone(),
                 };
                 editor.end_tool();
                 editor.document.flat_correction = cx.spawn(move |cx| async move {

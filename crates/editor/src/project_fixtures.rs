@@ -1,8 +1,5 @@
 //! Author negative controls through the saved model in editor tests.
-use crate::{
-    color::Balance,
-    project::{Development, Project},
-};
+use crate::{color::Balance, project::Project};
 use glam::DVec3;
 
 pub(crate) trait ProjectFixture {
@@ -13,8 +10,8 @@ pub(crate) trait ProjectFixture {
     fn set_balance(&mut self, value: Balance);
     fn set_gamma(&mut self, value: f64);
     fn set_response(&mut self, value: crate::processing::Response);
-    fn development(&self) -> Option<&Development>;
-    fn development_mut(&mut self) -> Option<&mut Development>;
+    fn white_balance(&self) -> Option<&[f64; 4]>;
+    fn white_balance_mut(&mut self) -> Option<&mut [f64; 4]>;
 }
 
 impl ProjectFixture for Project {
@@ -91,16 +88,14 @@ impl ProjectFixture for Project {
         }
     }
 
-    fn development(&self) -> Option<&Development> {
-        self.sources
-            .first()
-            .map(|source| &source.development.decode)
+    fn white_balance(&self) -> Option<&[f64; 4]> {
+        self.sources.first().map(|source| &source.white_balance)
     }
 
-    fn development_mut(&mut self) -> Option<&mut Development> {
+    fn white_balance_mut(&mut self) -> Option<&mut [f64; 4]> {
         self.sources
             .first_mut()
-            .map(|source| &mut source.development.decode)
+            .map(|source| &mut source.white_balance)
     }
 }
 

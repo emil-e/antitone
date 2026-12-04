@@ -418,7 +418,7 @@ mod tests {
     ))]
     #[test]
     fn one_recipe_captures_interpretation_roll_layers_crop_seed_and_look() {
-        use crate::project::{Development, Project, Source, SourceDevelopment, SourceId};
+        use crate::project::{Project, Source, SourceId};
         let mut project = Project {
             input: crate::processing::InputSettings::Digital,
             ..Default::default()
@@ -426,17 +426,12 @@ mod tests {
         let id = project
             .add_source(Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                 id: SourceId(0),
                 path: "authored.dng".into(),
-                development: SourceDevelopment {
-                    decode: Development::new([1.; 4]),
-                    dimensions: [624, 424],
-                    active_area: [12, 12, 600, 400],
-                    camera_model: "test".into(),
-                    camera_to_ap1: DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2))
-                        .to_cols_array_2d(),
-                },
+                white_balance: [1.; 4],
+                active_area: [12, 12, 600, 400],
                 orientation: Default::default(),
                 crop: Some(crate::crop::Crop {
                     center: [312., 212.],
@@ -468,7 +463,14 @@ mod tests {
             )
             .unwrap(),
         ));
-        let mut recipe = project.image_recipe(id).unwrap();
+        let source = project.source(id).unwrap();
+        let development = crate::source::Development::synthetic(
+            source,
+            DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),
+        );
+        let mut recipe = project
+            .image_recipe_with_source(source, development.clone().into(), None)
+            .unwrap();
         recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
             crate::exposure_reference::StartingExposure {
                 ev: 1.,
@@ -510,7 +512,9 @@ mod tests {
         assert!(
             AuthoredPhotograph::from_recipe(
                 &wgpu::Limits::default(),
-                &project.image_recipe(id).unwrap(),
+                &project
+                    .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
+                    .unwrap(),
             )
             .unwrap()
             .definition()

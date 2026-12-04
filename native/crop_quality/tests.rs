@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     geometry::SourcePoint,
-    project::{Development, Save, Source, SourceAnalysis, SourceDevelopment},
+    project::{Save, Source, SourceAnalysis},
     scan_regions::{Areas, PictureGeometry},
 };
 
@@ -12,16 +12,12 @@ fn fixture(directory: &Path) -> PathBuf {
     let id = project
         .add_source(Source {
             capture_time: None,
-            development_mode: crate::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: crate::project::DevelopmentWhiteBalance::Unity,
             id: SourceId(0),
             path: "unavailable.ARW".into(),
-            development: SourceDevelopment {
-                decode: Development::new([1.; 4]),
-                dimensions: [256, 160],
-                active_area: [12, 20, 200, 120],
-                camera_model: "authored".into(),
-                camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-            },
+            white_balance: [1.; 4],
+            active_area: [12, 20, 200, 120],
 
             repairs: Default::default(),
             adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
@@ -31,7 +27,7 @@ fn fixture(directory: &Path) -> PathBuf {
             crop: None,
         })
         .unwrap();
-    let active = project.source(id).unwrap().development.active_area.into();
+    let active = project.source(id).unwrap().active_area.into();
     let geometry = PictureGeometry {
         size: [200, 120],
         angle: 0.,

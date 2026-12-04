@@ -4,8 +4,10 @@ mod identity;
 #[cfg(feature = "raw")]
 pub use identity::FileKey;
 
-#[cfg(all(feature = "raw", feature = "project"))]
+#[cfg(feature = "project")]
 mod development;
+#[cfg(feature = "project")]
+pub use development::{Development, ResolvedSource, SourceLayout};
 #[cfg(all(feature = "raw", feature = "project"))]
 mod key;
 #[cfg(all(feature = "raw", feature = "project"))]

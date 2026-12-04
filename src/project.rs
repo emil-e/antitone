@@ -1,3 +1,4 @@
+//! Saved project records and their file boundary.
 use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::{
     Error, PROCESSING_MODEL_VERSION,
@@ -9,7 +10,6 @@ use crate::{
         Calibration, FilmInterpretation, InputSettings, RollSettings, exposure_multiplier,
     },
 };
-use glam::DMat3;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -19,11 +19,12 @@ use std::{
 };
 
 mod json;
+pub use json::Save;
 
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 28;
+pub const SCHEMA_VERSION: u32 = 32;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -85,12 +86,12 @@ pub struct SourceId(pub u64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DevelopmentMode {
+pub enum DevelopmentWhiteBalance {
     Unity,
     AsShot,
 }
 
-impl DevelopmentMode {
+impl DevelopmentWhiteBalance {
     pub fn for_input(input: impl Into<crate::processing::InputInterpretation>) -> Self {
         if input.into().is_negative() {
             Self::Unity
@@ -107,95 +108,13 @@ impl DevelopmentMode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Development {
-    pub white_balance: [f64; 4],
-    pub backend: Developer,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Developer {
-    LibRaw,
-    DngSdk,
-}
-
-impl Development {
-    pub fn new(white_balance: [f64; 4]) -> Self {
-        Self {
-            white_balance,
-            backend: Developer::LibRaw,
-        }
-    }
-
-    pub fn uses_sdk(&self) -> bool {
-        matches!(self.backend, Developer::DngSdk)
-    }
-
-    pub(crate) fn validate(&self) -> Result<()> {
-        require(
-            self.white_balance
-                .iter()
-                .all(|gain| (*gain as f32).is_finite() && *gain as f32 > 0.),
-            "development white balance must be positive finite f32",
-        )
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CameraBasis {
-    pub camera_model: String,
-    pub camera_to_ap1: [[f64; 3]; 3],
-}
-
-impl CameraBasis {
-    fn validate(&self) -> Result<()> {
-        require(
-            !self.camera_model.trim().is_empty(),
-            "missing native-camera model identity",
-        )?;
-        crate::processing::validate_camera_matrix(DMat3::from_cols_array_2d(&self.camera_to_ap1))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SourceDevelopment {
-    /// Which developer produced this source and how; acquisition is per source.
-    pub decode: Development,
-    pub dimensions: [u32; 2],
-    pub active_area: [u32; 4],
-    pub camera_model: String,
-    pub camera_to_ap1: [[f64; 3]; 3],
-}
-
-impl SourceDevelopment {
-    pub fn camera_basis(&self) -> CameraBasis {
-        CameraBasis {
-            camera_model: self.camera_model.clone(),
-            camera_to_ap1: self.camera_to_ap1,
-        }
-    }
-
-    pub(crate) fn validate(&self) -> Result<()> {
-        self.decode.validate()?;
-        self.camera_basis().validate()?;
-        require(
-            self.dimensions.iter().all(|v| *v > 0)
-                && contains(
-                    [0, 0, self.dimensions[0], self.dimensions[1]],
-                    self.active_area,
-                ),
-            "invalid source dimensions/active area",
-        )?;
-        Ok(())
-    }
-}
-
-fn contains(area: [u32; 4], region: [u32; 4]) -> bool {
-    SourceRegion::from(area).contains_region(SourceRegion::from(region))
+pub(crate) fn validate_white_balance(white_balance: [f64; 4]) -> Result<()> {
+    require(
+        white_balance
+            .iter()
+            .all(|gain| (*gain as f32).is_finite() && *gain as f32 > 0.),
+        "development white balance must be positive finite f32",
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,9 +124,16 @@ pub struct Source {
     pub path: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_time: Option<CaptureTime>,
-    pub development: SourceDevelopment,
-    /// Interpretation for which the registered development baseline was recorded.
-    pub development_mode: DevelopmentMode,
+    pub active_area: [u32; 4],
+    pub development_wb: DevelopmentWhiteBalance,
+    pub white_balance: [f64; 4],
+    /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
+    #[serde(
+        default,
+        deserialize_with = "read_starting_ev",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub starting_ev: Option<f64>,
 
     pub repairs: crate::dust_repair::RepairSet,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -218,20 +144,30 @@ pub struct Source {
     pub crop: Option<Crop>,
 }
 
+fn read_starting_ev<'de, D: serde::Deserializer<'de>>(
+    reader: D,
+) -> std::result::Result<Option<f64>, D::Error> {
+    let value = serde_json::Value::deserialize(reader)?;
+    Ok(value.as_f64().filter(|ev| exposure_multiplier(*ev).is_ok()))
+}
+
 impl Source {
     fn validate(&self) -> Result<()> {
         require(!self.path.as_os_str().is_empty(), "empty source path")?;
-        self.development.validate()?;
+        let active_area = SourceRegion::from(self.active_area).validate()?;
+        validate_white_balance(self.white_balance)?;
+        if let Some(ev) = self.starting_ev {
+            exposure_multiplier(ev)?;
+        }
         require(
-            self.development_mode != DevelopmentMode::Unity
-                || self.development.decode.white_balance == UNITY_WB,
+            self.development_wb != DevelopmentWhiteBalance::Unity || self.white_balance == UNITY_WB,
             "registered scan development requires unity WB",
         )?;
         if let Some(crop) = self.crop {
-            crop.region(self.development.active_area.into())?;
+            crop.region(active_area)?;
         }
 
-        self.repairs.validate(self.development.active_area.into())?;
+        self.repairs.validate(active_area)?;
         if let Some(layers) = &self.adjustment_layers {
             layers.validate()?;
         }
@@ -324,15 +260,6 @@ pub struct Project {
     pub analysis_area: Option<[u32; 4]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub analysis_regions: Vec<SourceAnalysis>,
-    /// Resolved source initialization accompanies a write without becoming an accepted edit.
-    #[serde(
-        default,
-        deserialize_with = "crate::exposure_metadata::read_cached",
-        skip_serializing_if = "crate::exposure_metadata::empty_or_invalid"
-    )]
-    pub exposure_metadata: Option<crate::exposure_metadata::Metadata>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub development_metadata: Option<crate::development_metadata::Metadata>,
 }
 
 impl Default for Project {
@@ -349,16 +276,8 @@ impl Default for Project {
             flat_field: None,
             analysis_area: None,
             analysis_regions: Vec::new(),
-            exposure_metadata: None,
-            development_metadata: None,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum Save {
-    New,
-    Replace,
 }
 
 impl Project {
@@ -403,7 +322,7 @@ impl Project {
     }
 
     pub fn add_source(&mut self, mut source: Source) -> Result<SourceId> {
-        source.development_mode = DevelopmentMode::for_input(self.input);
+        source.development_wb = DevelopmentWhiteBalance::for_input(self.input);
         source.validate()?;
         let id = SourceId(self.next_source_id);
         let next = self
@@ -493,9 +412,6 @@ impl Project {
             )?;
             source.validate()?;
         }
-        if let Some(metadata) = &self.development_metadata {
-            metadata.validate(self)?;
-        }
         if let Some(region) = self.analysis_area {
             require(
                 region[2] >= 8 && region[3] >= 8,
@@ -511,7 +427,7 @@ impl Project {
             )?;
             entry
                 .areas
-                .validate(self.source(entry.source)?.development.active_area.into())?;
+                .validate(self.source(entry.source)?.active_area.into())?;
             require(
                 entry.areas.opening.is_some() || entry.areas.picture.is_some(),
                 "empty accepted analysis support",

@@ -3,63 +3,54 @@ use crate::{
     exposure_reference::ReferenceExposure,
     project::{Project, SourceId},
 };
-use serde::{Deserialize, Serialize};
-
-pub const VERSION: u32 = 1;
+// Part of the disk thumbnail key, not the project format.
+pub const CACHE_REVISION: u32 = 1;
 
 #[cfg(test)]
 mod tests;
 
-// Older entries include estimator fingerprints; a recorded baseline follows the photo.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub source: SourceId,
     pub reference: ReferenceExposure,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Captured initialization facts are independent of accepted edits and undo.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Metadata {
-    pub version: u32,
     pub entries: Vec<Entry>,
 }
 
-impl Default for Metadata {
-    fn default() -> Self {
+impl Metadata {
+    pub fn take_from_project(project: &mut Project) -> Self {
         Self {
-            version: VERSION,
-            entries: Vec::new(),
+            entries: project
+                .sources
+                .iter_mut()
+                .filter_map(|source| {
+                    Some(Entry {
+                        source: source.id,
+                        reference: ReferenceExposure::Recorded(source.starting_ev.take()?),
+                    })
+                })
+                .collect(),
         }
     }
-}
 
-impl Metadata {
-    pub fn valid(&self) -> bool {
-        let mut ids = std::collections::HashSet::new();
-        self.version == VERSION
-            && self.entries.iter().all(|entry| {
-                entry.source.0 != 0
-                    && ids.insert(entry.source)
-                    && crate::processing::exposure_multiplier(entry.reference.ev()).is_ok()
-                    && match &entry.reference {
-                        ReferenceExposure::Matched(value) => {
-                            value.samples >= 128 && value.spread.is_finite() && value.spread >= 0.
-                        }
-                        ReferenceExposure::Unavailable(_) => true,
-                    }
-            })
+    pub fn apply_to_project(&self, project: &mut Project) {
+        for entry in &self.entries {
+            if let Ok(source) = project.source_mut(entry.source) {
+                source.starting_ev = Some(entry.reference.ev());
+            }
+        }
     }
 
     pub fn for_project(&self, project: &Project) -> Self {
-        if !self.valid() {
-            return Self::default();
-        }
         Self {
-            version: VERSION,
             entries: self
                 .entries
                 .iter()
-                .filter(|entry| project.source(entry.source).is_ok())
+                .filter(|entry| project.contains_source(entry.source))
                 .cloned()
                 .collect(),
         }
@@ -92,13 +83,11 @@ impl Store {
         metadata: &Metadata,
         origin: impl Fn(SourceId) -> Option<std::path::PathBuf>,
     ) {
-        if metadata.valid() {
-            for entry in &metadata.entries {
-                if let Some(origin) = origin(entry.source) {
-                    let _ = self
-                        .memo(entry.source, &origin)
-                        .set(entry.reference.clone());
-                }
+        for entry in &metadata.entries {
+            if let Some(origin) = origin(entry.source) {
+                let _ = self
+                    .memo(entry.source, &origin)
+                    .set(entry.reference.clone());
             }
         }
     }
@@ -149,22 +138,6 @@ impl Store {
                 })
                 .filter(|entry| project.source(entry.source).is_ok())
                 .collect(),
-            ..Metadata::default()
         }
     }
-}
-
-pub(crate) fn read_cached<'de, D: serde::Deserializer<'de>>(
-    reader: D,
-) -> Result<Option<Metadata>, D::Error> {
-    let value = serde_json::Value::deserialize(reader)?;
-    Ok(serde_json::from_value::<Metadata>(value)
-        .ok()
-        .filter(Metadata::valid))
-}
-
-pub(crate) fn empty_or_invalid(value: &Option<Metadata>) -> bool {
-    value
-        .as_ref()
-        .is_none_or(|metadata| metadata.entries.is_empty() || !metadata.valid())
 }

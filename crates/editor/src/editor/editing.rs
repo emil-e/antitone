@@ -449,7 +449,7 @@ impl Editor {
                         .project
                         .source(self.document.visit.current_source?)
                         .ok()?;
-                    Some(source.development.active_area.into())
+                    Some(source.active_area.into())
                 })
                 .ok_or(Error::InvalidParameter(
                     "Photo geometry source is unavailable",

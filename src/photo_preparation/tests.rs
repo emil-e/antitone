@@ -105,10 +105,12 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
     let metadata = developed.metadata();
     let source = crate::project::Source {
         capture_time: None,
-        development_mode: crate::project::DevelopmentMode::AsShot,
+        starting_ev: None,
+        development_wb: crate::project::DevelopmentWhiteBalance::AsShot,
         id: crate::project::SourceId(0),
         path: file.path().to_owned(),
-        development: SourceDevelopment::from_developed(&developed).unwrap(),
+        active_area: developed.layout().unwrap().active_area,
+        white_balance: developed.white_balance(),
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
         )),

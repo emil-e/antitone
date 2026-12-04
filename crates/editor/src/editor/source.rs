@@ -3,7 +3,7 @@
 use super::{
     ActivityOptions, Editor, Ready, SelectionTiming, UiContext, source_loading, thumbnails,
 };
-use crate::{Error, project::Source, scan::DevelopedSource};
+use crate::{Error, scan::DevelopedSource};
 use std::{path::PathBuf, sync::Arc};
 
 #[cfg(test)]
@@ -28,7 +28,7 @@ impl Editor {
             .visit
             .current_source
             .and_then(|id| self.document.project.source(id).ok())
-            .map(|source| source.development.active_area.into())
+            .map(|source| source.active_area.into())
             .or_else(|| {
                 self.document
                     .visit
@@ -121,7 +121,7 @@ pub(super) struct Request {
 
 pub(super) struct Developed {
     pub context: Context,
-    pub record: Source,
+    pub record: crate::source::ResolvedSource,
     file: thumbnails::FileKey,
     path: PathBuf,
     timing: Timing,
@@ -570,10 +570,13 @@ impl Editor {
                 );
                 if self.document.visit.current_source.is_none() {
                     let mut record = ready.record.clone();
-                    self.overlay_adjustment_layer_settings(&mut record, self.photo_settings());
-                    record.orientation = self.photo_orientation();
-                    record.crop = self.photo_crop();
-                    match self.document.register(record) {
+                    self.overlay_adjustment_layer_settings(
+                        &mut record.source,
+                        self.photo_settings(),
+                    );
+                    record.source.orientation = self.photo_orientation();
+                    record.source.crop = self.photo_crop();
+                    match self.document.register_resolved(record) {
                         Ok(id) => self.document.visit.current_source = Some(id),
                         Err(error) => {
                             self.status = error.to_string();

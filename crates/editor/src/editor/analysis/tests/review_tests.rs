@@ -14,7 +14,6 @@ fn approved(request: &Request) -> analysis::Approved {
                 .project
                 .source(id)
                 .unwrap()
-                .development
                 .active_area
                 .into();
             let opening = Coverage::rectangle(active).corners().map(|p| p.0);
@@ -248,7 +247,23 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .adjustment
                 .photo
                 .exposure = 1.7;
-            let other = editor.document.state.project.add_source(other).unwrap();
+            let development = editor
+                .document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .unwrap()
+                .record
+                .development
+                .clone();
+            let other = editor
+                .document
+                .register_resolved(crate::source::ResolvedSource {
+                    source: other,
+                    development,
+                })
+                .unwrap();
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             prepared(editor, cx);
             let before = editor.document.state.project.clone();
@@ -262,14 +277,19 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .proxy
                 .clone();
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
-            let record = editor.document.state.project.source(other).unwrap().clone();
+            let record = editor
+                .document
+                .source_input(other)
+                .unwrap()
+                .record()
+                .unwrap();
             let ready = Ready {
                 reference: None,
                 developed: crate::editor::tests::developed_fixture(),
-                file: thumbnails::FileKey::new(&record.path),
+                file: thumbnails::FileKey::new(&record.source.path),
                 thumbnail: None,
-                path: record.path.clone(),
-                area: record.development.active_area.into(),
+                path: record.source.path.clone(),
+                area: record.development.layout.active_area.into(),
                 analysis_support: None,
                 proxy,
                 record,

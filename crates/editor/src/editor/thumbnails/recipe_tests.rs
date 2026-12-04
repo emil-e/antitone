@@ -95,7 +95,6 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     let mut thumbnails = no_native_thumbnails(&device, &queue);
     let mut document = document();
     let id = document.project.sources[0].id;
-    let source = document.project.source(id).unwrap().clone();
     let scan = DevelopedSource::open(
         &document.source_path(id).unwrap(),
         document.project.acquisition_wb(),
@@ -104,7 +103,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     let proxy = Arc::new(Proxy::from_source(&scan).unwrap());
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
-        &source,
+        document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),
         proxy,
     );
@@ -223,7 +222,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     let id = document.project.sources[0].id;
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
-        document.project.source(id).unwrap(),
+        document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),
         Arc::new(
             Proxy::from_cached(
@@ -610,7 +609,7 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
     other.target = OutputTarget::Srgb;
     assert!(!original.same_presentation(&other));
     other = graded.clone();
-    let area = document.project.source(id).unwrap().development.active_area;
+    let area = document.project.source(id).unwrap().active_area;
     Arc::make_mut(other.recipe.as_mut().unwrap().as_mut().unwrap())
         .neutral
         .correction = Some(Arc::new(
@@ -872,13 +871,8 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
     );
     let mut document = document();
     let id = document.project.sources[0].id;
-    let area: crate::geometry::SourceRegion = document
-        .project
-        .source(id)
-        .unwrap()
-        .development
-        .active_area
-        .into();
+    let area: crate::geometry::SourceRegion =
+        document.project.source(id).unwrap().active_area.into();
     let clean_key = tests::key(&document, id);
     let support = SupportMask::new([area.x + 20, area.y + 20], [8, 8], vec![true; 64]).unwrap();
     let offset = nearest_offset(&support, area).unwrap();

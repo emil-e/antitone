@@ -68,6 +68,7 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
         )
         .unwrap();
     let recipe = project.image_recipe(id).unwrap();
+    recipe.neutral.require_source(&scan).unwrap();
     let observation = Arc::new(Observation::default());
     let observed = observation.clone();
     let photograph =

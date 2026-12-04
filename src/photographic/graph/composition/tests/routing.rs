@@ -91,15 +91,19 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             id: SourceId(0),
             path: file.path().into(),
             capture_time: None,
-            development_mode: crate::project::DevelopmentMode::Unity,
-            development: SourceDevelopment::from_developed(&scan).unwrap(),
+            starting_ev: None,
+            development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+            active_area: scan.layout().unwrap().active_area,
+            white_balance: scan.white_balance(),
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
         })
         .unwrap();
-    let recipe = Arc::new(project.image_recipe(id).unwrap());
+    let recipe = project.image_recipe(id).unwrap();
+    recipe.neutral.require_source(&scan).unwrap();
+    let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
     let codes = crate::acquisition::camera::camera_source(&scan).unwrap();
     let limits = device.limits();
@@ -326,8 +330,10 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
             id: SourceId(0),
             path: file.path().into(),
             capture_time: None,
-            development_mode: crate::project::DevelopmentMode::Unity,
-            development: SourceDevelopment::from_developed(&scan).unwrap(),
+            starting_ev: None,
+            development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+            active_area: scan.layout().unwrap().active_area,
+            white_balance: scan.white_balance(),
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
@@ -337,7 +343,9 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let recipe = Arc::new(project.image_recipe(id).unwrap());
+    let recipe = project.image_recipe(id).unwrap();
+    recipe.neutral.require_source(&scan).unwrap();
+    let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = [8, 6];
@@ -502,9 +510,7 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     let (mut project, id) = project(InputSettings::Digital);
     let record = project.source_mut(id).unwrap();
     let area = [0, 0, 96, 32];
-    record.development.dimensions = [area[2], area[3]];
-    record.development.active_area = area;
-    record.development.camera_to_ap1 = DMat3::IDENTITY.to_cols_array_2d();
+    record.active_area = area;
     record
         .repairs
         .insert(
@@ -515,6 +521,15 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
         .unwrap();
     project.roll.exposure = 1.;
     let codes = evaluation::source(Arc::new(Alternating(area.try_into().unwrap())));
+    let recipe = |project: &Project| {
+        let mut recipe = project.image_recipe(id).unwrap();
+        recipe.neutral.source_development = crate::source::Development::synthetic(
+            project.source(id).unwrap(),
+            DMat3::IDENTITY.to_cols_array_2d(),
+        )
+        .into();
+        recipe
+    };
     for input in [
         InputSettings::Digital,
         InputSettings::negative(crate::processing::Calibration {
@@ -523,9 +538,9 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
         }),
     ] {
         project.input = input;
-        project.source_mut(id).unwrap().development_mode =
-            crate::project::DevelopmentMode::for_input(input);
-        let off = project.image_recipe(id).unwrap();
+        project.source_mut(id).unwrap().development_wb =
+            crate::project::DevelopmentWhiteBalance::for_input(input);
+        let off = recipe(&project);
         let settings = DenoiseSettings {
             scale: 1.,
             luminance: 1.,
@@ -555,7 +570,7 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
             continue;
         };
         *noise_reduction = settings;
-        let on = project.image_recipe(id).unwrap();
+        let on = recipe(&project);
         let repaired = original_neutral(codes.clone(), None, &on).unwrap();
         let denoised = denoise::apply(repaired.clone(), settings).unwrap();
         assert!(repaired.same_definition(&original_neutral(codes.clone(), None, &off).unwrap()));

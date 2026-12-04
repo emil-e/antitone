@@ -10,7 +10,7 @@ fn request(path: &std::path::Path) -> Request {
     Request {
         path: path.to_owned(),
         wb: Some([1.; 4]),
-        expected: Some(expected),
+        expected: Some(expected.source),
         key,
     }
 }
@@ -838,7 +838,7 @@ fn joining_uses_captured_source_identity_and_development() {
     let other = fixture::bayer_dng();
     assert!(!request(other.path()).joins(&original));
     let mut development = key.development().clone();
-    development.decode.white_balance = [2., 1., 1., 1.];
+    development.white_balance = [2., 1., 1., 1.];
     let mut different_wb = original.clone();
     different_wb.key = Some(SourceKey::for_load(
         file.path(),

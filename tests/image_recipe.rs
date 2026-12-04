@@ -4,7 +4,7 @@ use antitone::{
     dust_repair::{RepairOrigin, SupportMask},
     flat_field::FlatField,
     processing::{DEFAULT_GAMMA, InputSettings, Response},
-    project::{Development, FlatFieldSettings, Project, Save, Source, SourceDevelopment, SourceId},
+    project::{FlatFieldSettings, Project, Save, Source, SourceId},
 };
 use std::sync::Arc;
 
@@ -26,15 +26,11 @@ fn project() -> (Project, SourceId) {
         .add_source(Source {
             id: SourceId(0),
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: "negative.ARW".into(),
-            development: SourceDevelopment {
-                decode: Development::new([1.; 4]),
-                dimensions: [900, 600],
-                active_area: [12, 12, 864, 576],
-                camera_model: "test".into(),
-                camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-            },
+            white_balance: [1.; 4],
+            active_area: [12, 12, 864, 576],
 
             orientation: Default::default(),
             crop: None,
@@ -322,7 +318,7 @@ fn emulation_resolves_from_the_captured_crop_not_its_source_bounds_or_orientatio
     check(&cropped, 0.1152);
     project.orientation.turn_clockwise();
     check(&project.image_recipe(id).unwrap(), 0.1152);
-    project.source_mut(id).unwrap().development.active_area[3] = 588;
+    project.source_mut(id).unwrap().active_area[3] = 588;
     check(&project.image_recipe(id).unwrap(), 0.1152);
     project.source_mut(id).unwrap().crop = None;
     check(&cropped, 0.1152); // An in-flight recipe retains its accepted crop.

@@ -188,15 +188,6 @@ fn native_arguments(
     recipe: &ImageRecipe,
 ) -> Result<(Value, Option<Arc<GpuFlatField>>), Error> {
     recipe.neutral.require_source(developed)?;
-    if !recipe
-        .neutral
-        .source_development
-        .matches_file(developed.path())
-    {
-        return Err(Error::Raw(
-            "captured recipe belongs to a different source file".into(),
-        ));
-    }
     if recipe.composition.area() != developed.area() {
         return Err(Error::InvalidParameter(
             "composition belongs to a different source grid",

@@ -2,17 +2,10 @@ use super::*;
 use crate::{
     exposure_reference::{ReferenceExposure, StartingExposure},
     processing::InputSettings,
-    project::{Development, Source, SourceDevelopment},
+    project::{DevelopmentWhiteBalance, Save, Source},
 };
 
 fn fixture(path: &std::path::Path) -> (Project, Metadata) {
-    let development = SourceDevelopment {
-        decode: Development::new([1.; 4]),
-        dimensions: [64; 2],
-        active_area: [0, 0, 64, 64],
-        camera_model: "declared".into(),
-        camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-    };
     let mut project = Project {
         input: InputSettings::Digital,
         ..Default::default()
@@ -20,10 +13,12 @@ fn fixture(path: &std::path::Path) -> (Project, Metadata) {
     let id = project
         .add_source(Source {
             capture_time: None,
-            development_mode: crate::project::DevelopmentMode::Unity,
+            starting_ev: None,
+            development_wb: DevelopmentWhiteBalance::AsShot,
             id: SourceId(0),
             path: path.to_owned(),
-            development: development.clone(),
+            white_balance: [1.; 4],
+            active_area: [0, 0, 64, 64],
             adjustment_layers: None,
             repairs: Default::default(),
             orientation: Default::default(),
@@ -31,10 +26,8 @@ fn fixture(path: &std::path::Path) -> (Project, Metadata) {
         })
         .unwrap();
     let metadata = Metadata {
-        version: VERSION,
         entries: vec![Entry {
             source: id,
-
             reference: ReferenceExposure::Matched(StartingExposure {
                 ev: 1.3,
                 samples: 1024,
@@ -46,69 +39,75 @@ fn fixture(path: &std::path::Path) -> (Project, Metadata) {
 }
 
 #[test]
-fn optional_invalid_exposure_metadata_is_discarded_without_reinterpreting_accepted_controls() {
+fn starting_ev_round_trips_as_one_optional_number_on_its_source() {
     let directory = tempfile::tempdir().unwrap();
-    let file = directory.path().join("source.raw");
-    std::fs::write(&file, b"source").unwrap();
-    let (project, metadata) = fixture(&file);
-    let mut saved = project.clone();
-    saved.exposure_metadata = Some(metadata);
-    let value = serde_json::to_value(&saved).unwrap();
-    let valid: Project = serde_json::from_value(value.clone()).unwrap();
-    assert!(valid.exposure_metadata.is_some());
-    for failure in ["version", "gain", "samples", "unknown"] {
-        let mut changed = value.clone();
-        let cache = &mut changed["exposure_metadata"];
-        match failure {
-            "version" => cache["version"] = serde_json::json!(VERSION + 1),
-            "gain" => cache["entries"][0]["reference"]["Matched"]["ev"] = serde_json::json!(1000.),
-            "samples" => {
-                cache["entries"][0]["reference"]["Matched"]["samples"] = serde_json::json!(0)
-            }
-            "unknown" => {
-                cache["unexpected"] = serde_json::json!(true);
-            }
-            _ => unreachable!(),
+    let path = directory.path().join("roll.antitone");
+    let (mut project, mut metadata) = fixture(&directory.path().join("source.raw"));
+    let id = project.sources[0].id;
+    for expected in [None, Some(1.3), Some(0.)] {
+        if expected == Some(0.) {
+            metadata.entries[0].reference = ReferenceExposure::Unavailable(
+                crate::exposure_reference::UnavailableReference::NoUsablePreview,
+            );
         }
-        let loaded: Project = serde_json::from_value(changed).unwrap();
-        assert!(loaded.exposure_metadata.is_none(), "{failure}");
-        assert_eq!(loaded, project);
+        if expected.is_some() {
+            metadata.apply_to_project(&mut project);
+        }
+        project.save(&path, Save::Replace).unwrap();
+        let encoded: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(encoded.get("exposure_metadata").is_none());
+        assert_eq!(
+            encoded["sources"][0]
+                .get("starting_ev")
+                .and_then(|v| v.as_f64()),
+            expected
+        );
+        let mut loaded = Project::load(&path).unwrap();
+        assert_eq!(loaded.sources[0].starting_ev, expected);
+        let reference = loaded.image_recipe(id).unwrap().neutral.reference;
+        assert_eq!(reference, expected.map(ReferenceExposure::Recorded));
+        let facts = Metadata::take_from_project(&mut loaded);
+        assert!(loaded.sources[0].starting_ev.is_none());
+        assert_eq!(
+            facts.entries.first().map(|entry| entry.reference.ev()),
+            expected
+        );
     }
 }
 
 #[test]
-fn exposure_baseline_follows_the_photo_across_development_and_input_changes() {
+fn invalid_optional_starting_ev_does_not_discard_accepted_controls() {
     let directory = tempfile::tempdir().unwrap();
-    let file = directory.path().join("source.raw");
-    std::fs::write(&file, b"source").unwrap();
-    let (project, metadata) = fixture(&file);
-    assert_eq!(metadata.for_project(&project), metadata);
-    let mut changed = project.clone();
-    changed.sources[0].development.camera_model = "other basis".into();
-    assert_eq!(metadata.for_project(&changed), metadata);
-    let mut negative = project;
-    negative.input = InputSettings::default();
-    assert_eq!(metadata.for_project(&negative), metadata);
+    let path = directory.path().join("roll.antitone");
+    let (mut project, _) = fixture(&directory.path().join("source.raw"));
+    project.roll.exposure = 0.5;
+    let value = serde_json::to_value(&project).unwrap();
+    for invalid in [serde_json::json!(1000.), serde_json::json!("bad EV")] {
+        let mut changed = value.clone();
+        changed["sources"][0]["starting_ev"] = invalid;
+        std::fs::write(&path, serde_json::to_vec(&changed).unwrap()).unwrap();
+        assert_eq!(Project::load(&path).unwrap(), project);
+    }
 }
 
-#[cfg(feature = "raw")]
 #[test]
-fn legacy_identity_fields_do_not_discard_a_saved_photo_baseline() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("source.raw");
-    std::fs::write(&path, b"first").unwrap();
-    let (project, metadata) = fixture(&path);
-    let mut encoded = serde_json::to_value(&metadata).unwrap();
-    encoded["entries"][0]["development"] =
-        serde_json::to_value(&project.sources[0].development).unwrap();
-    encoded["entries"][0]["development"]["decode"]["white_balance"] =
-        serde_json::json!([2., 1., 1., 1.]);
-    encoded["entries"][0]["revision"] = serde_json::json!({
-        "bytes": 42, "modified": { "secs_since_epoch": 0, "nanos_since_epoch": 0 }
-    });
-    let restored: Metadata = serde_json::from_value(encoded).unwrap();
-    let store = Store::restored(&restored, |_| Some(path.clone()));
-    assert_eq!(store.snapshot(&project, |_| Some(path.clone())), metadata);
+fn the_digital_baseline_follows_the_photo_across_development_and_input_changes() {
+    let (mut project, metadata) = fixture(std::path::Path::new("source.raw"));
+    let id = project.sources[0].id;
+    metadata.apply_to_project(&mut project);
+    project.input = InputSettings::default();
+    project.sources[0].white_balance[0] = 1.1;
+    assert_eq!(
+        Metadata::take_from_project(&mut project).entries[0]
+            .reference
+            .ev(),
+        1.3
+    );
+    project.remove_from_filmstrip(id).unwrap();
+    metadata.apply_to_project(&mut project);
+    assert!(project.sources.is_empty());
+    assert!(metadata.for_project(&project).entries.is_empty());
 }
 
 #[cfg(feature = "raw")]
@@ -120,8 +119,7 @@ fn undo_branch_reusing_a_numeric_photo_id_does_not_inherit_another_photos_initia
     let (project, metadata) = fixture(&first);
     let id = project.sources[0].id;
     let store = Store::restored(&metadata, |_| Some(first.clone()));
-    let next = store.memo(id, &second);
-    assert!(next.get().is_none());
+    assert!(store.memo(id, &second).get().is_none());
     assert!(
         store
             .snapshot(&project, |_| Some(second.clone()))
