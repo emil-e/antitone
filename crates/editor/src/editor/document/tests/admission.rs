@@ -105,7 +105,7 @@ fn photographic_construction_is_read_only_and_requires_calibration_only_for_posi
         let directory = tempfile::tempdir().unwrap();
         let document = calibrated(directory.path());
         let before = document.project.clone();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         for limits in [device.limits(), wgpu::Limits::default()] {
             crate::editor::tests::photograph(&document, id, &limits).unwrap();
             assert_eq!(document.project, before);
@@ -134,8 +134,8 @@ fn per_photo_construction_is_scoped_and_inactive_records_still_obey_data_integri
         let device = device().await;
         let directory = tempfile::tempdir().unwrap();
         let mut document = calibrated(directory.path());
-        let good = document.project.order[0];
-        let bad = document.project.order[1];
+        let good = document.project.sources[0].id;
+        let bad = document.project.sources[1].id;
         document.project.source_mut(bad).unwrap().adjustment_layers = Some(unsupported_locals());
         serde_json::to_value(&document.project).unwrap();
         let before = document.project.clone();
@@ -165,7 +165,9 @@ fn per_photo_construction_is_scoped_and_inactive_records_still_obey_data_integri
             .adjustment
             .strength = f64::NAN;
         assert!(
-            serde_json::to_value(&document.project).is_err(),
+            document
+                .save(&directory.path().join("invalid-layers.antitone"), Save::New)
+                .is_err(),
             "inactive records must still obey the persisted control contract"
         );
     });
@@ -191,7 +193,14 @@ fn correction_retains_calibration_and_project_integrity_checks_processing_choice
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
     document.project.development_mut().unwrap().white_balance[0] = 2.;
-    assert!(serde_json::to_value(&document.project).is_err());
+    assert!(
+        document
+            .save(
+                &directory.path().join("invalid-correction.antitone"),
+                Save::New
+            )
+            .is_err()
+    );
     document.project = before;
     let mut incompatible = serde_json::to_value(&document.project).unwrap();
     incompatible["processing_model"] = 3.into();
@@ -227,9 +236,12 @@ fn persistence_preserves_valid_photo_grades_even_when_render_admission_rejects_t
                 reference.path.clone(),
                 map,
             )));
-        let ordered = document.project.order[0];
+        let ordered = document.project.sources[0].id;
         document.project.remove_from_filmstrip(ordered).unwrap();
-        assert_eq!(document.project.order, vec![reference.id]);
+        assert_eq!(
+            document.project.source_ids().collect::<Vec<_>>(),
+            vec![reference.id]
+        );
         assert_eq!(document.project.sources.len(), 1);
         assert_eq!(
             document.project.flat_field().unwrap().reference_name,

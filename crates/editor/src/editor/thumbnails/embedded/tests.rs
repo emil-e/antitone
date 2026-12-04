@@ -56,7 +56,7 @@ fn state() -> EmbeddedPreviews {
 }
 
 fn wanted(document: &Document, index: usize) -> (usize, ImageKey, PathBuf) {
-    let id = document.project.order[index];
+    let id = document.project.sources[index].id;
     (index, key(document, id), document.source_path(id).unwrap())
 }
 
@@ -131,7 +131,7 @@ fn visible_jpeg_pass_keeps_recent_navigation_feedback_until_budget_pressure() {
 #[test]
 fn camera_feedback_for_a_36_shot_roll_survives_scrolling_and_shares_the_image_budget() {
     let mut document: crate::editor::document_scope::DocumentScope = fixture().into();
-    document.project.order.truncate(36);
+    document.project.sources.truncate(36);
     let context = egui::Context::default();
     let mut thumbnails = Thumbnails {
         embedded: state(),
@@ -214,7 +214,7 @@ fn camera_feedback_for_a_36_shot_roll_survives_scrolling_and_shares_the_image_bu
 #[test]
 fn missing_cancelled_and_stopped_preview_proposals_do_not_retry_or_add_pending_demand() {
     let mut document: crate::editor::document_scope::DocumentScope = fixture().into();
-    document.project.order.truncate(1);
+    document.project.sources.truncate(1);
     let context = egui::Context::default();
     let wanted = vec![wanted(&document, 0)];
     let mut previews = state();
@@ -332,7 +332,7 @@ fn retired_document_source_and_development_reject_previews() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("photo.ARW");
         std::fs::write(&path, b"initial").unwrap();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         document.project.source_mut(id).unwrap().path = path.clone();
         document.capture_source_files().unwrap();
         let wanted = vec![wanted(&document, 0)];
@@ -405,13 +405,12 @@ fn camera_images_and_badges_fit_polished_wells_and_clip_without_squeezing_or_hid
                 let textures: Vec<_> = editor
                     .document
                     .project
-                    .order
-                    .iter()
+                    .source_ids()
                     .enumerate()
                     .map(|(index, id)| {
                         let dimensions = [[160, 120], [120, 160], [160, 32]][index % 3];
                         (
-                            key(&editor.document, *id).source,
+                            key(&editor.document, id).source,
                             context.load_texture(
                                 "camera-layout",
                                 egui::ColorImage::filled(dimensions, egui::Color32::RED),
@@ -614,10 +613,13 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
             let mut editor = Editor::state();
             editor.presentation = Ok(pollster::block_on(Presentation::new(&device)).unwrap());
             *editor.document = fixture();
-            editor.document.state.project.order.truncate(1);
+            editor.document.state.project.sources.truncate(1);
             editor.preferences.filmstrip_height = height;
             editor.set_test_busy(true);
-            let key = key(&editor.document, editor.document.state.project.order[0]);
+            let key = key(
+                &editor.document,
+                editor.document.state.project.sources[0].id,
+            );
             let context = egui::Context::default();
             context.set_pixels_per_point(scale);
             let texture = context.load_texture(
@@ -698,11 +700,14 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
 fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_ready() {
     let mut editor = Editor::state();
     *editor.document = fixture();
-    editor.document.visit.current_source = Some(editor.document.state.project.order[0]);
+    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
     let original = editor.document.state.project.clone();
     let context = egui::Context::default();
     context.enable_accesskit();
-    let image_key = key(&editor.document, editor.document.state.project.order[0]);
+    let image_key = key(
+        &editor.document,
+        editor.document.state.project.sources[0].id,
+    );
     editor.document.thumbnails.embedded.entries.push((
         image_key.source.clone(),
         CameraImage::Ready(context.load_texture(
@@ -880,7 +885,10 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
         .await
         .unwrap()
     });
-    let image_key = key(&editor.document, editor.document.state.project.order[0]);
+    let image_key = key(
+        &editor.document,
+        editor.document.state.project.sources[0].id,
+    );
     editor
         .document
         .thumbnails

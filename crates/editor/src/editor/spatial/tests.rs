@@ -183,9 +183,8 @@ fn assert_once_per_source(counts: &SourceStarts, document: &Document) {
         assert!(
             document
                 .project
-                .order
-                .iter()
-                .any(|id| document.source_path(*id).is_ok_and(|p| p == *path)),
+                .source_ids()
+                .any(|id| document.source_path(id).is_ok_and(|p| p == *path)),
             "unexpected source {}",
             path.display()
         );
@@ -205,7 +204,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             );
@@ -227,9 +226,8 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             editor
                 .document
                 .project
-                .order
-                .iter()
-                .map(|&id| {
+                .source_ids()
+                .map(|id| {
                     let key = editor.document.source_key(id).unwrap();
                     (id, editor.document.sampling_inputs.get(id, &key).unwrap())
                 })
@@ -244,7 +242,7 @@ fn retained_camera_rasters_prepare_geometry_without_reacquiring_sources() {
             editor.document.spatial = crate::spatial_metadata::Store::default();
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             );
@@ -293,16 +291,15 @@ fn reopening_with_saved_analyze_support_regenerates_framing_on_demand() {
         editor
             .document
             .project
-            .order
-            .iter()
-            .map(|&id| (editor.auto_crop_preview(id), editor.auto_crop_problem(id)))
+            .source_ids()
+            .map(|id| (editor.auto_crop_preview(id), editor.auto_crop_problem(id)))
             .collect::<Vec<_>>()
     };
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             );
@@ -349,7 +346,7 @@ fn reopening_with_saved_analyze_support_regenerates_framing_on_demand() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             );
@@ -393,7 +390,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -439,7 +436,7 @@ fn authored_auto_crop_first_reuses_regions_for_analyze_without_accepting_either_
             editor.auto_crop_margin = 1.;
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             );
@@ -534,7 +531,7 @@ fn authored_analyze_first_keeps_regions_after_review_cancel_and_auto_crop_reuses
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -567,7 +564,12 @@ fn restored_regions_collect_missing_sampling_pixels_without_replacing_finished_d
     let editor = fixture(scheduler.clone());
     with_application(editor, |app| {
         app.enter(|e, cx| {
-            auto_crop::start_review(e, e.document.project.order.clone(), "Whole roll", cx)
+            auto_crop::start_review(
+                e,
+                e.document.project.source_ids().collect::<Vec<_>>(),
+                "Whole roll",
+                cx,
+            )
         });
         app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());
         let retained = app.read(|e| {
@@ -667,7 +669,7 @@ fn an_arbitrary_awaiter_can_use_regions_or_depart_without_retiring_document_prep
                     && (depart || received.borrow().is_some())
             });
             app.read(|editor| {
-                let mut expected = editor.document.project.order.clone();
+                let mut expected = editor.document.project.source_ids().collect::<Vec<_>>();
                 expected.sort_by_key(|id| id.0);
                 let mut ready: Vec<_> = editor
                     .document
@@ -706,7 +708,7 @@ fn retiring_a_photo_visit_does_not_retire_document_region_preparation() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -755,7 +757,7 @@ fn document_retirement_cancels_publication_without_blocking_unrelated_cpu_work()
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -805,7 +807,7 @@ fn application_retirement_cancels_shared_continuation_before_source_delivery() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -856,7 +858,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
         let _waiter = app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             );
@@ -879,7 +881,7 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -890,9 +892,8 @@ fn shared_region_waiters_join_one_producer_and_modal_prevents_tool_replacement()
                 editor
                     .document
                     .project
-                    .order
-                    .iter()
-                    .all(|photo| editor.auto_crop_preview(*photo).is_some())
+                    .source_ids()
+                    .all(|photo| editor.auto_crop_preview(photo).is_some())
             );
             assert!(editor.document.auto_crop.reviewing());
             assert!(editor.document.analysis_review().is_none());

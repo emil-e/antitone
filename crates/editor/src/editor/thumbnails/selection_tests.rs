@@ -66,14 +66,7 @@ fn point(output: &FullOutput, name: &str) -> Pos2 {
 }
 
 fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
-    let removed: Vec<_> = editor
-        .document
-        .project
-        .order
-        .iter()
-        .copied()
-        .skip(keep)
-        .collect();
+    let removed: Vec<_> = editor.document.project.source_ids().skip(keep).collect();
     for id in removed {
         editor
             .document
@@ -86,12 +79,12 @@ fn truncate_filmstrip(editor: &mut Editor, keep: usize) {
         .document
         .visit
         .current_source
-        .is_some_and(|id| !editor.document.state.project.order.contains(&id))
+        .is_some_and(|id| !editor.document.state.project.contains_source(id))
     {
         editor.document.visit.current_source = None;
     }
     editor.document.roll_selection.reconcile(
-        &editor.document.state.project.order,
+        &editor.document.state.project,
         editor.document.visit.current_source,
     );
 }
@@ -171,7 +164,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
         app.enter(|editor, cx| {
             *editor.document = super::tests::fixture();
             truncate_filmstrip(editor, 3);
-            let selected = editor.document.state.project.order[1];
+            let selected = editor.document.state.project.sources[1].id;
             let name = "京都_Long_Scan_Reference_Roll01_Frame_04397.ARW";
             editor
                 .document
@@ -317,7 +310,7 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
             editor.load(
                 editor
                     .document
-                    .source_path(editor.document.state.project.order[0])
+                    .source_path(editor.document.state.project.sources[0].id)
                     .unwrap(),
                 cx,
             );
@@ -332,7 +325,7 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
             frame(editor, &context, pointer(point, false), cx);
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.state.project.order[0])
+                Some(editor.document.state.project.sources[0].id)
             );
         });
     });
@@ -346,7 +339,8 @@ fn card_tooltips_reveal_only_the_source_path_even_when_selection_is_disabled() {
             app.enter(|editor, cx| {
                 *editor.document = super::tests::fixture();
                 truncate_filmstrip(editor, 1);
-                editor.document.visit.current_source = Some(editor.document.state.project.order[0]);
+                editor.document.visit.current_source =
+                    Some(editor.document.state.project.sources[0].id);
                 editor.set_test_busy(disabled);
                 let path = editor
                     .document
@@ -386,7 +380,7 @@ fn disabled_cards_keep_actionable_error_tooltips() {
         app.enter(|editor, cx| {
     *editor.document = super::tests::fixture();
     truncate_filmstrip(editor, 1);
-    editor.document.visit.current_source = Some(editor.document.state.project.order[0]);
+    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
     editor.set_test_busy(true);
     let image_key = super::tests::key(&editor.document, editor.document.visit.current_source.unwrap());
     editor.document.thumbnails.processed.cache.insert(
@@ -467,7 +461,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
                 assert_ne!(editor.document.visit.current_source, working);
                 assert_eq!(
                     editor.document.visit.current_source,
-                    Some(editor.document.project.order[0])
+                    Some(editor.document.project.sources[0].id)
                 );
                 assert_eq!(editor.document.active_index(), Some(0));
                 assert!(editor.test_pick().is_none());
@@ -490,8 +484,8 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
             app.enter(|editor, cx| {
                 *editor.document = super::tests::fixture();
                 truncate_filmstrip(editor, 2);
-                let first = editor.document.state.project.order[0];
-                let second = editor.document.state.project.order[1];
+                let first = editor.document.state.project.sources[0].id;
+                let second = editor.document.state.project.sources[1].id;
                 editor.load(editor.document.source_path(first).unwrap(), cx);
                 let original = editor.visit_lifetime();
                 let obsolete = crate::editor::source::testing::pending(editor, cx);
@@ -554,7 +548,8 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
         app.enter(|editor, cx| {
             *editor.document = super::tests::fixture();
             truncate_filmstrip(editor, 3);
-            editor.document.visit.current_source = Some(editor.document.state.project.order[0]);
+            editor.document.visit.current_source =
+                Some(editor.document.state.project.sources[0].id);
             let context = egui::Context::default();
             frame(editor, &context, vec![], cx);
             let output = frame(editor, &context, vec![], cx);
@@ -602,7 +597,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             assert!(editor.document.visit.source.pending());
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.state.project.order[2])
+                Some(editor.document.state.project.sources[2].id)
             );
             crate::editor::source::testing::complete(editor, Err("fixture unavailable".into()));
             click(editor, 2, Modifiers::COMMAND);
@@ -614,7 +609,7 @@ fn modifier_clicks_expose_selection_separately_from_the_active_photo() {
             assert!(editor.document.visit.source.pending());
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.state.project.order[1])
+                Some(editor.document.state.project.sources[1].id)
             );
         });
     });

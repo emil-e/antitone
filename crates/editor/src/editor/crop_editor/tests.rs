@@ -791,7 +791,12 @@ impl Harness {
     ) -> Self {
         let mut editor = Editor::state();
         crate::editor::tests::with_registered_photo(&mut editor);
-        editor.document.visit.current_source = editor.document.project.order.first().copied();
+        editor.document.visit.current_source = editor
+            .document
+            .project
+            .sources
+            .first()
+            .map(|source| source.id);
         editor.document.project.orientation = roll;
         *editor.photo_orientation_mut() = PhotoOrientation {
             turns,

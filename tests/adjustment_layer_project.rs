@@ -131,7 +131,7 @@ fn source_owned_local_records_roundtrip_exactly_without_recomputing_masks() {
     other.path = "two.ARW".into();
     other.adjustment_layers = None;
     let other_id = project.add_source(other).unwrap();
-    project.order.reverse();
+    project.sources.reverse();
     project
         .source_mut(id)
         .unwrap()
@@ -151,14 +151,15 @@ fn source_owned_local_records_roundtrip_exactly_without_recomputing_masks() {
     );
     assert!(loaded.source(other_id).unwrap().adjustment_layers.is_none());
     let json = serde_json::to_value(&loaded).unwrap();
-    assert_eq!(
-        json["sources"][0]["adjustment_layers"]["contract"],
-        CONTRACT
-    );
-    assert_eq!(
-        json["sources"][0]["adjustment_layers"]["layers"][0]["adjustment"]["mask"]["type"],
-        "radial"
-    );
+    let source = json["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|source| source["id"] == id.0)
+        .unwrap();
+    let layers = source["adjustment_layers"].as_object().unwrap();
+    assert_eq!(layers["contract"], CONTRACT);
+    assert_eq!(layers["layers"][0]["adjustment"]["mask"]["type"], "radial");
 }
 
 #[test]
@@ -224,6 +225,7 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
     let path = directory.path().join("grade.json");
     project.save(&path, Save::New).unwrap();
     let saved_bytes = std::fs::read(&path).unwrap();
+    let malformed = directory.path().join("malformed-layer.antitone");
     for (pointer, bad) in [
         (
             "/sources/0/adjustment_layers/contract",
@@ -248,7 +250,7 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
         ),
         (
             "/sources/0/adjustment_layers/layers/0/adjustment/photo/contrast",
-            serde_json::json!(2.),
+            serde_json::json!(2.1),
         ),
         (
             "/sources/0/adjustment_layers/layers/0/adjustment/mask/end",
@@ -265,10 +267,8 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
     ] {
         let mut json = original.clone();
         *json.pointer_mut(pointer).unwrap() = bad;
-        assert!(
-            serde_json::from_value::<Project>(json.clone()).is_err(),
-            "accepted {pointer}"
-        );
+        std::fs::write(&malformed, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert!(Project::load(&malformed).is_err(), "accepted {pointer}");
         let mut invalid = project.clone();
         invalid.sources[0].adjustment_layers =
             Some(serde_json::from_value(json["sources"][0]["adjustment_layers"].clone()).unwrap());

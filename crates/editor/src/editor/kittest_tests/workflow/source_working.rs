@@ -50,7 +50,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
             assert_eq!(editor.document.state.project, saved.project);
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(saved.project.order[0])
+                Some(saved.project.sources[0].id)
             );
             assert!(editor.document.visit.canvas.ready.is_none());
             assert!(!editor.document.dirty() && !editor.dialogs.is_open());
@@ -64,7 +64,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
         harness.read(|editor| {
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(saved.project.order[1])
+                Some(saved.project.sources[1].id)
             );
             assert_eq!(editor.document.state.project, saved.project);
             assert!(!editor.document.dirty());

@@ -955,7 +955,7 @@ fn completed_numeric_edits_and_section_resets_have_independent_undo() {
 fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_its_basis() {
     setup(|mut h| {
         h.update(|editor| {
-            let id = editor.document.state.project.order[0];
+            let id = editor.document.state.project.sources[0].id;
             let source = editor.document.state.project.source_mut(id).unwrap();
             source.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment
@@ -982,7 +982,7 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
         h.get_by_label("Remove photos").click();
         h.step();
         wait_for(&mut h, |e| !e.interaction_blocked());
-        h.read(|editor| assert!(editor.document.state.project.order.is_empty()));
+        h.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
         h.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
         h.read(|editor| assert_eq!(editor.document.state.project.development(), None));
         let removed = h.read(|editor| editor.document.state.project.clone());

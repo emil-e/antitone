@@ -51,9 +51,8 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
     );
     let project = Project::load(&project_path).unwrap();
     assert!(project.input.is_negative());
-    let first = project.order.first().copied().unwrap();
-    let first_path = project.source(first).unwrap().path.clone();
-    let first_shot = DevelopedSource::open(&first_path, None).unwrap();
+    let first_path = &project.sources.first().unwrap().path;
+    let first_shot = DevelopedSource::open(first_path, None).unwrap();
     let as_shot_wb = first_shot.white_balance();
     assert_ne!(as_shot_wb, UNITY_WB);
     let matrix = first_shot.camera_to_ap1();
@@ -61,12 +60,11 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
 
     let mut unity_samples = (Vec::new(), Vec::new());
     let mut as_shot_samples = (Vec::new(), Vec::new());
-    for id in &project.order {
-        let source = project.source(*id).unwrap();
+    for source in &project.sources {
         let entry = project
             .analysis_regions
             .iter()
-            .find(|entry| entry.source == *id)
+            .find(|entry| entry.source == source.id)
             .unwrap();
         let area = Rect::from(source.development.active_area);
         for (target, wb) in [
@@ -81,14 +79,14 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         }
     }
 
-    let unity_frames: Vec<_> = (0..project.order.len())
+    let unity_frames: Vec<_> = (0..project.sources.len())
         .map(|i| FrameSamples {
             camera_to_ap1: matrix,
             film: &unity_samples.0[i],
             picture: &unity_samples.1[i],
         })
         .collect();
-    let as_shot_frames: Vec<_> = (0..project.order.len())
+    let as_shot_frames: Vec<_> = (0..project.sources.len())
         .map(|i| FrameSamples {
             camera_to_ap1: matrix,
             film: &as_shot_samples.0[i],
@@ -132,7 +130,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
 
     let mut luminance_ratio = Vec::new();
     let mut chroma_difference = Vec::new();
-    for i in 0..project.order.len() {
+    for i in 0..project.sources.len() {
         assert_eq!(
             unity_samples.1[i].len(),
             as_shot_samples.1[i].len(),

@@ -83,7 +83,7 @@ fn request(app: &mut TestApplication<'_, Editor>) {
         let held = hold_preparation(editor);
         start_review(
             editor,
-            editor.document.project.order.clone(),
+            editor.document.project.source_ids().collect::<Vec<_>>(),
             "Whole roll",
             cx,
         );
@@ -99,13 +99,12 @@ fn request(app: &mut TestApplication<'_, Editor>) {
 fn a_one_photo_batch_reviews_the_explicit_photo_instead_of_seeding_manual_crop() {
     let (mut editor, _files) = unprepared_fixture();
     let current = editor.document.visit.current_source.unwrap();
-    let photo = editor.document.project.order[1];
+    let photo = editor.document.project.sources[1].id;
     assert_ne!(photo, current);
-    let order = editor.document.project.order.clone();
     editor
         .document
         .roll_selection
-        .reconcile(&order, Some(current));
+        .reconcile(&editor.document.state.project, Some(current));
     assert!(editor.document.roll_selection.contains(current));
     assert!(!editor.document.roll_selection.contains(photo));
     with_application(editor, |app| {
@@ -160,7 +159,7 @@ fn a_photo_proposal_only_seeds_its_own_existing_crop_without_accepting_an_edit()
     let (mut editor, _files) = unprepared_fixture();
     editor.begin_crop();
     let current = editor.document.visit.current_source.unwrap();
-    let other = editor.document.project.order[1];
+    let other = editor.document.project.sources[1].id;
     let before = editor.document.crop_edit().unwrap().draft;
     let accepted = editor.document.state.project.clone();
     with_application(editor, |app| {
@@ -230,7 +229,7 @@ fn apply_accepts_the_current_batch_atomically_and_ends_the_interaction() {
 fn history_retains_batch_proposals_and_apply_validates_the_restored_crops() {
     for changed_crop in [false, true] {
         let (mut editor, _files) = super::tests::fixture();
-        let source = editor.document.project.order[0];
+        let source = editor.document.project.sources[0].id;
         let mut edit = editor.edit_project("Before review").unwrap();
         edit.update(|project| {
             if changed_crop {
@@ -301,7 +300,7 @@ fn rejected_apply_keeps_the_review_without_history_and_a_valid_retry_can_accept(
     with_application(editor, |app| {
         request(app);
         let (id, changed) = app.update(|editor| {
-            let id = *editor.document.project.order.last().unwrap();
+            let id = editor.document.project.source_ids().next_back().unwrap();
             editor.document.project.source_mut(id).unwrap().crop =
                 Some(Crop::from_region([200, 150, 100, 90].into()));
             let changed = editor.document.state.project.clone();

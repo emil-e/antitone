@@ -129,7 +129,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     let candidate =
         proposed_document(&fit.request.document, proposed.clone(), fit.picture).unwrap();
     serde_json::to_value(&candidate.project).unwrap();
-    let last = *candidate.project.order.last().unwrap();
+    let last = candidate.project.source_ids().next_back().unwrap();
     super::super::super::super::processing::validate_source_with_matrix(
         Some(fit.evaluation.device()),
         candidate.project.input,
@@ -152,9 +152,8 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
     let paths: Vec<_> = request
         .document
         .project
-        .order
-        .iter()
-        .map(|id| request.document.source_path(*id).unwrap())
+        .source_ids()
+        .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
     document.project.input = InputSettings::Digital;
@@ -210,7 +209,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let (loader, developments) = observed();
         let mut editor = Editor::new(&device, &queue);
         editor.document = document.clone().into();
-        editor.document.visit.current_source = Some(editor.document.project.order[0]);
+        editor.document.visit.current_source = Some(editor.document.project.sources[0].id);
         editor.document.visit.working_view =
             crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
         editor.source_services = Some(source::Services::fixture_with_provider(
@@ -220,7 +219,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
             &crate::editor::display::DisplayFixture::for_device(&device),
         ));
         if warm {
-            for id in editor.document.project.order.clone() {
+            for id in editor.document.project.source_ids().collect::<Vec<_>>() {
                 let physical = editor.document.source_input(id).unwrap();
                 let camera = pollster::block_on(editor.document.sampling_inputs.acquire(
                     id,

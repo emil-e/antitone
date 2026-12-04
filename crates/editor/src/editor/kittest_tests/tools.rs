@@ -571,7 +571,17 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
         });
         harness.read(|editor| assert!(editor.document.flat_edit().is_none()));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
-        harness.read(|editor| assert_eq!(editor.document.state.project.order, before.order));
+        harness.read(|editor| {
+            assert_eq!(
+                editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
+                before.source_ids().collect::<Vec<_>>()
+            )
+        });
         harness.read(|editor| assert_eq!(editor.document.state.project.dmin(), before.dmin()));
         harness.read(|editor| assert_eq!(editor.document.state.project.dmax(), before.dmax()));
         harness.read(|editor| assert!(editor.preference_store.is_none()));

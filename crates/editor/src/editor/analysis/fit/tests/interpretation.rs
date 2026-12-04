@@ -7,19 +7,18 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     let paths: Vec<_> = request
         .document
         .project
-        .order
-        .iter()
-        .map(|id| request.document.source_path(*id).unwrap())
+        .source_ids()
+        .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
     document.project.input = InputSettings::Digital;
     document.import(&paths).unwrap();
     document.project.input = request.document.project.input;
     let before = document.project.clone();
-    for id in &document.project.order {
+    for id in document.project.source_ids() {
         assert!(
             document
-                .image_recipe(*id)
+                .image_recipe(id)
                 .unwrap()
                 .neutral
                 .source_development
@@ -41,11 +40,11 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     let fit = resources.fit(request.clone(), None).unwrap();
     assert_eq!(developments.load(Ordering::Relaxed), 2);
     assert_eq!(fit.request.document.project, before);
-    for id in &before.order {
+    for id in before.source_ids() {
         assert_eq!(
             fit.request
                 .document
-                .image_recipe(*id)
+                .image_recipe(id)
                 .unwrap()
                 .neutral
                 .source_development
@@ -98,9 +97,8 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     let paths: Vec<_> = request
         .document
         .project
-        .order
-        .iter()
-        .map(|id| request.document.source_path(*id).unwrap())
+        .source_ids()
+        .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
     document.project.input = InputSettings::Digital;
@@ -122,7 +120,7 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     document.spatial_metadata = Arc::new(prepared.metadata);
     assert!(
         document
-            .image_recipe(document.project.order[0])
+            .image_recipe(document.project.sources[0].id)
             .unwrap()
             .neutral
             .source_development
@@ -163,9 +161,8 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let paths: Vec<_> = request
             .document
             .project
-            .order
-            .iter()
-            .map(|id| request.document.source_path(*id).unwrap())
+            .source_ids()
+            .map(|id| request.document.source_path(id).unwrap())
             .collect();
         let mut bytes = std::fs::read(&paths[1]).unwrap();
         let ifd = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
@@ -229,10 +226,10 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let sources = scheduler.provider(None);
         let mut sampling_inputs = SamplingInputs::default();
         let mut acquired_matrices = Vec::new();
-        for id in &scope.project.order {
+        for id in scope.project.source_ids() {
             let acquired = pollster::block_on(
                 scope
-                    .source_input(*id)
+                    .source_input(id)
                     .unwrap()
                     .source(sources.as_ref(), source_loading::Priority::Foreground),
             )
@@ -254,15 +251,15 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 camera.key(),
                 &scope
                     .state
-                    .source_key_with(*id, &scope.initialization)
+                    .source_key_with(id, &scope.initialization)
                     .unwrap()
             );
-            sampling_inputs.record(*id, &camera);
+            sampling_inputs.record(id, &camera);
         }
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
         scope.state.capture_initialization(&scope.initialization);
-        for (id, matrix) in scope.project.order.iter().zip(&acquired_matrices) {
-            let resolved = scope.source_input(*id).unwrap().development().unwrap();
+        for (id, matrix) in scope.project.source_ids().zip(&acquired_matrices) {
+            let resolved = scope.source_input(id).unwrap().development().unwrap();
             assert_eq!(
                 glam::DMat3::from_cols_array_2d(&resolved.resolved().unwrap().camera_to_ap1),
                 *matrix,
@@ -285,7 +282,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 )));
         }
         request.document = scope.capture();
-        request.selected = scope.project.order[0];
+        request.selected = scope.project.sources[0].id;
         approved(&mut request);
         let resources = Resources {
             sources,

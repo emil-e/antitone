@@ -51,7 +51,7 @@ fn saved(directory: &Path) -> Document {
     document.project.roll.exposure = 0.375;
     document.project.set_dmin(Some([0.7; 3]));
     document.project.set_dmax(Some([0.01; 3]));
-    document.project.order.reverse();
+    document.project.sources.reverse();
     document
         .save(&directory.join("grade.antitone"), Save::New)
         .unwrap()
@@ -79,7 +79,7 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
             assert_eq!(editor.document.path, saved.path);
             assert_eq!(
                 editor.document.visit.current_source,
-                saved.project.order.first().copied()
+                saved.project.source_ids().next()
             );
             assert!(!editor.document.dirty());
             assert!(editor.history_label(history::Direction::Undo).is_none());
@@ -161,7 +161,7 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
             let loader = source_loading::SourceLoader::new();
             let mut workspace = editor(loader, Default::default());
             let services = workspace.source_services.as_mut().unwrap();
-            let selected = saved.source_path(saved.project.order[0]).unwrap();
+            let selected = saved.source_path(saved.project.sources[0].id).unwrap();
             let (provider, held) =
                 ProviderFixture::holding(services.provider(None), move |key, priority| {
                     key.path() == selected && priority == source_loading::Priority::Foreground
@@ -235,7 +235,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
     for failure in ["missing", "corrupt", "incompatible"] {
         let directory = tempfile::tempdir().unwrap();
         let mut saved = saved(directory.path());
-        let first = saved.project.order[0];
+        let first = saved.project.sources[0].id;
         let first_path = saved.source_path(first).unwrap();
         match failure {
             "missing" => std::fs::remove_file(first_path).unwrap(),
@@ -265,7 +265,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
                 assert_eq!(editor.document.visit.current_source, Some(first));
                 assert!(editor.document.visit.canvas.ready.is_none());
             });
-            let second = saved.project.order[1];
+            let second = saved.project.sources[1].id;
             app.enter(|editor, cx| editor.load(saved.source_path(second).unwrap(), cx));
             app.run_until(Duration::from_secs(15), |editor| {
                 !editor.document.visit.source.pending()
@@ -289,7 +289,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
 fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
     let directory = tempfile::tempdir().unwrap();
     let mut saved = saved(directory.path());
-    let reference = saved.project.order[1];
+    let reference = saved.project.sources[1].id;
     let record = saved.project.source(reference).unwrap().clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(

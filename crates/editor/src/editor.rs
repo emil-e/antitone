@@ -342,7 +342,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         self.install_project(document);
-        if let Some(id) = selected.or_else(|| self.document.project.order.first().copied()) {
+        if let Some(id) = selected.or_else(|| self.document.project.source_ids().next()) {
             self.browse_photo(id, cx);
         }
     }

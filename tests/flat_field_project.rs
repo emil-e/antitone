@@ -112,28 +112,30 @@ fn map_roundtrip_is_exact_and_does_not_require_reference_file_or_resample_rgb() 
 #[test]
 fn map_and_development_validate_independently() {
     let project = fixture();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("correction.antitone");
     let mut changed = project.clone();
     changed.flat_field_mut().unwrap().reference_name = "reference.ARW".into();
-    serde_json::to_value(&changed).unwrap();
+    changed.save(&path, Save::New).unwrap();
     changed = project.clone();
     changed.sources[0].development.decode.white_balance[0] = 2.;
-    assert!(serde_json::to_value(&changed).is_err());
+    assert!(changed.save(&path, Save::Replace).is_err());
     changed = project.clone();
     changed.sources[0].development.camera_to_ap1[0][0] += 0.1;
-    serde_json::to_value(&changed).unwrap();
+    changed.save(&path, Save::Replace).unwrap();
     changed.sources[0].development.camera_to_ap1 = DMat3::ZERO.to_cols_array_2d();
-    assert!(serde_json::to_value(&changed).is_err());
+    assert!(changed.save(&path, Save::Replace).is_err());
     changed = project.clone();
     changed.flat_field_mut().unwrap().map =
         Arc::new(FlatField::from_nodes([0, 0, 10, 10], [2, 2], vec![DVec3::ONE; 4]).unwrap());
-    serde_json::to_value(&changed).unwrap();
+    changed.save(&path, Save::Replace).unwrap();
     changed = project.clone();
     let mut other = changed.sources[0].clone();
     other.development.dimensions = [1024, 824];
     other.path = "other.ARW".into();
     changed.add_source(other).unwrap();
     changed.flat_field_mut().unwrap().enabled = false;
-    serde_json::to_value(&changed).unwrap();
+    changed.save(&path, Save::Replace).unwrap();
     let mut json = serde_json::to_value(&project).unwrap();
     json["flat_field"]["map"]["size"] = serde_json::json!([0, 2]);
     assert!(serde_json::from_value::<Project>(json).is_err());
@@ -213,7 +215,6 @@ fn dense_calibration_remains_usable_with_or_without_correction() {
             serde_json::to_value(&mixed).unwrap();
             assert_eq!(mixed.input, project.input);
             project.sources.clear();
-            project.order.clear();
             project.flat_field = None;
             serde_json::to_value(&project).unwrap();
             assert_eq!(
@@ -239,7 +240,7 @@ fn digital_roundtrip_retains_flat_field_without_applying_it() {
     assert_eq!(project.flat_field, correction);
     assert!(
         project
-            .image_recipe(project.order[0])
+            .image_recipe(project.sources[0].id)
             .unwrap()
             .neutral
             .correction
@@ -291,10 +292,10 @@ fn negative_interpretation_uses_saved_correction_with_independent_source_dimensi
 #[test]
 fn removing_a_photo_deletes_its_record_without_removing_the_map() {
     let mut project = fixture();
-    let id = project.order[0];
+    let id = project.sources[0].id;
     project.remove_from_filmstrip(id).unwrap();
     serde_json::to_value(&project).unwrap();
-    assert!(project.order.is_empty());
+    assert!(project.sources.is_empty());
     assert!(project.flat_field().is_some());
     assert!(project.source(id).is_err());
 }

@@ -36,7 +36,7 @@ fn metadata_import_needs_no_services_and_display_failure_stays_with_the_accepted
             !e.document.visit.source.pending()
         });
         app.read(|e| {
-            let id = e.document.project.order[0];
+            let id = e.document.project.sources[0].id;
             assert_eq!(e.document.project.sources.len(), 1);
             assert_eq!(e.document.source_path(id).unwrap(), photo);
             assert_eq!(e.document.visit.current_source, Some(id));
@@ -92,7 +92,7 @@ fn import_keeps_an_unusable_shared_analysis_prior_without_gating_metadata_or_sav
             );
             assert_eq!(editor.document.project.sources[0], first);
             assert_eq!(editor.document.project.analysis_area, Some(prior));
-            let id = editor.document.project.order[1];
+            let id = editor.document.project.sources[1].id;
             assert_eq!(editor.document.source_path(id).unwrap(), small);
             let active = editor
                 .document
@@ -210,10 +210,10 @@ fn a_bad_addition_is_atomic_and_a_good_addition_keeps_the_current_visit() {
         app.enter(|e, cx| e.add_raws(vec![second.clone(), second], cx));
         wait(app);
         app.read(|e| {
-            assert_eq!(e.document.project.order.len(), 2);
+            assert_eq!(e.document.project.sources.len(), 2);
             assert_eq!(
-                e.document.project.source(before.order[0]).unwrap(),
-                before.source(before.order[0]).unwrap()
+                e.document.project.source(before.sources[0].id).unwrap(),
+                before.source(before.sources[0].id).unwrap()
             );
             assert_eq!(e.document.visit.current_source, selected);
             assert!(view.upgrade().is_some());
@@ -236,7 +236,7 @@ fn an_unavailable_existing_photo_does_not_veto_a_valid_addition() {
     let second = copy_photo(directory.path(), "second.dng");
     let mut document = Document::default();
     document.import(std::slice::from_ref(&first)).unwrap();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     std::fs::remove_file(first).unwrap();
     let mut e = Editor::state();
     e.document = document.into();
@@ -246,7 +246,7 @@ fn an_unavailable_existing_photo_does_not_veto_a_valid_addition() {
         app.enter(|e, cx| e.add_raws(vec![second], cx));
         wait(app);
         app.read(|e| {
-            assert_eq!(e.document.project.order.len(), 2);
+            assert_eq!(e.document.project.sources.len(), 2);
             assert_eq!(e.document.visit.current_source, Some(id));
             assert!(view.upgrade().is_some());
             assert!(!e.document.visit.source.pending());
@@ -277,7 +277,7 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
         app.enter(|e, cx| e.add_raws(vec![second], cx));
         wait(app);
         app.read(|e| {
-            assert_eq!(e.document.project.order.len(), 2);
+            assert_eq!(e.document.project.sources.len(), 2);
             assert!(view.upgrade().is_some());
             assert_eq!(e.document.visit.current_source, selected);
             assert!(e.document.visit.source.pending());
@@ -539,14 +539,14 @@ fn import_failure_success_and_duplicates_preserve_the_active_visit_and_private_t
             ] {
                 let history = app
                     .read(|editor| editor.history_label(crate::editor::history::Direction::Undo));
-                let previous_count = app.read(|editor| editor.document.project.order.len());
+                let previous_count = app.read(|editor| editor.document.project.sources.len());
                 app.enter(|editor, cx| {
                     assert!(editor.application_menu_state().enabled(Action::AddScans));
                     editor.add_raws(paths, cx);
                 });
                 wait(app);
                 app.read(|editor| {
-                    assert_eq!(editor.document.project.order.len(), count);
+                    assert_eq!(editor.document.project.sources.len(), count);
                     assert!(view.upgrade().is_some());
                     assert_eq!(editor.document.visit.current_source, Some(source));
                     assert_eq!(
@@ -605,7 +605,7 @@ fn mixed_camera_import_preserves_the_input_stage_visit_and_crop_draft() {
         app.enter(|editor, cx| editor.add_raws(vec![second], cx));
         wait(app);
         app.read(|editor| {
-            assert_eq!(editor.document.project.order.len(), 2);
+            assert_eq!(editor.document.project.sources.len(), 2);
             assert_eq!(editor.document.project.input, input);
             assert_eq!(editor.document.visit.current_source, selected);
             assert!(view.upgrade().is_some());

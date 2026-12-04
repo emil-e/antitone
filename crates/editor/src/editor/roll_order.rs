@@ -1,5 +1,5 @@
 use super::*;
-use std::{borrow::Cow, cmp::Ordering, collections::HashSet};
+use std::{cmp::Ordering, collections::HashSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Sort {
@@ -12,18 +12,10 @@ pub(super) enum Sort {
 }
 
 impl Sort {
-    pub(super) fn ids(self, project: &crate::project::Project) -> Cow<'_, [SourceId]> {
-        // Traverse Custom first so all ties (including unknown dates) retain Custom order.
-        if self == Self::Custom {
-            return Cow::Borrowed(&project.order);
-        }
-        let sources: std::collections::HashMap<_, _> = project
-            .sources
-            .iter()
-            .map(|source| (source.id, source))
-            .collect();
-        let ordered = project.order.iter().map(|id| sources[id]);
-        let ids = match self {
+    pub(super) fn ids(self, project: &crate::project::Project) -> Vec<SourceId> {
+        // Stable sorts retain custom order for ties, including unknown dates.
+        let ordered = project.sources.iter();
+        match self {
             Self::NameAscending | Self::NameDescending => {
                 let mut named: Vec<_> = ordered
                     .map(|source| {
@@ -56,9 +48,8 @@ impl Sort {
                 );
                 dated.into_iter().map(|source| source.id).collect()
             }
-            Self::Custom => unreachable!(),
-        };
-        Cow::Owned(ids)
+            Self::Custom => project.source_ids().collect(),
+        }
     }
 
     fn description(self) -> &'static str {
@@ -331,7 +322,7 @@ impl Editor {
         };
         let result = (|| {
             let mut edit = self.edit_project("Reorder photos")?;
-            edit.update(|project| project.reorder_photos(order))?;
+            edit.update(|project| project.reorder_photos(&order))?;
             self.commit_project(edit)
         })();
         match result {

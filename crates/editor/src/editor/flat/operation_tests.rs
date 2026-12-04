@@ -157,7 +157,10 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
         app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
             assert!(e.document.flat_edit().is_none());
-            assert_eq!(e.document.state.project.order, before.order);
+            assert_eq!(
+                e.document.state.project.source_ids().collect::<Vec<_>>(),
+                before.source_ids().collect::<Vec<_>>()
+            );
             assert_eq!(e.document.visit.canvas.viewport.zoom, Some(1.375));
             assert_eq!(
                 (
@@ -295,7 +298,10 @@ fn accepted_correction_outlives_tool_dismissal_before_and_after_its_first_poll()
                     editor.status
                 );
                 assert!(editor.document.flat_edit().is_none());
-                assert_eq!(editor.document.project.order, before.order);
+                assert_eq!(
+                    editor.document.project.source_ids().collect::<Vec<_>>(),
+                    before.source_ids().collect::<Vec<_>>()
+                );
                 assert_eq!(editor.document.project.dmin(), before.dmin());
                 assert_eq!(
                     editor.history_label(crate::editor::history::Direction::Undo),
@@ -454,7 +460,7 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
         wait(app);
         app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            assert!(e.document.state.project.order.is_empty());
+            assert!(e.document.state.project.sources.is_empty());
             assert!(e.document.state.project.sources.is_empty());
             assert_eq!(
                 e.document.project.flat_field().unwrap().reference_name,
@@ -624,7 +630,10 @@ fn accepted_correction_completes_after_the_display_visit_retires() {
             assert!(e.document.flat_edit().is_none());
             assert!(!e.interaction_blocked() && e.activities.view().is_none());
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            assert_eq!(e.document.state.project.order, before.order);
+            assert_eq!(
+                e.document.state.project.source_ids().collect::<Vec<_>>(),
+                before.source_ids().collect::<Vec<_>>()
+            );
             assert_eq!(e.document.state.project.dmin(), before.dmin());
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             assert_eq!(e.document.source, source);
@@ -1269,7 +1278,10 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                 assert_eq!(e.document.visit.current_source, selected);
                 assert_eq!(e.document.visit.canvas.viewport, viewport);
                 assert_eq!(e.document.source, source);
-                assert_eq!(e.document.state.project.order, before.order);
+                assert_eq!(
+                    e.document.state.project.source_ids().collect::<Vec<_>>(),
+                    before.source_ids().collect::<Vec<_>>()
+                );
                 assert_eq!(
                     (
                         e.document.state.project.dmin(),

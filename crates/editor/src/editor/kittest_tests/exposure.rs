@@ -208,7 +208,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     let mut document = Document::default();
     document.project.input = crate::processing::InputSettings::Digital;
     document.import(&[file.path().to_owned()]).unwrap();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let native = DevelopedSource::open(file.path(), document.project.acquisition_wb()).unwrap();
     let document: crate::editor::document_scope::DocumentScope = document.into();
     crate::photo_preparation::native(
@@ -328,8 +328,8 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     let mut document = Document::default();
     document.project.input = crate::processing::InputSettings::Digital;
     document.import(&[first, second]).unwrap();
-    let id = document.project.order[0];
-    let other_id = document.project.order[1];
+    let id = document.project.sources[0].id;
+    let other_id = document.project.sources[1].id;
     document.project.roll.exposure = 16.;
     let mut layers = AdjustmentLayers::default();
     for exposure in [16., 16., 16., 16., 16., 16., 5.5] {

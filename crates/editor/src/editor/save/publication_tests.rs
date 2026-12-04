@@ -89,7 +89,9 @@ fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
             app.pump();
             assert_eq!(Project::load(&path).unwrap(), expected);
             app.read(|editor| {
-                assert!(editor.document.path.is_none() && editor.document.project.order.is_empty());
+                assert!(
+                    editor.document.path.is_none() && editor.document.project.sources.is_empty()
+                );
                 assert_eq!(editor.document.project.roll.exposure, 0.);
                 assert!(!editor.document.write.pending() && !editor.interaction_blocked());
                 assert!(!editor.allow_close && !editor.dialogs.is_open());

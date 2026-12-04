@@ -47,7 +47,7 @@ fn proposal(document: &Document) -> roll_analysis::Proposal {
                 exposure: 0.4,
                 ..Default::default()
             };
-            document.project.order.len()
+            document.project.sources.len()
         ],
         frames: Vec::new(),
     }
@@ -105,7 +105,7 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
     );
     for prior in &before.sources {
         let mut source = candidate.project.source(prior.id).unwrap().clone();
-        if before.order.contains(&prior.id) {
+        if before.contains_source(prior.id) {
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().layers[0]
                     .adjustment
@@ -140,7 +140,10 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         }
         assert_eq!(&source, prior);
     }
-    assert_eq!(candidate.project.order, before.order);
+    assert_eq!(
+        candidate.project.source_ids().collect::<Vec<_>>(),
+        before.source_ids().collect::<Vec<_>>()
+    );
     assert_eq!(candidate.project.analysis_area, Some(array(picture)));
     serde_json::to_value(&candidate.project).unwrap();
     let mut malformed = proposal(&editor.document);
@@ -235,8 +238,8 @@ fn retired_local_records_and_empty_allocator_history_do_not_trigger_reset_warnin
                 .document
                 .state
                 .project
-                .order
-                .retain(|source| *source != id);
+                .remove_from_filmstrip(id)
+                .unwrap();
             let mut empty = local_records();
             empty.layers.clear();
             editor.document.state.project.sources[0].adjustment_layers = Some(empty);

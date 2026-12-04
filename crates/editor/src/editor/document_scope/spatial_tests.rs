@@ -136,7 +136,7 @@ fn a_captured_save_excludes_later_regions_and_completion_preserves_the_live_resu
 #[test]
 fn accepted_crop_and_analysis_area_survive_without_automatic_evidence() {
     let mut scope = authored();
-    let id = scope.project.order[0];
+    let id = scope.project.sources[0].id;
     let [x, y, width, height] = scope.project.source(id).unwrap().development.active_area;
     let area = [x + 1, y + 1, width - 2, height - 2];
     scope.project.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(area.into()));

@@ -29,7 +29,7 @@ fn fixture() -> Editor {
             );
         });
         assert_eq!(
-            editor.document.state.project.order.len(),
+            editor.document.state.project.sources.len(),
             2,
             "{}",
             editor.status
@@ -41,8 +41,8 @@ fn fixture() -> Editor {
             .document
             .state
             .project
-            .order
-            .clone()
+            .source_ids()
+            .collect::<Vec<_>>()
             .into_iter()
             .enumerate()
         {
@@ -112,7 +112,7 @@ fn captured_multisource_batch_finishes_without_paint_after_live_selection_change
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.export_photos(request, cx);
-            editor.document.state.project.order.clear();
+            editor.document.state.project.sources.clear();
         });
         app.run_until(Duration::from_secs(30), |editor| {
             editor.document.export.operation.is_none()
@@ -128,7 +128,7 @@ fn captured_multisource_batch_finishes_without_paint_after_live_selection_change
                 (summary.exported(), summary.failed(), summary.unattempted()),
                 (2, 0, 0)
             );
-            assert!(editor.document.state.project.order.is_empty());
+            assert!(editor.document.state.project.sources.is_empty());
         });
     });
     assert_eq!(exr_size(&first), [16, 16]);
@@ -136,21 +136,27 @@ fn captured_multisource_batch_finishes_without_paint_after_live_selection_change
 }
 
 #[test]
-fn batch_selection_uses_filmstrip_order_and_never_exports_nonordered_sources() {
+fn batch_selection_uses_filmstrip_order_and_excludes_removed_sources() {
     let editor = fixture();
-    let ids = editor.document.state.project.order.clone();
+    let ids = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .collect::<Vec<_>>();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
             assert_eq!(editor.export_ids(Scope::Selected), vec![ids[1]]);
             assert_eq!(editor.export_ids(Scope::All), ids);
-            editor.document.state.project.order.pop();
+            editor
+                .document
+                .state
+                .project
+                .remove_from_filmstrip(ids[1])
+                .unwrap();
             assert_eq!(editor.export_ids(Scope::All), vec![ids[0]]);
-            assert_eq!(
-                editor.document.state.project.sources.len(),
-                2,
-                "retained source must exist outside filmstrip"
-            );
+            assert!(editor.export_ids(Scope::Selected).is_empty());
         });
     });
 }

@@ -32,7 +32,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             "{}",
             editor.status
         );
-        assert_eq!(editor.document.state.project.order.len(), 2);
+        assert_eq!(editor.document.state.project.sources.len(), 2);
         let selected = editor.document.visit.current_source;
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_dmax(Some(DVec3::splat(0.02)));
@@ -119,7 +119,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         );
         assert_eq!(editor.document.state.project, sparse);
         editor.document.state.project.analysis_area = accepted.analysis_area;
-        let unvisited = editor.document.state.project.order[1];
+        let unvisited = editor.document.state.project.sources[1].id;
         let camera = editor
             .document
             .project
@@ -251,7 +251,7 @@ fn outcome(request: &Request) -> Outcome {
         };
     }
     document.project.analysis_area = Some([52, 42, 720, 540]);
-    let frames = document.project.order.len();
+    let frames = document.project.sources.len();
     Outcome {
         document,
         frames,
@@ -269,7 +269,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     editor.document.project.add_source(second).unwrap();
     let request = capture_request(&editor);
     let mut result = outcome(&request);
-    let rejected = request.document.project.order[1];
+    let rejected = request.document.project.sources[1].id;
     result.wb_rejections.push((
         rejected,
         "WB correction is outside the control range".into(),
@@ -282,7 +282,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
         &crate::application::UiContext::render_only(),
     );
     assert_eq!(editor.document.project, expected);
-    assert!(editor.document.project.order.contains(&rejected));
+    assert!(editor.document.project.contains_source(rejected));
     assert!(editor.status.contains("1/2"), "{}", editor.status);
 }
 

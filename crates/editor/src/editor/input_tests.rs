@@ -28,7 +28,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     let mut document = Document::default();
     document.import(&paths).unwrap();
     document.project.roll.exposure = 0.375;
-    let selected = document.project.order[1];
+    let selected = document.project.sources[1].id;
     let source = document.project.source_mut(selected).unwrap();
     let [x, y, width, height] = source.development.active_area;
     source.crop = Some(crate::crop::Crop {
@@ -202,7 +202,7 @@ fn acquisition_shares_lazy_wb_and_persists_it_without_dirtying_or_redefaulting()
         .save(&directory.path().join("intent.antitone"), Save::New)
         .unwrap();
     let mut scope: DocumentScope = document.into();
-    let id = scope.project.order[0];
+    let id = scope.project.sources[0].id;
     let before = scope.project.clone();
     let first = scope.source_input(id).unwrap();
     let second = scope.source_input(id).unwrap();

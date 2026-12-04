@@ -58,9 +58,10 @@ impl Resources {
         index: usize,
         cancelled: Cancellation,
     ) -> Result<Option<Arc<DevelopedSource>>, Error> {
-        let physical = request
-            .document
-            .source_input(request.document.project.order[index], &self.initialization)?;
+        let physical = request.document.source_input(
+            request.document.project.sources[index].id,
+            &self.initialization,
+        )?;
         futures_lite::future::or(
             async {
                 cancelled.wait().await;
@@ -119,9 +120,8 @@ fn approved(request: &mut Request) {
     let entries = request
         .document
         .project
-        .order
-        .iter()
-        .map(|&id| {
+        .source_ids()
+        .map(|id| {
             let active = request
                 .document
                 .project
@@ -161,7 +161,7 @@ fn local_support_finds_the_bare_light_opening_and_reuses_acquisition_for_samplin
         .join("tests/fixtures/raw/bare-light.dng");
     request.document = crate::editor::document::Document::default();
     request.document.import(&[file]).unwrap();
-    request.selected = request.document.project.order[0];
+    request.selected = request.document.project.sources[0].id;
     request.local_support = true;
 
     let (scheduler, developments) = observed();
@@ -187,7 +187,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     request.areas.as_mut().unwrap().entries[0]
         .areas
         .edit_picture(Coverage::rectangle(rect([360, 96, 320, 320])));
-    request.document.project.order.reverse();
+    request.document.project.sources.reverse();
     request.document.project.set_gamma(0.7);
     let before = request.document.project.clone();
     let (scheduler, _) = observed();
@@ -202,7 +202,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     let captured = input(&services, &request);
     let mut state = services.fit(request.clone(), captured.clone()).unwrap();
     state.geometry().unwrap();
-    for &id in &before.order {
+    for id in before.source_ids() {
         let physical = request
             .document
             .source_input(id, &services.initialization)
@@ -224,7 +224,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
         .join("tests/fixtures/raw/bare-light.dng");
     other.import(&[wrong]).unwrap();
     let physical = other
-        .source_input(other.project.order[0], &Default::default())
+        .source_input(other.project.sources[0].id, &Default::default())
         .unwrap();
     let wrong_grid = pollster::block_on(physical.camera_samples(
         services.sources.as_ref(),
@@ -247,7 +247,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
         "incompatible retained data must not silently fall back to source statistics"
     );
 
-    for index in 0..before.order.len() {
+    for index in 0..before.sources.len() {
         assert!(state.sample_acquired(index).unwrap());
         assert!(retained_state.sample_acquired(index).unwrap());
         let frame = &state.owned[index];
@@ -268,7 +268,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
             (MIN_PICTURE_SAMPLES..=MAX_SAMPLES_PER_FRAME).contains(&frame.picture.pixels.len())
         );
     }
-    assert_eq!(state.owned.len(), before.order.len());
+    assert_eq!(state.owned.len(), before.sources.len());
     drop(state);
     drop(retained_state);
     let outcome = futures_lite::future::block_on(run(
@@ -300,7 +300,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
             .records()
             .collect::<Vec<_>>()
     );
-    for &id in &before.order {
+    for id in before.source_ids() {
         assert_eq!(
             after
                 .source(id)

@@ -3,24 +3,27 @@ use crate::{
     Error, PROCESSING_MODEL_VERSION,
     crop::Crop,
     geometry::{PhotoOrientation, RollOrientation, SourceRegion},
-    processing::{Calibration, RollSettings},
+    looks::LookOrigin,
+    photographic::stages::{grain::GrainSettings, halation::HalationSettings},
+    processing::{
+        Calibration, FilmInterpretation, InputSettings, RollSettings, exposure_multiplier,
+    },
 };
 use glam::DMat3;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{BufReader, BufWriter, Write},
     path::{Path, PathBuf},
 };
 
 mod json;
-mod stored;
 
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 27;
+pub const SCHEMA_VERSION: u32 = 28;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -29,6 +32,38 @@ pub struct SchemaVersion;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ProcessingModel;
+
+// A version marker has no editable runtime value.
+macro_rules! version_marker {
+    ($kind:ty, $version:expr, $message:literal) => {
+        impl Serialize for $kind {
+            fn serialize<S: serde::Serializer>(
+                &self,
+                serializer: S,
+            ) -> std::result::Result<S::Ok, S::Error> {
+                serializer.serialize_u32($version)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $kind {
+            fn deserialize<D: serde::Deserializer<'de>>(
+                deserializer: D,
+            ) -> std::result::Result<Self, D::Error> {
+                if u32::deserialize(deserializer)? != $version {
+                    return Err(serde::de::Error::custom($message));
+                }
+                Ok(Self)
+            }
+        }
+    };
+}
+
+version_marker!(SchemaVersion, SCHEMA_VERSION, "unsupported project schema");
+version_marker!(
+    ProcessingModel,
+    PROCESSING_MODEL_VERSION,
+    "unsupported processing model; no automatic migration"
+);
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -163,18 +198,23 @@ fn contains(area: [u32; 4], region: [u32; 4]) -> bool {
     SourceRegion::from(area).contains_region(SourceRegion::from(region))
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Source {
     pub id: SourceId,
     pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_time: Option<CaptureTime>,
     pub development: SourceDevelopment,
     /// Interpretation for which the registered development baseline was recorded.
     pub development_mode: DevelopmentMode,
 
     pub repairs: crate::dust_repair::RepairSet,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjustment_layers: Option<AdjustmentLayers>,
+    #[serde(default, skip_serializing_if = "PhotoOrientation::is_identity")]
     pub orientation: PhotoOrientation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<Crop>,
 }
 
@@ -199,12 +239,17 @@ impl Source {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rendering {
     pub display_target: crate::color::OutputTarget,
-    pub grain: crate::photographic::stages::grain::GrainSettings,
-    pub halation: crate::photographic::stages::halation::HalationSettings,
+    #[serde(default, skip_serializing_if = "GrainSettings::is_default")]
+    pub grain: GrainSettings,
+    #[serde(default, skip_serializing_if = "HalationSettings::is_default")]
+    pub halation: HalationSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lut: Option<std::sync::Arc<crate::looks::LookAsset>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub film_and_paper: Option<std::sync::Arc<crate::looks::LookAsset>>,
 }
 
@@ -214,6 +259,24 @@ impl Rendering {
             lut: self.lut.clone(),
             film_and_paper: self.film_and_paper.clone(),
         }
+    }
+
+    fn validate_look_slots(&self) -> Result<()> {
+        require(
+            self.lut
+                .as_ref()
+                .is_none_or(|asset| matches!(asset.origin(), LookOrigin::Imported)),
+            "LUT slot requires an imported asset",
+        )?;
+        require(
+            self.film_and_paper.as_ref().is_none_or(|asset| {
+                matches!(
+                    asset.origin(),
+                    LookOrigin::Photochemical { .. } | LookOrigin::Renderer { .. }
+                )
+            }),
+            "Film & paper slot requires material provenance",
+        )
     }
 }
 
@@ -240,24 +303,35 @@ pub struct SourceAnalysis {
     pub areas: crate::scan_regions::Areas,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Saved project data. [`Project::load`] and [`Project::save`] validate the assembled document.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
     pub schema: SchemaVersion,
     pub processing_model: ProcessingModel,
     pub next_source_id: u64,
+    /// Registered sources in custom filmstrip order.
     pub sources: Vec<Source>,
-    // Custom filmstrip order, containing every registered photo exactly once.
-    pub order: Vec<SourceId>,
     pub roll: RollSettings,
     /// Input mode and its accepted interpretation and scan settings.
-    pub input: crate::processing::InputSettings,
+    pub input: InputSettings,
+    #[serde(default, skip_serializing_if = "RollOrientation::is_identity")]
     pub orientation: RollOrientation,
     pub rendering: Rendering,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flat_field: Option<FlatFieldSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis_area: Option<[u32; 4]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub analysis_regions: Vec<SourceAnalysis>,
     /// Resolved source initialization accompanies a write without becoming an accepted edit.
+    #[serde(
+        default,
+        deserialize_with = "crate::exposure_metadata::read_cached",
+        skip_serializing_if = "crate::exposure_metadata::empty_or_invalid"
+    )]
     pub exposure_metadata: Option<crate::exposure_metadata::Metadata>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub development_metadata: Option<crate::development_metadata::Metadata>,
 }
 
@@ -268,8 +342,7 @@ impl Default for Project {
             processing_model: ProcessingModel,
             next_source_id: 1,
             sources: Vec::new(),
-            order: Vec::new(),
-            input: crate::processing::InputSettings::default(),
+            input: InputSettings::default(),
             roll: RollSettings::default(),
             orientation: RollOrientation::default(),
             rendering: Rendering::default(),
@@ -307,6 +380,14 @@ impl Project {
         self.flat_field = flat_field;
     }
 
+    pub fn source_ids(&self) -> impl ExactSizeIterator<Item = SourceId> + DoubleEndedIterator + '_ {
+        self.sources.iter().map(|source| source.id)
+    }
+
+    pub fn contains_source(&self, id: SourceId) -> bool {
+        self.source_ids().any(|candidate| candidate == id)
+    }
+
     pub fn source(&self, id: SourceId) -> Result<&Source> {
         self.sources
             .iter()
@@ -331,27 +412,30 @@ impl Project {
             .ok_or_else(|| failure("source ID space exhausted"))?;
         source.id = id;
         self.sources.push(source);
-        self.order.push(id);
         self.next_source_id = next;
         Ok(id)
     }
 
-    pub fn reorder_photos(&mut self, order: Vec<SourceId>) -> Result<()> {
-        let ids: std::collections::HashSet<_> = order.iter().copied().collect();
+    pub fn reorder_photos(&mut self, order: &[SourceId]) -> Result<()> {
+        let positions: HashMap<_, _> = order
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (*id, index))
+            .collect();
         require(
-            order.len() == self.order.len()
-                && ids.len() == order.len()
-                && self.order.iter().all(|id| ids.contains(id)),
+            order.len() == self.sources.len()
+                && positions.len() == order.len()
+                && self.source_ids().all(|id| positions.contains_key(&id)),
             "photo order must contain every photo exactly once",
         )?;
-        self.order = order;
+        self.sources
+            .sort_unstable_by_key(|source| positions[&source.id]);
         Ok(())
     }
 
     /// Delete the photo and its analysis support; correction provenance is independent.
     pub fn remove_from_filmstrip(&mut self, id: SourceId) -> Result<()> {
         self.source(id)?;
-        self.order.retain(|candidate| *candidate != id);
         self.sources.retain(|source| source.id != id);
         self.analysis_regions.retain(|entry| entry.source != id);
         Ok(())
@@ -378,9 +462,69 @@ impl Project {
             .filter(|field| self.input.capabilities().flat_field && field.enabled)
     }
 
+    fn validate_file(&self) -> Result<()> {
+        self.input.validate_controls()?;
+        if let InputSettings::Film {
+            interpretation: FilmInterpretation::Negative { dmin, dmax, .. },
+            ..
+        } = self.input
+        {
+            for reference in [dmin, dmax].into_iter().flatten() {
+                require(
+                    reference
+                        .to_array()
+                        .iter()
+                        .all(|value| value.is_finite() && *value > 0.),
+                    "invalid stored reference RGB",
+                )?;
+            }
+        }
+        self.roll.wb.validate_roll_wb()?;
+        exposure_multiplier(self.roll.exposure)?;
+        self.rendering.validate_look_slots()?;
+
+        require(self.next_source_id > 0, "invalid source ID allocator")?;
+        let mut ids = HashSet::with_capacity(self.sources.len());
+        for source in &self.sources {
+            let id = source.id;
+            require(
+                id.0 > 0 && id.0 < self.next_source_id && ids.insert(id),
+                "duplicate/invalid source ID allocator",
+            )?;
+            source.validate()?;
+        }
+        if let Some(metadata) = &self.development_metadata {
+            metadata.validate(self)?;
+        }
+        if let Some(region) = self.analysis_area {
+            require(
+                region[2] >= 8 && region[3] >= 8,
+                "analysis area is smaller than a capture footprint",
+            )?;
+            SourceRegion::from(region).validate()?;
+        }
+        let mut analysis_ids = HashSet::new();
+        for entry in &self.analysis_regions {
+            require(
+                analysis_ids.insert(entry.source),
+                "duplicate source analysis support",
+            )?;
+            entry
+                .areas
+                .validate(self.source(entry.source)?.development.active_area.into())?;
+            require(
+                entry.areas.opening.is_some() || entry.areas.picture.is_some(),
+                "empty accepted analysis support",
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let input = BufReader::new(json::bounded_strings(File::open(path).map_err(failure)?));
-        serde_json::from_reader(input).map_err(failure)
+        let project: Self = serde_json::from_reader(input).map_err(failure)?;
+        project.validate_file()?;
+        Ok(project)
     }
 
     pub fn save(&self, path: &Path, policy: Save) -> Result<()> {
@@ -408,6 +552,11 @@ impl Project {
         policy: Save,
         #[cfg(test)] observer: Option<&WriteObserver>,
     ) -> Result<()> {
+        self.validate_file()?;
+        // Their wire codecs already validate these values on read.
+        self.rendering.grain.validate()?;
+        self.rendering.halation.validate()?;
+
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())

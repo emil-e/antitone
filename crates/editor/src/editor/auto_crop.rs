@@ -38,7 +38,7 @@ fn review_inputs(editor: &Editor) -> Inputs<'_> {
 pub(super) fn review_available(editor: &Editor) -> bool {
     editor.tool_start_available()
         && editor.selected_area().is_some()
-        && !editor.document.project.order.is_empty()
+        && !editor.document.project.sources.is_empty()
 }
 
 fn capture_review(
@@ -190,7 +190,7 @@ impl tool::Tool for AutoCropTool {
                 }
             }
             let check_loaded = !editor.interaction_blocked();
-            for id in project.order.iter().copied() {
+            for id in project.source_ids() {
                 if let Some(problem) = draft.problem(&inputs, id, check_loaded) {
                     preview.warnings.push((id, problem));
                 }

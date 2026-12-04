@@ -437,7 +437,7 @@ impl Editor {
             self.replace_photo_scope(None);
             self.document
                 .roll_selection
-                .reconcile(&self.document.state.project.order, None);
+                .reconcile(&self.document.state.project, None);
             self.document.thumbnails.release_selected();
             self.document.thumbnails.clear_visible();
             self.document.visit.canvas.viewport.fit();
@@ -486,7 +486,7 @@ impl Editor {
         self.seed_thumbnail();
         self.replace_photo_scope(selected);
         self.document.roll_selection.reconcile(
-            &self.document.state.project.order,
+            &self.document.state.project,
             self.document.visit.current_source,
         );
         self.document.visit.canvas.last_layout = None;

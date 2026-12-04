@@ -127,7 +127,10 @@ fn correction_provenance_does_not_register_or_retain_photos() {
     let settings = FlatFieldSettings::new("light.ARW", map);
     document.project.set_flat_field(Some(settings.clone()));
     assert_eq!(document.project.sources, sources);
-    assert_eq!(document.project.order, vec![photo]);
+    assert_eq!(
+        document.project.source_ids().collect::<Vec<_>>(),
+        vec![photo]
+    );
     document.project.remove_from_filmstrip(photo).unwrap();
     assert!(document.project.sources.is_empty());
     assert_eq!(document.project.flat_field(), Some(&settings));
@@ -506,7 +509,10 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                         .unwrap()
                         .adjustment_layers
                 );
-                assert_eq!(e.document.state.project.order, original.order);
+                assert_eq!(
+                    e.document.state.project.source_ids().collect::<Vec<_>>(),
+                    original.source_ids().collect::<Vec<_>>()
+                );
                 assert_eq!((e.dmin(), e.dmax()), rgb);
                 assert_eq!(e.document.visit.current_source, selected);
                 let settings = e.document.state.project.flat_field().cloned().unwrap();

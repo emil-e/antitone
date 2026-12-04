@@ -91,9 +91,8 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
             let other = editor
                 .document
                 .project
-                .order
-                .iter()
-                .position(|&id| id != start_source)
+                .source_ids()
+                .position(|id| id != start_source)
                 .unwrap();
             editor.select_roll_photo(other, egui::Modifiers::NONE, cx);
         });

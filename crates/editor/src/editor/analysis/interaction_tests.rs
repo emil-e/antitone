@@ -137,7 +137,7 @@ fn held_work<T: Send + 'static>(
             // cleanup, not to model production review assembly's metadata-only input.
             let physical = request
                 .document
-                .source_input(request.document.project.order[1], &initialization)
+                .source_input(request.document.project.sources[1].id, &initialization)
                 .map_err(|error| error.to_string())?;
             let scan = futures_lite::future::or(
                 async {

@@ -33,7 +33,7 @@ pub(in crate::editor) fn request() -> (
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let selected = document.project.order[0];
+    let selected = document.project.sources[0].id;
     (
         analysis::Request {
             document,
@@ -151,17 +151,17 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     assert!(prepared.sampling_inputs.retained_bytes() > 0);
     assert_eq!(count.load(Ordering::Relaxed), 2);
     loader.close();
-    for id in &request.document.project.order {
+    for id in request.document.project.source_ids() {
         let physical = request
             .document
-            .source_input(*id, &Default::default())
+            .source_input(id, &Default::default())
             .unwrap();
         let cached = prepared
             .sampling_inputs
-            .get(*id, &physical.cached_key().unwrap())
+            .get(id, &physical.cached_key().unwrap())
             .unwrap();
         let camera = pollster::block_on(prepared.sampling_inputs.acquire(
-            *id,
+            id,
             &physical,
             loader.provider().as_ref(),
             &Cancellation::default(),
@@ -296,11 +296,11 @@ fn authored_windows_override_suggestions_without_changing_shared_results() {
     second.edit_picture(picture);
     request.document.project.analysis_regions = vec![
         SourceAnalysis {
-            source: request.document.project.order[0],
+            source: request.document.project.sources[0].id,
             areas: first.clone(),
         },
         SourceAnalysis {
-            source: request.document.project.order[1],
+            source: request.document.project.sources[1].id,
             areas: second.clone(),
         },
     ];

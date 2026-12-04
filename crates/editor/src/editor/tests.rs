@@ -422,7 +422,12 @@ fn original_view_worker_renders_the_captured_source() {
 fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.project.order.first().copied();
+    editor.document.visit.current_source = editor
+        .document
+        .project
+        .sources
+        .first()
+        .map(|source| source.id);
     editor.document.project.orientation.horizontal = true;
     editor.photo_orientation_mut().turn_clockwise();
     let area = Rect {
@@ -2134,7 +2139,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
             )
             .unwrap();
     }
-    editor.document.visit.current_source = Some(editor.document.state.project.order[1]);
+    editor.document.visit.current_source = Some(editor.document.state.project.sources[1].id);
     editor.set_test_pick_region(Some(patch()));
     editor.preview_picker(PickerCase::Dmin);
     assert_eq!(editor.document.active_index(), Some(1));
@@ -2144,7 +2149,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     (calibration::set_dmin(&mut editor, value)).unwrap();
     editor.finish_pick(&crate::application::UiContext::render_only());
     assert_eq!(editor.dmin(), Some(value));
-    editor.document.state.project.order.clear();
+    editor.document.state.project.sources.clear();
     assert!(editor.calibration().is_some());
     editor.preview_picker(PickerCase::Dmax);
     assert!(editor.test_pick_region().is_none());
@@ -2362,7 +2367,7 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     let context = egui::Context::default();
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.state.project.order.first().copied();
+    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     editor.document.project.roll.exposure = 1.23456789;
     editor.photo_settings_mut().exposure = -2.3456789;
     let before = editor.document.state.project.clone();
@@ -2465,7 +2470,7 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
     let context = egui::Context::default();
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.state.project.order.first().copied();
+    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     editor.set_gamma(1.1);
     editor.set_balance(Balance {
         warmth: 0.3,
@@ -2533,7 +2538,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     let context = egui::Context::default();
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.state.project.order.first().copied();
+    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     editor.tab = 1;
     for section in ["photo-composition", "photo-white-balance", "photo-exposure"] {
         editor.preferences.sections.insert(section.into(), false);

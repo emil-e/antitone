@@ -13,7 +13,7 @@ fn fixture() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
     editor.set_dmax(Some(DVec3::splat(0.02)));
-    let id = editor.document.project.order[0];
+    let id = editor.document.project.sources[0].id;
     let source = editor.document.project.source(id).unwrap();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
@@ -25,7 +25,7 @@ fn fixture() -> Editor {
     );
     let settings = FlatFieldSettings::new(source.path.clone(), map);
     editor.document.project.set_flat_field(Some(settings));
-    for id in editor.document.project.order.clone() {
+    for id in editor.document.project.source_ids().collect::<Vec<_>>() {
         let source = editor.document.project.source_mut(id).unwrap();
         source.crop = Some(crate::crop::Crop {
             center: [200., 200.],

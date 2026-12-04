@@ -179,7 +179,7 @@ impl Draft {
         );
         Self {
             spatial: inputs.spatial.clone(),
-            roll_photos: inputs.document.project.order.iter().copied().collect(),
+            roll_photos: inputs.document.project.source_ids().collect(),
             scope,
             attempted,
             summary,
@@ -191,9 +191,9 @@ impl Draft {
     }
 
     pub(super) fn belongs_to(&self, inputs: &Inputs<'_>) -> bool {
-        let order = &inputs.document.project.order;
-        self.roll_photos.len() == order.len()
-            && order.iter().all(|id| self.roll_photos.contains(id))
+        let ids = inputs.document.project.source_ids();
+        self.roll_photos.len() == ids.len()
+            && ids.into_iter().all(|id| self.roll_photos.contains(&id))
             && Arc::ptr_eq(&self.spatial, &inputs.spatial)
             && inputs.spatial_matches(&self.spatial)
     }
@@ -311,7 +311,7 @@ mod tests {
         let (editor, _directory) = super::super::tests::fixture();
         let mut document = editor.document.capture();
         let spatial = editor.document.spatial.ready();
-        let mut order = document.project.order.clone();
+        let mut order = document.project.source_ids().collect::<Vec<_>>();
         let (target, peer) = (order[0], order[1]);
         let initialization = Initialization::default();
         let draft = Draft::capture(
@@ -322,10 +322,10 @@ mod tests {
         );
 
         order.swap(0, 1);
-        document.project.reorder_photos(order.clone()).unwrap();
+        document.project.reorder_photos(&order).unwrap();
         let inputs = Inputs::new(&document, None, spatial.clone(), &initialization);
         let candidate = draft.candidate(&inputs).unwrap();
-        assert_eq!(candidate.order, order);
+        assert!(candidate.source_ids().eq(order));
         assert!(candidate.source(target).unwrap().crop.is_some());
         assert_eq!(candidate.source(peer).unwrap().crop, None);
         assert_eq!(document.project.source(target).unwrap().crop, None);

@@ -4,7 +4,7 @@ use antitone::{
     dust_repair::{RepairOrigin, SupportMask},
     flat_field::FlatField,
     processing::{DEFAULT_GAMMA, InputSettings, Response},
-    project::{Development, FlatFieldSettings, Project, Source, SourceDevelopment, SourceId},
+    project::{Development, FlatFieldSettings, Project, Save, Source, SourceDevelopment, SourceId},
 };
 use std::sync::Arc;
 
@@ -103,8 +103,11 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     let digital = serde_json::to_value(&reopened).unwrap();
     assert_eq!(digital["input"], serde_json::json!({ "kind": "digital" }));
 
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("invalid-noise-reduction.antitone");
     encoded["input"]["noise_reduction"]["scale"] = 0.into();
-    assert!(serde_json::from_value::<Project>(encoded).is_err());
+    std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
     let InputSettings::Film {
         noise_reduction, ..
     } = &mut project.input
@@ -112,7 +115,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
         unreachable!("negative fixture");
     };
     noise_reduction.chroma = 1.1;
-    assert!(serde_json::to_value(&project).is_err());
+    assert!(project.save(&path, Save::Replace).is_err());
 }
 
 #[test]
@@ -216,7 +219,7 @@ fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correct
     );
     let field = FlatFieldSettings::new(project.source(second).unwrap().path.clone(), map);
     project.set_flat_field(Some(field.clone()));
-    assert!(project.order.contains(&first) && project.order.contains(&second));
+    assert!(project.contains_source(first) && project.contains_source(second));
     let a = project.image_recipe(first).unwrap();
     let b = project.image_recipe(second).unwrap();
     assert_ne!(a.neutral, b.neutral);

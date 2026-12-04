@@ -2,7 +2,7 @@ use super::*;
 use crate::spatial_metadata::{Boundary, CommonSize, Group, Metadata, Region, SourceRegions};
 
 fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
-    let id = request.document.project.order[index];
+    let id = request.document.project.sources[index].id;
     let sources: Vec<_> = request
         .document
         .spatial_inputs()

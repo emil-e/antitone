@@ -243,7 +243,13 @@ fn exercise_analyze(
         layers.next_id = 40;
         layers.layers[0].adjustment.photo.exposure = 0.25;
         layers.layers[1].adjustment.enabled = false;
-        for id in editor.document.state.project.order.clone() {
+        for id in editor
+            .document
+            .state
+            .project
+            .source_ids()
+            .collect::<Vec<_>>()
+        {
             editor
                 .document
                 .project
@@ -298,7 +304,7 @@ fn exercise_analyze(
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
     show_confirmation(harness);
-    for &id in &before.order {
+    for id in before.source_ids() {
         visit_review_photo(harness, id);
         draw_picture(harness, picture);
     }
@@ -316,9 +322,12 @@ fn exercise_analyze(
     });
     harness.read(|editor| {
         let after = &editor.document.state.project;
-        assert_eq!(after.order, before.order);
+        assert_eq!(
+            after.source_ids().collect::<Vec<_>>(),
+            before.source_ids().collect::<Vec<_>>()
+        );
         assert!(after.analysis_area.is_none());
-        assert_eq!(after.analysis_regions.len(), after.order.len());
+        assert_eq!(after.analysis_regions.len(), after.sources.len());
         for entry in &after.analysis_regions {
             let active = after.source(entry.source).unwrap().development.active_area;
             let coverage = crate::scan_regions::Areas::coverage(entry.areas.picture.unwrap());
@@ -336,7 +345,7 @@ fn exercise_analyze(
         assert_eq!(after.flat_field(), before.flat_field());
         assert_eq!(editor.document.visit.current_source, selected);
         for (mut source, prior) in after.sources.clone().into_iter().zip(&before.sources) {
-            if after.order.contains(&source.id) {
+            if after.contains_source(source.id) {
                 assert_eq!(
                     source.adjustment_layers.as_ref().unwrap().layers[0]
                         .adjustment
@@ -403,7 +412,7 @@ fn exercise_analyze(
         height: 8,
         ..picture
     };
-    for &id in &failed.order {
+    for id in failed.source_ids() {
         visit_review_photo(harness, id);
         draw_picture(harness, tiny_picture);
     }
@@ -432,7 +441,7 @@ fn missing_area_cues_follow_the_photo_and_clear_without_an_inspector_panel() {
         show_confirmation(&mut h);
         h.read(|editor| assert!(!editor.analysis_replaces_photos()));
         let before = h.read(|editor| editor.document.state.project.clone());
-        let ids = before.order.clone();
+        let ids = before.source_ids().collect::<Vec<_>>();
         assert!(h.query_by_label("Tool warning").is_none());
         assert!(
             h.query_by_role_and_label(egui::accesskit::Role::Label, "Analyze")
@@ -528,8 +537,8 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         let preview = harness
             .update(|editor| editor.with_current_tool(|tool, editor| tool.roll_preview(editor)))
             .unwrap();
-        assert_eq!(preview.images.compositions.len(), before.order.len());
-        assert_eq!(preview.outlines.len(), before.order.len());
+        assert_eq!(preview.images.compositions.len(), before.sources.len());
+        assert_eq!(preview.outlines.len(), before.sources.len());
         harness.read(|editor| {
             for (id, outline) in &preview.outlines {
                 assert_eq!(Some(*outline), editor.review_areas(*id).unwrap().picture);
@@ -714,7 +723,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             harness.read(|editor| {
                 assert_eq!(
                     editor.document.visit.current_source,
-                    Some(editor.document.project.order[index])
+                    Some(editor.document.project.sources[index].id)
                 );
                 assert!(editor.document.analysis_review().is_some());
                 let retained = editor.review_areas(first.unwrap()).unwrap();
@@ -729,7 +738,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         harness.read(|editor| {
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.project.order[1])
+                Some(editor.document.project.sources[1].id)
             )
         });
         harness.read(|editor| assert_eq!(editor.scopes.visible, scopes_visible));

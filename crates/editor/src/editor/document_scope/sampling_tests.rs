@@ -13,7 +13,7 @@ fn cancelled_camera_acquisition_does_not_resolve_a_header_or_request_a_source() 
     document.import(&[raw.path().into()]).unwrap();
     document.project.input = InputSettings::Digital;
     document.project.flat_field = None;
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let physical = document.source_input(id, &Default::default()).unwrap();
     assert!(physical.development().unwrap().resolved().is_err());
     let starts = Arc::new(AtomicUsize::new(0));
@@ -41,7 +41,7 @@ fn cancelled_camera_acquisition_does_not_resolve_a_header_or_request_a_source() 
 fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
     let editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let mut document = editor.document.capture();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let input = crate::editor::tests::camera_input(&document, id);
     let mut inputs = SamplingInputs::default();
     inputs.insert(id, document.source_key(id).unwrap(), input.clone());
@@ -64,7 +64,7 @@ fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
 #[test]
 fn document_install_releases_removed_inputs_but_jobs_keep_their_own_snapshots() {
     let mut editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
-    let id = editor.document.project.order[1];
+    let id = editor.document.project.sources[1].id;
     let input = crate::editor::tests::camera_input(&editor.document, id);
     let weak = Arc::downgrade(&input);
     let bytes = input.retained_bytes();

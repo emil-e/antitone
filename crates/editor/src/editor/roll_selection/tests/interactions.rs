@@ -38,7 +38,10 @@ fn removal_cancel_keeps_the_crop_and_confirmation_retires_it_without_applying() 
             editor.document.project.source(removed).is_err()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project.order.len(), before.order.len() - 1);
+            assert_eq!(
+                editor.document.project.sources.len(),
+                before.sources.len() - 1
+            );
             assert_eq!(editor.document.project.roll.exposure, 0.75);
             assert!(!editor.cropping());
             assert!(
@@ -98,7 +101,7 @@ fn an_edit_acquired_after_confirmation_was_requested_is_not_cancelled_to_force_r
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| editor.dialogs.answer_for_test("Remove photos"));
         app.run_until(Duration::from_secs(5), |editor| {
-            editor.document.project.order.len() < before.order.len()
+            editor.document.project.sources.len() < before.sources.len()
         });
     });
 }

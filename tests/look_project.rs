@@ -247,12 +247,22 @@ fn malformed_embedded_assets_in_either_slot_are_rejected_at_their_actual_fields(
 
 #[test]
 fn material_and_imported_asset_roles_cannot_be_silently_swapped() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("wrong-role.antitone");
     let mut project = Project::default();
-    project.rendering.lut = Some(material());
-    assert!(serde_json::to_value(&project).is_err());
-    project.rendering.lut = None;
-    project.rendering.film_and_paper = Some(lut(LookOrigin::Imported));
-    assert!(serde_json::to_value(&project).is_err());
+    for (lut, film_and_paper) in [
+        (Some(material()), None),
+        (None, Some(lut(LookOrigin::Imported))),
+    ] {
+        project.rendering.lut = lut;
+        project.rendering.film_and_paper = film_and_paper;
+        std::fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        assert!(Project::load(&path).is_err());
+        assert!(project.save(&path, Save::Replace).is_err());
+    }
+
+    project.rendering.lut = Some(lut(LookOrigin::Imported));
     project.rendering.film_and_paper = Some(material());
-    assert!(serde_json::to_value(&project).is_ok());
+    project.save(&path, Save::Replace).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), project);
 }

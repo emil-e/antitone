@@ -107,7 +107,7 @@ impl Editor {
         let cancelled = operation.cancelled.clone();
         let retire = cancelled.cancel_on_drop();
         self.document.set_analysis_operation(Some(operation));
-        let Some(fit) = self.begin_analysis_fit(request.document.project.order.len()) else {
+        let Some(fit) = self.begin_analysis_fit(request.document.project.sources.len()) else {
             self.document.set_analysis_operation(None);
             return;
         };

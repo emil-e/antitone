@@ -43,12 +43,12 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     }
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    let selected = editor.document.project.order[1];
+    let selected = editor.document.project.sources[1].id;
     editor.document.visit.current_source = Some(selected);
     editor
         .document
         .roll_selection
-        .reconcile(&editor.document.project.order.clone(), Some(selected));
+        .reconcile(&editor.document.state.project, Some(selected));
     editor.document.visit.working_view = WorkingView::new(device.clone(), queue.clone());
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
     let sources = source::Services::fixture_with_provider(loader, &device, &queue, &renderers);
@@ -92,8 +92,8 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
     for missing in [false, true] {
         let (mut editor, reads) = cold_editor(Default::default());
         let directory = tempfile::tempdir().unwrap();
-        let bad = editor.document.project.order[0];
-        let good = editor.document.project.order[1];
+        let bad = editor.document.project.sources[0].id;
+        let good = editor.document.project.sources[1].id;
         let mut layers = crate::project::AdjustmentLayers::default();
         layers
             .add(

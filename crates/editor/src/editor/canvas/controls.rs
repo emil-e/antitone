@@ -95,7 +95,7 @@ impl Editor {
         !self.has_hosted_tool()
             && !self.picking()
             && !self.interaction_blocked()
-            && !self.document.state.project.order.is_empty()
+            && !self.document.state.project.sources.is_empty()
     }
 
     pub(in crate::editor) fn set_view_mode(&mut self, mode: Mode) {

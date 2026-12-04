@@ -73,7 +73,14 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             set_layout(&mut h, size, width);
             stage(&mut h, "Photo");
             workflow::wait_settled(&mut h);
-            let ids = h.read(|editor| editor.document.state.project.order.clone());
+            let ids = h.read(|editor| {
+                editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>()
+            });
             let before = h.read(|editor| editor.document.state.project.clone());
             h.enter(|editor, cx| {
                 crate::editor::auto_crop::start_review(editor, vec![ids[0], ids[2]], "Subset", cx);

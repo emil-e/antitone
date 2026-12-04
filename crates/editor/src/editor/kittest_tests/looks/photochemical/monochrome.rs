@@ -292,10 +292,10 @@ fn negative_family_switch_confirms_default_paper_as_one_undoable_edit_and_cancel
         });
         capture_switch(&mut h, "negative-family-switch.png");
         let (selected, other) = h.read(|e| {
-            assert!(e.document.project.order.len() >= 2);
+            assert!(e.document.project.sources.len() >= 2);
             (
                 e.document.active_index().unwrap(),
-                (e.document.active_index().unwrap() + 1) % e.document.project.order.len(),
+                (e.document.active_index().unwrap() + 1) % e.document.project.sources.len(),
             )
         });
         h.key_press(if other > selected {

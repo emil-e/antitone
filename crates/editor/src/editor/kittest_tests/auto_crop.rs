@@ -208,7 +208,14 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
     ] {
         setup(|mut h, _directory| {
             set_layout(&mut h, size, width);
-            let ids = h.read(|editor| editor.document.state.project.order.clone());
+            let ids = h.read(|editor| {
+                editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>()
+            });
             h.update(|e| {
                 let mut metadata = (*e.document.spatial.ready()).clone();
                 metadata.groups[0].sources[0].picture = None;
@@ -315,7 +322,12 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                 );
             }
             h.update(|editor| {
-                let ids = editor.document.state.project.order.clone();
+                let ids = editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>();
                 unavailable_regions(editor, &ids);
             });
             h.step();
@@ -640,7 +652,14 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
 #[test]
 fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
     setup(|mut h, _directory| {
-        let ids = h.read(|editor| editor.document.state.project.order.clone());
+        let ids = h.read(|editor| {
+            editor
+                .document
+                .state
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+        });
         h.update(|e| {
             unavailable_regions(e, &[ids[1]]);
         });

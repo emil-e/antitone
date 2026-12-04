@@ -239,7 +239,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
             assert!(editor.mask_dragging());
         });
         let next = h.read(|editor| {
-            let id = editor.document.project.order[1];
+            let id = editor.document.project.sources[1].id;
             editor.document.source_path(id).unwrap()
         });
         h.enter(|editor, cx| editor.load(next, cx));

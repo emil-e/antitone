@@ -48,7 +48,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
     let (provider, enabled, control) = gated();
     let mut editor = fixture_with_provider(provider);
     let first = editor.document.visit.current_source.unwrap();
-    let other = editor.document.state.project.order[1];
+    let other = editor.document.state.project.sources[1].id;
     let next_path = editor.document.source_path(other).unwrap();
     editor.select_roll_photo(
         1,
@@ -136,7 +136,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
     let first = editor.document.visit.current_source.unwrap();
-    let other = editor.document.project.order[1];
+    let other = editor.document.project.sources[1].id;
     let old_layer = editor
         .document
         .project
@@ -394,7 +394,7 @@ fn new_document_supersedes_a_queued_fit_without_consuming_its_areas_or_history()
         drop(admission);
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
-            assert!(e.document.state.project.order.is_empty());
+            assert!(e.document.state.project.sources.is_empty());
             assert!(e.document.state.project.analysis_regions.is_empty());
             assert!(e.history_label(Direction::Undo).is_none());
         });

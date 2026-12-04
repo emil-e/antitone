@@ -15,7 +15,7 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
         project.flat_field().is_none(),
         "this diagnostic does not implement captured flat correction"
     );
-    let id = project.order[0];
+    let id = project.sources[0].id;
     let source = project.source(id).unwrap();
     let white_balance = project.input.is_negative().then_some([1.; 4]);
     let scan = crate::scan::DevelopedSource::open(&source.path, white_balance).unwrap();

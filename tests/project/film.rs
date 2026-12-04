@@ -102,6 +102,8 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
 #[test]
 fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combinations() {
     let mut p = project();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("controls.antitone");
     if let InputSettings::Film {
         interpretation:
             antitone::processing::FilmInterpretation::Negative {
@@ -120,7 +122,7 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
         *gamma = DEFAULT_GAMMA;
         *balance = Balance::default();
     }
-    assert!(serde_json::to_value(&p).is_err());
+    assert!(p.save(&path, Save::Replace).is_err());
     if let InputSettings::Film {
         interpretation:
             antitone::processing::FilmInterpretation::Negative {
@@ -142,7 +144,7 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
             tint: 1.,
         };
     }
-    serde_json::to_value(&p).unwrap();
+    p.save(&path, Save::New).unwrap();
     if let InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative { gamma, balance, .. },
         ..
@@ -151,5 +153,5 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
         *gamma = 0.65;
         *balance = Balance::default();
     }
-    serde_json::to_value(&p).unwrap();
+    p.save(&path, Save::Replace).unwrap();
 }

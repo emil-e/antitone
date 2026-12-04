@@ -22,7 +22,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         let saved = harness.read(|editor| {
             let mut document = editor.document.capture();
             document.import(&[other]).unwrap();
-            let id = document.project.order[0];
+            let id = document.project.sources[0].id;
             let reference = document.project.source(id).unwrap();
             // Saved map coordinates can exceed the GPU's coordinate domain.
             let map = Arc::new(
@@ -106,7 +106,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
         harness.read(|editor| {
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(saved.project.order[1])
+                Some(saved.project.sources[1].id)
             );
             assert_eq!(editor.document.state.project, saved.project);
             assert!(
@@ -122,7 +122,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
             let source = editor
                 .document
                 .project
-                .source(saved.project.order[1])
+                .source(saved.project.sources[1].id)
                 .unwrap();
             let recipe = editor
                 .positive_recipe_for_source(
@@ -170,7 +170,10 @@ fn reopened_photographic_overflow_keeps_the_map_and_recovers_when_correction_is_
         let directory = tempfile::tempdir().unwrap();
         let saved = harness.read(|editor| {
             let mut document = editor.document.capture();
-            let source = document.project.source(document.project.order[0]).unwrap();
+            let source = document
+                .project
+                .source(document.project.sources[0].id)
+                .unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
                     source.development.active_area,
@@ -738,7 +741,17 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 editor.status
             )
         });
-        harness.read(|editor| assert_eq!(editor.document.state.project.order, before.order));
+        harness.read(|editor| {
+            assert_eq!(
+                editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
+                before.source_ids().collect::<Vec<_>>()
+            )
+        });
         harness.read(|editor| assert_eq!(editor.document.state.project.dmin(), before.dmin()));
         harness.read(|editor| assert_eq!(editor.document.state.project.dmax(), before.dmax()));
         let settings =

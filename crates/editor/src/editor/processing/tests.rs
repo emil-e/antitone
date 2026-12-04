@@ -387,7 +387,6 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
             .is_err()
         );
         editor.document.state.project.sources.push(other.clone());
-        editor.document.state.project.order.push(other.id);
         editor.document.state.project.next_source_id += 1;
         let mut expected = editor.document.state.project.clone();
         let dmin = editor.dmin().unwrap() * 1.1;

@@ -214,8 +214,20 @@ impl Editor {
         };
         self.document.roll_order.drag = None;
         // Replaying a permutation reveals the saved order without replacing the visit.
-        let reordered = before.order != self.document.project.order
-            && before.sources == self.document.project.sources;
+        let project = &self.document.state.project;
+        let reordered = before.sources.len() == project.sources.len()
+            && before.source_ids().ne(project.source_ids())
+            && {
+                let previous: std::collections::HashMap<_, _> = before
+                    .sources
+                    .iter()
+                    .map(|source| (source.id, source))
+                    .collect();
+                project
+                    .sources
+                    .iter()
+                    .all(|source| previous.get(&source.id) == Some(&source))
+            };
         if reordered {
             self.document.roll_order.sort = Default::default();
         }
@@ -223,18 +235,18 @@ impl Editor {
             .sampling_inputs
             .retain(&self.document.state, &self.document.initialization);
         let selected = photo
-            .filter(|id| self.document.project.order.contains(id))
+            .filter(|id| project.contains_source(*id))
             .or(self
                 .document
                 .visit
                 .current_source
-                .filter(|id| self.document.project.order.contains(id)))
+                .filter(|id| project.contains_source(*id)))
             .or_else(|| {
-                self.document
-                    .project
-                    .order
-                    .get(previous_index.min(self.document.project.order.len().saturating_sub(1)))
-                    .copied()
+                let last = project.sources.len().saturating_sub(1);
+                project
+                    .sources
+                    .get(previous_index.min(last))
+                    .map(|source| source.id)
             });
         let next = selected.and_then(|id| self.document.source_input(id).ok());
         let stage_changed = before.input.is_negative() != self.document.project.input.is_negative();
@@ -269,7 +281,7 @@ impl Editor {
         }
         self.document
             .roll_selection
-            .reconcile(&self.document.state.project.order, selected);
+            .reconcile(&self.document.state.project, selected);
         self.acquire_working(cx);
         self.status = format!("{} {label}", direction.verb());
     }

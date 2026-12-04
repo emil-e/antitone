@@ -98,6 +98,7 @@ fn malformed_and_unsupported_repairs_reject_without_replacing_an_existing_file()
     let path = directory.path().join("accepted.antitone");
     project.save(&path, Save::New).unwrap();
     let original = std::fs::read(&path).unwrap();
+    let malformed = directory.path().join("malformed-repairs.antitone");
     let baseline = serde_json::to_value(&project).unwrap();
     let changes = [
         ("/schema", json!(5)),
@@ -165,10 +166,8 @@ fn malformed_and_unsupported_repairs_reject_without_replacing_an_existing_file()
     for (pointer, value) in changes {
         let mut wire = baseline.clone();
         *wire.pointer_mut(pointer).unwrap() = value;
-        assert!(
-            serde_json::from_value::<Project>(wire.clone()).is_err(),
-            "{pointer}"
-        );
+        std::fs::write(&malformed, serde_json::to_vec(&wire).unwrap()).unwrap();
+        assert!(Project::load(&malformed).is_err(), "{pointer}");
         if pointer != "/schema"
             && let Ok(repairs) = serde_json::from_value(wire["sources"][0]["repairs"].clone())
         {

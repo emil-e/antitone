@@ -7,9 +7,8 @@ fn approved(request: &Request) -> analysis::Approved {
     let entries = request
         .document
         .project
-        .order
-        .iter()
-        .map(|&id| {
+        .source_ids()
+        .map(|id| {
             let active: Rect = request
                 .document
                 .project
@@ -314,8 +313,8 @@ fn default_photos_still_require_area_review_but_retired_grades_do_not_trigger_re
                 .document
                 .state
                 .project
-                .order
-                .retain(|id| *id != retired);
+                .remove_from_filmstrip(retired)
+                .unwrap();
             editor.document.project.roll.exposure = 1.;
             editor.document.project.roll.wb.tint = 0.2;
             prepared(editor, cx);
@@ -332,21 +331,7 @@ fn default_photos_still_require_area_review_but_retired_grades_do_not_trigger_re
                     .len(),
                 1
             );
-            assert_eq!(
-                editor
-                    .document
-                    .project
-                    .source(retired)
-                    .unwrap()
-                    .adjustment_layers
-                    .as_ref()
-                    .unwrap()
-                    .layers[0]
-                    .adjustment
-                    .photo
-                    .contrast,
-                1.3
-            );
+            assert!(editor.document.project.source(retired).is_err());
         });
     });
 }

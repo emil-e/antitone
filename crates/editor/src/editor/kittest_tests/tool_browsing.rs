@@ -11,7 +11,7 @@ pub(super) fn depart(harness: &mut Harness<'_, Editor>, keyboard: bool) {
     harness.read(|editor| {
         assert_eq!(
             editor.document.visit.current_source,
-            Some(editor.document.project.order[1])
+            Some(editor.document.project.sources[1].id)
         );
     });
     wait_for(harness, |editor| !editor.document.visit.source.pending());
@@ -192,7 +192,10 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                 "bare-light.dng"
             );
             assert_eq!(editor.document.visit.current_source, active);
-            assert_eq!(editor.document.project.order, before.order);
+            assert_eq!(
+                editor.document.project.source_ids().collect::<Vec<_>>(),
+                before.source_ids().collect::<Vec<_>>()
+            );
             assert_eq!(editor.history_label(Direction::Undo), Some("Correction"));
         });
     });

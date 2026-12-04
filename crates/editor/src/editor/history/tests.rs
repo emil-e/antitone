@@ -327,7 +327,12 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
 fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_without_rewinding_navigation()
  {
     let mut editor = controller();
-    let ids = editor.document.state.project.order.clone();
+    let ids = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .collect::<Vec<_>>();
     let before = editor.history_snapshot();
     editor.photo_settings_mut().exposure = 7.123456789012345;
     editor.record_edit(before.clone(), "Photo exposure", Some(ids[0]));
@@ -370,7 +375,7 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     let original_path = old.join("original.antitone");
     imported.project.save(&original_path, Save::New).unwrap();
     let mut document = Document::open(&original_path).unwrap();
-    let removed = document.project.order[0];
+    let removed = document.project.sources[0].id;
     let identity = document.file_key(&document.source_path(removed).unwrap());
     let before = document.project.clone();
     document.project.remove_from_filmstrip(removed).unwrap();
@@ -779,7 +784,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         state.import(&[raw.path().into()]).unwrap();
         state.project.input = InputSettings::Digital;
         state.project.flat_field = None;
-        let id = state.project.order[0];
+        let id = state.project.sources[0].id;
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
         editor.document.visit.current_source = Some(id);
@@ -847,7 +852,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     state.import(&[raw.path().into()]).unwrap();
     state.project.input = InputSettings::Digital;
     state.project.flat_field = None;
-    let id = state.project.order[0];
+    let id = state.project.sources[0].id;
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
     let physical = editor.document.source_input(id).unwrap();

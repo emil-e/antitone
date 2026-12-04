@@ -264,7 +264,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
         });
         app.read(|editor| {
             assert_eq!(editor.tab, 2);
-            assert_eq!(editor.document.project.order.len(), 1);
+            assert_eq!(editor.document.project.sources.len(), 1);
         });
     });
 }
@@ -275,7 +275,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     let path = directory.path().join("ui-preferences.json");
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.state.project.order.first().copied();
+    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     editor.document.project.roll.exposure = 1.23456789;
     *editor.document = editor
         .document
@@ -306,7 +306,12 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     assert_eq!(restored, editor.preferences);
     let mut reopened = fixture();
     with_registered_photo(&mut reopened);
-    reopened.document.visit.current_source = reopened.document.project.order.first().copied();
+    reopened.document.visit.current_source = reopened
+        .document
+        .project
+        .sources
+        .first()
+        .map(|source| source.id);
     reopened.apply_preferences(restored);
     reopened.preference_store = Some(store);
     let fresh = egui::Context::default();

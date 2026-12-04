@@ -21,7 +21,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
     );
     let mut document = Document::default();
     document.import(&[a.path().into()]).unwrap();
-    let selected = document.project.order[0];
+    let selected = document.project.sources[0].id;
     let loader = source_loading::SourceLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
         app.enter(|editor, cx| editor.load(a.path().into(), cx));
@@ -39,7 +39,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
         });
         app.read(|editor| {
             assert!(editor.document.project.input.is_negative());
-            assert_eq!(editor.document.project.order.len(), 2);
+            assert_eq!(editor.document.project.sources.len(), 2);
             assert_eq!(editor.document.visit.current_source, Some(selected));
             assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.75));
             assert!(editor.document.visit.adjustment_layers.show_coverage);
@@ -97,7 +97,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
     document
         .import(&[a.path().into(), b.path().into()])
         .unwrap();
-    let ids = document.project.order.clone();
+    let ids = document.project.source_ids().collect::<Vec<_>>();
     let first = document.project.source(ids[0]).unwrap();
     let second = document.project.source(ids[1]).unwrap();
     assert_eq!(
@@ -263,7 +263,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
     let mut document = Document::default();
     document.project.input = InputSettings::Digital;
     document.import(&[raw.path().into()]).unwrap();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let mut editor = Editor::state();
     editor.document = document.into();
     let loader = source_loading::SourceLoader::new();

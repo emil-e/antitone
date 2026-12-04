@@ -96,7 +96,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         });
         let (accepted, selected, visit) = app.read(|e| {
             assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
-            assert_eq!(e.document.state.project.order.len(), 1);
+            assert_eq!(e.document.state.project.sources.len(), 1);
             assert!(e.document.dirty());
             (
                 e.document.state.project.clone(),
@@ -119,7 +119,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
-                e.document.state.project.order.is_empty(),
+                e.document.state.project.sources.is_empty(),
                 "status={} undo={:?}",
                 e.status,
                 e.history_label(crate::editor::history::Direction::Undo)
@@ -206,9 +206,8 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 let inputs: Vec<_> = e
                     .document
                     .project
-                    .order
-                    .iter()
-                    .map(|id| e.document.source_input(*id).unwrap())
+                    .source_ids()
+                    .map(|id| e.document.source_input(id).unwrap())
                     .collect();
                 (inputs, e.source_provider().unwrap())
             });

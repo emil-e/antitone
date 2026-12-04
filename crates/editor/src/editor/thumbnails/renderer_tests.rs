@@ -130,7 +130,7 @@ fn retained_cards_reduce_calculation_space_and_release_restores_admission_withou
 
         let live = produce().await;
         let retained = Arc::downgrade(&live.image);
-        let id = editor.document.project.order[0];
+        let id = editor.document.project.sources[0].id;
         let card_key = super::tests::key(&editor.document, id);
         editor
             .document
@@ -311,7 +311,10 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         document.import(&paths).unwrap();
         document.project.set_dmin(Some([0.28, 0.23, 0.25]));
         document.project.set_dmax(Some([0.01, 0.005, 0.001]));
-        let source = document.project.source(document.project.order[2]).unwrap();
+        let source = document
+            .project
+            .source(document.project.sources[2].id)
+            .unwrap();
         let (ready, _) = prepare_source(
             &renderers,
             &device,
@@ -460,7 +463,7 @@ fn authored_project_relative_locator_develops_a_cold_thumbnail() {
         document
             .import(&[directory.path().join("inputs/scan.dng")])
             .unwrap();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         document.project.source_mut(id).unwrap().path = "../inputs/scan.dng".into();
         let source = document.project.source(id).unwrap().clone();
         let instance = crate::gpu::instance();

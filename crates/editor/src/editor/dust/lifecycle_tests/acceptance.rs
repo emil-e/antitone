@@ -802,11 +802,10 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
         let (other, index) = app.read(|e| {
             e.document
                 .project
-                .order
-                .iter()
+                .source_ids()
                 .enumerate()
-                .find(|(_, id)| **id != old)
-                .map(|(index, id)| (*id, index))
+                .find(|(_, id)| *id != old)
+                .map(|(index, id)| (id, index))
                 .unwrap()
         });
         app.enter(|e, cx| {
@@ -838,9 +837,8 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
         let index = app.read(|e| {
             e.document
                 .project
-                .order
-                .iter()
-                .position(|id| *id == old)
+                .source_ids()
+                .position(|id| id == old)
                 .unwrap()
         });
         app.enter(|e, cx| e.select_roll_photo(index, egui::Modifiers::NONE, cx));

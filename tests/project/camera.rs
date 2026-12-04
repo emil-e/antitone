@@ -142,9 +142,11 @@ fn analysis_area_roundtrips_without_changing_processing_and_old_documents_defaul
     p.analysis_area = Some([0, 0, 901, 600]);
     let encoded = serde_json::to_string(&p).unwrap();
     assert_eq!(serde_json::from_str::<Project>(&encoded).unwrap(), p);
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("invalid-area.antitone");
     for area in [[40, 30, 7, 540], [u32::MAX, 0, 8, 8]] {
         p.analysis_area = Some(area);
-        assert!(serde_json::to_value(&p).is_err());
+        assert!(p.save(&path, Save::New).is_err());
     }
 }
 
@@ -173,7 +175,6 @@ fn roll_wb_roundtrips_defaults_missing_optional_values_to_zero_and_rejects_inval
             } else {
                 invalid.roll.wb.warmth = value;
             }
-            assert!(serde_json::to_value(&invalid).is_err());
             assert!(invalid.save(&path, Save::Replace).is_err());
             assert_eq!(Project::load(&path).unwrap(), p);
         }
@@ -242,6 +243,8 @@ fn accepted_wb_roundtrips_without_capture_metadata_or_grade_changes() {
 #[test]
 fn accepted_wb_requires_representable_gains_and_the_selected_backend_basis() {
     let project = digital(1.);
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("development.antitone");
     for value in [
         0.,
         -1.,
@@ -252,24 +255,24 @@ fn accepted_wb_requires_representable_gains_and_the_selected_backend_basis() {
     ] {
         let mut invalid = project.clone();
         invalid.sources[0].development.decode.white_balance[0] = value;
-        assert!(serde_json::to_value(&invalid).is_err(), "gain {value}");
+        assert!(invalid.save(&path, Save::Replace).is_err(), "gain {value}");
     }
     let mut sdk = project.clone();
     sdk.sources[0].development.decode.backend = Developer::DngSdk;
     sdk.sources[0].development.decode.white_balance = [4., 1., 2., 1.];
-    serde_json::to_value(&sdk).unwrap();
+    sdk.save(&path, Save::New).unwrap();
     for wb in [[4., 1., 2., 2.], [8., 2., 4., 2.], [257., 1., 2., 1.]] {
-        let mut invalid = sdk.clone();
-        invalid.sources[0].development.decode.white_balance = wb;
-        serde_json::to_value(&invalid).unwrap();
+        let mut valid = sdk.clone();
+        valid.sources[0].development.decode.white_balance = wb;
+        valid.save(&path, Save::Replace).unwrap();
     }
     let mut negative = project;
     negative.input = InputSettings::default();
     negative.sources[0].development.decode.white_balance = [2., 1., 1., 1.];
-    serde_json::to_value(&negative).unwrap();
+    negative.save(&path, Save::Replace).unwrap();
     assert!(
         negative
-            .image_recipe(negative.order[0])
+            .image_recipe(negative.sources[0].id)
             .unwrap()
             .neutral
             .source_development
@@ -279,7 +282,7 @@ fn accepted_wb_requires_representable_gains_and_the_selected_backend_basis() {
     );
     negative.sources[0].development_mode = DevelopmentMode::Unity;
     assert!(
-        serde_json::to_value(&negative).is_err(),
+        negative.save(&path, Save::Replace).is_err(),
         "a registered Unity baseline must contain actual unity WB"
     );
 }
@@ -322,7 +325,6 @@ fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let mut project = project();
     let input = project.input;
     project.sources.clear();
-    project.order.clear();
     serde_json::to_value(&project).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone.json");
@@ -339,10 +341,9 @@ fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let id = SourceId(corrupt.next_source_id);
     invalid.id = id;
     corrupt.sources.push(invalid);
-    corrupt.order.push(id);
     corrupt.next_source_id += 1;
     assert!(
-        serde_json::to_value(&corrupt).is_err(),
+        corrupt.save(&path, Save::Replace).is_err(),
         "a structurally valid source list must still reject an invalid camera matrix"
     );
 }

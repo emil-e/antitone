@@ -40,7 +40,9 @@ fn request(name: &str) -> (DocumentScope, Request) {
     document.import(std::slice::from_ref(&path)).unwrap();
     let document: DocumentScope = document.into();
     let request = Request {
-        source: document.source_input(document.project.order[0]).unwrap(),
+        source: document
+            .source_input(document.project.sources[0].id)
+            .unwrap(),
         sources: None,
         correction: Default::default(),
     };
@@ -161,7 +163,7 @@ fn incompatible_requests_reject_without_rewriting_document_authority() {
     for conflicting_wb in [false, true] {
         let (document, mut request) = request("patches.dng");
         let accepted = document.project.clone();
-        let id = accepted.order[0];
+        let id = accepted.sources[0].id;
         let correct = accepted.source(id).unwrap();
         let developed = DevelopedSource::open(
             request.source.path(),

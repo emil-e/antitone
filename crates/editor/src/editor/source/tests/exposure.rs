@@ -20,7 +20,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     let mut document: DocumentScope = document.into();
     document.cache.set_budget(64 << 20);
     let before = document.project.clone();
-    let first_id = document.project.order[0];
+    let first_id = document.project.sources[0].id;
     let requests = Arc::new(AtomicUsize::new(0));
     let observed = requests.clone();
     let scheduler = source_loading::SourceLoader::new();
@@ -47,7 +47,10 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     assert_eq!(document.project, before);
-    let second_record = document.project.source(document.project.order[1]).unwrap();
+    let second_record = document
+        .project
+        .source(document.project.sources[1].id)
+        .unwrap();
     let key = SourceKey::capture(second.path(), &second_record.development).unwrap();
     assert!(document.cache.get(&key).is_none());
     let again = request(&document).load(&scheduler, &|| false).unwrap();
@@ -118,8 +121,8 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         .document
         .import(&[first.path().to_owned(), second.path().to_owned()])
         .unwrap();
-    editor.document.visit.current_source = Some(editor.document.state.project.order[0]);
-    let id = editor.document.state.project.order[1];
+    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
+    let id = editor.document.state.project.sources[1].id;
     Request {
         source: editor.document.source_input(id).unwrap(),
         sources: Some(
@@ -231,7 +234,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         document.project.input = InputSettings::Digital;
         document.import(&[raw.path().to_owned()]).unwrap();
         let mut document: DocumentScope = document.into();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
 
         document
             .exposure_slot(&document.initialization, id)

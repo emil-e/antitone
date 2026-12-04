@@ -211,7 +211,7 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
             let mut candidate = editor.document.capture();
             let photo = candidate
                 .project
-                .source(candidate.project.order[0])
+                .source(candidate.project.sources[0].id)
                 .unwrap();
             let map = std::sync::Arc::new(
                 crate::flat_field::FlatField::from_nodes(

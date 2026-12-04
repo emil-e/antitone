@@ -156,7 +156,7 @@ fn proposed_document(
     proposal: roll_analysis::Proposal,
     picture: Option<Rect>,
 ) -> Result<Document, Error> {
-    if proposal.photos.len() != document.project.order.len() {
+    if proposal.photos.len() != document.project.sources.len() {
         return Err(Error::UnusableSample("analysis photo count changed"));
     }
     let mut candidate = document.clone();
@@ -178,8 +178,7 @@ fn proposed_document(
     *dmax = Some(proposal.negative.calibration.dmax);
     *balance = proposal.negative.balance;
     candidate.project.roll = proposal.roll;
-    for (id, photo) in document.project.order.iter().zip(proposal.photos) {
-        let source = candidate.project.source_mut(*id)?;
+    for (source, photo) in candidate.project.sources.iter_mut().zip(proposal.photos) {
         let layers = source
             .adjustment_layers
             .get_or_insert_with(Default::default);
@@ -210,15 +209,13 @@ impl Editor {
     }
 
     pub(super) fn analysis_replaces_photos(&self) -> bool {
-        self.document.project.order.iter().any(|id| {
-            self.document.project.source(*id).is_ok_and(|source| {
-                source.grade_snapshot().is_ok_and(|snapshot| {
-                    !snapshot.layers().is_empty()
-                        && snapshot.layers()
-                            != [crate::adjustment_layers::AdjustmentLayer::global(
-                                AdjustmentLayerSettings::default(),
-                            )]
-                })
+        self.document.project.sources.iter().any(|source| {
+            source.grade_snapshot().is_ok_and(|snapshot| {
+                !snapshot.layers().is_empty()
+                    && snapshot.layers()
+                        != [crate::adjustment_layers::AdjustmentLayer::global(
+                            AdjustmentLayerSettings::default(),
+                        )]
             })
         })
     }
@@ -226,7 +223,7 @@ impl Editor {
     pub(super) fn analysis_request(&mut self) -> Option<Request> {
         if self.interaction_blocked()
             || self.selected_area().is_none()
-            || self.document.project.order.is_empty()
+            || self.document.project.sources.is_empty()
         {
             return None;
         }
@@ -660,10 +657,10 @@ fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4]) -> egui::Rect {
 }
 
 fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
-    if approved.entries.len() != document.project.order.len() {
+    if approved.entries.len() != document.project.sources.len() {
         return Err(Error::UnusableSample("incomplete analysis-area review"));
     }
-    for &id in &document.project.order {
+    for id in document.project.source_ids() {
         let row = approved
             .entry(id)
             .ok_or(Error::UnusableSample("missing photo in analysis review"))?;
@@ -936,11 +933,12 @@ fn assemble_review(
     if cancelled() {
         return Ok(None);
     }
-    let order = &request.document.project.order;
+    let ids = request.document.project.source_ids();
     let metadata = &request.document.spatial_metadata;
-    let mut entries = Vec::with_capacity(order.len());
-    for (index, &source) in order.iter().enumerate() {
-        progress(index, order.len());
+    let total = ids.len();
+    let mut entries = Vec::with_capacity(total);
+    for (index, source) in ids.enumerate() {
+        progress(index, total);
         if cancelled() {
             return Ok(None);
         }
@@ -958,7 +956,7 @@ fn assemble_review(
                 .file_key(&request.document.source_path(source)?),
         });
     }
-    progress(order.len(), order.len());
+    progress(total, total);
     Ok((!cancelled()).then_some(Approved { entries }))
 }
 

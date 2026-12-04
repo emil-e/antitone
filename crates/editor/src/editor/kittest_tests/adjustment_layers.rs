@@ -804,9 +804,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                 let other = editor
                     .document
                     .project
-                    .order
-                    .iter()
-                    .copied()
+                    .source_ids()
                     .find(|id| {
                         editor
                             .document

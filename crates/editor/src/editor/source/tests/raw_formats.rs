@@ -158,7 +158,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             };
             document.import(std::slice::from_ref(path)).unwrap();
             let document: DocumentScope = document.into();
-            let id = document.project.order[0];
+            let id = document.project.sources[0].id;
             let expected = document.project.source(id).unwrap();
             assert_eq!(expected.orientation, header.photo_orientation().unwrap());
             let loader = source_loading::SourceLoader::new();

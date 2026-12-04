@@ -62,7 +62,7 @@ fn project_save_directory(document: &Document) -> Option<PathBuf> {
     if let Some(path) = &document.path {
         return path.parent().map(PathBuf::from);
     }
-    let first = *document.project.order.first()?;
+    let first = document.project.source_ids().next()?;
     document
         .source_path(first)
         .ok()?
@@ -156,12 +156,12 @@ impl Editor {
                 editor.commit_document(edit).expect("current import edit");
                 editor.document.source_previews.extend(previews);
                 editor.document.roll_selection.reconcile(
-                    &editor.document.state.project.order,
+                    &editor.document.state.project,
                     editor.document.visit.current_source,
                 );
                 editor.status = "Photos added".into();
                 let load = if editor.document.visit.current_source.is_none() {
-                    editor.document.project.order.first().copied()
+                    editor.document.project.source_ids().next()
                 } else {
                     None
                 };

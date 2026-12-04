@@ -1039,13 +1039,9 @@ impl Editor {
         {
             return;
         }
-        let eager_ids = self
-            .document
-            .state
-            .project
-            .order
-            .iter()
-            .copied()
+        let project = self.document.state.project.clone();
+        let eager_ids = project
+            .source_ids()
             .filter(|id| eager && !visible.contains(id));
         let candidates = protected
             .into_iter()

@@ -298,12 +298,12 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
         .prepare(&Default::default(), &mut |_, _| {})
         .unwrap();
     assert_eq!(opened.document.project.roll.exposure, 0.75);
-    assert_eq!(opened.document.project.order.len(), 2);
-    for (id, path) in opened.document.project.order.iter().zip(&originals) {
+    assert_eq!(opened.document.project.sources.len(), 2);
+    for (id, path) in opened.document.project.source_ids().zip(&originals) {
         assert_eq!(
             opened
                 .document
-                .source_path(*id)
+                .source_path(id)
                 .unwrap()
                 .canonicalize()
                 .unwrap(),
@@ -450,12 +450,6 @@ fn send_receipts_are_independent_and_project_receipt_preserves_lossless_source_i
     let b = document.register(source).unwrap();
     let large = crate::project::SourceId(u64::MAX);
     document.project.source_mut(b).unwrap().id = large;
-    *document
-        .project
-        .order
-        .iter_mut()
-        .find(|id| **id == b)
-        .unwrap() = large;
     let b = large;
     document.path = Some(directory.path().join("roll.antitone"));
     let destination = Destination::new(request(

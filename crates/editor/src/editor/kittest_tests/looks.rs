@@ -363,9 +363,8 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                 editor
                     .document
                     .project
-                    .order
-                    .iter()
-                    .filter(|id| editor.document.roll_selection.contains(**id))
+                    .source_ids()
+                    .filter(|id| editor.document.roll_selection.contains(*id))
                     .count()
             });
             let label = format!(
@@ -411,9 +410,7 @@ fn held_lut_preparation_keeps_native_snapshots_history_browsing_and_tools_availa
                 editor
                     .document
                     .project
-                    .order
-                    .iter()
-                    .copied()
+                    .source_ids()
                     .find(|id| Some(*id) != editor.document.visit.current_source)
                     .unwrap()
             });

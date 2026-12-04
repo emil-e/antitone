@@ -35,9 +35,8 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
     editor.document.state.project.analysis_regions = editor
         .document
         .project
-        .order
-        .iter()
-        .map(|&source| {
+        .source_ids()
+        .map(|source| {
             let mut areas = Areas::default();
             areas.edit_opening(Coverage::rectangle(analysis::rect([8, 8, 496, 496])));
             areas.edit_picture(Coverage::rectangle(analysis::rect([96, 96, 320, 320])));
@@ -118,9 +117,8 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
     editor.document.state.project.analysis_regions = editor
         .document
         .project
-        .order
-        .iter()
-        .map(|&source| {
+        .source_ids()
+        .map(|source| {
             let mut areas = Areas::default();
             areas.edit_opening(Coverage::rectangle(analysis::rect([8, 8, 496, 496])));
             areas.edit_picture(Coverage::rectangle(analysis::rect([8, 8, 496, 496])));
@@ -129,12 +127,12 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
         .collect();
     editor.auto_crop_margin = 0.;
     let before = editor.document.state.project.clone();
-    let target = before.order[0];
+    let target = before.sources[0].id;
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -214,10 +212,9 @@ fn analyze_uses_an_independent_shared_picture_inset_and_preserves_authored_sampl
     editor.document.state.project.analysis_regions = editor
         .document
         .project
-        .order
-        .iter()
+        .source_ids()
         .enumerate()
-        .map(|(i, &source)| SourceAnalysis {
+        .map(|(i, source)| SourceAnalysis {
             source,
             areas: Areas {
                 opening: Some([[8., 8.], [504., 8.], [504., 504.], [8., 504.]]),

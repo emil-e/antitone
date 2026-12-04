@@ -4,9 +4,9 @@ A project is a saved description of an accepted grade, not a copy of the RAW pho
 
 New projects and Save As use the `.antitone` extension; the document contents are JSON. Supported `.json` and `.antitone.json` projects remain openable, and Save updates them in place.
 
-## Separate sources from the filmstrip
+## Store sources in filmstrip order
 
-Each registered source has a stable ID and owns its adjustment layers, composition and committed Dust repairs. Custom filmstrip order is a separate list of those IDs; the active sort choice belongs to the editor session. Removing a photo deletes its source record and analysis support; adding the RAW again registers a new source. Every source is an ordinary filmstrip photo; flat-field provenance is independent of this collection. The project's optional `flat_field` owns accepted illumination correction. [Selection/removal](editor.md#select-and-remove-roll-photos) is controlled by the editor.
+Each registered source has a stable ID and owns its adjustment layers, composition and committed Dust repairs. The `sources` list is the custom filmstrip order; the active sort choice belongs to the editor session. Removing a photo deletes its source record and analysis support; adding the RAW again registers a new source. Every source is an ordinary filmstrip photo; flat-field provenance is independent of this collection. The project's optional `flat_field` owns accepted illumination correction. [Selection/removal](editor.md#select-and-remove-roll-photos) is controlled by the editor.
 
 Estimating a flat field stores its numeric map and reference filename, without importing the reference as a photo. Dmin/Dmax themselves are RGB values: their continued use does not depend on reopening the photo from which they were picked. Paths locate external files — a path or stable ID is not proof of photographic capture identity.
 
@@ -46,13 +46,13 @@ New projects start in Film negative, and Import preserves the selected mode and 
 
 Switching stages accepts intent without reading RAWs or waiting for GPU resources. It discards stage-specific settings and correction; discarding authored Negative settings or an accepted correction requires confirmation. Shared grades, crops and repairs remain accepted. Each consumer acquires its captured photograph and interpretation; missing, corrupt or incompatible sources fail individually without rolling back the stage. Undo/Redo restores accepted settings and correction independently of source acquisition.
 
-The current format is **schema 27 with processing model 8**. It has no migrations; unsupported schemas/models and unknown fields reject. Parsing establishes record integrity and cross-record identity; serialization checks mutable records before publication. Operations check their captured inputs rather than revalidating the document.
+The current format is **schema 28 with processing model 8**. It has no migrations; unsupported schemas/models and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
 
 Reproducibility is best effort. Development stores `white_balance` and the LibRaw/DNG SDK backend. Source records also describe geometry and camera conversion. [Source inspection](../src/source/development.rs) describes the expected output from the RAW header, including any embedded geometry correction. Source admission and recipes check those facts against the frozen raster and camera basis. Decoder releases are not saved; [disk thumbnail cache invalidation](native-development.md#reusing-native-builds) is independent of project admission.
 
 Already-applied capture WB stays with runtime decoder metadata. Lens/opcode fingerprints and fixed colour-space labels are not saved. [Calibration and inversion](processing.md#two-anchors-define-the-response) operate on camera light and measured RGB anchors.
 
-Registered RAWs are treated as immutable across sessions. Keep originals at their registered locators; caches reuse camera data by source locator and development. Missing or corrupt photos remain in the opened document with their IDs, paths, order and settings, even when every source is unavailable. Acquisition failures belong to those photos. Source records and filmstrip order must describe the same photos; nonordered records reject. Relinking UI is not implemented.
+Registered RAWs are treated as immutable across sessions. Keep originals at their registered locators; caches reuse camera data by source locator and development. Missing or corrupt photos remain in the opened document with their IDs, paths, order and settings, even when every source is unavailable. Acquisition failures belong to those photos. Relinking UI is not implemented.
 
 ## Add photos
 
@@ -66,6 +66,6 @@ Save captures accepted choices and acquired facts, validates format and data int
 
 ## Working on this area
 
-[Project types](../src/project.rs) own accepted metadata and source admission; [persistence records](../src/project/stored.rs) own format integrity and compatibility identifiers. [Document](../crates/editor/src/editor/document.rs) and [file actions](../crates/editor/src/editor/files.rs) own staged editor transitions. [Preferences](../crates/editor/src/editor/preferences.rs) own independent UI persistence.
+[Project](../src/project.rs) defines the document shape and validates it at the file boundary. [Document](../crates/editor/src/editor/document.rs) and [file actions](../crates/editor/src/editor/files.rs) own staged editor transitions. [Preferences](../crates/editor/src/editor/preferences.rs) own independent UI persistence.
 
 Exact serialization details belong to those types and [project tests](../tests/project.rs), [repair persistence tests](../tests/dust_project.rs), [source interpretation tests](../tests/project/camera.rs), [film tests](../tests/project/film.rs) and [correction tests](../tests/flat_field_project.rs). Use [development checks](development.md#feature-specific-checks) before proposing recovery or source-identity changes.

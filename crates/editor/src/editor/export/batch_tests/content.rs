@@ -37,7 +37,7 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
             cx,
         );
     });
-    let ids = editor.document.project.order.clone();
+    let ids = editor.document.project.source_ids().collect::<Vec<_>>();
     let first = editor
         .document
         .exposure_slot(&editor.document.initialization, ids[0]);
@@ -88,13 +88,13 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     let calibration = project.calibration().unwrap().unwrap();
     let mut scans = Vec::new();
     let mut grades = Vec::new();
-    for id in &project.order {
+    for id in project.source_ids() {
         // Independent source loading and scalar processing: no export request,
         // active visit or production GPU output supplies the expected pixels.
         let scan =
-            crate::scan::DevelopedSource::open(&editor.document.source_path(*id).unwrap(), wb)
+            crate::scan::DevelopedSource::open(&editor.document.source_path(id).unwrap(), wb)
                 .unwrap();
-        grades.push(project.source(*id).unwrap().grade_snapshot().unwrap());
+        grades.push(project.source(id).unwrap().grade_snapshot().unwrap());
         scans.push(scan);
     }
     let scalar = |source: usize, grade: usize| {
@@ -128,7 +128,7 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     editor
         .document
         .project
-        .source_mut(project.order[1])
+        .source_mut(project.sources[1].id)
         .unwrap()
         .adjustment_layers
         .as_mut()

@@ -298,7 +298,7 @@ pub(super) fn tool_shelf(editor: &mut Editor, ui: &mut egui::Ui, cx: &UiContext<
                 } else {
                     auto_crop::start_review(
                         editor,
-                        editor.document.project.order.clone(),
+                        editor.document.project.source_ids().collect::<Vec<_>>(),
                         "Whole roll",
                         cx,
                     );

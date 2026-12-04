@@ -324,7 +324,14 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             ));
             e.document.source = false;
         });
-        let ids = harness.read(|editor| editor.document.state.project.order.clone());
+        let ids = harness.read(|editor| {
+            editor
+                .document
+                .state
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+        });
         harness.step();
         harness.get_by_label("working.dng").click();
         harness.step();
@@ -355,7 +362,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         });
         // Supply a reordered roll to exercise source-owned Save/Open behavior.
         harness.update(|e| {
-            e.document.state.project.order.swap(0, 1);
+            e.document.state.project.sources.swap(0, 1);
             let path = directory.path().join("film.antitone");
             *e.document = e.document.save(&path, crate::project::Save::New).unwrap();
         });
@@ -532,7 +539,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             e.document
                 .thumbnails
                 .ready_count(&e.document, e.document.target())
-                >= e.document.state.project.order.len().min(16)
+                >= e.document.state.project.sources.len().min(16)
         });
         harness.read(|editor| assert_eq!(editor.document.state.project, adjusted));
         stage(&mut harness, "Photo");

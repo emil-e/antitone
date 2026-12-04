@@ -48,10 +48,9 @@ fn render_roll(editor: &Editor, output: &Path) -> Result<Vec<Value>, Box<dyn std
     let loader = crate::source::SourceLoader::new();
     let renderer = crate::ocio::CpuRenderer::new(OutputTarget::Srgb)?;
     let mut frames = Vec::new();
-    for id in &project.order {
-        let record = project.source(*id)?;
-        let path = editor.document.source_path(*id)?;
-        let physical = editor.document.source_input(*id)?;
+    for record in &project.sources {
+        let path = editor.document.source_path(record.id)?;
+        let physical = editor.document.source_input(record.id)?;
         let acquired =
             pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground))?;
         let source = acquired.developed();

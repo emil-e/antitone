@@ -20,7 +20,7 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     let mut document = Document::default();
     document.project.input = InputSettings::Digital;
     document.import(std::slice::from_ref(&path)).unwrap();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let record = document.project.source(id).unwrap();
     assert_eq!(record.development.decode.white_balance, [2., 1., 3., 1.]);
     let project_path = directory.path().join("accepted.antitone");
@@ -75,8 +75,8 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
     }
     let mut document = Document::default();
     document.import(&[photo, reference.clone()]).unwrap();
-    let photo_id = document.project.order[0];
-    let reference_id = document.project.order[1];
+    let photo_id = document.project.sources[0].id;
+    let reference_id = document.project.sources[1].id;
     let actual = document
         .project
         .source(photo_id)
@@ -147,7 +147,7 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                 .into()
             };
             document.import(std::slice::from_ref(&path)).unwrap();
-            let id = document.project.order[0];
+            let id = document.project.sources[0].id;
             let record = document.project.source_mut(id).unwrap();
             assert_eq!(
                 record.development.decode.uses_sdk(),

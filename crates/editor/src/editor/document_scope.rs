@@ -144,13 +144,13 @@ pub(super) struct DocumentScope {
 }
 
 impl DocumentScope {
-    pub(super) fn displayed_order(&self) -> std::borrow::Cow<'_, [SourceId]> {
+    pub(super) fn displayed_order(&self) -> Vec<SourceId> {
         self.roll_order.sort.ids(&self.state.project)
     }
 
     pub(super) fn active_index(&self) -> Option<usize> {
         let active = self.visit.current_source?;
-        self.state.project.order.iter().position(|id| *id == active)
+        self.state.project.source_ids().position(|id| id == active)
     }
 
     pub fn replacement(&self, state: Document) -> Self {

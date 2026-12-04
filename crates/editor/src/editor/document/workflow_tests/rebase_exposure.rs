@@ -106,7 +106,7 @@ fn reopening_keeps_the_recorded_baseline_when_legacy_fingerprints_differ() {
     let project = directory.path().join("recorded.antitone");
     let saved_again = directory.path().join("saved-again.antitone");
     let mut document = digital(&[raw.path().to_owned()]);
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let baseline = reference(2.75);
     document.exposure_metadata = Arc::new(Metadata {
         entries: vec![Entry {
@@ -170,7 +170,7 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
     let old = raw.path().parent().unwrap().join("original.antitone");
     let new = destination.path().join("relocated.antitone");
     let mut document = digital(&[raw.path().to_owned()]);
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     document.path = Some(old.clone());
     document.project.source_mut(id).unwrap().path = raw.path().file_name().unwrap().into();
     document.capture_source_files().unwrap();
@@ -208,8 +208,8 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     let mut document = digital(&[first.path().to_owned(), second.path().to_owned()]);
     let destination = tempfile::tempdir().unwrap();
     let output = destination.path().join("unsafe.antitone");
-    let selected = document.project.order[0];
-    let offscreen = document.project.order[1];
+    let selected = document.project.sources[0].id;
+    let offscreen = document.project.sources[1].id;
     range_stack(&mut document, offscreen);
     crate::editor::tests::photograph(&document, offscreen, &Default::default()).unwrap();
     editor.document.install(document);
@@ -300,7 +300,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
                 !e.interaction_blocked() && !e.document.visit.source.pending()
             });
         }
-        let removed_id = app.read(|e| e.document.state.project.order[1]);
+        let removed_id = app.read(|e| e.document.state.project.sources[1].id);
         app.enter(|e, cx| e.load(removed.path().to_owned(), cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
@@ -326,14 +326,14 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
-        app.read(|e| assert_eq!(e.document.state.project.order.len(), 1));
+        app.read(|e| assert_eq!(e.document.state.project.sources.len(), 1));
         app.enter(|e, cx| e.add_raws(vec![replacement.path().to_owned()], cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         app.read(|e| {
             assert_eq!(
-                e.document.state.project.order[1], removed_id,
+                e.document.state.project.sources[1].id, removed_id,
                 "exercise actual numeric ID reuse"
             )
         });

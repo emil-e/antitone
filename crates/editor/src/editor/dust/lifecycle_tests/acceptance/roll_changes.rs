@@ -73,7 +73,7 @@ fn import_keeps_the_dust_owner_and_normal_edit_authority_decides_completion_conf
                 assert!(editor.dusting());
                 assert_eq!(editor.document.visit.current_source, Some(source));
                 assert!(view.upgrade().is_some());
-                assert_eq!(editor.document.project.order.len(), 2);
+                assert_eq!(editor.document.project.sources.len(), 2);
                 assert_eq!(
                     editor
                         .document
@@ -108,7 +108,7 @@ fn search_held_through_import_can_publish_after_import_releases_edit_authority()
             assert!(editor.dusting() && editor.dust_search_pending());
             assert!(!call.cancelled.is_cancelled());
             assert!(!editor.editing());
-            assert_eq!(editor.document.project.order.len(), 2);
+            assert_eq!(editor.document.project.sources.len(), 2);
         });
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
@@ -116,7 +116,7 @@ fn search_held_through_import_can_publish_after_import_releases_edit_authority()
             assert!(editor.dusting());
             assert!(view.upgrade().is_some());
             assert_eq!(editor.document.visit.current_source, Some(source));
-            assert_eq!(editor.document.project.order.len(), 2);
+            assert_eq!(editor.document.project.sources.len(), 2);
             assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 1);
             assert_eq!(
                 editor.history_label(history::Direction::Undo),

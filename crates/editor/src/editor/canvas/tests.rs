@@ -138,17 +138,17 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
         editor.document.spatial_reply = Some(receive);
         let first = editor
             .document
-            .source_path(editor.document.state.project.order[0])
+            .source_path(editor.document.state.project.sources[0].id)
             .unwrap();
         let second = editor
             .document
-            .source_path(editor.document.state.project.order[1])
+            .source_path(editor.document.state.project.sources[1].id)
             .unwrap();
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 auto_crop::start_review(
                     editor,
-                    editor.document.project.order.clone(),
+                    editor.document.project.source_ids().collect::<Vec<_>>(),
                     "Whole roll",
                     cx,
                 )

@@ -24,7 +24,7 @@ fn fixture(names: &[&str]) -> (Editor, tempfile::TempDir) {
 fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
     let (mut editor, _directory) =
         fixture(&["frame10.dng", "Frame2.dng", "frame3.dng", "frame1.dng"]);
-    let [a, b, c, d] = editor.document.project.order[..] else {
+    let [a, b, c, d] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
         panic!("four photos")
     };
     for (id, timestamp) in [(b, 20250102090000), (d, 20250101090000)] {
@@ -36,14 +36,14 @@ fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
     assert_eq!(Sort::NameDescending.ids(project).as_ref(), [a, c, b, d]);
     assert_eq!(Sort::CaptureOldest.ids(project).as_ref(), [d, b, a, c]);
     assert_eq!(Sort::CaptureNewest.ids(project).as_ref(), [b, d, a, c]);
-    assert_eq!(project.order, [a, b, c, d]);
+    assert_eq!(project.source_ids().collect::<Vec<_>>(), [a, b, c, d]);
 }
 
 #[test]
 fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_sequence() {
     let (mut editor, directory) =
         fixture(&["frame10.dng", "frame2.dng", "frame3.dng", "frame1.dng"]);
-    let [a, b, c, d] = editor.document.project.order[..] else {
+    let [a, b, c, d] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
         panic!("four photos")
     };
     editor.document.visit.current_source = Some(a);
@@ -58,7 +58,7 @@ fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_s
             draft.scope = Scope::All;
             let export = editor.capture_export(&draft).unwrap();
             editor.document.roll_order.drag = Some(Drag::new(
-                editor.document.displayed_order().into_owned(),
+                editor.document.displayed_order(),
                 d,
                 &editor.document.roll_selection,
                 String::new(),
@@ -66,7 +66,10 @@ fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_s
             ));
             editor.drop_photo_order(2);
             assert_eq!(editor.document.roll_order.sort, Sort::Custom);
-            assert_eq!(editor.document.project.order, [b, d, a, c]);
+            assert_eq!(
+                editor.document.project.source_ids().collect::<Vec<_>>(),
+                [b, d, a, c]
+            );
             assert_eq!(editor.export_ids(Scope::Selected), [d, a]);
             assert_eq!(editor.document.visit.current_source, Some(a));
             assert!(visit.upgrade().is_some());
@@ -83,13 +86,19 @@ fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_s
 
             editor.document.roll_order.sort = Sort::NameDescending;
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.project.order, [a, b, c, d]);
+            assert_eq!(
+                editor.document.project.source_ids().collect::<Vec<_>>(),
+                [a, b, c, d]
+            );
             assert_eq!(editor.document.roll_order.sort, Sort::Custom);
             assert_eq!(editor.document.visit.current_source, Some(a));
             assert_eq!(editor.export_ids(Scope::Selected), [a, d]);
 
             editor.restore_history(Direction::Redo, cx);
-            assert_eq!(editor.document.project.order, [b, d, a, c]);
+            assert_eq!(
+                editor.document.project.source_ids().collect::<Vec<_>>(),
+                [b, d, a, c]
+            );
             assert_eq!(editor.document.roll_order.sort, Sort::Custom);
         });
     });
@@ -98,7 +107,7 @@ fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_s
 #[test]
 fn dropping_at_the_same_position_does_not_replace_custom_or_switch_view() {
     let (mut editor, _directory) = fixture(&["frame10.dng", "frame2.dng"]);
-    let [a, b] = editor.document.project.order[..] else {
+    let [a, b] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
         panic!("two photos")
     };
     editor.document.roll_order.sort = Sort::NameAscending;
@@ -110,7 +119,10 @@ fn dropping_at_the_same_position_does_not_replace_custom_or_switch_view() {
         None,
     ));
     editor.drop_photo_order(0);
-    assert_eq!(editor.document.project.order, [a, b]);
+    assert_eq!(
+        editor.document.project.source_ids().collect::<Vec<_>>(),
+        [a, b]
+    );
     assert_eq!(editor.document.roll_order.sort, Sort::NameAscending);
     assert_eq!(editor.history_label(Direction::Undo), None);
 }

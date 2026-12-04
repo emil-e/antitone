@@ -96,7 +96,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     );
     let mut thumbnails = Thumbnails::with_provider(&device, &queue, &renderers, None, provider);
     let mut fixture = tests::fixture();
-    let id = fixture.project.order[0];
+    let id = fixture.project.sources[0].id;
     fixture.development_metadata = Arc::new(crate::development_metadata::Metadata {
         entries: vec![crate::development_metadata::Entry {
             source: id,
@@ -107,7 +107,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     let mut document: crate::editor::document_scope::DocumentScope = fixture.into();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     document
         .exposure_slot(&document.initialization, id)
         .set(crate::exposure_reference::ReferenceExposure::Unavailable(

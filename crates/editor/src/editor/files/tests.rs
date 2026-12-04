@@ -40,7 +40,7 @@ fn save_dialog_directory_uses_first_roll_member_then_saved_project() {
         project_save_directory(&document),
         Some(directory.path().join("first"))
     );
-    document.project.order.reverse();
+    document.project.sources.reverse();
     assert_eq!(
         project_save_directory(&document),
         Some(directory.path().join("second"))
@@ -841,7 +841,7 @@ fn fixture() -> Editor {
             Development::new([1.; 4]),
         )
         .unwrap();
-    editor.document.visit.current_source = Some(editor.document.state.project.order[0]);
+    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
     editor.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
     editor

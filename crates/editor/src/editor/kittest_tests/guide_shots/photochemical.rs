@@ -66,7 +66,7 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             e.document
                 .thumbnails
                 .ready_count(&e.document, e.document.target())
-                == e.document.project.order.len()
+                == e.document.project.sources.len()
         });
         harness.read(|e| {
             assert_eq!(e.document.project.input, input);

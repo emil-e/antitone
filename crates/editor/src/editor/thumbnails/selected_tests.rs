@@ -588,7 +588,7 @@ fn authoritative_ready_keeps_pending_until_the_working_view_is_displayed() {
     let mut editor = super::super::tests::fixture();
     editor.initialize_viewer(&device, &queue);
     editor.document.import(std::slice::from_ref(&path)).unwrap();
-    let id = editor.document.project.order[0];
+    let id = editor.document.project.sources[0].id;
     let (provider, held) =
         crate::editor::source::provider_fixture::ProviderFixture::holding_after_acquisition(
             source_loading::SourceLoader::new().provider(None),

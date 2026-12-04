@@ -62,7 +62,7 @@ impl Session {
         if requested.is_empty()
             || requested
                 .iter()
-                .any(|id| !document.project.order.contains(id))
+                .any(|id| !document.project.contains_source(*id))
             || requested
                 .iter()
                 .collect::<std::collections::HashSet<_>>()
@@ -188,7 +188,7 @@ impl Editor {
             if session
                 .requested
                 .iter()
-                .any(|id| !self.document.project.order.contains(id))
+                .any(|id| !self.document.project.contains_source(*id))
             {
                 return Err(Error::Project(
                     "a requested photograph was removed from the roll".into(),
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn session_requires_distinct_ordered_sources() {
         let document = document();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         let target = Arc::new(DestinationStub);
         assert!(Session::new(&document, vec![id], target.clone()).is_ok());
         for ids in [vec![], vec![id, id], vec![SourceId(u64::MAX)]] {
@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn project_snapshots_do_not_retain_the_callers_context_after_scope_retirement() {
         let document = document();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         let target = Arc::new(DestinationStub);
         let weak = Arc::downgrade(&target);
         let mut scope = DocumentScope::from(document);
@@ -356,6 +356,6 @@ mod tests {
             weak.upgrade().is_none(),
             "neither a snapshot nor its replacement owns the caller"
         );
-        assert_eq!(snapshot.project.order, vec![id]);
+        assert_eq!(snapshot.project.source_ids().collect::<Vec<_>>(), [id]);
     }
 }

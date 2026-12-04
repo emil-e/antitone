@@ -78,7 +78,7 @@ fn editor_with_held_delivery(document: Document, disk: &std::path::Path) -> (Edi
 #[test]
 fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
     let (document, _sources) = document(3);
-    let first = document.project.order[0];
+    let first = document.project.sources[0].id;
     let disk = tempfile::tempdir().unwrap();
     let scheduler = source_loading::SourceLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
@@ -102,8 +102,8 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
             );
             assert!(editor.document.thumbnails.processed.pending.is_none());
             assert_eq!(editor.document.cache.charges().retained, 0);
-            for id in &editor.document.state.project.order {
-                let key = tests::key(&editor.document, *id);
+            for id in editor.document.state.project.source_ids() {
+                let key = tests::key(&editor.document, id);
                 assert!(
                     disk::DiskCache::at(disk.path().to_owned())
                         .load(&key.source)
@@ -121,7 +121,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
     let (mut document, _sources) = document(3);
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let [first, _, third] = document.project.order[..] else {
+    let [first, _, third] = document.project.source_ids().collect::<Vec<_>>()[..] else {
         unreachable!();
     };
     let disk = tempfile::tempdir().unwrap();
@@ -254,7 +254,7 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
     let (mut document, _sources) = document(2);
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let visible = document.project.order.clone();
+    let visible = document.project.source_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
     let scheduler = source_loading::SourceLoader::new();
     let editor = editor(document, disk.path(), scheduler.clone());
@@ -411,7 +411,7 @@ fn composed_modal_keeps_processed_card_demand_at_normal_and_narrow_sizes() {
 #[test]
 fn a_closed_producer_retires_its_request_and_reports_failure_for_current_and_later_visible_cards() {
     let (document, _sources) = document(3);
-    let ids = document.project.order.clone();
+    let ids = document.project.source_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = editor(document, disk.path(), scheduler.clone());
@@ -499,8 +499,8 @@ fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_pain
                     .is_empty()
             );
             assert_eq!(editor.document.cache.charges().retained, 0);
-            for id in &editor.document.state.project.order {
-                let key = tests::key(&editor.document, *id);
+            for id in editor.document.state.project.source_ids() {
+                let key = tests::key(&editor.document, id);
                 assert!(
                     disk::DiskCache::at(disk.path().to_owned())
                         .load(&key.source)
@@ -516,7 +516,7 @@ fn zero_retention_prepares_offscreen_cpu_disk_work_without_gpu_residency_or_pain
 #[test]
 fn retiring_visible_gpu_demand_keeps_document_cpu_completion_and_disk_publication() {
     let (document, _sources) = document(1);
-    let first = document.project.order[0];
+    let first = document.project.sources[0].id;
     let path = document.source_path(first).unwrap();
     let disk = tempfile::tempdir().unwrap();
     let (editor, control) = editor_with_held_delivery(document, disk.path());
@@ -578,9 +578,9 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
     let (first, _first_sources) = document(1);
     let (second, _second_sources) = document(1);
 
-    let old_key = tests::key(&first, first.project.order[0]);
-    let old_path = first.source_path(first.project.order[0]).unwrap();
-    let next_path = second.source_path(second.project.order[0]).unwrap();
+    let old_key = tests::key(&first, first.project.sources[0].id);
+    let old_path = first.source_path(first.project.sources[0].id).unwrap();
+    let next_path = second.source_path(second.project.sources[0].id).unwrap();
     let disk = tempfile::tempdir().unwrap();
     let (editor, control) = editor_with_held_delivery(first, disk.path());
     let old_store = Arc::downgrade(&editor.document.cache);
@@ -607,7 +607,10 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
             !editor.document.thumbnails.work.pending()
         });
         app.read(|editor| {
-            let current = tests::key(&editor.document, editor.document.state.project.order[0]);
+            let current = tests::key(
+                &editor.document,
+                editor.document.state.project.sources[0].id,
+            );
             assert_eq!(
                 editor.document.thumbnails.processed.attempted_sources,
                 vec![current.source.clone()]
@@ -640,7 +643,7 @@ fn document_replacement_retires_old_publication_without_stopping_the_shared_work
 #[test]
 fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request() {
     let (document, _sources) = document(1);
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let path = document.source_path(id).unwrap();
     let source = document.source_input(id, &Default::default()).unwrap();
     let scheduler = source_loading::SourceLoader::new();
@@ -675,7 +678,7 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
         let (_, _, file) = pollster::block_on(foreground).unwrap().into_parts();
         assert_eq!(file, crate::source::FileKey::new(&path));
         app.read(|editor| {
-            assert!(editor.document.project.order.is_empty());
+            assert!(editor.document.project.sources.is_empty());
             assert!(!editor.document.thumbnails.work.pending());
         });
     });
@@ -684,7 +687,7 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
 #[test]
 fn application_shutdown_retires_acquired_thumbnail_before_disk_publication() {
     let (document, _sources) = document(1);
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let key = tests::key(&document, id);
     let path = document.source_path(id).unwrap();
     let disk = tempfile::tempdir().unwrap();

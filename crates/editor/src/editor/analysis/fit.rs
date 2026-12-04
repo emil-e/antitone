@@ -89,7 +89,7 @@ impl Fit {
             return Ok(None);
         };
         let project = &request.document.project;
-        if project.order.is_empty() || !project.order.contains(&request.selected) {
+        if project.sources.is_empty() || !project.contains_source(request.selected) {
             return Err(Error::UnusableSample("no selected roll photo"));
         }
         if project.active_flat_field().map(|settings| &settings.map)
@@ -101,7 +101,7 @@ impl Fit {
         }
         let mut support = request.film;
         if request.areas.is_none() && request.local_support && support.is_none() {
-            for &source in &project.order {
+            for source in project.source_ids() {
                 let physical = request.document.source_input(source, &initialization)?;
                 let acquired = futures_lite::future::or(
                     async {
@@ -137,8 +137,8 @@ impl Fit {
                 }
             }
         }
-        let mut cameras = Vec::with_capacity(project.order.len());
-        for &source in &project.order {
+        let mut cameras = Vec::with_capacity(project.sources.len());
+        for source in project.source_ids() {
             let physical = request.document.source_input(source, &initialization)?;
             let Some(camera) = sampling_inputs
                 .acquire(source, &physical, sources.as_ref(), cancelled)
@@ -152,7 +152,7 @@ impl Fit {
             });
         }
 
-        let owned = Vec::with_capacity(project.order.len());
+        let owned = Vec::with_capacity(project.sources.len());
         request.document.capture_initialization(&initialization);
         analysis::verify(&request)?;
         Ok(Some(Self {
@@ -205,7 +205,7 @@ impl Fit {
                 .request
                 .document
                 .project
-                .source(self.request.document.project.order[index])?
+                .source(self.request.document.project.sources[index].id)?
                 .development
                 .active_area
                 .into()
@@ -235,7 +235,7 @@ impl Fit {
         if let Some(picture) = self.picture {
             require_picture_bounds(picture, active)?;
         }
-        let source = self.request.document.project.order[index];
+        let source = self.request.document.project.sources[index].id;
         let frame_areas = self.request.areas.as_ref().map(|approved| {
             &approved
                 .entry(source)
@@ -389,7 +389,7 @@ impl Fit {
         if cancelled() {
             return Ok(None);
         }
-        for (source, stats) in project.order.iter().zip(&proposal.frames) {
+        for (source, stats) in project.source_ids().zip(&proposal.frames) {
             log::debug!(source = source.0, film = stats.film_samples, picture = stats.picture_samples;
                 "analysis_sample_contribution");
         }
@@ -464,7 +464,7 @@ impl Fit {
             height: hi[1] - lo[1] + 1,
         };
         let project = &self.request.document.project;
-        let photo = project.source(project.order[index])?;
+        let photo = &project.sources[index];
         let sampler = CameraSampler::captured(
             &self.evaluation,
             &self.queue,
@@ -528,20 +528,20 @@ impl Fit {
     ) -> Result<Option<Outcome>, Error> {
         let request = &self.request;
         let project = &request.document.project;
-        if proposal.frames.len() != project.order.len() {
+        if proposal.frames.len() != project.sources.len() {
             return Err(Error::UnusableSample("analysis statistics count changed"));
         }
         require_exposure(&proposal.frames)?;
         let wb_rejections: Vec<_> = proposal
             .frames
             .iter()
-            .zip(&project.order)
+            .zip(project.source_ids())
             .filter_map(|(frame, id)| {
                 frame
                     .grayness
                     .as_ref()
                     .and_then(|gi| gi.wb_rejection.as_ref())
-                    .map(|reason| (*id, reason.clone()))
+                    .map(|reason| (id, reason.clone()))
             })
             .collect();
         for (source, reason) in &wb_rejections {
@@ -552,18 +552,17 @@ impl Fit {
             candidate
                 .project
                 .analysis_regions
-                .retain(|e| !project.order.contains(&e.source));
+                .retain(|e| !project.contains_source(e.source));
             candidate
                 .project
                 .analysis_regions
                 .extend(approved.records());
         }
         analysis::verify(request)?;
-        for (index, id) in project.order.iter().enumerate() {
+        for (index, record) in candidate.project.sources.iter().enumerate() {
             if cancelled() {
                 return Ok(None);
             }
-            let record = candidate.project.source(*id)?;
             crate::photographic::graph::validate_controls(
                 &self.evaluation.device().limits(),
                 candidate.project.input,

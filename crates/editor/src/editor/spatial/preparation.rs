@@ -108,12 +108,12 @@ pub(in crate::editor) async fn prepare(
         .spatial_metadata
         .matching(&document.project, &known);
     let regions_ready = cached.groups.iter().map(|g| g.sources.len()).sum::<usize>()
-        == document.project.order.len();
-    let total = document.project.order.len();
+        == document.project.sources.len();
+    let total = document.project.sources.len();
     retained.retain(&document, &initialization);
     let mut frames = Vec::with_capacity(total);
     let mut work = Vec::with_capacity(total);
-    for &source in &document.project.order {
+    for source in document.project.source_ids() {
         let physical = document.source_input(source, &initialization)?;
         if !regions_ready || !retained.contains(source, &physical) {
             work.push((source, physical));

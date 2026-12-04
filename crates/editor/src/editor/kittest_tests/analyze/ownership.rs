@@ -12,7 +12,7 @@ fn calibrated_roll(harness: &mut Harness<'_, Editor>) -> Vec<SourceId> {
         editor.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
     });
     harness.step();
-    harness.read(|editor| editor.document.project.order.clone())
+    harness.read(|editor| editor.document.project.source_ids().collect::<Vec<_>>())
 }
 
 #[test]
@@ -124,7 +124,10 @@ fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_orde
         let end = h.get_by_label("roll-1.dng").rect().right_center() - egui::vec2(4., 0.);
         drag(&mut h, start, end);
         h.read(|editor| {
-            assert_eq!(editor.document.project.order, [ids[1], ids[0]]);
+            assert_eq!(
+                editor.document.project.source_ids().collect::<Vec<_>>(),
+                [ids[1], ids[0]]
+            );
             assert_eq!(editor.document.visit.current_source, Some(ids[0]));
             let review = editor.document.analysis_review().unwrap();
             assert!(review.approved.records().eq(reviewed.iter().cloned()));
@@ -142,7 +145,10 @@ fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_orde
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.document.project.order, [ids[1], ids[0]]);
+            assert_eq!(
+                editor.document.project.source_ids().collect::<Vec<_>>(),
+                [ids[1], ids[0]]
+            );
             assert_eq!(editor.document.project.analysis_regions, reviewed);
             assert_eq!(editor.document.visit.current_source, Some(ids[0]));
             assert_eq!(editor.history_label(Direction::Undo), Some("Analyze roll"));

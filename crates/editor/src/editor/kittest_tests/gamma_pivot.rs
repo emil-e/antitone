@@ -371,7 +371,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
                 .is_some_and(|ready| ready.path.file_name().unwrap() == "patches.dng")
         });
         h.update(|editor| {
-            let id = editor.document.project.order[1];
+            let id = editor.document.project.sources[1].id;
             let source = editor.document.project.source_mut(id).unwrap();
             source.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment

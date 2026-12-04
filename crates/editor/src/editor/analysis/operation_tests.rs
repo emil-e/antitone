@@ -128,7 +128,7 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
 fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_roll() {
     let sources = source_loading::SourceLoader::new();
     let mut editor = fixture(sources.clone());
-    let first = editor.document.project.order[0];
+    let first = editor.document.project.sources[0].id;
     assert_eq!(editor.document.visit.current_source, Some(first));
     editor.photo_settings_mut().exposure = 0.75;
     let before = editor.document.project.clone();
@@ -169,7 +169,10 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
         app.read(|editor| {
             assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
             let project = &editor.document.project;
-            assert_eq!(project.order, before.order);
+            assert_eq!(
+                project.source_ids().collect::<Vec<_>>(),
+                before.source_ids().collect::<Vec<_>>()
+            );
             assert_eq!(project.analysis_regions, reviewed);
             assert_ne!(project.dmin(), before.dmin());
             let layers = project
@@ -236,7 +239,7 @@ fn document_replacement_retires_a_waiting_review_without_restoring_its_retired_p
         });
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
-            assert!(editor.document.project.order.is_empty());
+            assert!(editor.document.project.sources.is_empty());
             assert!(editor.document.visit.current_source.is_none());
             assert!(editor.document.visit.canvas.ready.is_none());
             assert!(editor.history_label(Direction::Undo).is_none());

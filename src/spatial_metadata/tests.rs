@@ -275,7 +275,7 @@ fn invalid_or_crossed_geometry_never_becomes_available_coverage() {
 #[test]
 fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_crop() {
     let (_dir, mut project, metadata, mut inputs) = fixture();
-    project.order.reverse();
+    project.sources.reverse();
     project
         .source_mut(inputs[0].source)
         .unwrap()

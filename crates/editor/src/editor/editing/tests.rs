@@ -15,7 +15,7 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
     let reference = edit.update(|document| {
         let mut record = document
             .project
-            .source(document.project.order[0])
+            .source(document.project.sources[0].id)
             .unwrap()
             .clone();
         record.path = path.clone();
@@ -36,7 +36,7 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
     assert_eq!(editor.document.project, before);
     std::fs::remove_file(&path).unwrap();
     editor.commit_document(edit).unwrap();
-    assert!(editor.document.project.order.contains(&reference));
+    assert!(editor.document.project.contains_source(reference));
     assert_eq!(
         editor.document.file_key(&path),
         expected,
@@ -233,7 +233,12 @@ fn rendering_controls_validate_their_own_texture_values_before_publishing() {
 fn editor() -> Editor {
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.project.order.first().copied();
+    editor.document.visit.current_source = editor
+        .document
+        .project
+        .sources
+        .first()
+        .map(|source| source.id);
     assert!(
         editor.document.visit.current_source.is_some(),
         "fixture has an ordered source"

@@ -220,7 +220,13 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                     editor.set_test_busy(true);
                     editor.preferences.filmstrip_height = height;
                     let before = editor.document.state.project.clone();
-                    for id in editor.document.state.project.order.clone() {
+                    for id in editor
+                        .document
+                        .state
+                        .project
+                        .source_ids()
+                        .collect::<Vec<_>>()
+                    {
                         editor.document.thumbnails.processed.cache.insert(
                             super::tests::key(&editor.document, id),
                             Ok(Product::camera(image.clone())),
