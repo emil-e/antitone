@@ -983,22 +983,21 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
         wait(app);
         let accepted = app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            assert!(e.document.project.flat_field().unwrap().enabled);
             e.document.project.clone()
         });
-        for enabled in [false, true] {
-            app.enter(|e, cx| e.change_correction(Some(enabled), cx));
-            wait(app);
+        for bypass in [true, false] {
+            app.update(|e| e.set_flat_preview_bypass(bypass));
             app.read(|e| {
-                assert_eq!(e.document.project.flat_field().unwrap().enabled, enabled);
-                assert_eq!(e.correction().prepared().is_some(), enabled, "{}", e.status);
+                assert_eq!(e.preview_bypasses_flat_field(), bypass);
+                assert_eq!(e.document.project, accepted);
+                assert!(e.correction().prepared().is_some(), "{}", e.status);
                 assert!(e.document.visit.canvas.ready.is_none());
                 assert!(!e.document.visit.source.pending());
                 assert_eq!(e.document.visit.current_source, Some(selected));
                 assert!(visit.upgrade().is_some());
             });
         }
-        app.enter(|e, cx| e.change_correction(None, cx));
+        app.enter(|e, cx| e.clear_correction(cx));
         wait(app);
         app.read(|e| {
             let mut cleared = accepted;
@@ -1026,11 +1025,9 @@ fn each_correction_change_is_one_exact_undo_and_redo() {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
             e.document.project.clone()
         }));
-        for enabled in [Some(false), Some(true), None] {
-            app.enter(|e, cx| e.change_correction(enabled, cx));
-            wait(app);
-            versions.push(app.read(|e| e.document.project.clone()));
-        }
+        app.enter(|e, cx| e.clear_correction(cx));
+        wait(app);
+        versions.push(app.read(|e| e.document.project.clone()));
         for expected in versions[..versions.len() - 1].iter().rev() {
             app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
             wait(app);

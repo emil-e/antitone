@@ -94,9 +94,13 @@ fn map_roundtrip_is_exact_and_does_not_require_reference_file_or_resample_rgb() 
     assert_eq!(reopened, project);
     assert_eq!(reopened.flat_field(), correction.as_ref());
     assert_eq!(reopened.calibration().unwrap(), calibration);
-    let mut disabled = project.clone();
-    disabled.flat_field_mut().unwrap().enabled = false;
-    assert_eq!(disabled.calibration().unwrap(), calibration);
+    assert_eq!(reopened.active_flat_field(), correction.as_ref());
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(stored["flat_field"].get("enabled").is_none());
+    let mut obsolete = stored;
+    obsolete["flat_field"]["enabled"] = serde_json::json!(false);
+    std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
     let mut plain = project;
     plain.set_flat_field(None);
     assert_eq!(plain.calibration().unwrap(), calibration);
@@ -125,7 +129,6 @@ fn map_and_development_validate_independently() {
     other.active_area = [12, 12, 1000, 800];
     other.path = "other.ARW".into();
     changed.add_source(other).unwrap();
-    changed.flat_field_mut().unwrap().enabled = false;
     changed.save(&path, Save::Replace).unwrap();
     let mut json = serde_json::to_value(&project).unwrap();
     json["flat_field"]["map"]["size"] = serde_json::json!([0, 2]);
@@ -277,7 +280,6 @@ fn negative_interpretation_uses_saved_correction_with_independent_active_areas()
     project.input = negative;
     serde_json::to_value(&project).unwrap();
     assert!(project.active_flat_field().is_some());
-    project.flat_field_mut().unwrap().enabled = false;
 }
 
 #[test]

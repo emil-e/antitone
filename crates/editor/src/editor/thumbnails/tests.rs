@@ -346,8 +346,6 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
         .neutral
         .correction = Some(Arc::new((**corrected.field().unwrap()).clone()));
     assert_eq!(corrected, recreated);
-    document.project.flat_field_mut().unwrap().enabled = false;
-    assert_eq!(key(&document, id), plain);
     document.project.set_flat_field(None);
     assert_eq!(key(&document, id), plain);
 }

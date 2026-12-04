@@ -45,7 +45,7 @@ Framework tool tests render Crop/Dmin/WB and flat-field support at normal/narrow
 
 ## Flat-field correction
 
-For authored reference/area transitions, corrected picks, both targets/thumbnails, Enabled/Clear and Save/Open:
+For authored reference/area transitions, corrected picks, both targets/thumbnails, preview bypass, Reset and Save/Open:
 
 ```sh
 cargo test --locked --offline -p antitone-editor --lib \

@@ -96,17 +96,26 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
         assert!(!e.document.visit.canvas.original.failed(), "{}", e.status);
         if e.document.visit.working_view.revision().is_some() {
             let expected = if e.document.source {
+                let correction = e.correction();
+                let map = correction
+                    .map()
+                    .filter(|_| !e.preview_bypasses_flat_field() && correction.error().is_none())
+                    .cloned();
                 PhotographRequest::inspection(e.source_parameters(e.source_exposure).unwrap())
                     .unwrap()
+                    .with_inspection_correction(map)
             } else {
-                PhotographRequest::Recipe(Arc::new(
-                    e.view_recipe(
+                let mut recipe = e
+                    .view_recipe(
                         e.document.project.input,
                         e.document.project.roll,
                         e.photo_settings(),
                     )
-                    .unwrap(),
-                ))
+                    .unwrap();
+                if e.preview_bypasses_flat_field() {
+                    recipe.neutral.correction = None;
+                }
+                PhotographRequest::Recipe(Arc::new(recipe))
             };
             !e.document.visit.working_view.updating
                 && e.document

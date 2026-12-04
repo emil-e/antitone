@@ -107,16 +107,6 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         .unwrap()
         .unwrap()
     ));
-    document.project.flat_field_mut().unwrap().enabled = false;
-    assert!(
-        Correction::prepare(
-            &device,
-            document.project.active_flat_field(),
-            Some(&prepared)
-        )
-        .unwrap()
-        .is_none()
-    );
     document.project.set_flat_field(None);
     assert!(
         Correction::prepare(
@@ -137,33 +127,33 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         super::super::working_view::WorkingView::new(device, queue);
     editor.document.correction = Some(prepared).into();
     with_application(editor, |app| {
-        for enabled in [Some(false), Some(true), None] {
-            app.enter(|editor, cx| editor.change_correction(enabled, cx));
-            app.run_until(std::time::Duration::from_secs(15), |editor| {
-                editor.document.flat_correction.is_none()
-            });
-            app.read(|editor| {
-                assert!(!editor.dialogs.is_open(), "{}", editor.status);
-                assert_eq!(editor.document.project.sources, before.sources);
-                assert_eq!(editor.document.project.rendering, before.rendering);
-                assert_eq!(
-                    editor
-                        .document
-                        .project
-                        .flat_field()
-                        .map(|field| field.enabled),
-                    enabled
-                );
-                assert_eq!(
-                    editor.correction().prepared().is_some(),
-                    enabled == Some(true)
-                );
-                assert_eq!(
-                    editor.history_label(super::super::history::Direction::Undo),
-                    Some("Correction")
-                );
-            });
-        }
+        app.update(|editor| editor.set_flat_preview_bypass(true));
+        app.read(|editor| {
+            assert!(editor.preview_bypasses_flat_field());
+            assert_eq!(editor.document.project, before);
+            assert!(editor.correction().prepared().is_some());
+            assert!(
+                editor
+                    .history_label(super::super::history::Direction::Undo)
+                    .is_none()
+            );
+        });
+        app.enter(|editor, cx| editor.clear_correction(cx));
+        app.run_until(std::time::Duration::from_secs(15), |editor| {
+            editor.document.flat_correction.is_none()
+        });
+        app.read(|editor| {
+            assert!(!editor.dialogs.is_open(), "{}", editor.status);
+            assert_eq!(editor.document.project.sources, before.sources);
+            assert_eq!(editor.document.project.rendering, before.rendering);
+            assert!(editor.document.project.flat_field().is_none());
+            assert!(!editor.preview_bypasses_flat_field());
+            assert!(editor.correction().prepared().is_none());
+            assert_eq!(
+                editor.history_label(super::super::history::Direction::Undo),
+                Some("Correction")
+            );
+        });
     });
 }
 

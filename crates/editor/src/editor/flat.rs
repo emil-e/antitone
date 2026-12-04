@@ -28,17 +28,36 @@ pub(super) struct FlatPreview {
 }
 
 impl Editor {
-    fn change_correction(&mut self, enabled: Option<bool>, cx: &UiContext<'_, Self>) {
+    pub(super) fn preview_bypasses_flat_field(&self) -> bool {
+        !self.tool_interacting() && self.flat_preview_bypassed()
+    }
+
+    fn flat_preview_bypassed(&self) -> bool {
+        self.document
+            .state
+            .project
+            .active_flat_field()
+            .is_some_and(|settings| {
+                self.document
+                    .flat_preview_bypass
+                    .ptr_eq(&Arc::downgrade(&settings.map))
+            })
+    }
+
+    fn set_flat_preview_bypass(&mut self, bypass: bool) {
+        self.document.flat_preview_bypass = self
+            .document
+            .state
+            .project
+            .active_flat_field()
+            .filter(|_| bypass)
+            .map(|settings| Arc::downgrade(&settings.map))
+            .unwrap_or_default();
+    }
+
+    fn clear_correction(&mut self, cx: &UiContext<'_, Self>) {
         let mut candidate = self.document.capture();
-        if let Some(enabled) = enabled {
-            candidate
-                .project
-                .flat_field_mut()
-                .expect("accepted correction")
-                .enabled = enabled;
-        } else {
-            candidate.project.set_flat_field(None);
-        }
+        candidate.project.set_flat_field(None);
         self.start_correction(candidate, cx);
     }
 
@@ -65,13 +84,12 @@ impl Editor {
         let settings = self.document.state.project.flat_field();
         let configured = settings.is_some();
         let available = self.tool_start_available();
+        let bypassed = self.flat_preview_bypassed();
         let summary = match settings {
-            Some(settings) if settings.enabled && self.correction().error().is_some() => {
-                "Unavailable"
-            }
-            Some(settings) if settings.enabled && self.correction().pending() => "Preparing…",
-            Some(settings) if settings.enabled => "Enabled",
-            Some(_) => "Disabled",
+            Some(_) if correction.error().is_some() => "Unavailable",
+            Some(_) if self.preview_bypasses_flat_field() => "Preview bypassed",
+            Some(_) if correction.pending() => "Preparing…",
+            Some(_) => "Applied",
             None => "Not configured",
         };
         let (_, action) = ui::section(
@@ -109,9 +127,13 @@ impl Editor {
                 ui.add_enabled_ui(available, |ui| {
                     if let Some(settings) = self.document.state.project.flat_field() {
                         let name = settings.reference_name.clone();
-                        let mut enabled = settings.enabled;
-                        if ui.add_enabled(!self.tool_interacting(), egui::Checkbox::new(&mut enabled, "Enabled")).changed() {
-                            self.change_correction(Some(enabled), cx);
+                        let mut bypass = bypassed;
+                        let toggle = ui.add_enabled(
+                            !self.tool_interacting(),
+                            egui::Checkbox::new(&mut bypass, "Bypass in preview"),
+                        );
+                        if toggle.changed() {
+                            self.set_flat_preview_bypass(bypass);
                         }
                         ui.add(egui::Label::new(name).truncate());
                     } else if ui::TextAction::new("Choose reference…")
@@ -131,7 +153,7 @@ impl Editor {
             },
         );
         if action.reset {
-            self.change_correction(None, cx);
+            self.clear_correction(cx);
         }
     }
 }
@@ -510,13 +532,7 @@ impl CorrectionInput {
                 return Err(Error::UnusableSample("correction retired"));
             }
             let map = Arc::new(reference_field::estimate(&self.source, self.region)?);
-            let enabled = self
-                .document
-                .project
-                .flat_field()
-                .is_none_or(|field| field.enabled);
-            let mut settings = crate::project::FlatFieldSettings::new(self.reference, map);
-            settings.enabled = enabled;
+            let settings = crate::project::FlatFieldSettings::new(self.reference, map);
             self.document.project.set_flat_field(Some(settings));
             Ok(self.document)
         })

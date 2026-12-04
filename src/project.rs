@@ -24,7 +24,7 @@ pub use json::Save;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 33;
+pub const SCHEMA_VERSION: u32 = 34;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -364,7 +364,7 @@ impl Project {
 
     pub fn active_flat_field(&self) -> Option<&FlatFieldSettings> {
         self.flat_field()
-            .filter(|field| self.input.capabilities().flat_field && field.enabled)
+            .filter(|_| self.input.capabilities().flat_field)
     }
 
     fn validate_file(&self) -> Result<()> {

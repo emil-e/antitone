@@ -112,6 +112,7 @@ pub(super) struct DocumentScope {
     pub importing: Option<async_executor::Task<()>>,
     pub input_change: Option<async_executor::Task<()>>,
     pub correction: super::correction::State,
+    pub flat_preview_bypass: std::sync::Weak<crate::flat_field::FlatField>,
     pub flat_correction: Option<async_executor::Task<()>>,
     pub hosted_tool: super::tool::Slot,
     pub state: Document,
@@ -342,6 +343,7 @@ impl From<Document> for DocumentScope {
             project_preview: Default::default(),
 
             correction: Default::default(),
+            flat_preview_bypass: Default::default(),
             flat_correction: None,
             hosted_tool: Default::default(),
             roll_selection: super::RollSelection::default(),

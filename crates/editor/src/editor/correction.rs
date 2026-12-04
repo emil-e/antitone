@@ -164,7 +164,7 @@ mod tests {
                 .unwrap()
                 .unwrap(),
         ));
-        editor.document.project.flat_field_mut().unwrap().enabled = false;
+        editor.document.project.set_flat_field(None);
         assert!(
             pollster::block_on(editor.correction().acquire())
                 .unwrap()

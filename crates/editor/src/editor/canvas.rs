@@ -525,26 +525,33 @@ impl Editor {
     }
 
     fn canvas_calculation(&mut self, image: ImageMode) -> Result<PhotographRequest, Error> {
+        let bypass = image == ImageMode::Photograph && self.preview_bypasses_flat_field();
         if image.inspection(self.canvas_inspection()) {
             return self
                 .source_parameters(self.source_exposure)
                 .and_then(PhotographRequest::inspection)
                 .map(|capture| {
-                    let correction = self.correction();
-                    let map = if correction.error().is_none() {
-                        correction.map().cloned()
-                    } else {
+                    let map = if bypass {
                         None
+                    } else {
+                        let correction = self.correction();
+                        correction
+                            .map()
+                            .filter(|_| correction.error().is_none())
+                            .cloned()
                     };
                     capture.with_inspection_correction(map)
                 });
         }
-        let recipe = Arc::new(self.view_recipe(
+        let mut recipe = self.view_recipe(
             self.input(),
             self.document.project_snapshot().roll,
             self.photo_settings(),
-        )?);
-        let capture = PhotographRequest::Recipe(recipe);
+        )?;
+        if bypass {
+            recipe.neutral.correction = None;
+        }
+        let capture = PhotographRequest::Recipe(Arc::new(recipe));
         let limits = self
             .document
             .visit
@@ -654,11 +661,13 @@ impl Editor {
             rect
         };
         let rendered = rendered.filter(|rendered| {
-            !source_outside_frame
-                || (rendered.frame().composition == physical_frame.composition
-                    && rendered.frame().min == physical_frame.min
-                    && rendered.frame().max == physical_frame.max
-                    && rendered.matches_photograph(&capture))
+            // Do not show the comparison frame behind a picker using the accepted map.
+            rendered.capture().correction_map().is_some() == capture.correction_map().is_some()
+                && (!source_outside_frame
+                    || (rendered.frame().composition == physical_frame.composition
+                        && rendered.frame().min == physical_frame.min
+                        && rendered.frame().max == physical_frame.max
+                        && rendered.matches_photograph(&capture)))
         });
         let tool = if precision {
             match self.original_rendered() {
@@ -756,8 +765,7 @@ impl Editor {
         context: &egui::Context,
         cx: &UiContext<'_, Self>,
     ) -> Option<ImagePaint> {
-        let correction = self.correction();
-        if correction.pending() {
+        if capture.correction_map().is_some() && self.correction().pending() {
             self.active_canvas_mut().preview.clear();
             return None;
         }
