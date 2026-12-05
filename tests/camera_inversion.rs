@@ -43,6 +43,7 @@ fn input(negative: NegativeInput) -> InputSettings {
             gamma_balance: negative.gamma_balance,
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     }
 }
 

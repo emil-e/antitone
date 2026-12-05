@@ -7,7 +7,7 @@ use crate::{
 
 fn fixture(path: &std::path::Path) -> (Project, Metadata) {
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     let id = project

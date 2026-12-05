@@ -222,7 +222,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                         )
                         .and_then(|layers| {
                             crate::adjustment_layers::AdjustmentLayerPipeline::new(
-                                e.document.project.input,
+                                e.document.project.input.clone(),
                                 e.document.project.roll,
                                 layers,
                                 matrix,

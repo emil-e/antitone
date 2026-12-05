@@ -8,7 +8,7 @@ impl Editor {
             let target = if next {
                 InputSettings::default()
             } else {
-                InputSettings::Digital
+                InputSettings::Digital {}
             };
             self.request_input(target, cx);
         }
@@ -25,9 +25,8 @@ impl Editor {
                 return;
             }
         };
-        let discards_settings = !target.is_negative()
-            && (self.document.project.input.has_stage_settings()
-                || self.document.project.flat_field().is_some());
+        let discards_settings =
+            !target.is_negative() && self.document.project.input.has_stage_settings();
         if discards_settings {
             let response = self.dialogs.show(move |context, id, escape| {
                 ui::DecisionDialog::new(
@@ -65,17 +64,13 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         let stage_changed = self.document.project.input.is_negative() != target.is_negative();
-        edit.update(|project| {
-            project.input = target;
-            if stage_changed {
-                project.flat_field = None;
-            }
-        });
+        let ready = target.ready();
+        edit.update(|project| project.input = target);
         if let Err(error) = self.commit_project(edit) {
             self.status = error.to_string();
             return;
         }
-        self.document.source = !target.ready();
+        self.document.source = !ready;
         if stage_changed {
             self.reinterpret_input(cx);
         }

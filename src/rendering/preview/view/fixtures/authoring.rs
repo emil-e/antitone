@@ -37,7 +37,7 @@ fn frame() -> FrameRaster {
 fn input(limits: &wgpu::Limits, exposure: f64) -> AuthoredPhotograph {
     AuthoredPhotograph::new(
         limits,
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
         crate::processing::RollSettings {
             exposure,
             ..Default::default()

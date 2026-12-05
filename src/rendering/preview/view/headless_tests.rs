@@ -22,7 +22,7 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
     let source = DevelopedSource::open(original.path(), None).unwrap();
     let different = DevelopedSource::open(other.path(), None).unwrap();
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     let id = project
@@ -89,7 +89,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let developed = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     project.rendering.grain.enabled = false;
@@ -206,7 +206,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let developed = DevelopedSource::open(file.path(), None).unwrap();
     let proxy = CameraPixels::from_source(&developed).unwrap();
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     project.rendering.grain.enabled = false;

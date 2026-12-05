@@ -466,7 +466,7 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
     assert_ne!(as_shot, crate::project::UNITY_WB);
     for digital in [false, true] {
         if digital {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
         }
         for request in [
             editor.reference_preview_input(fresh.clone()),

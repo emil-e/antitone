@@ -14,7 +14,7 @@ use std::{sync::mpsc, time::Duration};
 fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_them() {
     let (provider, control) = held_provider();
     let mut editor = editor(provider);
-    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     with_application(editor, |app| {
         start(app);
         let held = wait_selected(&control, app);
@@ -451,7 +451,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 app.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
             }
             app.enter(|editor, cx| {
-                editor.request_input(crate::processing::InputSettings::Digital, cx);
+                editor.request_input(crate::processing::InputSettings::Digital {}, cx);
                 if editor.dialogs.is_open() {
                     editor.dialogs.answer_for_test("Switch stage");
                 }
@@ -464,7 +464,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             let (view, status, current) = app.read(|editor| {
                 assert_eq!(
                     editor.document.project.input,
-                    crate::processing::InputSettings::Digital
+                    crate::processing::InputSettings::Digital {}
                 );
                 assert!(old_view.upgrade().is_none());
                 (
@@ -578,8 +578,8 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
                 )
                 .unwrap(),
             );
-            let field = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-            candidate.project.set_flat_field(Some(field));
+            let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+            *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             e.start_correction(candidate, cx);
         });
         let deadline = std::time::Instant::now() + Duration::from_secs(5);

@@ -292,7 +292,7 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
     assert_eq!(scan.white_balance(), [2., 1., 1.5, 1.]);
     let source = record(file.path(), &scan);
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Project::default()
     };
     let id = project.add_source(source.source).unwrap();
@@ -368,7 +368,7 @@ fn sdk_flat_reference_uses_camera_coordinates_without_saved_opcode_fingerprints(
     )
     .unwrap();
     let settings =
-        antitone::project::FlatFieldSettings::new(reference.source.path.clone(), Arc::new(map));
+        antitone::flat_field::FlatFieldSettings::new(reference.source.path.clone(), Arc::new(map));
     assert_eq!(
         settings.reference_name,
         plain.path().file_name().unwrap().to_string_lossy()
@@ -491,7 +491,7 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
         let (w, h, proxy) = scan.preview_source(256).unwrap();
         assert_eq!(proxy.len(), w as usize * h as usize);
         let mut project = Project {
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             ..Project::default()
         };
         let id = project.add_source(record(&path, &scan).source).unwrap();
@@ -547,7 +547,7 @@ fn supplied_m9_shared_source_and_project_roundtrip() {
     let (w, h, proxy) = scan.preview_source(256).unwrap();
     assert_eq!(proxy.len(), w as usize * h as usize);
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Project::default()
     };
     let id = project.add_source(record(path, &scan).source).unwrap();

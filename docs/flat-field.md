@@ -34,16 +34,16 @@ Changing correction changes the camera light measured by the pickers, but does n
 
 ## Save the accepted result
 
-The project's optional `flat_field` saves the numeric map and reference filename. Reopening a Negative project applies its accepted map without rereading the reference.
+Film input saves the numeric map and reference filename in `input.flat_field`. Reopening applies the accepted Film map without rereading the reference.
 
 Correction owns shared GPU preparation of the accepted numeric map. Processing requests retain the correction current when captured and await its working copy when needed; later edits or document replacement leave their inputs unchanged. Open and Undo/Redo restore accepted values independently of preparation. Preparation failures are reported here and can fall back to source inspection; Save retains the accepted map.
 
 **Bypass in preview** compares the working photograph or source inspection without the map. It does not change the saved project or enter undo history. Tools suspend the comparison: measurements and Analyze use the accepted map, as do thumbnails and exports. The comparison is off after reopening.
 
-Importing or removing the reference as a photo is independent of correction. Input-stage changes clear accepted correction after any required confirmation; Digital does not apply it. Applying, bypassing in preview or resetting correction preserves composition and inspection mode. [Projects](projects.md#source-interpretation-and-identity) owns stage switching and source identity.
+Importing or removing the reference as a photo is independent of correction. Switching to Digital discards the Film settings, including correction, after confirmation. Applying, bypassing in preview or resetting correction preserves composition and inspection mode. [Projects](projects.md#source-interpretation-and-identity) owns stage switching and source identity.
 
 ## Working on this area
 
-[Reference measurement](../src/flat_field/reference.rs) reads uncorrected developed pixels for support and gain estimation. The [flat-field model](../src/flat_field.rs) fits and interpolates the gain map; the [correction stage](../src/photographic/stages/flat_field.rs) owns the prepared gain map and its application to camera light. Correction and grading share [source-coordinate mapping](../src/acquisition/camera/coordinates.rs). [Editor correction](../crates/editor/src/editor/flat.rs) connects reference interaction to document acceptance; [project correction](../src/project/flat.rs) owns saved-map validation.
+[Reference measurement](../src/flat_field/reference.rs) reads uncorrected developed pixels for support and gain estimation. The [flat-field model](../src/flat_field.rs) fits and interpolates the gain map; the [correction stage](../src/photographic/stages/flat_field.rs) owns the prepared gain map and its application to camera light. Correction and grading share [source-coordinate mapping](../src/acquisition/camera/coordinates.rs). [Editor correction](../crates/editor/src/editor/flat.rs) connects reference interaction to document acceptance; [Film input settings](../src/processing.rs) own the saved correction, and the flat-field model validates its map on load.
 
 Start with [project tests](../tests/flat_field_project.rs), [export tests](../tests/flat_field_export.rs) and [editor tests](../crates/editor/src/editor/flat/tests.rs). [Diagnostics](diagnostics.md#flat-field-correction) provides sample-dependent exercises.

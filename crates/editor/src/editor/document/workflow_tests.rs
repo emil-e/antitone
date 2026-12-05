@@ -182,16 +182,16 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
         });
         let baseline = app.read(|e| e.document.project.sources.clone());
         for (target, history) in [
-            (InputSettings::Digital, None),
+            (InputSettings::Digital {}, None),
             (InputSettings::default(), None),
-            (InputSettings::Digital, Some(history::Direction::Undo)),
+            (InputSettings::Digital {}, Some(history::Direction::Undo)),
             (InputSettings::default(), Some(history::Direction::Redo)),
         ] {
             app.enter(|e, cx| {
                 if let Some(direction) = history {
                     e.restore_history(direction, cx);
                 } else {
-                    e.request_input(target, cx);
+                    e.request_input(target.clone(), cx);
                 }
             });
             app.run_until(Duration::from_secs(15), |e| {
@@ -238,7 +238,10 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
 
 #[test]
 fn input_switch_clears_live_correction_atomically_and_history_restores_activation() {
-    use crate::{flat_field::FlatField, processing::InputSettings, project::FlatFieldSettings};
+    use crate::{
+        flat_field::{FlatField, FlatFieldSettings},
+        processing::InputSettings,
+    };
 
     let scheduler = source_loading::SourceLoader::new();
 
@@ -263,7 +266,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                     .unwrap(),
             );
             let field = FlatFieldSettings::new(source.path.clone(), map);
-            candidate.project.set_flat_field(Some(field));
+            *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             e.start_correction(candidate, cx);
         });
         app.run_until(Duration::from_secs(15), |e| {
@@ -287,8 +290,8 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             )
             .unwrap();
             (
-                e.document.project.input,
-                e.document.state.project.flat_field.clone(),
+                e.document.project.input.clone(),
+                e.document.state.project.input.flat_field().cloned(),
                 digital_proxy_pixels(e, &uncorrected, None),
             )
         });
@@ -309,16 +312,16 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 .any(|(a, b)| (a[0] - b[0]).abs() > 0.01)
         );
         app.enter(|e, cx| {
-            e.request_input(InputSettings::Digital, cx);
+            e.request_input(InputSettings::Digital {}, cx);
             assert_eq!(e.document.project.input, negative);
             assert!(e.dialogs.is_open());
             e.dialogs.answer_for_test("Switch stage");
         });
         app.pump();
         app.read(|e| {
-            assert_eq!(e.document.project.input, InputSettings::Digital);
+            assert_eq!(e.document.project.input, InputSettings::Digital {});
             assert!(e.correction().prepared().is_none());
-            assert!(e.document.project.flat_field().is_none());
+            assert!(e.document.project.input.flat_field().is_none());
         });
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked()
@@ -328,13 +331,13 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.read(|e| {
             assert_eq!(
                 e.document.project.input,
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 "{}",
                 e.status
             );
             assert!(e.correction().prepared().is_none() && !e.document.source);
             assert!(e.source_context().unwrap().correction.map().is_none());
-            assert!(e.document.state.project.flat_field.is_none());
+            assert!(e.document.state.project.input.flat_field().is_none());
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Input stage")
@@ -365,7 +368,10 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.read(|e| {
             assert_eq!(e.document.project.input, negative, "{}", e.status);
             assert!(e.correction().prepared().is_some() && !e.document.source);
-            assert_eq!(e.document.state.project.flat_field, correction);
+            assert_eq!(
+                e.document.state.project.input.flat_field().cloned(),
+                correction
+            );
         });
         app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
         app.run_until(Duration::from_secs(15), |e| {
@@ -376,7 +382,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.enter(|e, cx| {
             assert_eq!(
                 e.document.project.input,
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 "{}",
                 e.status
             );
@@ -396,7 +402,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 "{}",
                 e.status
             );
-            assert!(e.document.state.project.flat_field.is_none());
+            assert!(e.document.state.project.input.flat_field().is_none());
         });
     });
     scheduler.close();
@@ -417,7 +423,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         frame.output = ready.proxy.size();
 
         let mut project = crate::project::Project {
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             ..Default::default()
         };
         project.rendering.grain.enabled = false;

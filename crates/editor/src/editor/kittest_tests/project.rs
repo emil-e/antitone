@@ -6,7 +6,7 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
     let file = crate::dng_fixture::Fixture::lossless_linear_rgb().write();
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital
+            editor.document.project.input = crate::processing::InputSettings::Digital {}
         });
         harness.enter(|editor, cx| editor.add_raws(vec![file.path().to_path_buf()], cx));
         wait_opened_photo(&mut harness);
@@ -107,7 +107,7 @@ fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
         (
             document.source_path(id).unwrap(),
             document.project.acquisition_wb(),
-            document.project.input,
+            document.project.input.clone(),
             document.project.roll,
             document
                 .project
@@ -161,7 +161,7 @@ fn individual_roll_white_balance_resets_work_in_both_input_stages() {
         tools::calibrated_harness(|mut harness| {
             if digital {
                 harness.enter(|editor, cx| {
-                    editor.request_input(crate::processing::InputSettings::Digital, cx);
+                    editor.request_input(crate::processing::InputSettings::Digital {}, cx);
                     if editor.document.input_change.is_some() {
                         editor.dialogs.answer_for_test("Switch stage");
                     }
@@ -174,7 +174,7 @@ fn individual_roll_white_balance_resets_work_in_both_input_stages() {
                     tint: -0.15,
                 };
             });
-            let input = harness.read(|editor| editor.document.project.input);
+            let input = harness.read(|editor| editor.document.project.input.clone());
             set_layout(&mut harness, egui::vec2(800., 600.), 270.);
             stage(&mut harness, "Roll");
             harness.get_by_label("White balance wheel").scroll_to_me();
@@ -668,7 +668,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
         harness.read(|editor| {
             assert_eq!(
                 editor.document.project.input,
-                crate::processing::InputSettings::Digital
+                crate::processing::InputSettings::Digital {}
             )
         });
         harness.step();
@@ -721,7 +721,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
                 .is_disabled(),
             "stage option unavailable: {:?}",
             harness.read(|e| (
-                e.document.project.input,
+                e.document.project.input.clone(),
                 e.editing(),
                 e.interaction_blocked(),
                 e.tool_interacting(),

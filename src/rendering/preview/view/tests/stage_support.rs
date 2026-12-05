@@ -38,7 +38,7 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
         let grade = Arc::new(
             AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 Default::default(),
                 snapshot.clone(),
                 DMat3::IDENTITY,
@@ -63,8 +63,8 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
             .with_view_pitch(pitch)
         });
         let make = |frame: FrameRaster, padded: bool| {
-            let spec =
-                SourceRequest::new(frame, InputSettings::Digital, DMat3::IDENTITY, None).unwrap();
+            let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
+                .unwrap();
             let spec = if padded {
                 spec.with_definition(input.definition()).unwrap()
             } else {
@@ -186,7 +186,7 @@ fn rotated_unit_pitch_gaussian_obeys_declared_radius_at_the_acquisition_boundary
         let input = AuthoredPhotograph::from(Arc::new(
             AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 Default::default(),
                 AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 DMat3::IDENTITY,
@@ -209,7 +209,7 @@ fn rotated_unit_pitch_gaussian_obeys_declared_radius_at_the_acquisition_boundary
             )
             .unwrap(),
         );
-        let spec = SourceRequest::new(frame, InputSettings::Digital, DMat3::IDENTITY, None)
+        let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
             .unwrap()
             .with_definition(input.definition())
             .unwrap();
@@ -276,7 +276,7 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
     };
     let processing = AuthoredPhotograph::new(
         &device.limits(),
-        InputSettings::Digital,
+        InputSettings::Digital {},
         Default::default(),
         AdjustmentLayerSnapshot::new(vec![]).unwrap(),
         glam::DMat3::IDENTITY,
@@ -292,10 +292,15 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
         )
         .unwrap(),
     );
-    let spec = SourceRequest::new(frame, InputSettings::Digital, glam::DMat3::IDENTITY, None)
-        .unwrap()
-        .with_definition(processing.definition())
-        .unwrap();
+    let spec = SourceRequest::new(
+        frame,
+        InputSettings::Digital {},
+        glam::DMat3::IDENTITY,
+        None,
+    )
+    .unwrap()
+    .with_definition(processing.definition())
+    .unwrap();
     let upstream = spec.input_frame().unwrap();
     let offset = spec.plan().output_offset().unwrap();
     let [width, height] = upstream.output;

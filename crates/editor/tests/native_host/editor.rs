@@ -22,6 +22,7 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
                 gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };

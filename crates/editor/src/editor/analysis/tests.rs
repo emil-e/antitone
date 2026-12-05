@@ -53,7 +53,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
         assert_eq!(editor.document.visit.current_source, selected);
         assert_eq!(editor.gamma(), 0.7);
-        assert_eq!(Some(editor.response()), Editor::response_of(before.input));
+        assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
         assert_eq!(
             editor.document.state.project.orientation,
             before.orientation
@@ -314,7 +314,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
             editor
                 .positive_recipe(
-                    editor.document.project.input,
+                    &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )
@@ -351,7 +351,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     assert_eq!(editor.dmax().unwrap(), DVec3::new(0.04, 0.02, 0.01));
     assert_eq!(editor.document.project.roll.exposure, 2.1);
     assert_eq!(editor.gamma(), before.input.gamma());
-    assert_eq!(Some(editor.response()), Editor::response_of(before.input));
+    assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
     assert_eq!(editor.document.project.roll.wb, expected.roll.wb);
     assert_eq!(
         editor.photo_settings(),
@@ -423,7 +423,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
             editor
                 .positive_recipe(
-                    editor.document.project.input,
+                    &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )
@@ -494,7 +494,11 @@ fn failure_and_cancel_preserve_all_processing_state() {
 fn failed_or_cancelled_analysis_preserves_grading_without_requesting_original_view_work() {
     for cancel in [false, true] {
         let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
-        editor.document.project.input = super::super::tests::fixture().document.project.input;
+        editor.document.project.input = super::super::tests::fixture()
+            .document
+            .project
+            .input
+            .clone();
         editor.document.source = false;
         crate::application::test_support::with_application(editor, |app| {
             let context = egui::Context::default();
@@ -777,7 +781,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             editor.status
         );
         assert_eq!(editor.gamma(), before.input.gamma());
-        assert_eq!(Some(editor.response()), Editor::response_of(before.input));
+        assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
         for (mut after, prior) in editor
             .document
             .project

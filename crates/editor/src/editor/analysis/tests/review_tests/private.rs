@@ -102,7 +102,7 @@ fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
         );
         assert!(editor.document.analysis_review().is_none());
         assert_eq!(accepted.orientation, before.orientation);
-        assert_eq!(accepted.flat_field(), before.flat_field());
+        assert_eq!(accepted.input.flat_field(), before.input.flat_field());
         eprintln!(
             "{name}: {} photos; Dmin {:?}; Dmax {:?}; Roll EV {}",
             count,

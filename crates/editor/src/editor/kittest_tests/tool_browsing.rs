@@ -188,7 +188,13 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                 editor.status
             );
             assert_eq!(
-                editor.document.project.flat_field().unwrap().reference_name,
+                editor
+                    .document
+                    .project
+                    .input
+                    .flat_field()
+                    .unwrap()
+                    .reference_name,
                 "bare-light.dng"
             );
             assert_eq!(editor.document.visit.current_source, active);

@@ -117,7 +117,10 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
         let mut hdr = false;
         for matrix in matrices {
             let source = ProcessingSource::new(&device, &codes, matrix, None).unwrap();
-            for input in [InputSettings::from(interpretation), InputSettings::Digital] {
+            for input in [
+                InputSettings::from(interpretation),
+                InputSettings::Digital {},
+            ] {
                 for roll in [
                     RollSettings::default(),
                     RollSettings {
@@ -128,7 +131,7 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                         },
                     },
                 ] {
-                    let parameters = ProcessingParameters::interpret(input, roll, matrix).unwrap();
+                    let parameters = ProcessingParameters::interpret(&input, roll, matrix).unwrap();
                     let actual =
                         capture(&device, &queue, &fixture, &source, parameters, codes.len());
                     let transform = antitone::color::wb_matrix(roll.wb).unwrap() * matrix;

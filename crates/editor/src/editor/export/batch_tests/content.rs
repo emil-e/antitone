@@ -30,7 +30,7 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
         crate::exposure_fixture::neutral_dng(1.3),
     ];
     let mut editor = authored_fixture(&[]);
-    editor.document.project.input = InputSettings::Digital;
+    editor.document.project.input = InputSettings::Digital {};
     editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
         editor.add_raws(
             files.iter().map(|file| file.path().to_owned()).collect(),

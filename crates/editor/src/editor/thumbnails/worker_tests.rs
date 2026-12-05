@@ -12,7 +12,7 @@ use std::{
 fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph() {
     let file = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();
-    document.project.input = crate::processing::InputSettings::Digital;
+    document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
     let id = document.project.sources[0].id;
     let source = document.project.source(id).unwrap().clone();

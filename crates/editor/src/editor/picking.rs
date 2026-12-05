@@ -369,7 +369,7 @@ mod tests {
     fn picker_uses_current_composition_and_navigation_without_a_private_view() {
         for source in [false, true] {
             let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-            editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+            editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
             editor.document.project.orientation.turn_clockwise();
             editor.photo_orientation_mut().flip_horizontal = true;

@@ -115,7 +115,7 @@ impl Project {
         let development = crate::development_metadata::Capture::for_source(
             source,
             origin,
-            crate::project::DevelopmentWhiteBalance::for_input(self.input),
+            crate::project::DevelopmentWhiteBalance::for_input(&self.input),
             &Default::default(),
         );
         self.image_recipe_with_source(source, development, reference)
@@ -150,7 +150,7 @@ impl Project {
                 source_development: development,
                 input: self.input.interpretation(),
                 reference,
-                correction: self.active_flat_field().map(|field| field.map.clone()),
+                correction: self.input.flat_field().map(|field| field.map.clone()),
             },
             denoise: self.input.noise_reduction(),
             roll: self.roll,

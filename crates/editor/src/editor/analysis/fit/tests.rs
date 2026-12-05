@@ -147,7 +147,7 @@ fn approved(request: &mut Request) {
 fn input(services: &Resources, request: &Request) -> Option<Arc<Correction>> {
     Correction::prepare(
         &services.device,
-        request.document.project.active_flat_field(),
+        request.document.project.input.flat_field(),
         None,
     )
     .unwrap()

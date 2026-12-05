@@ -269,7 +269,7 @@ fn healing_feedback_distinguishes_success_failure_and_cancellation_without_poiso
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = evaluation::Context::new(&device, evaluation::CachePolicy { generated_bytes: 0 });
     let scan = DevelopedSource::open(&fixture(), Some([1.; 4])).unwrap();
-    let recipe = recipe(&scan, InputSettings::Digital);
+    let recipe = recipe(&scan, InputSettings::Digital {});
     let mut original = Source::from_recipe(None, &context, &queue, &scan, &recipe).unwrap();
     let repair = |id, origin| Repair {
         id: RepairId(id),

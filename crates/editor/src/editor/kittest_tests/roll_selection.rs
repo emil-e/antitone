@@ -281,7 +281,10 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             );
             assert!(source.repairs.repairs().is_empty());
             assert_eq!(editor.document.state.project.sources.len(), 1);
-            assert_eq!(editor.document.project.flat_field(), before.flat_field());
+            assert_eq!(
+                editor.document.project.input.flat_field(),
+                before.input.flat_field()
+            );
             assert_eq!(editor.photo_settings().exposure, 0.);
         });
         harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));

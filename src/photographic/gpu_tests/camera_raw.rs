@@ -33,6 +33,7 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
             },
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
     let photo = AdjustmentLayerSettings {
         exposure: 0.25,
@@ -47,7 +48,7 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
     ])
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            input,
+            &input,
             roll,
             layers,
             train.camera_to_ap1(),

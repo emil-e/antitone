@@ -469,6 +469,7 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                 gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         let roll = RollSettings::default();
         let layers: Vec<_> = (0..count)
@@ -512,7 +513,7 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
         for matrix in [DMat3::IDENTITY, matrix()] {
             let grade = AuthoredPhotograph::new(
                 &device.limits(),
-                input,
+                &input,
                 roll,
                 snapshot.clone(),
                 matrix,
@@ -536,7 +537,7 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                 &pixels,
                 SourceRaster::new(area, size).unwrap(),
                 &snapshot,
-                Pipeline::new(input, roll, matrix).unwrap(),
+                Pipeline::new(&input, roll, matrix).unwrap(),
                 None,
             );
         }
@@ -980,6 +981,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
             gamma_balance: Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
     let roll = RollSettings::default();
     let camera_matrix = matrix();
@@ -987,7 +989,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
     let empty = AdjustmentLayerSnapshot::new(vec![]).unwrap();
     let upstream = AuthoredPhotograph::new(
         &device.limits(),
-        input,
+        &input,
         roll,
         empty.clone(),
         camera_matrix,
@@ -1009,7 +1011,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
         &pixels,
         raster,
         &empty,
-        Pipeline::new(input, roll, camera_matrix).unwrap(),
+        Pipeline::new(&input, roll, camera_matrix).unwrap(),
         None,
     );
     for exposure in [-2., 0., 2.] {
@@ -1032,7 +1034,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
             .unwrap();
             let prepared = AuthoredPhotograph::new(
                 &device.limits(),
-                input,
+                &input,
                 roll,
                 snapshot.clone(),
                 camera_matrix,

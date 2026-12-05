@@ -186,7 +186,7 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
                 source: &scan,
                 reference_ev: None,
                 field: None,
-                input: InputSettings::Digital,
+                input: InputSettings::Digital {},
                 roll: Default::default(),
                 grade: antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 repairs: &[],
@@ -303,7 +303,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
     let path = fixture.path();
     let directory = tempfile::tempdir().unwrap();
     for (input, wb) in [
-        (InputSettings::Digital, sony_ycc::WB),
+        (InputSettings::Digital {}, sony_ycc::WB),
         (
             InputSettings::negative(Calibration {
                 dmin: DVec3::splat(0.7),
@@ -315,7 +315,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         let scan = DevelopedSource::open(path, Some(wb)).unwrap();
         let pixels = [scan.pixel(32, 32).unwrap(), scan.pixel(96, 32).unwrap()];
         let mut project = Project {
-            input,
+            input: input.clone(),
             ..Default::default()
         };
         let id = project.add_source(record(&scan, path).source).unwrap();

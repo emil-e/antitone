@@ -341,7 +341,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     editor.presentation = Ok(presentation);
     editor.document = document;
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
-    editor.load_input(editor.document.state.project.input);
+    editor.load_input(editor.document.state.project.input.clone());
     editor.document.visit.current_source = Some(id);
     let context = egui::Context::default();
     context.enable_accesskit();

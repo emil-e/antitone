@@ -7,10 +7,10 @@ fn digital_halation_controls_route_and_persist_independently_of_grain() {
         wait_opened_photo(&mut h);
         stage(&mut h, "Rendering");
         assert!(h.query_by_label("Enable halation").is_none());
-        h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital, cx));
+        h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         wait_for(&mut h, |e| {
             !e.interaction_blocked()
-                && e.document.project.input == crate::processing::InputSettings::Digital
+                && e.document.project.input == crate::processing::InputSettings::Digital {}
         });
 
         let checkbox = egui::accesskit::Role::CheckBox;

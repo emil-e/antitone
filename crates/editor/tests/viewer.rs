@@ -100,12 +100,13 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
                     gamma_balance: Balance::default(),
                 },
                 noise_reduction: Default::default(),
+                flat_field: None,
             };
             let roll = RollSettings {
                 exposure: -2.,
                 ..RollSettings::default()
             };
-            let pipeline = Pipeline::new(input, roll, matrix).unwrap();
+            let pipeline = Pipeline::new(&input, roll, matrix).unwrap();
             cases.push((
                 calculation::photograph_with_field(
                     &device.limits(),
@@ -236,6 +237,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 },
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         let roll = RollSettings {
             exposure: -2.,
@@ -255,7 +257,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             antitone::adjustment_layers::AdjustmentLayer::global(photo),
         ])
         .and_then(|layers| {
-            antitone::adjustment_layers::AdjustmentLayerPipeline::new(input, roll, layers, matrix)
+            antitone::adjustment_layers::AdjustmentLayerPipeline::new(&input, roll, layers, matrix)
         })
         .unwrap();
         let positive: Vec<_> = scans
@@ -282,13 +284,14 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                     },
                 },
                 noise_reduction: Default::default(),
+                flat_field: None,
             };
             let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),
             ])
             .and_then(|layers| {
                 antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-                    settings, roll, layers, matrix,
+                    &settings, roll, layers, matrix,
                 )
             })
             .unwrap();

@@ -170,7 +170,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             let (input, snapshot, layout, start) = harness.read(|editor| {
                 let input = editor
                     .positive_recipe(
-                        editor.document.project.input,
+                        editor.document.project.input.clone(),
                         editor.document.project.roll,
                         editor.photo_settings(),
                     )
@@ -187,7 +187,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             let (preview, preview_end, original_end) = harness.read(|editor| {
                 let preview = editor
                     .view_recipe(
-                        editor.document.project.input,
+                        editor.document.project.input.clone(),
                         editor.document.project.roll,
                         editor.photo_settings(),
                     )

@@ -11,9 +11,9 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
         .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
-    document.project.input = request.document.project.input;
+    document.project.input = request.document.project.input.clone();
     let before = document.project.clone();
     for id in document.project.source_ids() {
         assert!(
@@ -100,9 +100,9 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
         .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
-    document.project.input = request.document.project.input;
+    document.project.input = request.document.project.input.clone();
     let before = document.project.clone();
     let initialization = Arc::new(crate::source::Initialization::default());
     let (loader, developments) = observed();
@@ -205,7 +205,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         std::fs::write(&paths[1], bytes).unwrap();
         let mut document = Document::default();
         document.import(&paths[..1]).unwrap();
-        document.project.input = InputSettings::Digital;
+        document.project.input = InputSettings::Digital {};
         document.import(&paths[1..]).unwrap();
         assert_eq!(
             document.project.sources[0].development_wb,
@@ -219,7 +219,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
             document.project.sources[1].white_balance,
             crate::project::UNITY_WB
         );
-        document.project.input = request.document.project.input;
+        document.project.input = request.document.project.input.clone();
         let mut scope: DocumentScope = document.into();
         let scheduler = source_loading::SourceLoader::new();
         let sources = scheduler.provider(None);
@@ -270,12 +270,9 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 )
                 .unwrap(),
             );
-            scope
-                .project
-                .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-                    "reference.dng",
-                    map,
-                )));
+            *scope.project.input.flat_field_mut().unwrap() = Some(
+                crate::flat_field::FlatFieldSettings::new("reference.dng", map),
+            );
         }
         request.document = scope.capture();
         request.selected = scope.project.sources[0].id;

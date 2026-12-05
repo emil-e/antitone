@@ -2,7 +2,7 @@ use super::*;
 
 fn setup(test: impl FnOnce(Harness<'_, Editor>)) {
     editor_harness(|mut h, _| {
-        h.update(|editor| editor.document.project.input = InputSettings::Digital);
+        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
         stage(&mut h, "Photo");

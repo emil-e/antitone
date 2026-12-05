@@ -546,8 +546,8 @@ fn write_reference(
     let correction = field.as_ref().map(|field| field.field().as_ref());
     let camera = |point| crate::flat_field::sample_camera_light(source, correction, point);
     let pipeline =
-        crate::adjustment_layers::AdjustmentLayerPipeline::new(input, roll, grade, matrix)?;
-    let neutral = crate::processing::InputPipeline::new(input, matrix)?;
+        crate::adjustment_layers::AdjustmentLayerPipeline::new(&input, roll, grade, matrix)?;
+    let neutral = crate::processing::InputPipeline::new(&input, matrix)?;
     let repairs = repairs
         .iter()
         .map(|repair| {
@@ -567,7 +567,7 @@ fn write_reference(
         let value = if let Some(repair) =
             repairs.iter().find(|repair| repair.mask().contains([x, y]))
         {
-            let mut pixel = crate::processing::InputPipeline::new(input, matrix)?.apply(sample)?;
+            let mut pixel = crate::processing::InputPipeline::new(&input, matrix)?.apply(sample)?;
             pixel.rgb = glam::DVec3::from_array(repair.pixel([x, y], [0.; 3]).map(f64::from));
             pipeline.grade_neutral(pixel, [x, y])?.rgb
         } else {

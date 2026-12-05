@@ -431,8 +431,8 @@ fn development(scan: &antitone::scan::DevelopedSource) -> antitone::source::Deve
 #[test]
 fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     use antitone::{
-        flat_field::FlatField,
-        project::{FlatFieldSettings, Project, Save, Source, SourceId},
+        flat_field::{FlatField, FlatFieldSettings},
+        project::{Project, Save, Source, SourceId},
     };
     use std::sync::Arc;
     let file = source(Order::Little, profile_tags(Order::Little), false, false);
@@ -462,6 +462,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
                 gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
@@ -497,7 +498,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         .unwrap(),
     );
     let field = FlatFieldSettings::new(project.source(id).unwrap().path.clone(), map.clone());
-    project.set_flat_field(Some(field));
+    *project.input.flat_field_mut().unwrap() = Some(field);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sony.antitone");
     project.save(&path, Save::New).unwrap();
@@ -590,7 +591,8 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
             Composition::new(scan.area(), Orientation::default(), Orientation::default()).unwrap();
         let input = InputSettings::negative((calibration).validate().unwrap());
         let scalar =
-            AdjustmentLayerPipeline::new(input, roll, grade.clone(), scan.camera_to_ap1()).unwrap();
+            AdjustmentLayerPipeline::new(&input, roll, grade.clone(), scan.camera_to_ap1())
+                .unwrap();
         for format in [
             Format::Tiff(OutputTarget::Srgb),
             Format::Exr(ExrPrecision::Full),
@@ -605,7 +607,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
                     source: &scan,
                     reference_ev: None,
                     field: field.clone(),
-                    input,
+                    input: input.clone(),
                     roll,
                     grade: grade.clone(),
                     repairs: &[],

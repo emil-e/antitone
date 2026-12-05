@@ -355,7 +355,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         });
         app.enter(|e, _| {
             let mut changed = Document::open(saved.path.as_deref().unwrap()).unwrap();
-            changed.project.input = crate::processing::InputSettings::Digital;
+            changed.project.input = crate::processing::InputSettings::Digital {};
             changed.project.source_mut(id).unwrap().active_area[2] += 1;
             serde_json::to_value(&changed.project).unwrap();
             e.document.install(changed);
@@ -424,7 +424,10 @@ fn import_failure_success_and_duplicates_preserve_the_active_visit_and_private_t
         std::fs::write(&bad, b"not a RAW").unwrap();
         let editor = authored_fixture(&[first.to_str().unwrap()]);
         let editor = if kind == 2 {
-            crate::editor::tests::accepted_input(editor, crate::processing::InputSettings::Digital)
+            crate::editor::tests::accepted_input(
+                editor,
+                crate::processing::InputSettings::Digital {},
+            )
         } else {
             editor
         };
@@ -526,7 +529,7 @@ fn mixed_camera_import_preserves_the_input_stage_visit_and_crop_draft() {
     let mut editor = authored_fixture(&[first.to_str().unwrap()]);
     let selected = editor.document.visit.current_source;
     let view = editor.visit_lifetime();
-    let input = editor.document.project.input;
+    let input = editor.document.project.input.clone();
     assert!(input.is_negative());
     editor.begin_crop();
     let area = editor.selected_area().unwrap();

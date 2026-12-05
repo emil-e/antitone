@@ -405,7 +405,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
         );
         let different_basis: Calculation = calculation::photograph(
             &device.limits(),
-            antitone::processing::InputSettings::Digital,
+            antitone::processing::InputSettings::Digital {},
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             DMat3::from_diagonal(DVec3::splat(2.)),

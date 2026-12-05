@@ -18,9 +18,8 @@ fn set_map(document: &mut Document, gain: f64) {
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(gain); 4])
             .unwrap(),
     );
-    document
-        .project
-        .set_flat_field(Some(FlatFieldSettings::new("reference.dng", map)));
+    *document.project.input.flat_field_mut().unwrap() =
+        Some(FlatFieldSettings::new("reference.dng", map));
 }
 
 fn limited_device() -> (wgpu::Device, crate::gpu::submission::Queue) {
@@ -80,7 +79,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     assert!(
         crate::editor::processing::validate_source_with_matrix(
             Some(&device),
-            document.project.input,
+            document.project.input.clone(),
             document.project.roll,
             &document.project.sources[0],
             glam::DMat3::IDENTITY,
@@ -90,28 +89,28 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     );
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
-    let prepared = Correction::prepare(&device, document.project.active_flat_field(), None)
+    let prepared = Correction::prepare(&device, document.project.input.flat_field(), None)
         .unwrap()
         .unwrap();
     assert_eq!(
         prepared.gpu.field(),
-        &document.project.active_flat_field().unwrap().map
+        &document.project.input.flat_field().unwrap().map
     );
     assert!(Arc::ptr_eq(
         &prepared,
         &Correction::prepare(
             &device,
-            document.project.active_flat_field(),
+            document.project.input.flat_field(),
             Some(&prepared)
         )
         .unwrap()
         .unwrap()
     ));
-    document.project.set_flat_field(None);
+    *document.project.input.flat_field_mut().unwrap() = None;
     assert!(
         Correction::prepare(
             &device,
-            document.project.active_flat_field(),
+            document.project.input.flat_field(),
             Some(&prepared)
         )
         .unwrap()
@@ -146,7 +145,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
             assert_eq!(editor.document.project.sources, before.sources);
             assert_eq!(editor.document.project.rendering, before.rendering);
-            assert!(editor.document.project.flat_field().is_none());
+            assert!(editor.document.project.input.flat_field().is_none());
             assert!(!editor.preview_bypasses_flat_field());
             assert!(editor.correction().prepared().is_none());
             assert_eq!(
@@ -161,7 +160,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
 fn map_upload_failure_preserves_the_previous_correction_and_history() {
     let (device, queue) = limited_device();
     let document = document();
-    let prepared = Correction::prepare(&device, document.project.active_flat_field(), None)
+    let prepared = Correction::prepare(&device, document.project.input.flat_field(), None)
         .unwrap()
         .unwrap();
     let mut candidate = document.clone();
@@ -170,9 +169,8 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
         crate::flat_field::FlatField::from_nodes(area, [11, 11], vec![DVec3::ONE; 121]).unwrap(),
     );
     assert!(map.nodes().len() as u64 * 12 > device.limits().max_storage_buffer_binding_size);
-    candidate
-        .project
-        .set_flat_field(Some(FlatFieldSettings::new("larger.dng", map)));
+    *candidate.project.input.flat_field_mut().unwrap() =
+        Some(FlatFieldSettings::new("larger.dng", map));
     serde_json::to_value(&candidate.project).unwrap();
     let before = document.project.clone();
     let mut editor = Editor::new(&device, &queue);
@@ -210,7 +208,7 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
     let editor = crate::editor::tests::authored_fixture(&[]);
     let device = editor.document.visit.working_view.device().unwrap();
     let mut document = document();
-    let prepared = Correction::prepare(device, document.project.active_flat_field(), None)
+    let prepared = Correction::prepare(device, document.project.input.flat_field(), None)
         .unwrap()
         .unwrap();
     let mut second = document.project.sources[0].clone();
@@ -219,22 +217,17 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
     let id = document.register(second).unwrap();
     assert!(Arc::ptr_eq(
         &prepared,
-        &Correction::prepare(
-            device,
-            document.project.active_flat_field(),
-            Some(&prepared)
-        )
-        .unwrap()
-        .unwrap()
+        &Correction::prepare(device, document.project.input.flat_field(), Some(&prepared))
+            .unwrap()
+            .unwrap()
     ));
     document.project.source_mut(id).unwrap().active_area[2] += 1;
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
     for previous in [None, Some(&prepared)] {
-        let correction =
-            Correction::prepare(device, document.project.active_flat_field(), previous)
-                .expect("map preparation does not validate unrelated photographs")
-                .unwrap();
+        let correction = Correction::prepare(device, document.project.input.flat_field(), previous)
+            .expect("map preparation does not validate unrelated photographs")
+            .unwrap();
         assert_eq!(correction.gpu.field(), prepared.gpu.field());
         if let Some(previous) = previous {
             assert!(Arc::ptr_eq(&correction, previous));
@@ -256,7 +249,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     document.record_development(source.id, development);
 
     set_map(&mut document, 1.);
-    let prepared = Correction::prepare(&device, document.project.active_flat_field(), None)
+    let prepared = Correction::prepare(&device, document.project.input.flat_field(), None)
         .unwrap()
         .unwrap();
     let mut candidate = document.clone();
@@ -281,7 +274,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
             assert_eq!(editor.document.project, expected);
             assert_eq!(
                 editor.correction().prepared().unwrap().gpu.field(),
-                &expected.active_flat_field().unwrap().map
+                &expected.input.flat_field().unwrap().map
             );
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
             assert_eq!(

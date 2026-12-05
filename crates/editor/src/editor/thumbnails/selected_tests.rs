@@ -515,21 +515,25 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                 let path = directory.path().join("corrected.ARW");
                 let id = add_source(editor, path.clone());
                 let source = editor.document.state.project.source(id).unwrap().clone();
-                editor.document.state.project.set_flat_field(Some(
-                    crate::project::FlatFieldSettings::new(
-                        source.path.clone(),
-                        Arc::new(
-                            crate::flat_field::FlatField::from_nodes(
-                                [12, 7, 864, 576],
-                                [2, 2],
-                                vec![DVec3::splat(1.1); 4],
-                            )
-                            .unwrap(),
-                        ),
+                *editor
+                    .document
+                    .state
+                    .project
+                    .input
+                    .flat_field_mut()
+                    .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+                    source.path.clone(),
+                    Arc::new(
+                        crate::flat_field::FlatField::from_nodes(
+                            [12, 7, 864, 576],
+                            [2, 2],
+                            vec![DVec3::splat(1.1); 4],
+                        )
+                        .unwrap(),
                     ),
                 ));
                 editor.document.correction =
-                    Correction::prepare(&device, editor.document.project.active_flat_field(), None)
+                    Correction::prepare(&device, editor.document.project.input.flat_field(), None)
                         .unwrap()
                         .into();
                 let before = editor.document.state.project.clone();
@@ -543,7 +547,13 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                     .unwrap()
                     .proxy
                     .clone();
-                editor.document.state.project.set_flat_field(None);
+                *editor
+                    .document
+                    .state
+                    .project
+                    .input
+                    .flat_field_mut()
+                    .unwrap() = None;
                 editor.document.correction = None.into();
                 editor.validate_pending_preview();
                 assert!(

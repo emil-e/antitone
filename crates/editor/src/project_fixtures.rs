@@ -24,7 +24,7 @@ impl ProjectFixture for Project {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                 ..
             } => dmin.map(|v| v.to_array()),
-            crate::processing::InputSettings::Digital => None,
+            crate::processing::InputSettings::Digital {} => None,
         }
     }
 
@@ -44,7 +44,7 @@ impl ProjectFixture for Project {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
                 ..
             } => dmax.map(|v| v.to_array()),
-            crate::processing::InputSettings::Digital => None,
+            crate::processing::InputSettings::Digital {} => None,
         }
     }
 
@@ -116,6 +116,7 @@ fn negative_mut(project: &mut Project) -> &mut crate::processing::InputSettings 
             gamma_balance: crate::color::Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
     &mut project.input
 }

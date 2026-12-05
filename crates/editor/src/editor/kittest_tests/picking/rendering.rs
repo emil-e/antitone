@@ -75,7 +75,7 @@ fn completing_initial_calibration_automatically_paints_the_positive() {
 #[test]
 fn working_rendering_progresses_while_modal_input_is_reserved() {
     editor_harness(|mut h, _| {
-        h.update(|editor| editor.document.project.input = InputSettings::Digital);
+        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
         open(&mut h, PickerCase::Wb);

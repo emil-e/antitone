@@ -23,7 +23,7 @@ fn unrenderable_layer() -> crate::adjustment_layers::AdjustmentLayer {
 fn roll_wb_feature_measures_before_its_existing_balance_and_unrenderable_adjustment_layers() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     editor.document.project.roll.wb = Balance {
         warmth: 0.3,
         tint: -0.2,
@@ -95,7 +95,7 @@ fn roll_wb_feature_measures_before_its_existing_balance_and_unrenderable_adjustm
             )
             .is_err()
     );
-    let input = editor.document.project.input;
+    let input = editor.document.project.input.clone();
     let photo = editor.photo_settings();
     assert_ne!(expected, editor.document.project.roll.wb);
     crate::application::test_support::with_application(editor, |app| {
@@ -126,7 +126,7 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
     use crate::{adjustment_layers::AdjustmentLayer, project::AdjustmentLayers};
     let mut editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
     );
     editor.document.project.roll = RollSettings::default();
     let source = editor.document.visit.current_source.unwrap();
@@ -228,7 +228,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
     };
     let mut editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
-        InputSettings::Digital,
+        InputSettings::Digital {},
     );
     editor.document.project.roll = RollSettings::default();
     let source = editor.document.visit.current_source.unwrap();
@@ -338,7 +338,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
         measured.photo.saturation = 1.;
         measured.photo.vibrance = 0.;
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
-            InputSettings::Digital,
+            InputSettings::Digital {},
             editor.document.project.roll,
             AdjustmentLayerSnapshot::new(vec![measured]).unwrap(),
             developed.camera_to_ap1(),
@@ -367,7 +367,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
     use crate::{adjustment_layers::AdjustmentLayer, editor::adjustment_layers::Target};
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     editor
         .edit_adjustment_layers(|layers| {
             layers.add(
@@ -501,7 +501,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
     use crate::{adjustment_layers::AdjustmentLayer, editor::adjustment_layers::Target};
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     let source = editor.document.visit.current_source.unwrap();
     let first = editor
         .document
@@ -625,7 +625,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     editor.tab = 1;
-    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     let source = editor.document.visit.current_source.unwrap();
     let first = editor
         .document
@@ -782,7 +782,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
             first.path().to_str().unwrap(),
             second.path().to_str().unwrap(),
         ]);
-        editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+        editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
 
         let area = editor.selected_area().unwrap();
         let region = Coverage::rectangle(Rect {
@@ -894,7 +894,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         .exposure_slot(&editor.document.initialization, id)
         .set(baseline.clone())
         .unwrap();
-    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     editor.document.project.roll = RollSettings::default();
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
     let scan = ready.developed.clone();
@@ -929,7 +929,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
 
     let expected_signature = crate::scan::ImageSource::new(
         &scan,
-        InputSettings::Digital,
+        InputSettings::Digital {},
         scan_reference.as_ref().map(|reference| reference.ev()),
         None,
     )
@@ -938,7 +938,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
     .unwrap();
     assert_eq!(
         editor
-            .neutral_source_signature(&InputSettings::Digital)
+            .neutral_source_signature(&InputSettings::Digital {})
             .unwrap(),
         expected_signature
     );
@@ -990,7 +990,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
             ..Default::default()
         });
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
-            InputSettings::Digital,
+            InputSettings::Digital {},
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![upstream, target]).unwrap(),
             scan.camera_to_ap1() * 2.75_f64.exp2(),

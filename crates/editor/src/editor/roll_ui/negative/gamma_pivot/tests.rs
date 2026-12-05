@@ -100,9 +100,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
         .capture()
         .save(&path, crate::project::Save::New)
         .unwrap();
-    editor.document = editor
-        .document
-        .replacement(Document::open(&path).unwrap());
+    editor.document = editor.document.replacement(Document::open(&path).unwrap());
     editor.document.visit.current_source = Some(id);
     assert_eq!(automatic_reference(&editor).unwrap(), fallback);
     assert!(editor.document.spatial_preparing.is_none());
@@ -440,7 +438,7 @@ fn leaving_the_input_mode_retires_pending_gamma_even_after_returning() {
             app.enter(|editor, cx| {
                 if undo {
                     let film = editor.input();
-                    editor.apply_input(InputSettings::Digital, cx);
+                    editor.apply_input(InputSettings::Digital {}, cx);
                     editor.apply_input(film, cx);
                 }
             });
@@ -452,9 +450,9 @@ fn leaving_the_input_mode_retires_pending_gamma_even_after_returning() {
                 if undo {
                     editor.restore_history(Direction::Undo, cx);
                 } else {
-                    editor.apply_input(InputSettings::Digital, cx);
+                    editor.apply_input(InputSettings::Digital {}, cx);
                 }
-                assert_eq!(editor.input(), InputSettings::Digital);
+                assert_eq!(editor.input(), InputSettings::Digital {});
                 assert!(!editor.document.gamma_pivot.calculating());
                 if undo {
                     editor.restore_history(Direction::Redo, cx);

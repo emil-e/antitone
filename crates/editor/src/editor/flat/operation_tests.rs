@@ -72,7 +72,7 @@ fn reference_draft_survives_import_and_photo_removal_and_applies_to_current_docu
                 "reference acceptance must not resurrect removed photos"
             );
             assert!(
-                editor.document.project.active_flat_field().is_some(),
+                editor.document.project.input.flat_field().is_some(),
                 "{}",
                 editor.status
             );
@@ -358,7 +358,7 @@ fn retiring_preparation_or_replacing_accepted_work_cannot_publish_into_a_success
             wait(app);
             app.read(|e| {
                 assert!(!e.dialogs.is_open());
-                assert!(e.document.state.project.flat_field().is_none());
+                assert!(e.document.state.project.input.flat_field().is_none());
             });
         });
     }
@@ -388,7 +388,7 @@ fn input_rejects_an_owned_correction_without_retiring_its_work_or_visit() {
         apply(app);
         let publication = app.read(|e| e.document.document_preview.clone());
         app.pump();
-        app.enter(|e, cx| e.request_input(crate::processing::InputSettings::Digital, cx));
+        app.enter(|e, cx| e.request_input(crate::processing::InputSettings::Digital {}, cx));
         app.read(|e| {
             assert!(e.document.flat_edit().is_none());
             assert!(e.document.visit.canvas.ready.is_some());
@@ -440,7 +440,7 @@ fn departed_reference_waiter_cannot_publish_into_a_new_setup_for_the_same_source
         app.read(|e| {
             assert!(e.document.flat_edit().unwrap().view.ready.is_some());
             assert!(e.document.visit.canvas.ready.is_none());
-            assert!(e.document.state.project.flat_field().is_none());
+            assert!(e.document.state.project.input.flat_field().is_none());
         });
     });
 }
@@ -463,7 +463,12 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
             assert!(e.document.state.project.sources.is_empty());
             assert!(e.document.state.project.sources.is_empty());
             assert_eq!(
-                e.document.project.flat_field().unwrap().reference_name,
+                e.document
+                    .project
+                    .input
+                    .flat_field()
+                    .unwrap()
+                    .reference_name,
                 "bare-light.dng"
             );
         });
@@ -474,7 +479,7 @@ fn reference_session_keeps_its_prepared_input_when_the_display_visit_retires() {
 fn history_interpretation_change_retires_the_old_stage_reference_scope() {
     with_application(editor(), |app| {
         import(app);
-        app.enter(|e, cx| e.request_input(crate::processing::InputSettings::Digital, cx));
+        app.enter(|e, cx| e.request_input(crate::processing::InputSettings::Digital {}, cx));
         app.update(|e| {
             if e.document.input_change.is_some() {
                 e.dialogs.answer_for_test("Switch stage");
@@ -559,13 +564,13 @@ fn switching_an_empty_corrected_document_clears_the_map_and_undo_restores_it_wit
             assert!(e.correction().prepared().is_some());
             e.document.project.clone()
         });
-        app.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital, cx));
+        app.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         app.read(|e| {
-            assert!(e.document.project.flat_field().is_none());
+            assert!(e.document.project.input.flat_field().is_none());
             assert!(e.correction().prepared().is_none());
             assert_eq!(
                 e.document.project.input,
-                crate::processing::InputSettings::Digital
+                crate::processing::InputSettings::Digital {}
             );
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),
@@ -578,7 +583,7 @@ fn switching_an_empty_corrected_document_clears_the_map_and_undo_restores_it_wit
             assert_eq!(e.document.project, corrected);
             assert_eq!(
                 e.correction().prepared().unwrap().gpu.field().clone(),
-                corrected.flat_field().unwrap().map
+                corrected.input.flat_field().unwrap().map
             );
             assert!(e.document.project.sources.is_empty());
         });
@@ -947,7 +952,7 @@ fn correction_uses_the_prepared_reference_even_if_its_file_disappears_before_app
         wait(app);
         app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            let settings = e.document.state.project.flat_field().unwrap();
+            let settings = e.document.state.project.input.flat_field().unwrap();
             assert_eq!(settings.reference_name, "captured-light.dng");
             assert!(e.document.project.sources.is_empty());
             assert_eq!(
@@ -975,7 +980,7 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
         });
         app.read(|e| {
             assert!(e.document.visit.canvas.ready.is_none());
-            assert!(e.document.project.flat_field().is_none());
+            assert!(e.document.project.input.flat_field().is_none());
         });
         begin(app, "bare-light.dng");
         wait(app);
@@ -1001,7 +1006,7 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
         wait(app);
         app.read(|e| {
             let mut cleared = accepted;
-            cleared.set_flat_field(None);
+            *cleared.input.flat_field_mut().unwrap() = None;
             assert_eq!(e.document.project, cleared, "{}", e.status);
             assert!(e.correction().prepared().is_none());
             assert!(e.document.visit.canvas.ready.is_none());
@@ -1035,7 +1040,7 @@ fn each_correction_change_is_one_exact_undo_and_redo() {
                 assert_eq!(&e.document.project, expected, "{}", e.status);
                 assert_eq!(
                     e.correction().prepared().is_some(),
-                    expected.active_flat_field().is_some()
+                    expected.input.flat_field().is_some()
                 );
             });
         }
@@ -1052,7 +1057,7 @@ fn each_correction_change_is_one_exact_undo_and_redo() {
                 assert_eq!(&e.document.project, expected, "{}", e.status);
                 assert_eq!(
                     e.correction().prepared().is_some(),
-                    expected.active_flat_field().is_some()
+                    expected.input.flat_field().is_some()
                 );
             });
         }

@@ -21,13 +21,9 @@ pub(super) fn pending_correction(
         )
         .unwrap(),
     );
-    editor
-        .document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            "reference.dng",
-            map,
-        )));
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new("reference.dng", map),
+    );
     let resources = editor.correction();
     assert!(resources.pending());
     pixels.correction = resources.clone();
@@ -225,16 +221,18 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             )
             .unwrap(),
         );
-        editor
+        *editor
             .document
             .state
             .project
-            .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-                source.path.clone(),
-                map,
-            )));
+            .input
+            .flat_field_mut()
+            .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+            source.path.clone(),
+            map,
+        ));
         editor.document.correction =
-            Correction::prepare(&device, editor.document.project.active_flat_field(), None)
+            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
                 .unwrap()
                 .into();
         let corrected_capture = capture
@@ -267,7 +265,13 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             editor.active_canvas().preview.rendered().unwrap()
         ));
 
-        editor.document.state.project.set_flat_field(None);
+        *editor
+            .document
+            .state
+            .project
+            .input
+            .flat_field_mut()
+            .unwrap() = None;
         editor.document.correction = None.into();
         editor
             .preview_paint(&proxy, layout, &capture, false, &context, &cx)

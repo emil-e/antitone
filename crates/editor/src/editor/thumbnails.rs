@@ -450,7 +450,9 @@ impl Editor {
         let recipe = self.thumbnail_recipe(source.id);
         let development = match &recipe {
             Ok(Some(recipe)) => recipe.neutral.source_development.clone(),
-            _ => self.document.development_for(source, self.input()),
+            _ => self
+                .document
+                .development_for(source, self.input().interpretation()),
         };
         ImageKey {
             source: SourceKey {
@@ -749,7 +751,8 @@ impl ThumbnailProvider {
         let field = editor
             .document
             .project
-            .active_flat_field()
+            .input
+            .flat_field()
             .map(|field| field.map.clone());
         editor
             .document

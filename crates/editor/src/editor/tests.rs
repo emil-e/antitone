@@ -205,7 +205,7 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
 pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
     let selected = editor.document.visit.current_source;
     let editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
-        editor.request_input(input, cx);
+        editor.request_input(input.clone(), cx);
         if editor.document.input_change.is_some() {
             editor.dialogs.answer_for_test("Switch stage");
         }
@@ -2577,11 +2577,11 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
 fn input_stage_switch_requires_confirmation_before_discarding_negative_settings() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    let negative = editor.document.project.input;
+    let negative = editor.document.project.input.clone();
     assert!(negative.is_negative() && negative.ready());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.request_input(crate::processing::InputSettings::Digital, cx);
+            editor.request_input(crate::processing::InputSettings::Digital {}, cx);
             assert_eq!(editor.document.project.input, negative);
             assert!(editor.dialogs.is_open());
             editor.dialogs.answer_for_test("Cancel");
@@ -2606,15 +2606,19 @@ fn digital_can_be_selected_after_an_empty_negative_import_failure() {
             gamma_balance: Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
-    editor.document.state.project.input = negative;
+    editor.document.state.project.input = negative.clone();
     editor.load_input(negative);
     assert!(editor.document.state.project.sources.is_empty());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.request_input(InputSettings::Digital, cx);
-            assert_eq!(editor.document.project.input, InputSettings::Digital);
-            assert_eq!(editor.document.state.project.input, InputSettings::Digital);
+            editor.request_input(InputSettings::Digital {}, cx);
+            assert_eq!(editor.document.project.input, InputSettings::Digital {});
+            assert_eq!(
+                editor.document.state.project.input,
+                InputSettings::Digital {}
+            );
         });
     });
 }

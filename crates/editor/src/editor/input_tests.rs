@@ -2,8 +2,7 @@ use super::*;
 
 mod interpretation;
 use crate::{
-    application::test_support::with_application,
-    project::{FlatFieldSettings, Save},
+    application::test_support::with_application, flat_field::FlatFieldSettings, project::Save,
 };
 use std::{
     sync::atomic::{AtomicUsize, Ordering},
@@ -50,14 +49,14 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     assert!(editor.source_services.is_none());
     assert!(editor.document.visit.working_view.device().is_none());
     with_application(editor, |app| {
-        app.enter(|editor, cx| editor.request_input(InputSettings::Digital, cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.read(|editor| {
-            assert_eq!(editor.document.project.input, InputSettings::Digital);
+            assert_eq!(editor.document.project.input, InputSettings::Digital {});
             assert_eq!(editor.document.project.sources, before.sources);
             assert_eq!(editor.document.project.roll, before.roll);
             assert_eq!(editor.document.visit.current_source, Some(selected));
             assert!(editor.document.visit.canvas.viewport.zoom.is_none());
-            assert!(editor.document.project.flat_field.is_none());
+            assert!(editor.document.project.input.flat_field().is_none());
             assert!(!editor.editing());
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
@@ -106,7 +105,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
             !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project.input, InputSettings::Digital);
+            assert_eq!(editor.document.project.input, InputSettings::Digital {});
             assert_eq!(editor.document.project.sources, before.sources);
             assert_eq!(editor.document.visit.current_source, Some(selected));
             assert!(editor.document.visit.canvas.viewport.zoom.is_none());
@@ -116,7 +115,8 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
 
 fn map_only_editor() -> Editor {
     let mut editor = Editor::state();
-    editor.document.project.flat_field = Some(FlatFieldSettings::new(
+    assert!(!editor.document.project.input.has_stage_settings());
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
         "reference.dng",
         Arc::new(
             crate::flat_field::FlatField::from_nodes(
@@ -127,7 +127,7 @@ fn map_only_editor() -> Editor {
             .unwrap(),
         ),
     ));
-    assert!(!editor.document.project.input.has_stage_settings());
+    assert!(editor.document.project.input.has_stage_settings());
     editor
 }
 
@@ -135,7 +135,7 @@ fn map_only_editor() -> Editor {
 fn map_only_switch_owns_one_edit_across_confirmation_and_cancel_is_lossless() {
     with_application(map_only_editor(), |app| {
         let before = app.read(|editor| editor.document.project.clone());
-        app.enter(|editor, cx| editor.request_input(InputSettings::Digital, cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.read(|editor| {
             assert!(editor.dialogs.is_open());
             assert_eq!(editor.document.project, before);
@@ -154,14 +154,14 @@ fn map_only_switch_owns_one_edit_across_confirmation_and_cancel_is_lossless() {
             assert!(!editor.editing());
             assert!(editor.history_label(history::Direction::Undo).is_none());
         });
-        app.enter(|editor, cx| editor.request_input(InputSettings::Digital, cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.update(|editor| editor.dialogs.answer_for_test("Switch stage"));
         app.run_until(Duration::from_secs(5), |editor| {
             editor.document.input_change.is_none()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project.input, InputSettings::Digital);
-            assert!(editor.document.project.flat_field().is_none());
+            assert_eq!(editor.document.project.input, InputSettings::Digital {});
+            assert!(editor.document.project.input.flat_field().is_none());
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
                 Some("Input stage")
@@ -173,7 +173,7 @@ fn map_only_switch_owns_one_edit_across_confirmation_and_cancel_is_lossless() {
 #[test]
 fn replacing_the_document_retires_the_input_continuation_but_not_its_unanswered_dialog() {
     with_application(map_only_editor(), |app| {
-        app.enter(|editor, cx| editor.request_input(InputSettings::Digital, cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.update(|editor| editor.new_project());
         let replacement = app.read(|editor| editor.document.project.clone());
         app.update(|editor| editor.dialogs.answer_for_test("Switch stage"));
@@ -196,8 +196,7 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
     std::fs::copy(raw.path(), &path).unwrap();
     let mut document = Document::default();
     document.import(std::slice::from_ref(&path)).unwrap();
-    document.project.input = InputSettings::Digital;
-    document.project.flat_field = None;
+    document.project.input = InputSettings::Digital {};
     document = document
         .save(&directory.path().join("intent.antitone"), Save::New)
         .unwrap();
@@ -318,9 +317,9 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
         app.enter(|editor, cx| editor.load(raw.path().into(), cx));
         let old = held.wait_in(app, Duration::from_secs(15));
         let old_view = app.read(|editor| editor.visit_lifetime());
-        app.enter(|editor, cx| editor.request_input(InputSettings::Digital, cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.read(|editor| {
-            assert_eq!(editor.document.project.input, InputSettings::Digital);
+            assert_eq!(editor.document.project.input, InputSettings::Digital {});
             assert!(old_view.upgrade().is_none());
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
@@ -354,7 +353,7 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
                 ready.record.development.mode,
                 crate::project::DevelopmentWhiteBalance::AsShot
             );
-            assert_eq!(editor.document.project.input, InputSettings::Digital);
+            assert_eq!(editor.document.project.input, InputSettings::Digital {});
         });
     });
     loader.close();
@@ -376,7 +375,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
     }
     std::fs::copy(different.path(), &paths[3]).unwrap();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
     let accepted_sources = document.project.sources.clone();
     std::fs::remove_file(&paths[1]).unwrap();

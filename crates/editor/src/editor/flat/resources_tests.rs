@@ -24,7 +24,7 @@ fn fixture() -> Editor {
         .unwrap(),
     );
     let settings = FlatFieldSettings::new(source.path.clone(), map);
-    editor.document.project.set_flat_field(Some(settings));
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
     for id in editor.document.project.source_ids().collect::<Vec<_>>() {
         let source = editor.document.project.source_mut(id).unwrap();
         source.crop = Some(crate::crop::Crop {
@@ -52,7 +52,7 @@ fn export_and_source_acquisition_await_the_captured_correction_without_live_ui()
     let request = editor.capture_export(&draft(directory.path())).unwrap();
     let source = editor.capture_source_context().unwrap();
     let services = editor.output_services.take().unwrap();
-    let settings = editor.document.project.active_flat_field().unwrap().clone();
+    let settings = editor.document.project.input.flat_field().unwrap().clone();
     // Readers retain their captured resource dependency, not the live editor or a UI waiter.
     drop(editor);
     pollster::block_on(async {
@@ -213,7 +213,13 @@ fn undo_restores_values_while_an_independent_reader_keeps_departed_preparation()
     let source = editor.capture_source_context().unwrap();
     assert!(resources.pending());
     let mut changed = editor.document.capture();
-    let settings = changed.project.flat_field_mut().unwrap();
+    let settings = changed
+        .project
+        .input
+        .flat_field_mut()
+        .unwrap()
+        .as_mut()
+        .unwrap();
     settings.map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             settings.map.area(),
@@ -250,7 +256,7 @@ fn undo_restores_values_while_an_independent_reader_keeps_departed_preparation()
         ));
         assert_eq!(
             context.correction.map(),
-            before.active_flat_field().map(|settings| &settings.map)
+            before.input.flat_field().map(|settings| &settings.map)
         );
         app.read(|editor| assert_eq!(editor.document.project, before));
     });

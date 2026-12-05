@@ -92,7 +92,7 @@ impl Fit {
         if project.sources.is_empty() || !project.contains_source(request.selected) {
             return Err(Error::UnusableSample("no selected roll photo"));
         }
-        if project.active_flat_field().map(|settings| &settings.map)
+        if project.input.flat_field().map(|settings| &settings.map)
             != correction.as_ref().map(|correction| correction.gpu.field())
         {
             return Err(Error::UnusableSample(
@@ -553,7 +553,7 @@ impl Fit {
             }
             crate::photographic::graph::validate_controls(
                 &self.evaluation.device().limits(),
-                candidate.project.input,
+                &candidate.project.input,
                 candidate.project.roll,
                 &record.grade_snapshot()?,
                 self.cameras[index].camera_to_ap1,

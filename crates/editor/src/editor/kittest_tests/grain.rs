@@ -16,7 +16,7 @@ pub(super) fn painted(harness: &mut Harness<'_, Editor>) {
                 .is_some_and(|view| {
                     let expected = editor
                         .view_recipe(
-                            editor.document.project.input,
+                            editor.document.project.input.clone(),
                             editor.document.project.roll,
                             editor.photo_settings(),
                         )
@@ -64,10 +64,10 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
                 h.query_by_label("Film texture").is_none(),
                 "visibility is Digital-only"
             );
-            h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital, cx));
+            h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
             wait_for(&mut h, |e| {
                 !e.interaction_blocked()
-                    && e.document.project.input == crate::processing::InputSettings::Digital
+                    && e.document.project.input == crate::processing::InputSettings::Digital {}
             });
             let directory = tempfile::tempdir().unwrap();
             h.input_mut()

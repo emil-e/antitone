@@ -490,7 +490,7 @@ mod retention_tests {
     use std::sync::OnceLock;
 
     fn prepared_matrix(prepared: &crate::photo_preparation::PreparedSource) -> glam::DMat3 {
-        InputSettings::Digital
+        InputSettings::Digital {}
             .positive_matrix(
                 prepared.source.camera_to_ap1(),
                 prepared.reference.as_ref().map(|reference| reference.ev()),
@@ -530,14 +530,14 @@ mod retention_tests {
         let first = crate::photo_preparation::native(
             None,
             &OnceLock::from(first_value.clone()),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             &original,
         )
         .unwrap();
         let second = crate::photo_preparation::native(
             None,
             &OnceLock::from(second_value.clone()),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             &original,
         )
         .unwrap();
@@ -550,7 +550,7 @@ mod retention_tests {
             assert_eq!(prepared_matrix(prepared), scan.camera_to_ap1() * gain);
             crate::photo_preparation::meter_proxy(
                 proxy,
-                InputSettings::Digital.interpretation(),
+                InputSettings::Digital {}.interpretation(),
                 &pixels,
                 Ok(None),
             );
@@ -588,7 +588,7 @@ mod retention_tests {
         assert!(weak.upgrade().is_none());
 
         let prepared =
-            crate::photo_preparation::native(None, &reference, InputSettings::Digital, &scan)
+            crate::photo_preparation::native(None, &reference, InputSettings::Digital {}, &scan)
                 .unwrap();
         assert_eq!(
             prepared_matrix(&prepared),

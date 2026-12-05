@@ -178,7 +178,7 @@ fn calibration_swatches_keep_the_measured_rgb_readouts() {
 fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retirement() {
     editor_harness(|mut h, _| {
         h.update(|editor| {
-            editor.document.project.input = InputSettings::Digital;
+            editor.document.project.input = InputSettings::Digital {};
         });
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {

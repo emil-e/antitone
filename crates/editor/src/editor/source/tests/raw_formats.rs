@@ -36,8 +36,8 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
     assert!(document.project.input.is_negative());
     let loader = source_loading::SourceLoader::new();
     let initialization = crate::source::Initialization::default();
-    for input in [InputSettings::Digital, InputSettings::default()] {
-        document.project.input = input;
+    for input in [InputSettings::Digital {}, InputSettings::default()] {
+        document.project.input = input.clone();
         assert_eq!(document.project.input, input);
         assert_eq!(document.project.sources.len(), 2);
         for (source, balance) in document
@@ -146,7 +146,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let mode = if digital { "digital" } else { "negative" };
             let mut document = Document::default();
             document.project.input = if digital {
-                InputSettings::Digital
+                InputSettings::Digital {}
             } else {
                 // Exercise inversion, not calibration quality of these scene photographs.
                 Calibration {

@@ -59,7 +59,7 @@ fn cached_camera_sampling_preserves_original_correction_coordinates_and_omits_re
     let scan_field = Some(variable_field(a));
     let positive = crate::scan::ImageSource::new(
         &scan,
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
         Some(8.),
         scan_field.clone(),
     )

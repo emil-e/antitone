@@ -7,7 +7,7 @@ use crate::{
 
 fn digital(paths: &[PathBuf]) -> Document {
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(paths).unwrap();
     document
 }
@@ -226,7 +226,7 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     );
     let removed = editor.document.state.project.clone();
 
-    editor.document.project.input = InputSettings::Digital;
+    editor.document.project.input = InputSettings::Digital {};
     editor.document.project.roll = removed.roll;
     editor.document.visit.current_source = Some(selected);
     editor.document.history = Default::default();
@@ -281,8 +281,8 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
     let replacement = crate::exposure_fixture::neutral_dng(2.3);
     let loader = source_loading::SourceLoader::new();
     let mut editor = editor(loader.clone());
-    editor.document.project.input = InputSettings::Digital;
-    editor.document.state.project.input = InputSettings::Digital;
+    editor.document.project.input = InputSettings::Digital {};
+    editor.document.state.project.input = InputSettings::Digital {};
     with_application(editor, |app| {
         for path in [first.path(), removed.path()] {
             app.enter(|e, cx| e.add_raws(vec![path.to_owned()], cx));

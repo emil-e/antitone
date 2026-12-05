@@ -98,7 +98,9 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         })
         .collect();
     let current = Project::default().input;
-    let unity = estimate(&unity_frames, current, || false).unwrap().unwrap();
+    let unity = estimate(&unity_frames, &current, || false)
+        .unwrap()
+        .unwrap();
     let as_shot = estimate(&as_shot_frames, current, || false)
         .unwrap()
         .unwrap();

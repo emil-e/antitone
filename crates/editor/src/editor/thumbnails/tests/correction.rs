@@ -40,13 +40,9 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
         )
         .unwrap(),
     );
-    editor
-        .document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            "reference.dng",
-            map,
-        )));
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new("reference.dng", map),
+    );
     let correction = editor.correction();
     let failure = pollster::block_on(correction.clone().acquire())
         .err()
@@ -83,7 +79,7 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
             "failed correction must leave an actual source-inspection paint available"
         );
         let captured = app.read(|editor| {
-            assert!(editor.document.project.active_flat_field().is_some());
+            assert!(editor.document.project.input.flat_field().is_some());
             assert_eq!(editor.correction().error(), Some(failure.as_str()));
             editor.capture_source_context().unwrap()
         });
@@ -110,13 +106,9 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
         )
         .unwrap(),
     );
-    editor
-        .document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            "reference.dng",
-            map,
-        )));
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new("reference.dng", map),
+    );
     let services = editor.source_services.as_ref().unwrap().clone();
     editor.document.thumbnails =
         Thumbnails::without_disk_for_source(&services).with_sources(editor.document.cache.clone());
@@ -193,13 +185,9 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
         )
         .unwrap(),
     );
-    editor
-        .document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            "reference.dng",
-            map.clone(),
-        )));
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new("reference.dng", map.clone()),
+    );
     let services = editor.source_services.as_ref().unwrap().clone();
     let thumbnails =
         Thumbnails::without_disk_for_source(&services).with_sources(editor.document.cache.clone());
@@ -234,7 +222,7 @@ fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
         }
         app.pump();
         app.read(|results| assert!(results.is_empty()));
-        editor.document.project.set_flat_field(None);
+        *editor.document.project.input.flat_field_mut().unwrap() = None;
         assert!(editor.correction().map().is_none());
         cancelled.cancel();
         assert!(correction.pending());

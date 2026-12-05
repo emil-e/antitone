@@ -58,7 +58,7 @@ fn spatial_camera_sites_keep_physical_correction_support_and_omit_reference_expo
     ));
     let positive = crate::scan::ImageSource::new(
         &scan,
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
         Some(8.),
         scan_field.clone(),
     )

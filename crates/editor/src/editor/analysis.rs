@@ -197,7 +197,8 @@ impl Editor {
     fn analysis_support(&self) -> Option<Rect> {
         self.document
             .project
-            .active_flat_field()
+            .input
+            .flat_field()
             .map(|c| rect(c.map.area()))
             .or_else(|| {
                 self.document
@@ -860,7 +861,7 @@ fn review_windows(
     let active = regions.input.development.layout.active_area.into();
     let mut areas = regions.sampling_areas();
     if areas.opening.is_none()
-        && let Some(field) = project.active_flat_field()
+        && let Some(field) = project.input.flat_field()
     {
         areas.opening = Some(
             Coverage::rectangle(analysis::rect(field.map.area()))

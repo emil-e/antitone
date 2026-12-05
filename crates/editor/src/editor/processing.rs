@@ -47,7 +47,7 @@ impl Editor {
             .as_ref()
             .ok_or(Error::InvalidParameter("positive source unavailable"))?;
         let recipe = self.positive_recipe(
-            *input,
+            input,
             self.document.project_snapshot().roll,
             self.photo_settings(),
         )?;
@@ -78,15 +78,14 @@ impl Editor {
         let repairs = self
             .dust_recipe_repairs(source)
             .unwrap_or_else(|| source.repairs.repairs().to_vec());
+        let interpretation = input.interpretation();
         Ok(crate::image_recipe::ImageRecipe {
             neutral: crate::image_recipe::SourceRecipe {
                 source: source.id,
-                source_development: self.document.development_for(source, input),
-                input: input.interpretation(),
+                source_development: self.document.development_for(source, interpretation),
+                input: interpretation,
                 reference: self.document.exposure_value(source),
-                correction: project
-                    .active_flat_field()
-                    .map(|correction| correction.map.clone()),
+                correction: input.flat_field().map(|correction| correction.map.clone()),
             },
             denoise: input.noise_reduction(),
             roll,

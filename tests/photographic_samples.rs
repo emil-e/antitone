@@ -304,7 +304,7 @@ fn photographic_tiff_pairs() {
                 .unwrap();
                 let roll = RollSettings::default();
                 let pipeline =
-                    AdjustmentLayerPipeline::new(input, roll, grade.clone(), scan.camera_to_ap1())
+                    AdjustmentLayerPipeline::new(&input, roll, grade.clone(), scan.camera_to_ap1())
                         .unwrap();
                 for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                     let label = format!("{name}-{corrected}-{edited}-{target:?}");
@@ -319,7 +319,7 @@ fn photographic_tiff_pairs() {
                             source: &scan,
                             reference_ev: None,
                             field: gpu_field.clone(),
-                            input,
+                            input: input.clone(),
                             roll,
                             grade: grade.clone(),
                             repairs: &[],

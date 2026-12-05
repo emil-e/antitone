@@ -33,6 +33,7 @@ fn project() -> Project {
                 gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
@@ -48,7 +49,7 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
                 interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
                 ..
             } => gamma,
-            InputSettings::Digital => DEFAULT_GAMMA,
+            InputSettings::Digital {} => DEFAULT_GAMMA,
         },
         DEFAULT_GAMMA
     );
@@ -85,7 +86,7 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
             ])
             .and_then(|layers| {
                 antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-                    p.input,
+                    &p.input,
                     p.roll,
                     layers,
                     DMat3::IDENTITY,
@@ -144,7 +145,7 @@ fn roll_wb_roundtrips_defaults_missing_optional_values_to_zero_and_rejects_inval
 
 fn digital(gain: f64) -> Project {
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     project
@@ -247,7 +248,7 @@ fn accepted_wb_requires_representable_gains_independent_of_decoder() {
 #[test]
 fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
     let mut project = project();
-    let input = project.input;
+    let input = project.input.clone();
     for (index, other) in [source(900), source(920)].into_iter().enumerate() {
         let mut other = other;
         other.path = format!("other-{index}.ARW").into();
@@ -273,7 +274,7 @@ fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
 #[test]
 fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let mut project = project();
-    let input = project.input;
+    let input = project.input.clone();
     project.sources.clear();
     serde_json::to_value(&project).unwrap();
     let directory = tempfile::tempdir().unwrap();

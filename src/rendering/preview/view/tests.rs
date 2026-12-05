@@ -100,6 +100,7 @@ pub(super) fn negative(gamma: f64) -> InputSettings {
             gamma_balance: crate::color::Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     }
 }
 
@@ -189,7 +190,7 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         let scan = scan();
         let frame = frame(&scan);
         let settings = negative(0.6);
-        let native = |scan: &Arc<DevelopedSource>, frame, settings, field| {
+        let native = |scan: &Arc<DevelopedSource>, frame, settings: &InputSettings, field| {
             let input = AuthoredPhotograph::new(
                 &device.limits(),
                 settings,
@@ -204,9 +205,9 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
                 .unwrap()
                 .remove(0)
         };
-        let original = native(&scan, frame, settings, None);
-        assert!(original.same_definition(&native(&scan, frame, settings, None)));
-        let mut gamma_changed = settings;
+        let original = native(&scan, frame, &settings, None);
+        assert!(original.same_definition(&native(&scan, frame, &settings, None)));
+        let mut gamma_changed = settings.clone();
         if let InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
             ..
@@ -214,8 +215,8 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         {
             *gamma += 0.01;
         }
-        assert!(!original.same_definition(&native(&scan, frame, gamma_changed, None)));
-        let mut calibration_changed = settings;
+        assert!(!original.same_definition(&native(&scan, frame, &gamma_changed, None)));
+        let mut calibration_changed = settings.clone();
         if let InputSettings::Film {
             interpretation:
                 crate::processing::FilmInterpretation::Negative {
@@ -226,15 +227,15 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         {
             *dmin *= 1.01;
         }
-        assert!(!original.same_definition(&native(&scan, frame, calibration_changed, None)));
+        assert!(!original.same_definition(&native(&scan, frame, &calibration_changed, None)));
         let file = crate::dng_fixture::Fixture::default().write();
         let unrelated = DevelopedSource::open(file.path(), None).unwrap();
-        assert!(!original.same_definition(&native(&unrelated, frame, settings, None)));
+        assert!(!original.same_definition(&native(&unrelated, frame, &settings, None)));
         let finer = FrameRaster {
             output: frame.output.map(|n| n * 2),
             ..frame
         };
-        assert!(!original.same_definition(&native(&scan, finer, settings, None)));
+        assert!(!original.same_definition(&native(&scan, finer, &settings, None)));
         let field = Arc::new(
             crate::flat_field::FlatField::from_nodes(
                 [
@@ -250,7 +251,7 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
         );
         let gpu_field = Arc::new(GpuFlatField::new(&device, field.clone()).unwrap());
 
-        assert!(!original.same_definition(&native(&scan, frame, settings, Some(gpu_field))));
+        assert!(!original.same_definition(&native(&scan, frame, &settings, Some(gpu_field))));
     });
 }
 

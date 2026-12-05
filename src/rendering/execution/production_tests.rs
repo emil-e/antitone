@@ -124,7 +124,7 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
     let pipeline = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            settings,
+            &settings,
             roll,
             grade.clone(),
             settings

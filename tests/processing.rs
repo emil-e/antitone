@@ -39,6 +39,7 @@ fn inp(cal: Calibration, gamma: f64, balance: Balance) -> InputSettings {
             gamma_balance: balance,
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     }
 }
 
@@ -57,6 +58,7 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
                 gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         input.validate_controls().unwrap();
         for (gamma, balance, response) in [
@@ -87,6 +89,7 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
                     gamma_balance: balance,
                 },
                 noise_reduction: Default::default(),
+                flat_field: None,
             };
             assert!(invalid.validate_controls().is_err());
         }
@@ -141,7 +144,8 @@ fn digital_input_is_already_positive_and_reuses_the_shared_grade() {
     let matrix = DMat3::from_diagonal(DVec3::new(0.8, 1.1, 1.3));
     // Identity grade + neutral roll WB + zero exposure: apply is camera→AP1 only,
     // with no polarity flip (the sample is already a scene-referred positive).
-    let pipeline = Pipeline::new(InputSettings::Digital, RollSettings::default(), matrix).unwrap();
+    let pipeline =
+        Pipeline::new(InputSettings::Digital {}, RollSettings::default(), matrix).unwrap();
     for input in [
         DVec3::splat(0.18),
         DVec3::new(-0.02, 0.5, 1.7),
@@ -151,7 +155,8 @@ fn digital_input_is_already_positive_and_reuses_the_shared_grade() {
         assert_eq!(actual.rgb, matrix * input);
     }
     // Ungraded digital positive is camera→AP1, before roll/photo controls.
-    let neutral = antitone::processing::InputPipeline::new(InputSettings::Digital, matrix).unwrap();
+    let neutral =
+        antitone::processing::InputPipeline::new(InputSettings::Digital {}, matrix).unwrap();
     assert_eq!(
         neutral.apply(DVec3::splat(0.18)).unwrap().rgb,
         matrix * DVec3::splat(0.18)
@@ -159,7 +164,7 @@ fn digital_input_is_already_positive_and_reuses_the_shared_grade() {
     // The shared grade reaches the digital positive: roll exposure scales the working value.
     let stops = 1.5;
     let graded = Pipeline::new(
-        InputSettings::Digital,
+        InputSettings::Digital {},
         RollSettings {
             exposure: stops,
             ..RollSettings::default()

@@ -2,9 +2,9 @@
 use antitone::{
     color::Balance,
     dust_repair::{RepairMask, RepairOrigin},
-    flat_field::FlatField,
+    flat_field::{FlatField, FlatFieldSettings},
     processing::{DEFAULT_GAMMA, InputSettings, Response},
-    project::{FlatFieldSettings, Project, Save, Source, SourceId},
+    project::{Project, Save, Source, SourceId},
 };
 use std::sync::Arc;
 
@@ -19,6 +19,7 @@ fn project() -> (Project, SourceId) {
                 gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
@@ -86,7 +87,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
         reopened.image_recipe(first).unwrap().neutral,
         unfiltered.neutral
     );
-    reopened.input = InputSettings::Digital;
+    reopened.input = InputSettings::Digital {};
     for source in [first, second] {
         assert!(
             reopened
@@ -124,7 +125,7 @@ fn uncalibrated_intent_can_be_captured_without_claiming_a_positive_is_ready() {
     assert!(recipe.neutral.input.calibration().is_none());
 
     let captured = recipe.neutral.clone();
-    project.input = InputSettings::Digital;
+    project.input = InputSettings::Digital {};
     assert_ne!(captured, project.image_recipe(id).unwrap().neutral);
     assert!(
         !captured.input.ready(),
@@ -170,7 +171,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
         0.,
         "captured recipe is immutable"
     );
-    let original_gamma = project.input;
+    let original_gamma = project.input.clone();
     if let InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
         ..
@@ -212,7 +213,7 @@ fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correct
         FlatField::from_nodes([12, 12, 864, 576], [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
     );
     let field = FlatFieldSettings::new(project.source(second).unwrap().path.clone(), map);
-    project.set_flat_field(Some(field.clone()));
+    *project.input.flat_field_mut().unwrap() = Some(field.clone());
     assert!(project.contains_source(first) && project.contains_source(second));
     let a = project.image_recipe(first).unwrap();
     let b = project.image_recipe(second).unwrap();
@@ -221,7 +222,7 @@ fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correct
     assert_eq!(b.grade.layers()[0].photo.exposure, 2.);
     project.remove_from_filmstrip(second).unwrap();
     assert!(project.image_recipe(second).is_err());
-    assert_eq!(project.flat_field(), Some(&field));
+    assert_eq!(project.input.flat_field(), Some(&field));
     serde_json::to_value(&project).unwrap();
 }
 

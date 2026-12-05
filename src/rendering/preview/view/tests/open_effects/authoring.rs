@@ -32,7 +32,8 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
             Ok(image)
         })
     };
-    let source = crate::scan::ImageSource::new(&scan, InputSettings::Digital, None, None).unwrap();
+    let source =
+        crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
     let scalar = crate::adjustment_layers::GradingPipeline::new(
         Default::default(),
         AdjustmentLayerSnapshot::new(vec![]).unwrap(),
@@ -91,7 +92,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
     let processing = input(
         &device,
         area,
-        InputSettings::Digital
+        InputSettings::Digital {}
             .positive_matrix(scan.camera_to_ap1(), None)
             .unwrap(),
     )
@@ -110,8 +111,8 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
         vec![
             SourceRequest::new(
                 frame,
-                InputSettings::Digital,
-                InputSettings::Digital
+                InputSettings::Digital {},
+                InputSettings::Digital {}
                     .positive_matrix(scan.camera_to_ap1(), None)
                     .unwrap(),
                 None,
@@ -163,7 +164,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
                 renderer.drt(target),
                 [area.width, area.height],
                 &camera,
-                InputSettings::Digital
+                InputSettings::Digital {}
                     .positive_matrix(scan.camera_to_ap1(), None)
                     .unwrap(),
                 Some(

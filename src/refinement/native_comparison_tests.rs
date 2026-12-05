@@ -31,7 +31,7 @@ struct Case {
 fn case(device: &wgpu::Device, scan: Arc<crate::scan::DevelopedSource>, size: [u32; 2]) -> Case {
     let area = scan.area();
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
-    let matrix = InputSettings::Digital
+    let matrix = InputSettings::Digital {}
         .positive_matrix(scan.camera_to_ap1(), None)
         .unwrap();
     let roll = RollSettings {
@@ -62,7 +62,7 @@ fn case(device: &wgpu::Device, scan: Arc<crate::scan::DevelopedSource>, size: [u
     let input = AuthoredPhotograph::from(Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             roll,
             snapshot.clone(),
             matrix,
@@ -151,13 +151,13 @@ fn immutable_programs_are_reused_without_retaining_the_native_source() {
         let input = AuthoredPhotograph::from(Arc::new(
             AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 RollSettings {
                     exposure,
                     ..Default::default()
                 },
                 AdjustmentLayerSnapshot::new(vec![]).unwrap(),
-                InputSettings::Digital
+                InputSettings::Digital {}
                     .positive_matrix(scan.camera_to_ap1(), None)
                     .unwrap(),
                 area,

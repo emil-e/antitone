@@ -80,7 +80,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
     let mut project = Project {
-        input: crate::processing::InputSettings::Digital,
+        input: crate::processing::InputSettings::Digital {},
         ..Default::default()
     };
     project.roll.exposure = 1.;
@@ -322,7 +322,7 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
     let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
     let mut project = Project {
-        input: crate::processing::InputSettings::Digital,
+        input: crate::processing::InputSettings::Digital {},
         ..Default::default()
     };
     let id = project
@@ -507,7 +507,7 @@ impl evaluation::Source for Alternating {
 fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let limits = device.limits();
-    let (mut project, id) = project(InputSettings::Digital);
+    let (mut project, id) = project(InputSettings::Digital {});
     let record = project.source_mut(id).unwrap();
     let area = [0, 0, 96, 32];
     record.active_area = area;
@@ -531,7 +531,7 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
         recipe
     };
     for input in [
-        InputSettings::Digital,
+        InputSettings::Digital {},
         InputSettings::negative(crate::processing::Calibration {
             dmin: DVec3::splat(0.8),
             dmax: DVec3::splat(0.1),
@@ -539,7 +539,7 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     ] {
         project.input = input;
         project.source_mut(id).unwrap().development_wb =
-            crate::project::DevelopmentWhiteBalance::for_input(input);
+            crate::project::DevelopmentWhiteBalance::for_input(&project.input);
         let off = recipe(&project);
         let settings = DenoiseSettings {
             scale: 1.,

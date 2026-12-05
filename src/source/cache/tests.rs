@@ -303,7 +303,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     let interpreted = crate::photo_preparation::native(
         None,
         &OnceLock::new(),
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
         &physical,
     )
     .unwrap();

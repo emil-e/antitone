@@ -294,8 +294,8 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         )
         .unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(record.path.clone(), map);
-    saved.project.set_flat_field(Some(settings.clone()));
+    let settings = crate::flat_field::FlatFieldSettings::new(record.path.clone(), map);
+    *saved.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     saved.project.remove_from_filmstrip(reference).unwrap();
     saved = saved
         .save(saved.path.as_ref().unwrap(), Save::Replace)
@@ -325,7 +325,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         app.update(Editor::correction_feedback);
         app.read(|editor| {
             assert_eq!(editor.document.state.project, saved.project);
-            assert_eq!(editor.document.project.active_flat_field(), Some(&settings));
+            assert_eq!(editor.document.project.input.flat_field(), Some(&settings));
             assert!(editor.correction().prepared().is_none());
             assert!(
                 editor.document.visit.canvas.ready.is_some(),
@@ -387,7 +387,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
             !editor.document.files.pending() && !editor.document.write.pending()
         });
         let written = crate::project::Project::load(&destination).unwrap();
-        assert_eq!(written.active_flat_field(), Some(&settings));
+        assert_eq!(written.input.flat_field(), Some(&settings));
         assert_eq!(written.sources, saved.project.sources);
         app.read(|editor| assert!(!editor.document.dirty()));
     });

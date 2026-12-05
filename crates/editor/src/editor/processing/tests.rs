@@ -135,7 +135,7 @@ fn local(exposure: f64) -> AdjustmentLayer {
 fn positive(editor: &Editor) -> ImageRecipe {
     editor
         .positive_recipe(
-            editor.document.project.input,
+            &editor.document.project.input,
             editor.document.project.roll,
             editor.photo_settings(),
         )
@@ -300,10 +300,10 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
             )
             .unwrap(),
         );
-        let field = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-        editor.document.project.set_flat_field(Some(field));
+        let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+        *editor.document.project.input.flat_field_mut().unwrap() = Some(field);
         editor.document.correction =
-            Correction::prepare(&device, editor.document.project.active_flat_field(), None)
+            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
                 .unwrap()
                 .into();
         editor.document.visit.current_source = Some(second);
@@ -327,14 +327,16 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
             )
             .unwrap(),
         );
-        let settings = crate::project::FlatFieldSettings::new(source.path.clone(), field.clone());
-        editor.document.project.set_flat_field(Some(settings));
+        let settings =
+            crate::flat_field::FlatFieldSettings::new(source.path.clone(), field.clone());
+        *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
         editor.document.correction =
-            Correction::prepare(&device, editor.document.project.active_flat_field(), None)
+            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
                 .unwrap()
                 .into();
+        let accepted_input = editor.input();
         let mut corrected = positive(&editor);
-        assert_eq!(corrected.neutral.correction.take(), Some(field));
+        assert_eq!(corrected.neutral.correction.take(), Some(field.clone()));
         assert_eq!(
             first, corrected,
             "correction acts on source pixels, not on the inversion or layer controls"
@@ -343,9 +345,26 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         assert!(repeated.neutral.correction.take().is_some());
         assert_eq!(corrected, repeated);
 
-        editor.document.project.set_flat_field(None);
+        let digital = editor
+            .positive_recipe(
+                InputSettings::Digital {},
+                editor.document.project.roll,
+                editor.photo_settings(),
+            )
+            .unwrap();
+        assert!(digital.neutral.correction.is_none());
+
+        *editor.document.project.input.flat_field_mut().unwrap() = None;
         editor.document.correction = None.into();
         assert_eq!(positive(&editor), first);
+        let captured = editor
+            .positive_recipe(
+                accepted_input,
+                editor.document.project.roll,
+                editor.photo_settings(),
+            )
+            .unwrap();
+        assert_eq!(captured.neutral.correction, Some(field));
         editor
             .document
             .project

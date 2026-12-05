@@ -85,7 +85,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         h.get_by_label("Switch stage").click();
         h.step();
         wait_for(&mut h, |e| {
-            e.document.project.input == InputSettings::Digital
+            e.document.project.input == InputSettings::Digital {}
         });
         wait_for(&mut h, |e| shows_settings(e, second, None));
         assert!(h.query_by_role_and_label(Role::Button, LABEL).is_none());

@@ -134,7 +134,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                 ProcessingSource::new(&device, &integer, matrix, Some(geometry)).unwrap()
             };
             for settings in [
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 InputSettings::negative(Calibration {
                     dmin: DVec3::splat(0.7),
                     dmax: DVec3::splat(0.14),
@@ -143,7 +143,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                 let pipeline = Arc::new(
                     AuthoredPhotograph::new(
                         &device.limits(),
-                        settings,
+                        &settings,
                         roll,
                         stack.clone(),
                         matrix,
@@ -151,7 +151,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                     )
                     .unwrap(),
                 );
-                let scalar_input = InputPipeline::new(settings, matrix).unwrap();
+                let scalar_input = InputPipeline::new(&settings, matrix).unwrap();
                 let mut input = AuthoredPhotograph::from(pipeline.clone())
                     .with_flat_field(Some(gpu_field.clone()));
                 if let Some(repaired) = &repaired {
@@ -305,7 +305,7 @@ fn resident_camera_execution_resources() {
         let pipeline = Arc::new(
             AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 RollSettings {
                     exposure: 0.3,
                     ..Default::default()
@@ -471,7 +471,7 @@ fn cropped_resident_codes_keep_full_stride_and_integer_nearest_centre_correction
         };
         let input = AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             glam::DMat3::IDENTITY,

@@ -89,7 +89,7 @@ fn original_request_awaits_its_captured_correction_without_an_inspector_observer
                 Instant::now() - Duration::from_secs(1);
             editor.request_original(&egui::Context::default(), cx);
         });
-        app.update(|editor| editor.document.project.set_flat_field(None));
+        app.update(|editor| *editor.document.project.input.flat_field_mut().unwrap() = None);
         app.run_until(Duration::from_secs(15), |_| resources.prepared().is_some());
         app.read(|editor| {
             let original = &editor.document.visit.canvas.original;
@@ -169,7 +169,7 @@ fn replacing_an_original_request_does_not_dispatch_its_unpolled_correction() {
         });
         assert!(resources.pending());
         app.enter(|editor, cx| {
-            editor.document.project.set_flat_field(None);
+            *editor.document.project.input.flat_field_mut().unwrap() = None;
             demand(editor, 0.2, cx);
         });
         app.run_until(Duration::from_secs(15), |editor| {

@@ -3,8 +3,9 @@ use crate::{
     editor::Correction,
     exposure_metadata::{Entry, Metadata},
     exposure_reference::{ReferenceExposure, StartingExposure},
+    flat_field::FlatFieldSettings,
     processing::{Calibration, InputSettings},
-    project::{FlatFieldSettings, Project, Save},
+    project::{Project, Save},
     sony_fixture,
 };
 use glam::DVec3;
@@ -18,7 +19,7 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     let path = directory.path().join("source.arw");
     std::fs::copy(original.path(), &path).unwrap();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(std::slice::from_ref(&path)).unwrap();
     let id = document.project.sources[0].id;
     let record = document.project.source(id).unwrap();
@@ -74,7 +75,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     document.import(std::slice::from_ref(&raw)).unwrap();
     let id = document.project.sources[0].id;
     assert_eq!(document.project.sources[0].white_balance, [1.; 4]);
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     let scope: DocumentScope = document.into();
     let ev = 1.25;
     scope
@@ -133,7 +134,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let raw = dir.path().join("source.dng");
     std::fs::copy(original.path(), &raw).unwrap();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(std::slice::from_ref(&raw)).unwrap();
     let id = document.project.sources[0].id;
     let ev = 0.75;
@@ -214,7 +215,7 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
         document.project.source(reference_id).unwrap().path.clone(),
         map.clone(),
     );
-    document.project.set_flat_field(Some(settings));
+    *document.project.input.flat_field_mut().unwrap() = Some(settings);
     document
         .project
         .remove_from_filmstrip(reference_id)
@@ -231,7 +232,7 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
         recorded
     );
     assert_eq!(opened.project.roll.exposure, 0.375);
-    assert_eq!(opened.project.active_flat_field().unwrap().map, map);
+    assert_eq!(opened.project.input.flat_field().unwrap().map, map);
     assert!(opened.project.source(reference_id).is_err());
 }
 
@@ -250,7 +251,7 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
         for digital in [false, true] {
             let mut document = Document::default();
             document.project.input = if digital {
-                InputSettings::Digital
+                InputSettings::Digital {}
             } else {
                 Calibration {
                     dmin: DVec3::splat(0.8),
@@ -286,7 +287,7 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                 );
                 let field =
                     FlatFieldSettings::new(document.project.source(id).unwrap().path.clone(), map);
-                document.project.set_flat_field(Some(field));
+                *document.project.input.flat_field_mut().unwrap() = Some(field);
             }
             let baseline = ReferenceExposure::Matched(StartingExposure {
                 ev: 0.5,
@@ -316,7 +317,7 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
             );
             let opened: DocumentScope = opened.into();
             let correction =
-                Correction::prepare(&device, opened.project.active_flat_field(), None).unwrap();
+                Correction::prepare(&device, opened.project.input.flat_field(), None).unwrap();
             assert_eq!(correction.is_some(), !digital);
             let loader = source_loading::SourceLoader::new();
             let physical = opened.source_input(id).unwrap();

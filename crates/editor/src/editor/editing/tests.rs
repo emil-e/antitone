@@ -29,8 +29,8 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
             )
             .unwrap(),
         );
-        let field = crate::project::FlatFieldSettings::new(record.path.clone(), map);
-        document.project.set_flat_field(Some(field));
+        let field = crate::flat_field::FlatFieldSettings::new(record.path.clone(), map);
+        *document.project.input.flat_field_mut().unwrap() = Some(field);
         reference
     });
     assert_eq!(editor.document.project, before);
@@ -258,7 +258,7 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
     });
     let current = editor.document.project_snapshot();
     let recipe = editor
-        .positive_recipe(current.input, current.roll, editor.photo_settings())
+        .positive_recipe(&current.input, current.roll, editor.photo_settings())
         .unwrap();
     assert_eq!(recipe.roll.exposure, 1.);
     assert_eq!(recipe.grain.amount, 0.12);
@@ -270,7 +270,7 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
     assert!(!editor.editing());
     let current = editor.document.project_snapshot();
     let recipe = editor
-        .positive_recipe(current.input, current.roll, editor.photo_settings())
+        .positive_recipe(&current.input, current.roll, editor.photo_settings())
         .unwrap();
     assert_eq!(recipe.roll, accepted.roll);
     assert_eq!(recipe.grain, accepted.rendering.grain);

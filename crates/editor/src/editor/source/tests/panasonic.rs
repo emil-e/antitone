@@ -37,7 +37,7 @@ fn switching_input_stage_preserves_corrected_rw2_geometry() {
     let initialization = crate::source::Initialization::default();
     for (input, wb) in [
         (InputSettings::default(), UNITY_WB),
-        (InputSettings::Digital, raw.metadata().as_shot_wb()),
+        (InputSettings::Digital {}, raw.metadata().as_shot_wb()),
     ] {
         opened.project.input = input;
         let source = opened.source_input(id, &initialization).unwrap();

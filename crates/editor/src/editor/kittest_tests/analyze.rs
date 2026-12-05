@@ -342,11 +342,11 @@ fn exercise_analyze(
         assert!(editor.document.analysis_review().is_none());
         assert_eq!(after.input.gamma(), before.input.gamma());
         assert_eq!(
-            Editor::response_of(after.input),
-            Editor::response_of(before.input)
+            Editor::response_of(&after.input),
+            Editor::response_of(&before.input)
         );
         assert_eq!(after.orientation, before.orientation);
-        assert_eq!(after.flat_field(), before.flat_field());
+        assert_eq!(after.input.flat_field(), before.input.flat_field());
         assert_eq!(editor.document.visit.current_source, selected);
         for (mut source, prior) in after.sources.clone().into_iter().zip(&before.sources) {
             if after.contains_source(source.id) {

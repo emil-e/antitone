@@ -78,7 +78,7 @@ fn changing_input_from_review_retires_its_projection_even_without_source_service
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
             let before = app.read(|editor| editor.document.project.clone());
             app.enter(|editor, cx| {
-                editor.request_input(InputSettings::Digital, cx);
+                editor.request_input(InputSettings::Digital {}, cx);
                 assert!(editor.dialogs.is_open());
                 if fail {
                     editor.source_services = None;
@@ -95,7 +95,7 @@ fn changing_input_from_review_retires_its_projection_even_without_source_service
             app.read(|editor| {
                 assert!(editor.test_pick().is_none());
                 assert!(editor.scopes.visible && editor.preferences.scopes_visible);
-                assert_eq!(editor.document.project.input, InputSettings::Digital);
+                assert_eq!(editor.document.project.input, InputSettings::Digital {});
                 assert_eq!(editor.document.project.sources, before.sources);
                 if fail {
                     assert!(editor.document.visit.canvas.ready.is_none());

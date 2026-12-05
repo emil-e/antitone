@@ -11,8 +11,7 @@ fn cancelled_camera_acquisition_does_not_resolve_a_header_or_request_a_source() 
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut document = Document::default();
     document.import(&[raw.path().into()]).unwrap();
-    document.project.input = InputSettings::Digital;
-    document.project.flat_field = None;
+    document.project.input = InputSettings::Digital {};
     let id = document.project.sources[0].id;
     let physical = document.source_input(id, &Default::default()).unwrap();
     assert!(physical.development().unwrap().resolved().is_err());

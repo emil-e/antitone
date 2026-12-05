@@ -699,7 +699,7 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
             let source = app.read(|e| e.document.visit.current_source.unwrap());
             if switch_first {
                 app.enter(|e, cx| {
-                    e.request_input(crate::processing::InputSettings::Digital, cx);
+                    e.request_input(crate::processing::InputSettings::Digital {}, cx);
                     if e.dialogs.is_open() {
                         e.dialogs.answer_for_test("Switch stage");
                     }
@@ -710,7 +710,7 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
                 app.read(|e| {
                     assert_eq!(
                         e.document.project.input,
-                        crate::processing::InputSettings::Digital
+                        crate::processing::InputSettings::Digital {}
                     );
                     assert_eq!(e.dust_repairs(source).unwrap().repairs().len(), 1);
                 });

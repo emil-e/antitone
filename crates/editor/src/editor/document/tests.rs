@@ -164,7 +164,10 @@ fn stage_wb_policy_selects_unity_for_negative_and_as_shot_for_digital() {
             crate::processing::InputSettings::default(),
             crate::project::UNITY_WB,
         ),
-        (crate::processing::InputSettings::Digital, [2., 1., 1., 1.]),
+        (
+            crate::processing::InputSettings::Digital {},
+            [2., 1., 1., 1.],
+        ),
     ] {
         let mut document = Document {
             project: Project {
@@ -304,7 +307,9 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     let mut editor = crate::editor::Editor::state();
     editor.document = document.into();
     let mut document = crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| editor.request_input(crate::processing::InputSettings::Digital, cx));
+        app.enter(|editor, cx| {
+            editor.request_input(crate::processing::InputSettings::Digital {}, cx)
+        });
         app.read(|editor| editor.document.capture())
     });
     let active = document.project.sources[0].id;
@@ -351,18 +356,18 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
         )
         .unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(reference, map);
-    document.project.set_flat_field(Some(settings.clone()));
+    let settings = crate::flat_field::FlatFieldSettings::new(reference, map);
+    *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     let photos = document.project.sources.clone();
     let mut editor = crate::editor::Editor::state();
     editor.document = document.into();
     crate::application::test_support::with_application(editor, |app| {
         for target in [
-            crate::processing::InputSettings::Digital,
+            crate::processing::InputSettings::Digital {},
             crate::processing::InputSettings::default(),
         ] {
             app.enter(|editor, cx| {
-                editor.request_input(target, cx);
+                editor.request_input(target.clone(), cx);
                 if editor.dialogs.is_open() {
                     editor.dialogs.answer_for_test("Switch stage");
                 }
@@ -372,7 +377,7 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
             });
             app.read(|editor| {
                 assert_eq!(editor.document.project.input, target);
-                assert!(editor.document.project.flat_field().is_none());
+                assert!(editor.document.project.input.flat_field().is_none());
                 assert_eq!(
                     editor.document.project.source_ids().collect::<Vec<_>>(),
                     ids
@@ -402,13 +407,16 @@ fn save_open_restores_accepted_development_wb_without_capture_metadata() {
             crate::processing::InputSettings::default(),
             crate::project::UNITY_WB,
         ),
-        (crate::processing::InputSettings::Digital, [2., 1., 1., 1.]),
+        (
+            crate::processing::InputSettings::Digital {},
+            [2., 1., 1., 1.],
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         let mut document = Document::default();
-        document.project.input = input;
+        document.project.input = input.clone();
         document.import(std::slice::from_ref(&raw_path)).unwrap();
         let path = directory.path().join(format!("{index}.antitone"));
         let saved = document.save(&path, Save::New).unwrap();
@@ -671,12 +679,9 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
         )
         .unwrap(),
     );
-    document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            reference.path.clone(),
-            map,
-        )));
+    *document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+    );
     let ordered = document.project.sources[0].id;
     document.project.remove_from_filmstrip(ordered).unwrap();
     document
@@ -686,7 +691,7 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
     assert!(document.project.sources.is_empty());
     assert!(document.project.sources.is_empty());
     assert_eq!(
-        document.project.flat_field().unwrap().reference_name,
+        document.project.input.flat_field().unwrap().reference_name,
         "two.ARW"
     );
     let path = directory.path().join("references.antitone.json");
@@ -695,7 +700,7 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
     std::fs::remove_file(directory.path().join("two.ARW")).unwrap();
     let opened = Document::open(&path).unwrap();
     assert_eq!(opened.project, saved.project);
-    assert!(opened.project.flat_field().is_some());
+    assert!(opened.project.input.flat_field().is_some());
     assert!(!opened.dirty());
 }
 
@@ -713,8 +718,8 @@ fn correction_provenance_can_be_imported_and_removed_as_an_independent_photo() {
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(reference.clone(), map);
-    document.project.set_flat_field(Some(settings.clone()));
+    let settings = crate::flat_field::FlatFieldSettings::new(reference.clone(), map);
+    *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     let destination = directory.path().join("reference.antitone");
     document.save(&destination, Save::New).unwrap();
     let mut reopened = Document::open(&destination).unwrap();
@@ -734,14 +739,14 @@ fn correction_provenance_can_be_imported_and_removed_as_an_independent_photo() {
             .iter()
             .any(|input| input.source == id)
     );
-    assert_eq!(reopened.project.flat_field(), Some(&settings));
+    assert_eq!(reopened.project.input.flat_field(), Some(&settings));
     reopened.project.remove_from_filmstrip(id).unwrap();
     assert!(reopened.project.source(id).is_err());
-    assert_eq!(reopened.project.flat_field(), Some(&settings));
+    assert_eq!(reopened.project.input.flat_field(), Some(&settings));
     reopened.import(std::slice::from_ref(&reference)).unwrap();
     let reimported = reopened.find_source(&reference).unwrap();
     assert_ne!(reimported, id);
-    reopened.project.set_flat_field(None);
+    *reopened.project.input.flat_field_mut().unwrap() = None;
     assert!(reopened.project.source(reimported).is_ok());
 }
 
@@ -939,17 +944,13 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                         )
                         .unwrap(),
                     );
-                    document
-                        .project
-                        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-                            "light.dng",
-                            map,
-                        )));
+                    *document.project.input.flat_field_mut().unwrap() =
+                        Some(crate::flat_field::FlatFieldSettings::new("light.dng", map));
                 }
                 _ => unreachable!(),
             }
-            let input = document.project.input;
-            let correction = document.project.flat_field.clone();
+            let input = document.project.input.clone();
+            let correction = document.project.input.flat_field().cloned();
             if split {
                 document.import(&[b.path().into()]).unwrap();
                 document.import(&[a.path().into()]).unwrap();
@@ -959,7 +960,7 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     .unwrap();
             }
             assert_eq!(document.project.input, input);
-            assert_eq!(document.project.flat_field, correction);
+            assert_eq!(document.project.input.flat_field().cloned(), correction);
             assert_ne!(
                 document
                     .image_recipe(document.project.sources[0].id)
@@ -1004,12 +1005,9 @@ fn save_as_keeps_the_reference_filename_and_adopts_the_written_baseline() {
         .unwrap(),
     );
     let mut document = document;
-    document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            reference.path.clone(),
-            map,
-        )));
+    *document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+    );
     let other = document.project.sources[1].id;
     document.project.remove_from_filmstrip(other).unwrap();
     document
@@ -1032,7 +1030,7 @@ fn save_as_keeps_the_reference_filename_and_adopts_the_written_baseline() {
     document.accept_save(saved);
     assert!(!document.dirty());
     assert_eq!(
-        document.project.flat_field().unwrap().reference_name,
+        document.project.input.flat_field().unwrap().reference_name,
         "one.ARW"
     );
     assert_eq!(

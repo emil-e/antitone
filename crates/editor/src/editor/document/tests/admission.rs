@@ -186,8 +186,8 @@ fn correction_retains_calibration_and_project_integrity_checks_processing_choice
         )
         .unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(source.path.clone(), field);
-    document.project.set_flat_field(Some(settings));
+    let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), field);
+    *document.project.input.flat_field_mut().unwrap() = Some(settings);
     assert_eq!(Some(calibration), document.project.calibration().unwrap());
     serde_json::to_value(&document.project).unwrap();
     document.project.white_balance_mut().unwrap()[0] = 2.;
@@ -221,12 +221,9 @@ fn persistence_preserves_valid_photo_grades_even_when_render_admission_rejects_t
             )
             .unwrap(),
         );
-        document
-            .project
-            .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-                reference.path.clone(),
-                map,
-            )));
+        *document.project.input.flat_field_mut().unwrap() = Some(
+            crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+        );
         let ordered = document.project.sources[0].id;
         document.project.remove_from_filmstrip(ordered).unwrap();
         assert_eq!(
@@ -235,7 +232,7 @@ fn persistence_preserves_valid_photo_grades_even_when_render_admission_rejects_t
         );
         assert_eq!(document.project.sources.len(), 1);
         assert_eq!(
-            document.project.flat_field().unwrap().reference_name,
+            document.project.input.flat_field().unwrap().reference_name,
             "two.ARW"
         );
         let path = directory.path().join("reference.json");

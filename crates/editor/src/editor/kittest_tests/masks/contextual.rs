@@ -186,7 +186,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
             );
             let recipe = editor
                 .view_recipe(
-                    editor.document.project.input,
+                    editor.document.project.input.clone(),
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )

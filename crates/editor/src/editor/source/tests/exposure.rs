@@ -12,7 +12,7 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     let first = preview_fixture::neutral_dng(1.3);
     let second = preview_fixture::neutral_dng(0.6);
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document
         .import(&[first.path().to_owned(), second.path().to_owned()])
         .unwrap();
@@ -130,7 +130,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     let first = preview_fixture::neutral_dng(0.3);
     let second = preview_fixture::neutral_dng(2.25);
     let mut editor = Editor::state();
-    editor.document.project.input = InputSettings::Digital;
+    editor.document.project.input = InputSettings::Digital {};
     editor
         .document
         .import(&[first.path().to_owned(), second.path().to_owned()])
@@ -210,14 +210,14 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         .unwrap();
     crate::editor::processing::validate_source(
         Some(&device),
-        InputSettings::Digital,
+        InputSettings::Digital {},
         editor.document.project.roll,
         &offscreen,
     )
     .unwrap();
     let normalized = editor
         .positive_recipe_for_source(
-            InputSettings::Digital,
+            InputSettings::Digital {},
             editor.document.project_snapshot().roll,
             &offscreen,
             editor.photo_settings(),
@@ -247,7 +247,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
     let directory = tempfile::tempdir().unwrap();
     for (name, reference_ev, last_layer) in [("attenuated", -3., 8.), ("amplified", 0., 4.)] {
         let mut document = Document::default();
-        document.project.input = InputSettings::Digital;
+        document.project.input = InputSettings::Digital {};
         document.import(&[raw.path().to_owned()]).unwrap();
         let mut document: DocumentScope = document.into();
         let id = document.project.sources[0].id;
@@ -281,7 +281,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         let record = document.project.source(id).unwrap();
         let zero_start = crate::editor::processing::validate_source(
             None,
-            InputSettings::Digital,
+            InputSettings::Digital {},
             document.project.roll,
             record,
         );

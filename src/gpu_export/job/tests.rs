@@ -45,6 +45,7 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
                 gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         roll: RollSettings::default(),
         ..Default::default()
@@ -455,7 +456,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         );
         assert_eq!(scan.dimensions().unwrap(), (64, 64));
         let mut project = Project {
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             ..Default::default()
         };
         let id = project
@@ -497,7 +498,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         let prepared = crate::photo_preparation::native(
             None,
             &std::sync::OnceLock::new(),
-            project.input,
+            &project.input,
             &scan,
         )
         .unwrap();
@@ -505,7 +506,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
             .image_recipe_with_reference(project.source(id).unwrap(), prepared.reference)
             .unwrap();
         let healed = crate::repair_source::evaluate(
-            &crate::scan::ImageSource::new(&scan, InputSettings::Digital, None, None).unwrap(),
+            &crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap(),
             &recipe.repairs[0],
         )
         .unwrap();

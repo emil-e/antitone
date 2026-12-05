@@ -77,7 +77,7 @@ fn positive_demand(base: &Demand, halation_size: f64) -> Demand {
     let mut recipe = recipe(
         &base.pixels,
         base.frame.composition,
-        InputSettings::Digital,
+        InputSettings::Digital {},
         Default::default(),
     );
     recipe.halation.enabled = true;
@@ -443,7 +443,7 @@ fn authored_donor_change_replaces_the_rendered_repair() {
     .write();
     let mut editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&[fixture.path().to_str().unwrap()]),
-        InputSettings::Digital,
+        InputSettings::Digital {},
     );
     let id = editor.document.visit.current_source.unwrap();
     editor
@@ -776,7 +776,7 @@ fn closing_after_save_does_not_dispatch_new_working_demand() {
 fn positive_view_requests_and_presents_rendering_while_save_is_pending() {
     let mut editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
-        InputSettings::Digital,
+        InputSettings::Digital {},
     );
     editor.document.source = false;
     editor.photo_settings_mut().exposure = 0.75;

@@ -361,7 +361,7 @@ fn change_input(
         .edit_project("Calibration pick")
         .map_err(|error| error.to_string())?;
     let was_calibrated = editor.calibration().is_some();
-    let mut candidate = editor.document.project.input;
+    let mut candidate = editor.document.project.input.clone();
     change(&mut candidate)?;
     draft.update(|project| project.input = candidate);
     editor

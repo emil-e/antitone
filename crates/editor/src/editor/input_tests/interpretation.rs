@@ -93,7 +93,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
         [1., 0., 0., 0., 0.9, 0., 0., 0., 1.1],
     );
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document
         .import(&[a.path().into(), b.path().into()])
         .unwrap();
@@ -160,7 +160,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             editor.commit_project(edit).unwrap();
         });
         let calibrated = app.read(|editor| editor.document.project.clone());
-        app.enter(|editor, cx| editor.request_input(InputSettings::Digital, cx));
+        app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
         app.update(|editor| editor.dialogs.answer_for_test("Switch stage"));
         app.run_until(Duration::from_secs(5), |editor| {
             editor.document.input_change.is_none()
@@ -194,7 +194,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
 fn correction_reference_is_independent_of_imported_camera() {
     let raw = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&[raw.path().into()]).unwrap();
     let loader = source_loading::SourceLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
@@ -207,7 +207,7 @@ fn correction_reference_is_independent_of_imported_camera() {
             !editor.document.visit.source.pending()
         });
         let before = app.read(|editor| editor.document.capture());
-        assert!(before.project.flat_field.is_none());
+        assert!(before.project.input.flat_field().is_none());
         let reference = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/bare-light.dng");
         app.enter(|editor, cx| editor.begin_flat_edit(reference, None, cx));
@@ -222,12 +222,16 @@ fn correction_reference_is_independent_of_imported_camera() {
             editor.document.flat_correction.is_none()
         });
         app.read(|editor| {
-            assert!(
-                editor.document.project.flat_field().is_some(),
-                "{}",
-                editor.status
+            let input = &editor.document.project.input;
+            assert!(input.flat_field().is_some(), "{}", editor.status);
+            assert_eq!(
+                input.interpretation(),
+                before.project.input.interpretation()
             );
-            assert_eq!(editor.document.project.input, before.project.input);
+            assert_eq!(
+                input.noise_reduction(),
+                before.project.input.noise_reduction()
+            );
             assert_eq!(editor.document.project.sources, before.project.sources);
         });
         app.enter(|editor, cx| {
@@ -254,7 +258,7 @@ fn correction_reference_is_independent_of_imported_camera() {
         });
         app.read(|editor| {
             assert!(
-                editor.document.project.flat_field().is_some(),
+                editor.document.project.input.flat_field().is_some(),
                 "a second reference must still apply: {}",
                 editor.status
             );
@@ -271,7 +275,7 @@ fn correction_reference_is_independent_of_imported_camera() {
 fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_visit() {
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&[raw.path().into()]).unwrap();
     let id = document.project.sources[0].id;
     let mut editor = Editor::state();

@@ -44,7 +44,7 @@ fn acknowledge_export(harness: &mut Harness<'_, Editor>) {
 #[test]
 fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass_admission() {
     fixture_editor(|mut h, _| {
-        let input = h.read(|e| e.document.project.input);
+        let input = h.read(|e| e.document.project.input.clone());
         let texture = h.read(|e| e.document.project.rendering.grain);
         let original = h.read(|e| e.document.state.project.clone());
         assert!(original.rendering.film_and_paper.is_none());
@@ -145,10 +145,10 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
             )
         });
         // Switching interpretation uses production redevelop/admission, not a test-only input mutation.
-        h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital, cx));
+        h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         wait_for(&mut h, |e| {
             !e.interaction_blocked()
-                && e.document.project.input == crate::processing::InputSettings::Digital
+                && e.document.project.input == crate::processing::InputSettings::Digital {}
         });
         paint_until(&mut h, positive_ready);
         choose_component(&mut h, "Paper", Paper::default().name());

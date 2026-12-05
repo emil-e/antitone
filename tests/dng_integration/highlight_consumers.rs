@@ -52,7 +52,7 @@ fn repaired_source_supplies_measurements_proxies_and_scene_linear_export() {
             source: &scan,
             reference_ev: None,
             field: None,
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             roll: Default::default(),
             grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             repairs: &[],

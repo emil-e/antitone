@@ -16,7 +16,7 @@ fn candidate(
     let grade = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             RollSettings::default(),
             snapshot.clone(),
             source.spec.matrix(),
@@ -59,7 +59,7 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
         let make = |strength, previous: &Arc<DisplayFrame>| {
             let input = AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 RollSettings::default(),
                 AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 source.spec.matrix(),

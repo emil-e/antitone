@@ -107,7 +107,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
             } else {
                 let mut recipe = e
                     .view_recipe(
-                        e.document.project.input,
+                        e.document.project.input.clone(),
                         e.document.project.roll,
                         e.photo_settings(),
                     )
@@ -708,7 +708,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 serde_json::to_value(&editor.document.project).unwrap();
                 editor
                     .view_recipe(
-                        editor.document.project.input,
+                        editor.document.project.input.clone(),
                         editor.document.project.roll,
                         editor.photo_settings(),
                     )
@@ -751,7 +751,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.enter(|editor, cx| {
             let mut bad = editor
                 .view_recipe(
-                    editor.document.project.input,
+                    editor.document.project.input.clone(),
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )

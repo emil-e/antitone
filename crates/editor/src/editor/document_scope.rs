@@ -209,7 +209,7 @@ impl DocumentScope {
     pub fn development_for(
         &self,
         source: &crate::project::Source,
-        input: crate::processing::InputSettings,
+        input: crate::processing::InputInterpretation,
     ) -> crate::development_metadata::Capture {
         let origin = self
             .state
@@ -226,7 +226,7 @@ impl DocumentScope {
         let source = self.state.project.source(id)?;
         self.state.project.image_recipe_with_prepared_look(
             source,
-            self.development_for(source, self.state.project.input),
+            self.development_for(source, self.state.project.input.interpretation()),
             self.exposure_value(source),
             self.state.project.film_and_paper_asset(),
         )
@@ -274,7 +274,7 @@ impl DocumentScope {
         let Ok(path) = self.state.source_path(source.id) else {
             return Default::default();
         };
-        let capture = self.development_for(source, self.state.project.input);
+        let capture = self.development_for(source, self.state.project.input.interpretation());
         let Ok(development) = capture.resolved() else {
             return Default::default();
         };
@@ -297,7 +297,7 @@ impl DocumentScope {
             .metadata()
             .source_preview(ready.developed.white_balance());
         if let Ok(source) = self.state.project.source(ready.record.source.id) {
-            let capture = self.development_for(source, self.state.project.input);
+            let capture = self.development_for(source, self.state.project.input.interpretation());
             if capture.mode() == ready.record.development.mode
                 && capture.observe_native(&ready.developed).is_ok()
             {

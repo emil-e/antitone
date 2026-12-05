@@ -946,7 +946,7 @@ fn input_rejects_a_conflicting_photo_edit_without_retiring_it_or_changing_accept
         app.enter(|editor, cx| {
             let edit = editor.edit_photo("Active photo edit").unwrap();
             let owner = edit.preview();
-            editor.request_input(crate::processing::InputSettings::Digital, cx);
+            editor.request_input(crate::processing::InputSettings::Digital {}, cx);
             assert!(editor.document.visit.project_preview.same_edit(&owner));
             assert!(
                 editor.editing(),

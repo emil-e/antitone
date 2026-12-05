@@ -338,10 +338,11 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
             gamma_balance: Default::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
     let roll = RollSettings::default();
-    let global = Pipeline::new(input, roll, DMat3::IDENTITY).unwrap();
-    let spatial = AdjustmentLayerPipeline::new(input, roll, snapshot, DMat3::IDENTITY).unwrap();
+    let global = Pipeline::new(&input, roll, DMat3::IDENTITY).unwrap();
+    let spatial = AdjustmentLayerPipeline::new(&input, roll, snapshot, DMat3::IDENTITY).unwrap();
     project.source_mut(id).unwrap().adjustment_layers = None;
     let scan = DVec3::new(0., 0.1, 0.3);
     let before = global.apply(scan).unwrap();

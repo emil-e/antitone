@@ -20,6 +20,7 @@ fn project() -> Project {
                 gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Project::default()
     }
@@ -41,7 +42,7 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
                 interpretation: antitone::processing::FilmInterpretation::Negative { response, .. },
                 ..
             } => *response,
-            InputSettings::Digital => unreachable!(),
+            InputSettings::Digital {} => unreachable!(),
         },
         Response::film()
     );

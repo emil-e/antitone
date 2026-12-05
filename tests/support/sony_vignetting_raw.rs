@@ -160,8 +160,8 @@ fn gains_are_applied_at_original_sites_before_the_combined_channel_reconstructio
 #[test]
 fn headroom_measurements_compose_with_residual_flat_field() {
     use antitone::{
-        flat_field::FlatField,
-        project::{FlatFieldSettings, Project, Save, Source, SourceId},
+        flat_field::{FlatField, FlatFieldSettings},
+        project::{Project, Save, Source, SourceId},
     };
     use std::sync::Arc;
     let file = source(
@@ -206,6 +206,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
                 gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
@@ -239,10 +240,10 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     );
     let field =
         Arc::new(FlatField::from_nodes([0, 0, 64, 64], [2, 2], vec![DVec3::splat(3.); 4]).unwrap());
-    project.set_flat_field(Some(FlatFieldSettings::new(
+    *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
         project.source(id).unwrap().path.clone(),
         field.clone(),
-    )));
+    ));
     let recipe = project.image_recipe(id).unwrap();
     assert_eq!(
         (base).validate().unwrap(),
@@ -256,7 +257,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let reopened = Project::load(&saved).unwrap();
     assert_eq!(reopened.image_recipe(id).unwrap(), recipe);
     let mut changed = reopened.clone();
-    changed.set_flat_field(None);
+    *changed.input.flat_field_mut().unwrap() = None;
     assert!(
         changed
             .image_recipe(id)

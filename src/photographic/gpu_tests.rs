@@ -300,7 +300,7 @@ fn packed_camera_constants_do_not_stand_in_for_a_captured_photograph() {
             mapped_at_creation: false,
         });
         let parameters = ProcessingParameters::interpret(
-            InputSettings::Digital,
+            InputSettings::Digital {},
             Default::default(),
             DMat3::IDENTITY,
         )
@@ -375,7 +375,7 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
         });
         let mut saw_signed = false;
         let mut saw_hdr = false;
-        for input in [InputSettings::Digital, negative] {
+        for input in [InputSettings::Digital {}, negative] {
             for matrix in [
                 DMat3::from_diagonal(DVec3::new(0.8, 1.1, 0.7)),
                 DMat3::from_cols(
@@ -393,7 +393,7 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                     ),
                 ];
                 for (geometry, source_area) in cases {
-                    let program = InputTransform::new(input, matrix).unwrap();
+                    let program = InputTransform::new(&input, matrix).unwrap();
                     let source = program
                         .source_continuous(&device, &pixels, Some(geometry))
                         .unwrap();

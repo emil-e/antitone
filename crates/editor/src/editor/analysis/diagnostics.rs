@@ -57,7 +57,7 @@ fn render_roll(
         let acquired =
             pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground))?;
         let source = acquired.developed();
-        let correction = project.active_flat_field().map(|field| field.map.as_ref());
+        let correction = project.input.flat_field().map(|field| field.map.as_ref());
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             project.input.with_calibration((calibration).validate()?),
             project.roll,

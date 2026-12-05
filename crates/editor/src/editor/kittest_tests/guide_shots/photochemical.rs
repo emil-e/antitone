@@ -10,7 +10,7 @@ use crate::looks::{
 pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, prefix: &str) {
     std::fs::create_dir_all(directory).unwrap();
     stage(harness, "Rendering");
-    let input = harness.read(|e| e.document.project.input);
+    let input = harness.read(|e| e.document.project.input.clone());
     let grain = harness.read(|e| e.document.project.rendering.grain);
     let mut routes = vec![
         ("bypass".to_owned(), None),
@@ -139,7 +139,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         harness.set_size(egui::vec2(1440., 900.));
         harness.update(host::App::native_menu_installed);
         harness.step();
-        harness.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital, cx));
+        harness.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
             !e.interaction_blocked()
         });

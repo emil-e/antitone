@@ -163,7 +163,7 @@ impl Document {
         let development = crate::development_metadata::Capture::for_source(
             source,
             &origin,
-            crate::project::DevelopmentWhiteBalance::for_input(self.project.input),
+            crate::project::DevelopmentWhiteBalance::for_input(&self.project.input),
             &self.development_metadata,
         );
         self.project.image_recipe_with_prepared_look(

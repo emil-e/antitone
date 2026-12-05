@@ -25,7 +25,7 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
 
     let file = crate::raw_fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let mut project = crate::project::Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     project.rendering.grain.enabled = false;

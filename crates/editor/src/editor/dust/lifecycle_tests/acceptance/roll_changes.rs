@@ -12,7 +12,7 @@ fn photos() -> (Editor, tempfile::TempDir, PathBuf) {
     std::fs::copy(&root, &second).unwrap();
     let editor = accepted_input(
         authored_fixture(&[first.to_str().unwrap()]),
-        InputSettings::Digital,
+        InputSettings::Digital {},
     );
     (editor, directory, second)
 }

@@ -22,7 +22,7 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
                 )
                 .and_then(|layers| {
                     crate::adjustment_layers::AdjustmentLayerPipeline::new(
-                        editor.document.project.input,
+                        editor.document.project.input.clone(),
                         editor.document.project.roll,
                         layers,
                         DMat3::from_cols_array_2d(&ready.record.development.camera_to_ap1),
@@ -88,7 +88,7 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
 fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_navigation() {
     editor_harness(|mut h, _| {
         h.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
         });
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
@@ -289,7 +289,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
     std::fs::write(&damaged, bytes).unwrap();
     editor_harness(|mut h, capture| {
         h.update(|e| {
-            e.document.project.input = crate::processing::InputSettings::Digital;
+            e.document.project.input = crate::processing::InputSettings::Digital {};
         });
         h.enter(|e, cx| e.add_raws(vec![damaged], cx));
         wait_for(&mut h, |e| {
@@ -433,7 +433,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 )
                 .and_then(|layers| {
                     crate::adjustment_layers::AdjustmentLayerPipeline::new(
-                        e.document.project.input,
+                        e.document.project.input.clone(),
                         e.document.project.roll,
                         layers,
                         ready.developed.camera_to_ap1(),
@@ -491,7 +491,7 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
         editor_harness(|mut harness, capture| {
             if digital {
                 harness.update(|editor| {
-                    editor.document.project.input = crate::processing::InputSettings::Digital;
+                    editor.document.project.input = crate::processing::InputSettings::Digital {};
                 });
             }
             harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
@@ -605,7 +605,7 @@ fn accepted_grading_survives_crop_apply_cancel_and_tool_replacement() {
     for exit in ["Apply", "Cancel", "Dust repair", "Add linear"] {
         editor_harness(|mut h, _| {
             h.update(|editor| {
-                editor.document.project.input = crate::processing::InputSettings::Digital;
+                editor.document.project.input = crate::processing::InputSettings::Digital {};
             });
             h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
             wait_for(&mut h, |editor| {
@@ -724,7 +724,7 @@ fn accepted_grading_survives_crop_apply_cancel_and_tool_replacement() {
 fn resize_modifiers_and_continuous_camera_compose_with_navigation_and_apply() {
     editor_harness(|mut h, capture| {
         h.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
         });
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
@@ -912,7 +912,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
                 .unwrap()
                 .native_pixels_per_point = Some(density);
             h.update(|editor| {
-                editor.document.project.input = crate::processing::InputSettings::Digital;
+                editor.document.project.input = crate::processing::InputSettings::Digital {};
             });
             h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
             wait_for(&mut h, |editor| {

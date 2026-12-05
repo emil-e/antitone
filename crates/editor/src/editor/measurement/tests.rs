@@ -28,16 +28,12 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
         )
         .unwrap(),
     );
-    editor
-        .document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            "measurement-reference.dng",
-            map.clone(),
-        )));
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new("measurement-reference.dng", map.clone()),
+    );
     let captured = editor.correction();
     let input = editor.capture_source_context().unwrap();
-    editor.document.project.set_flat_field(None);
+    *editor.document.project.input.flat_field_mut().unwrap() = None;
     let services = editor.source_services.clone().unwrap();
     drop(editor);
 

@@ -34,8 +34,8 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
             )
             .unwrap(),
         );
-        let settings = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-        editor.document.project.set_flat_field(Some(settings));
+        let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+        *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 let _ = editor.correction();
@@ -54,7 +54,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
                 assert!(!editor.correction().pending());
                 assert!(editor.correction().prepared().is_none());
                 assert_eq!(
-                    editor.document.project.active_flat_field().is_none(),
+                    editor.document.project.input.flat_field().is_none(),
                     replace
                 );
                 assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
@@ -93,7 +93,7 @@ fn removed_reference_preview_does_not_reuse_a_deleted_record() {
         request.source.record().unwrap()
     };
 
-    editor.document.project.input = crate::processing::InputSettings::Digital;
+    editor.document.project.input = crate::processing::InputSettings::Digital {};
     let digital = acquire(&editor);
     assert_eq!(digital.development.mode, DevelopmentWhiteBalance::AsShot);
 
@@ -117,7 +117,7 @@ fn correction_provenance_does_not_register_or_retain_photos() {
             .unwrap(),
     );
     let settings = FlatFieldSettings::new("light.ARW", map);
-    document.project.set_flat_field(Some(settings.clone()));
+    *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     assert_eq!(document.project.sources, sources);
     assert_eq!(
         document.project.source_ids().collect::<Vec<_>>(),
@@ -125,7 +125,7 @@ fn correction_provenance_does_not_register_or_retain_photos() {
     );
     document.project.remove_from_filmstrip(photo).unwrap();
     assert!(document.project.sources.is_empty());
-    assert_eq!(document.project.flat_field(), Some(&settings));
+    assert_eq!(document.project.input.flat_field(), Some(&settings));
 }
 
 #[test]
@@ -502,7 +502,14 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 );
                 assert_eq!((e.dmin(), e.dmax()), rgb);
                 assert_eq!(e.document.visit.current_source, selected);
-                let settings = e.document.state.project.flat_field().cloned().unwrap();
+                let settings = e
+                    .document
+                    .state
+                    .project
+                    .input
+                    .flat_field()
+                    .cloned()
+                    .unwrap();
                 assert_eq!(e.document.project.sources.len(), original.sources.len());
                 assert_eq!(settings.reference_name, "bare-light.dng");
                 settings
@@ -563,7 +570,13 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                 );
             });
             let mut missing = accepted;
-            missing.flat_field_mut().unwrap().reference_name = "unavailable.dng".into();
+            missing
+                .input
+                .flat_field_mut()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .reference_name = "unavailable.dng".into();
             let path = directory.path().join("missing-reference.antitone.json");
             missing.save(&path, crate::project::Save::New).unwrap();
             app.enter(|e, cx| e.open_project(path, cx));

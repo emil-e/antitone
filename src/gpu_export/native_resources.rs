@@ -90,7 +90,7 @@ fn native_output_resources() {
                         None,
                         crate::photographic::stages::interpretation::InputTransform::for_source(
                             &scan,
-                            crate::processing::InputSettings::Digital,
+                            crate::processing::InputSettings::Digital {},
                             None,
                         )?,
                         crate::photographic::stages::grading::Grading::new(
@@ -141,7 +141,7 @@ fn native_output_resources() {
                     source: &scan,
                     reference_ev: None,
                     field: None,
-                    input: crate::processing::InputSettings::Digital,
+                    input: crate::processing::InputSettings::Digital {},
                     roll: Default::default(),
                     grade: grade.clone(),
                     repairs: &[],

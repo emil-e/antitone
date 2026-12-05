@@ -78,7 +78,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
     let directory = tempfile::tempdir().unwrap();
     editor_harness_with_thumbnails(true, |mut h, _| {
         h.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
         });
         h.enter(|editor, cx| editor.add_raws(vec![file.path().into()], cx));
         wait_for(&mut h, |e| {
@@ -305,7 +305,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         wait_opened_photo(&mut harness);
         if film {
             harness.enter(|editor, cx| {
-                editor.apply_input(crate::processing::InputSettings::Digital, cx)
+                editor.apply_input(crate::processing::InputSettings::Digital {}, cx)
             });
             wait_for(&mut harness, |e| !e.interaction_blocked());
         }
@@ -334,7 +334,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             if film {
                 assert_eq!(
                     editor.document.project.input,
-                    crate::processing::InputSettings::Digital
+                    crate::processing::InputSettings::Digital {}
                 );
                 assert!(editor.document.project.rendering.grain.enabled);
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();

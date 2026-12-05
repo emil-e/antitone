@@ -615,7 +615,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     .write();
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     let id = project

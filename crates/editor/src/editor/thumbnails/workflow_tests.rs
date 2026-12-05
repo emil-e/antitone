@@ -213,7 +213,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     assert!(Arc::ptr_eq(&cache.get_proxy(&unity_key).unwrap(), &unity));
 
     let mut draft = editor.edit_project("Digital input").unwrap();
-    draft.update(|project| project.input = InputSettings::Digital);
+    draft.update(|project| project.input = InputSettings::Digital {});
     let key = editor.thumbnail_key(&source, raw.path());
     let recipe = key.recipe.as_ref().unwrap().as_ref().unwrap();
     let physical = editor.thumbnail_source_input(&key);
@@ -223,7 +223,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     );
     assert_eq!(
         recipe.neutral.input,
-        InputSettings::Digital.interpretation()
+        InputSettings::Digital {}.interpretation()
     );
     assert_eq!(
         physical.development().unwrap().mode(),

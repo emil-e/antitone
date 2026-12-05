@@ -17,10 +17,10 @@ fn capture(
     AuthoredPhotograph::from(Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             Default::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
-            InputSettings::Digital
+            InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap(),
             scan.area(),
@@ -77,8 +77,8 @@ fn small_source_composed_processing_accepts_and_executes_finite_grain() {
         );
         let spec = SourceRequest::new(
             frame,
-            InputSettings::Digital,
-            InputSettings::Digital
+            InputSettings::Digital {},
+            InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap(),
             None,
@@ -174,10 +174,10 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
                 colour: 0.5,
             };
             let input = capture(&device, &scan, film, composition.crop().size);
-            let matrix = InputSettings::Digital
+            let matrix = InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap();
-            let spec = SourceRequest::new(frame, InputSettings::Digital, matrix, None)
+            let spec = SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
                 .unwrap()
                 .with_definition(input.definition())
                 .unwrap();
@@ -194,7 +194,7 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
             .unwrap()
             .unwrap();
             let pixels = render(&device, &queue, source, &input);
-            let scalar = InputPipeline::new(InputSettings::Digital, matrix).unwrap();
+            let scalar = InputPipeline::new(InputSettings::Digital {}, matrix).unwrap();
             if !ramp {
                 let expected = scalar
                     .apply(scan.pixel(scan.area().x + 12, scan.area().y + 12).unwrap())
@@ -339,8 +339,8 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             input.replacements = patches.clone();
             let spec = SourceRequest::new(
                 frame,
-                InputSettings::Digital,
-                InputSettings::Digital
+                InputSettings::Digital {},
+                InputSettings::Digital {}
                     .positive_matrix(scan.camera_to_ap1(), None)
                     .unwrap(),
                 None,

@@ -420,7 +420,7 @@ mod tests {
     fn one_recipe_captures_interpretation_roll_layers_crop_seed_and_look() {
         use crate::project::{Project, Source, SourceId};
         let mut project = Project {
-            input: crate::processing::InputSettings::Digital,
+            input: crate::processing::InputSettings::Digital {},
             ..Default::default()
         };
         let id = project
@@ -604,7 +604,7 @@ mod tests {
     fn base() -> AuthoredPhotograph {
         AuthoredPhotograph::from(
             ProcessingParameters::interpret(
-                crate::processing::InputSettings::Digital,
+                crate::processing::InputSettings::Digital {},
                 Default::default(),
                 glam::DMat3::IDENTITY,
             )

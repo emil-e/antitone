@@ -216,7 +216,7 @@ fn prepare_source_scheduled(
     let file = cache
         .as_ref()
         .map_or_else(|| thumbnails::FileKey::new(&path), |(_, file)| file.clone());
-    let input = InputSettings::default();
+    let input = crate::processing::InputInterpretation::default();
     let physical = match expected {
         Some(source) => {
             if wb.is_some_and(|wb| wb != source.white_balance) {
@@ -396,6 +396,7 @@ impl Editor {
                 gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         let mut document: document_scope::DocumentScope = document.into();
         document.project.input = input;
@@ -448,7 +449,7 @@ impl Editor {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                 ..
             } => dmin,
-            InputSettings::Digital => None,
+            InputSettings::Digital {} => None,
         }
     }
 
@@ -461,7 +462,7 @@ impl Editor {
         {
             *dmin = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -471,7 +472,7 @@ impl Editor {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
                 ..
             } => dmax,
-            InputSettings::Digital => None,
+            InputSettings::Digital {} => None,
         }
     }
 
@@ -484,7 +485,7 @@ impl Editor {
         {
             *dmax = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -498,7 +499,7 @@ impl Editor {
                     },
                 ..
             } => balance,
-            InputSettings::Digital => Balance::default(),
+            InputSettings::Digital {} => Balance::default(),
         }
     }
 
@@ -515,7 +516,7 @@ impl Editor {
         {
             *balance = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -527,7 +528,7 @@ impl Editor {
         {
             *gamma = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -539,7 +540,7 @@ impl Editor {
         {
             *response = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -554,6 +555,7 @@ impl Editor {
                     gamma_balance: Balance::default(),
                 },
                 noise_reduction: Default::default(),
+                flat_field: None,
             };
         }
         &mut self.document.project.input
@@ -561,18 +563,18 @@ impl Editor {
 
     #[cfg(test)]
     fn response(&self) -> crate::processing::Response {
-        Self::response_of(self.document.project.input)
+        Self::response_of(&self.document.project.input)
             .expect("negative fixture has an interpretation response")
     }
 
     #[cfg(test)]
-    fn response_of(input: InputSettings) -> Option<crate::processing::Response> {
+    fn response_of(input: &InputSettings) -> Option<crate::processing::Response> {
         match input {
             InputSettings::Film {
                 interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
                 ..
-            } => Some(response),
-            InputSettings::Digital => None,
+            } => Some(*response),
+            InputSettings::Digital {} => None,
         }
     }
 
@@ -583,7 +585,7 @@ impl Editor {
                 interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
                 ..
             } => gamma,
-            InputSettings::Digital => crate::processing::DEFAULT_GAMMA,
+            InputSettings::Digital {} => crate::processing::DEFAULT_GAMMA,
         }
     }
 
@@ -621,7 +623,7 @@ impl Editor {
     }
 
     fn input(&self) -> InputSettings {
-        self.document.project_snapshot().input
+        self.document.project_snapshot().input.clone()
     }
 
     #[cfg(test)]

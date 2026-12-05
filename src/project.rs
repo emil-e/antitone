@@ -25,7 +25,7 @@ mod lut;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 42;
+pub const SCHEMA_VERSION: u32 = 43;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -250,8 +250,6 @@ impl Default for Rendering {
         }
     }
 }
-mod flat;
-pub use flat::FlatFieldSettings;
 mod adjustment_layers;
 pub use adjustment_layers::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers};
 
@@ -268,8 +266,6 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Orientation::is_identity")]
     pub orientation: Orientation,
     pub rendering: Rendering,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub flat_field: Option<FlatFieldSettings>,
 }
 
 impl Default for Project {
@@ -281,7 +277,6 @@ impl Default for Project {
             roll: RollSettings::default(),
             orientation: Orientation::default(),
             rendering: Rendering::default(),
-            flat_field: None,
         }
     }
 }
@@ -291,18 +286,6 @@ impl Project {
     /// Balance policy for a new source or stage change; existing sources retain their resolved WB.
     pub fn acquisition_wb(&self) -> Option<[f64; 4]> {
         self.input.development_wb()
-    }
-
-    pub fn flat_field(&self) -> Option<&FlatFieldSettings> {
-        self.flat_field.as_ref()
-    }
-
-    pub fn flat_field_mut(&mut self) -> Option<&mut FlatFieldSettings> {
-        self.flat_field.as_mut()
-    }
-
-    pub fn set_flat_field(&mut self, flat_field: Option<FlatFieldSettings>) {
-        self.flat_field = flat_field;
     }
 
     pub fn source_ids(&self) -> impl ExactSizeIterator<Item = SourceId> + DoubleEndedIterator + '_ {
@@ -346,7 +329,7 @@ impl Project {
             id.0 > 0 && !self.contains_source(id),
             "duplicate or invalid source ID",
         )?;
-        source.development_wb = DevelopmentWhiteBalance::for_input(self.input);
+        source.development_wb = DevelopmentWhiteBalance::for_input(&self.input);
         source.validate()?;
         source.id = id;
         self.sources.push(source);
@@ -391,11 +374,6 @@ impl Project {
             .calibration()
             .map(|calibration| calibration.validate())
             .transpose()
-    }
-
-    pub fn active_flat_field(&self) -> Option<&FlatFieldSettings> {
-        self.flat_field()
-            .filter(|_| self.input.capabilities().flat_field)
     }
 
     fn validate_file(&self) -> Result<()> {

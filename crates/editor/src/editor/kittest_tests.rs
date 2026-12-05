@@ -1047,7 +1047,7 @@ fn select_target(harness: &mut Harness<'_, Editor>, target: OutputTarget) {
 fn rendering_target_controls_preserve_the_project_when_preview_falls_back() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
             editor.add_raws(vec![fixture("patches.dng")], cx);
         });
         wait_opened_photo(&mut harness);

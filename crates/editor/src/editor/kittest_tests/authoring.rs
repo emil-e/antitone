@@ -39,7 +39,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
         ] {
             set_layout(&mut h, size, width);
             h.update(|editor| {
-                editor.document.project.input = input;
+                editor.document.project.input = input.clone();
                 if let InputSettings::Film {
                     interpretation:
                         crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },

@@ -2,6 +2,7 @@ use glam::{DMat3, DVec3};
 
 use crate::Error;
 use crate::color::Balance;
+use crate::flat_field::FlatFieldSettings;
 pub(crate) use crate::photographic::stages::interpretation::{log_ratio, validate_camera_matrix};
 pub use crate::photographic::stages::{
     grading::RollPipeline,
@@ -378,14 +379,15 @@ impl Default for InputInterpretation {
 }
 
 /// Accepted input mode and its settings. Film-scan controls do not enter interpretation.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(
     feature = "project",
     serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)
 )]
 pub enum InputSettings {
-    Digital,
+    // An empty record makes Serde reject extra keys on this internally tagged variant.
+    Digital {},
     Film {
         interpretation: FilmInterpretation,
         #[cfg_attr(
@@ -396,30 +398,50 @@ pub enum InputSettings {
             )
         )]
         noise_reduction: crate::photographic::stages::denoise::DenoiseSettings,
+        #[cfg_attr(
+            feature = "project",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        flat_field: Option<FlatFieldSettings>,
     },
 }
 
 impl InputSettings {
+    pub fn flat_field(&self) -> Option<&FlatFieldSettings> {
+        match self {
+            Self::Film { flat_field, .. } => flat_field.as_ref(),
+            Self::Digital {} => None,
+        }
+    }
+
+    /// The correction slot belongs to Film; Digital has no slot to edit.
+    pub fn flat_field_mut(&mut self) -> Option<&mut Option<FlatFieldSettings>> {
+        match self {
+            Self::Film { flat_field, .. } => Some(flat_field),
+            Self::Digital {} => None,
+        }
+    }
+
     pub fn interpretation(&self) -> InputInterpretation {
-        match *self {
-            Self::Digital => InputInterpretation::Digital,
-            Self::Film { interpretation, .. } => InputInterpretation::Film(interpretation),
+        match self {
+            Self::Digital {} => InputInterpretation::Digital,
+            Self::Film { interpretation, .. } => InputInterpretation::Film(*interpretation),
         }
     }
 
     pub fn film_interpretation_mut(&mut self) -> Option<&mut FilmInterpretation> {
         match self {
             Self::Film { interpretation, .. } => Some(interpretation),
-            Self::Digital => None,
+            Self::Digital {} => None,
         }
     }
 
     pub fn noise_reduction(&self) -> Option<crate::photographic::stages::denoise::DenoiseSettings> {
-        match *self {
+        match self {
             Self::Film {
                 noise_reduction, ..
-            } => Some(noise_reduction),
-            Self::Digital => None,
+            } => Some(*noise_reduction),
+            Self::Digital {} => None,
         }
     }
 
@@ -433,12 +455,17 @@ impl InputSettings {
 
     /// Whether leaving the input mode would discard user-editable settings.
     pub fn has_stage_settings(&self) -> bool {
-        match *self {
+        match self {
             Self::Film {
                 interpretation,
                 noise_reduction,
-            } => interpretation != FilmInterpretation::default() || !noise_reduction.is_default(),
-            Self::Digital => false,
+                flat_field,
+            } => {
+                *interpretation != FilmInterpretation::default()
+                    || !noise_reduction.is_default()
+                    || flat_field.is_some()
+            }
+            Self::Digital {} => false,
         }
     }
 
@@ -488,7 +515,7 @@ impl InputSettings {
     }
 
     pub fn with_calibration(&self, calibration: Calibration) -> Self {
-        let mut input = *self;
+        let mut input = self.clone();
         if let Some(FilmInterpretation::Negative { dmin, dmax, .. }) =
             input.film_interpretation_mut()
         {
@@ -510,6 +537,7 @@ impl From<NegativeInput> for InputSettings {
         Self::Film {
             interpretation: negative.into(),
             noise_reduction: Default::default(),
+            flat_field: None,
         }
     }
 }
@@ -528,7 +556,7 @@ impl From<&InputSettings> for InputInterpretation {
 
 impl From<&InputSettings> for InputSettings {
     fn from(input: &InputSettings) -> Self {
-        *input
+        input.clone()
     }
 }
 
@@ -537,6 +565,7 @@ impl Default for InputSettings {
         Self::Film {
             interpretation: FilmInterpretation::default(),
             noise_reduction: Default::default(),
+            flat_field: None,
         }
     }
 }

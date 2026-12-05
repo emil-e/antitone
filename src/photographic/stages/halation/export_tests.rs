@@ -56,7 +56,7 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
         },
     ])
     .unwrap();
-    let matrix = InputSettings::Digital
+    let matrix = InputSettings::Digital {}
         .positive_matrix(scan.camera_to_ap1(), None)
         .unwrap();
     // Exposure-only grading has an analytic gain: 0.4 EV outside the hard circle,
@@ -138,7 +138,7 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
                     source: &scan,
                     reference_ev: None,
                     field: None,
-                    input: InputSettings::Digital,
+                    input: InputSettings::Digital {},
                     roll: Default::default(),
                     grade: grade.clone(),
                     repairs: &[],

@@ -14,7 +14,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
     let file = crate::exposure_fixture::neutral_dng(1.3);
     editor_harness_with_thumbnails(true, |mut h, capture| {
         h.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
             editor.document.set_target(OutputTarget::Srgb);
             // Zero grain amplitude keeps the constant-patch oracle; MTF still needs padding.
             editor.document.project.rendering.grain.enabled = film_enabled;
@@ -171,7 +171,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
         h.read(|editor| {
             assert_eq!(
                 editor.document.project.input,
-                crate::processing::InputSettings::Digital
+                crate::processing::InputSettings::Digital {}
             );
             assert_eq!(editor.document.visit.current_source, selected);
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
@@ -218,7 +218,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     let first = directory.path().join("matched.antitone");
     let second = directory.path().join("unavailable.antitone");
     let mut document = Document::default();
-    document.project.input = crate::processing::InputSettings::Digital;
+    document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
     let id = document.project.sources[0].id;
     let native = DevelopedSource::open(file.path(), document.project.acquisition_wb()).unwrap();
@@ -226,7 +226,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     crate::photo_preparation::native(
         None,
         &document.exposure_slot(&document.initialization, id),
-        document.project.input,
+        document.project.input.clone(),
         &native,
     )
     .unwrap();
@@ -336,7 +336,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     std::fs::copy(other.path(), &second).unwrap();
     let path = directory.path().join("unprepared.antitone");
     let mut document = Document::default();
-    document.project.input = crate::processing::InputSettings::Digital;
+    document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[first, second]).unwrap();
     let id = document.project.sources[0].id;
     let other_id = document.project.sources[1].id;
@@ -356,7 +356,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
     super::super::processing::validate_source(
         None,
-        document.project.input,
+        document.project.input.clone(),
         document.project.roll,
         document.project.source(id).unwrap(),
     )

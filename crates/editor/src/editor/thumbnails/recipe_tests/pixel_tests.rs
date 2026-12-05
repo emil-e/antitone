@@ -216,7 +216,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         )
         .unwrap(),
     );
-    let mut changed_gamma = document.project.input;
+    let mut changed_gamma = document.project.input.clone();
     let crate::processing::InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
         ..
@@ -226,9 +226,9 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     };
     *gamma = 0.79;
     for input in [
-        document.project.input,
+        document.project.input.clone(),
         changed_gamma,
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
     ] {
         document.project.input = input;
         for target in [OutputTarget::DisplayP3, OutputTarget::Srgb] {

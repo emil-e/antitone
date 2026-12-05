@@ -99,7 +99,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
     let developed = Arc::new(DevelopedSource::from_raw(raw, wb).unwrap());
     let available = reference(-2.);
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     let metadata = developed.metadata();

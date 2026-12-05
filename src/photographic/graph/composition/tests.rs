@@ -87,6 +87,7 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
             gamma_balance: Default::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
     let captured = Arc::new(fixture_recipe(&project, id));
     let mut question = (*captured).clone();
@@ -127,7 +128,7 @@ fn a_roll_prefix_does_not_admit_or_author_later_layers() {
         AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     project.roll.exposure = 1.;
     let mut recipe = fixture_recipe(&project, id);
     recipe.grade =
@@ -245,7 +246,7 @@ fn near(pixels: &[[f32; 4]], expected: DVec3) {
 #[test]
 fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (project, id) = project(crate::processing::InputSettings::Digital);
+    let (project, id) = project(crate::processing::InputSettings::Digital {});
     let correction = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [0, 0, 3, 1],
@@ -286,10 +287,10 @@ fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction
             .unwrap(),
         );
         let field = Arc::new(GpuFlatField::new(&device, map.clone()).unwrap());
-        project.set_flat_field(Some(crate::project::FlatFieldSettings::new(
+        *project.input.flat_field_mut().unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
             "reference.dng",
             map,
-        )));
+        ));
         Some(field)
     };
 
@@ -350,7 +351,7 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
 #[test]
 fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposure_is_not() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (project, id) = project(crate::processing::InputSettings::Digital);
+    let (project, id) = project(crate::processing::InputSettings::Digital {});
     let correction = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [0, 0, 3, 1],
@@ -435,7 +436,7 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
 fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_physical_views() {
     use crate::adjustment_layers::AdjustmentLayerSettings;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let source = project.source_mut(id).unwrap();
     source.active_area = [0, 0, 1000, 800];
     source.adjustment_layers = Some(crate::project::AdjustmentLayers::with_global(
@@ -554,7 +555,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         dust_repair::{RepairMask, RepairOrigin},
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let source = project.source_mut(id).unwrap();
     source.active_area = [0, 0, 64, 48];
     source
@@ -713,7 +714,7 @@ fn filtered_recipe_keeps_the_photographs_mask_extent_instead_of_redefining_it_fr
     use crate::photographic::graph::view_source::SourceRequest;
 
     let (device, _queue, _renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let mut layer = AdjustmentLayer::global(AdjustmentLayerSettings {
         exposure: 1.,
         ..Default::default()

@@ -290,14 +290,15 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
             ..Default::default()
         })])
         .unwrap();
-    let source = crate::scan::ImageSource::new(&scan, InputSettings::Digital, None, None).unwrap();
+    let source =
+        crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
     let gpu = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             roll,
             layers.clone(),
-            InputSettings::Digital
+            InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap(),
             a,

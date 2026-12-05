@@ -19,7 +19,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
     fixture_editor(|mut h, _| {
         let paper = MonochromePaper::default();
         let before = h.read(|e| e.document.project.clone());
-        let input = h.read(|e| e.document.project.input);
+        let input = h.read(|e| e.document.project.input.clone());
         choose_component(&mut h, "Paper", paper.name());
         let selected = h.read(|e| {
             let asset = e
@@ -128,7 +128,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
 fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable() {
     fixture_editor(|mut h, _| {
         let before = h.read(|e| e.document.project.clone());
-        let input = h.read(|e| e.document.project.input);
+        let input = h.read(|e| e.document.project.input.clone());
         let first = BwNegative::from_id("kodak_tmax_100_d76_7m30s").unwrap();
         choose_component(&mut h, "Negative", first.name());
         h.read(|e| {

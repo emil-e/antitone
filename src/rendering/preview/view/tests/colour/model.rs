@@ -43,7 +43,7 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
             .unwrap();
             let mut frame = FrameRaster::full(composition).unwrap();
             frame.output = [1, 1];
-            let spec = SourceRequest::new(frame, input, DMat3::IDENTITY, None).unwrap();
+            let spec = SourceRequest::new(frame, &input, DMat3::IDENTITY, None).unwrap();
             let image = PreparedRaster::from_processing(
                 &device,
                 &queue,
@@ -93,7 +93,7 @@ fn digital_source_marks_neutral_coverage() {
         )
         .unwrap();
 
-        let spec = SourceRequest::new(frame, InputSettings::Digital, matrix, None).unwrap();
+        let spec = SourceRequest::new(frame, InputSettings::Digital {}, matrix, None).unwrap();
         let source = PreparedRaster::from_processing(
             &device,
             &queue,
@@ -129,12 +129,12 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
             DVec3::splat(0.6),
         ];
         for (settings, normalization) in [
-            (InputSettings::Digital, 1.),
-            (InputSettings::Digital, 2.25_f64.exp2()),
+            (InputSettings::Digital {}, 1.),
+            (InputSettings::Digital {}, 2.25_f64.exp2()),
             (negative(0.65), 1.),
         ] {
             let matrix = DMat3::IDENTITY * normalization;
-            let neutral = crate::processing::InputPipeline::new(settings, matrix).unwrap();
+            let neutral = crate::processing::InputPipeline::new(&settings, matrix).unwrap();
             let pixels: Vec<[f32; 4]> = camera
                 .iter()
                 .map(|&sample| {
@@ -143,7 +143,7 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
                 })
                 .collect();
             let source = Arc::new(PreparedRaster::from_neutral_samples(
-                SourceRequest::new(frame, settings, matrix, None).unwrap(),
+                SourceRequest::new(frame, &settings, matrix, None).unwrap(),
                 renderer.clone(),
                 kernels.clone(),
                 device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -194,7 +194,7 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
                         source.clone(),
                         snapshot,
                         OutputTarget::Srgb,
-                        settings,
+                        &settings,
                         roll,
                     );
                     let actual = read(&device, &queue, rendered.product.as_ref().unwrap().pixels());
@@ -203,7 +203,7 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
                     ])
                     .and_then(|layers| {
                         crate::adjustment_layers::AdjustmentLayerPipeline::new(
-                            settings, roll, layers, matrix,
+                            &settings, roll, layers, matrix,
                         )
                     })
                     .unwrap();
@@ -385,13 +385,13 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
             }
             let input = AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 RollSettings {
                     exposure: 1.,
                     ..Default::default()
                 },
                 crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
-                InputSettings::Digital
+                InputSettings::Digital {}
                     .positive_matrix(
                         scan.camera_to_ap1(),
                         scan_reference.as_ref().map(|reference| reference.ev()),

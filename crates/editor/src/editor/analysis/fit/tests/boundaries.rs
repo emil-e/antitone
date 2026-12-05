@@ -131,7 +131,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     let last = candidate.project.source_ids().next_back().unwrap();
     super::super::super::super::processing::validate_source_with_matrix(
         Some(fit.evaluation.device()),
-        candidate.project.input,
+        candidate.project.input.clone(),
         candidate.project.roll,
         candidate.project.source(last).unwrap(),
         glam::DMat3::IDENTITY,
@@ -147,7 +147,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
 
 #[test]
 fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grades_cold_or_warm() {
-    let (request, _directory, _, _) = request();
+    let (request, directory, _, _) = request();
     let paths: Vec<_> = request
         .document
         .project
@@ -155,9 +155,9 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
-    document.project.input = request.document.project.input;
+    document.project.input = request.document.project.input.clone();
     let instance = crate::gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
@@ -202,12 +202,13 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         }
         source.adjustment_layers = Some(layers);
     }
-    serde_json::to_value(&document.project).unwrap();
+    let path = directory.path().join("roll.antitone");
+    document.save(&path, crate::project::Save::New).unwrap();
     let mut previous = None;
     for warm in [false, true] {
         let (loader, developments) = observed();
         let mut editor = Editor::new(&device, &queue);
-        editor.document = document.clone().into();
+        editor.document = Document::open(&path).unwrap().into();
         editor.document.visit.current_source = Some(editor.document.project.sources[0].id);
         editor.document.visit.working_view =
             crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());

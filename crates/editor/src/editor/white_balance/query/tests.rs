@@ -98,7 +98,7 @@ fn weight_images_preserve_original_coordinates_for_identity_controls_and_disable
 fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_later_queries() {
     let editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&["patches.dng"]),
-        InputSettings::Digital,
+        InputSettings::Digital {},
     );
     let services = editor.source_services.as_ref().unwrap();
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
@@ -111,7 +111,7 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
     let input = |enabled, invert, strength| {
         let mut recipe = editor
             .positive_recipe(
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 RollSettings::default(),
                 AdjustmentLayerSettings::default(),
             )
@@ -202,12 +202,13 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
             gamma_balance: Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
 
-    for input in [InputSettings::Digital, negative] {
+    for input in [InputSettings::Digital {}, negative] {
         let editor = crate::editor::tests::authored_fixture(&[path]);
-        let editor = if input == InputSettings::Digital {
-            crate::editor::tests::accepted_input(editor, input)
+        let editor = if !input.is_negative() {
+            crate::editor::tests::accepted_input(editor, input.clone())
         } else {
             editor
         };
@@ -218,7 +219,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         let coverage = Coverage::rectangle(scan.area());
         let sampled = crate::scan::ImageSource::new(
             &scan,
-            input,
+            &input,
             available.map(|reference| reference.ev()),
             None,
         )
@@ -238,7 +239,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         assert!(black && lit_sum.max_element() > 0.);
         let recipe = editor
             .positive_recipe(
-                input,
+                &input,
                 RollSettings::default(),
                 AdjustmentLayerSettings::default(),
             )
@@ -273,7 +274,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
                 relative_chroma(wb * working_sum) < 2e-6,
                 "{input:?}: {actual:?}"
             );
-            if input != InputSettings::Digital {
+            if input.is_negative() {
                 assert!(
                     relative_chroma(wb * lit_sum) > 2e-6,
                     "negative inversion maps black sites to light that changes the fit"
@@ -291,7 +292,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
     );
     let editor = crate::editor::tests::accepted_input(
         crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]),
-        InputSettings::Digital,
+        InputSettings::Digital {},
     );
     let services = editor.source_services.as_ref().unwrap();
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
@@ -313,7 +314,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
         ));
         let working = crate::scan::ImageSource::new(
             &scan,
-            InputSettings::Digital,
+            InputSettings::Digital {},
             scan_reference.as_ref().map(|reference| reference.ev()),
             None,
         )
@@ -332,7 +333,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
         }
         let mut recipe = editor
             .positive_recipe(
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 RollSettings::default(),
                 AdjustmentLayerSettings::default(),
             )

@@ -15,7 +15,7 @@ pub(super) fn recipe(
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
     let path = pixels.source.path();
-    let mode = crate::project::DevelopmentWhiteBalance::for_input(input);
+    let mode = crate::project::DevelopmentWhiteBalance::for_input(&input);
     let development = crate::source::Development::from_developed(&pixels.source, mode).unwrap();
     let record = crate::project::Source {
         id: SourceId(0),
@@ -358,7 +358,7 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
     let original = recipe(
         &pixels,
         composition,
-        InputSettings::Digital,
+        InputSettings::Digital {},
         Default::default(),
     );
     let first = demand(

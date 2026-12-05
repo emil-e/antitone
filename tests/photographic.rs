@@ -459,5 +459,6 @@ fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::In
             gamma_balance: antitone::color::Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     }
 }

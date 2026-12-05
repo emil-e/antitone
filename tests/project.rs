@@ -32,6 +32,7 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
                 gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
@@ -193,10 +194,10 @@ fn input_stage_roundtrips() {
     let roundtrip: Project =
         serde_json::from_value(serde_json::to_value(&project).unwrap()).unwrap();
     assert_eq!(roundtrip.input, project.input);
-    project.input = InputSettings::Digital;
+    project.input = InputSettings::Digital {};
     let roundtrip: Project =
         serde_json::from_value(serde_json::to_value(&project).unwrap()).unwrap();
-    assert_eq!(roundtrip.input, InputSettings::Digital);
+    assert_eq!(roundtrip.input, InputSettings::Digital {});
 }
 
 #[test]
@@ -719,7 +720,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
     ])
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            project.input,
+            &project.input,
             project.roll,
             layers,
             glam::DMat3::IDENTITY,
@@ -753,7 +754,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
     ])
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-            restored.input,
+            &restored.input,
             restored.roll,
             layers,
             glam::DMat3::IDENTITY,
@@ -1060,6 +1061,7 @@ fn malformed_source_records_and_rgb_references_are_rejected() {
                 gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         assert!(partial.save(&path, Save::New).is_err());
     }
@@ -1120,7 +1122,7 @@ fn mixed_source(path: &str, red_gain: f64) -> Source {
 fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baselines() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     let first = project
@@ -1144,7 +1146,7 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
     assert!(recipe.neutral.source_development.resolved().is_err());
     assert_eq!(
         recipe.neutral.input,
-        InputSettings::Digital.interpretation()
+        InputSettings::Digital {}.interpretation()
     );
     assert_eq!(
         project
@@ -1177,7 +1179,7 @@ fn default_negative_preserves_each_mixed_camera_development() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project::default();
     assert!(matches!(project.input, InputSettings::Film { .. }));
-    assert!(project.flat_field.is_none());
+    assert!(project.input.flat_field().is_none());
 
     project
         .add_source(mixed_source(
@@ -1193,7 +1195,7 @@ fn default_negative_preserves_each_mixed_camera_development() {
         ))
         .unwrap();
 
-    let input = project.input;
+    let input = project.input.clone();
     let third = project
         .add_source(mixed_source(
             directory.path().join("camera-b.ARW").to_str().unwrap(),

@@ -336,8 +336,8 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(a, [2, 2], vec![DVec3::splat(1.1); 4]).unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-    document.project.set_flat_field(Some(settings));
+    let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+    *document.project.input.flat_field_mut().unwrap() = Some(settings);
     let corrected = key(&document, id);
     assert_ne!(corrected, plain);
     assert_eq!(corrected.source, plain.source);
@@ -346,7 +346,7 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
         .neutral
         .correction = Some(Arc::new((**corrected.field().unwrap()).clone()));
     assert_eq!(corrected, recreated);
-    document.project.set_flat_field(None);
+    *document.project.input.flat_field_mut().unwrap() = None;
     assert_eq!(key(&document, id), plain);
 }
 
@@ -896,9 +896,9 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
     for (path, uses_sdk) in [(path, true), (native.path().to_owned(), false)] {
         let mut editor = Editor::state();
         editor.initialize_viewer(&device, &queue);
-        editor.document.state.project.input = InputSettings::Digital;
+        editor.document.state.project.input = InputSettings::Digital {};
         editor.document.import(&[path]).unwrap();
-        editor.document.project.input = InputSettings::Digital;
+        editor.document.project.input = InputSettings::Digital {};
         editor.document.source = true;
         editor.source_exposure = 0.37;
         let id = editor.document.state.project.sources[0].id;
@@ -2042,6 +2042,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
                 gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));

@@ -672,7 +672,7 @@ fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
     });
     let input = crate::photographic::test_inputs::AuthoredPhotograph::new(
         &wgpu::Limits::default(),
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
         RollSettings::default(),
         AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
         glam::DMat3::IDENTITY,

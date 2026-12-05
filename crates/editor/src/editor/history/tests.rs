@@ -784,8 +784,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
         let mut state = Document::default();
         state.import(&[raw.path().into()]).unwrap();
-        state.project.input = InputSettings::Digital;
-        state.project.flat_field = None;
+        state.project.input = InputSettings::Digital {};
         let id = state.project.sources[0].id;
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
@@ -852,8 +851,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut state = Document::default();
     state.import(&[raw.path().into()]).unwrap();
-    state.project.input = InputSettings::Digital;
-    state.project.flat_field = None;
+    state.project.input = InputSettings::Digital {};
     let id = state.project.sources[0].id;
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
@@ -909,12 +907,12 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
         )
         .unwrap(),
     );
-    let field = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-    state.project.set_flat_field(Some(field));
+    let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+    *state.project.input.flat_field_mut().unwrap() = Some(field);
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
     let before = editor.history_snapshot();
-    editor.document.project.set_flat_field(None);
+    *editor.document.project.input.flat_field_mut().unwrap() = None;
     editor.record_edit(before.clone(), "Clear correction", None);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -942,7 +940,7 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
                 ),
                 (0, 1)
             );
-            assert!(editor.document.project.active_flat_field().is_some());
+            assert!(editor.document.project.input.flat_field().is_some());
         });
     });
 }

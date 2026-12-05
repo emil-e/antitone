@@ -469,7 +469,7 @@ mod tests {
         use crate::color::Balance;
         use crate::processing::{DEFAULT_GAMMA, InputSettings, Response};
 
-        let digital = InputSettings::Digital.capabilities();
+        let digital = InputSettings::Digital {}.capabilities();
         assert!(digital.grain);
 
         let negative = InputSettings::Film {
@@ -481,6 +481,7 @@ mod tests {
                 gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         }
         .capabilities();
         assert!(!negative.grain);
