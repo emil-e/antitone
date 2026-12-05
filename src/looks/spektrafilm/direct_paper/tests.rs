@@ -26,13 +26,14 @@ fn compression_preserves_strong_records_and_releases_weak_records_from_the_toe()
 }
 
 #[test]
-fn fitted_records_are_compressed_between_the_matrix_and_toe() {
-    let driver = Driver::new(DVec3::ZERO);
-    // Independent evaluations for signed, interior-colour and all-black inputs.
+fn paper_exposure_mixes_signed_offsets_after_compression_and_the_toe() {
+    let driver = Driver::new(DVec3::new(-0.09, 0.12, 0.17));
+    // Scalar evaluations using the recorded coefficients, a nonneutral paper
+    // anchor, and inputs on the compression shoulder, above grey, and at black.
     let samples = [
-        ([-0.0026, 0.0418, 0.07097], [0.775638, 0.340785, 0.199515]),
-        ([0.256, 0.387, 0.8], [-0.070026, -0.193766, -0.426534]),
-        ([-0.04, -0.03, -0.03], [0.964394, 0.964394, 0.964394]),
+        ([-0.0026, 0.0418, 0.07097], [0.784588, 0.427419, 0.374192]),
+        ([0.256, 0.387, 0.8], [-0.192591, -0.071474, -0.271385]),
+        ([-0.04, -0.03, -0.03], [0.874394, 1.084394, 1.134394]),
     ];
     for (input, log_h) in samples {
         let actual = driver.expose(DVec3::from_array(input));

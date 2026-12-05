@@ -7,6 +7,61 @@ mod calibration;
 mod gpu;
 
 #[derive(Deserialize)]
+struct BakeProbes {
+    linear_ap1: Vec<DVec3>,
+    papers: std::collections::BTreeMap<String, PaperProbes>,
+}
+
+#[derive(Deserialize)]
+struct PaperProbes {
+    encoded_ap1: Vec<DVec3>,
+    #[cfg(all(feature = "gpu", feature = "render"))]
+    display_p3_lab: Vec<DVec3>,
+}
+
+fn bake_probes() -> BakeProbes {
+    serde_json::from_str(include_str!(
+        "../../../tests/fixtures/spektrafilm/paper-bake.json"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn production_cube_matches_the_independently_sampled_paper_look() {
+    use crate::photographic::stages::look::encode;
+
+    let probes = bake_probes();
+    let cancel = AtomicBool::new(false);
+    assert_eq!(probes.papers.len(), Paper::all().len());
+    assert!(!probes.linear_ap1.is_empty());
+    for paper in Paper::all() {
+        let expected = &probes.papers[paper.id()].encoded_ap1;
+        let model = Model::new(
+            Selection {
+                negative: None,
+                paper,
+            },
+            &cancel,
+        )
+        .unwrap();
+        let asset = model
+            .bake(crate::looks::authoring::DEFAULT_GRID, &cancel)
+            .unwrap();
+        assert_eq!(expected.len(), probes.linear_ap1.len());
+        for (&rgb, &expected) in probes.linear_ap1.iter().zip(expected) {
+            let input = rgb.as_vec3().as_dvec3().map(encode);
+            let actual = asset.lut().sample_encoded(input).unwrap();
+            // Numerical agreement of independent implementations of the same cube.
+            assert!(
+                (actual - expected).abs().max_element() < 2e-6,
+                "{} {rgb:?}: expected {expected:?}, got {actual:?}",
+                paper.id(),
+            );
+        }
+    }
+}
+
+#[derive(Deserialize)]
 struct Fixtures {
     revision: String,
     cases: Vec<Case>,

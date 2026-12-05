@@ -18,39 +18,23 @@ Source interpretation, photographic grading and existing grain remain upstream o
 
 ## Direct-paper calibration target
 
-The [direct driver](../../src/looks/spektrafilm/direct_paper.rs) applies one shared AP1 matrix, compresses weak records relative to the strongest, and subtracts their [reference-negative density](../../src/looks/characteristic.rs) from paper log exposure. Each paper keeps its own curves and fixed grey exposure. [Recorded parameters](../looks/direct-paper.json) supply the matrix and the compressor ratios to both the native baker and the fitting tool.
-
-The [direct-paper benchmark](../looks/direct-paper-calibration.json) defines authored linear AP1 colour paths for calibrating and comparing shared matrices. Its sky, foliage and skin-like anchors are synthetic controls, not measurements of those subjects. Other anchors and a separate paper are held out; fabric-like reds and blues probe generalization rather than defining the target. The shared matrix is fit on these controls; private scans are not inputs to the fit.
+The [direct driver](../../src/looks/spektrafilm/direct_paper.rs) uses two shared matrices. **A** maps linear AP1 to exposure records. Weak records are compressed relative to the strongest record before the [reference-negative curve](../../src/looks/characteristic.rs): the knee is 18% of the peak and the asymptotic floor is 10%. Subtract the resulting densities from the reference grey density, then apply **B** to those signed log-exposure offsets. Add the paper's layer-specific grey log exposures before developing its curves. Negative offsets mean less exposure than grey. Mixing offsets rather than the absolute log exposures preserves the paper's grey anchor.
 
 ### Reference and eligibility
 
-The contrast reference measures the chroma produced by applying the same contrast adjustment independently to the three AP1 channels. For each paper, sample its equal-channel luminance ramp and invert the ACES neutral response to find the scalar curve that gives the same luminance. Apply that curve to each AP1 channel before ACES. This transfers contrast, not the paper's neutral tint.
+For each paper, sample its equal-channel lightness ramp and invert the ACES neutral response to find the scalar curve that matches it. Apply that curve to each AP1 channel before ACES. The resulting 100-nit Display P3 CIELAB supplies all three targets: lightness, chroma and hue. Matching the neutral contrast does not transfer the paper's neutral tint.
 
-For input AP1 colour `x`, let `n` be an equal-channel input with the same linear AP1 luminance, using the Y row of [AP1 to XYZ](../../src/color.rs). In D65 CIELAB after the 100-nit Display P3 output, measure the change from `n` to `x` through both the identity-matrix paper driver and the contrast-matched ACES reference. Start the target at the paper's Lab for `n`, then add:
+The [benchmark](../looks/direct-paper-calibration.json) defines synthetic colours; scans are not inputs to the fit. Each anchor supplies a colour path from equal-luminance grey toward its AP1 ratios, scaled to the recorded `Y`, and an exposure path covering one stop either side of `center_ev`. The latter can use a separate `exposure_chroma_fraction` of the way from grey to the anchor. Skip the invariant grey endpoint of the colour path. Dark colours also sample the equal-luminance plane beyond the first zero AP1 channel, so the fit sees signed inputs with positive luminance. Separate anchors and papers probe generalization.
 
-- **Lightness:** the reference's `ΔL*`.
-- **Hue:** the direction of the paper's `(Δa*, Δb*)`. Use the reference direction if the paper's chromatic difference vanishes.
-- **Chroma:** the full length of the reference's `(Δa*, Δb*)`.
-
-This preserves the neutral ramp and guides separation in ordinary colours, rather than prescribing an optical print. The fit and bake use the same compression parameters: an 18%-of-peak knee and an asymptotic 10% floor.
-
-For each anchor, scale its AP1 ratios to the recorded `Y`. The colour path interpolates linearly from equal-luminance grey to the anchor. The exposure path scales a fixed RGB ratio by powers of two over one stop either side of `center_ev` (default 0). First interpolate from grey to the anchor by `exposure_chroma_fraction` (default 1) to set that path's fixed ratio. Both paths include their endpoints. The fraction tempers the exposure path independently of the full colour path.
-
-To fit ordinary colours without asking the shared matrix to chase saturation, admit fitting samples only when their grey-relative target chroma is at most 30% of the target's absolute `L*`. This selects samples without changing their targets. Holdout scoring has no chroma cutoff so it can probe stronger colours.
-
-Determine reachability before fitting A. Vary the three modeled paper densities independently within their represented ranges, inset by the recorded fraction at each end, and test whether the resulting display Lab can come within the recorded ΔE76 tolerance of the target. Keep the contiguous segment that passes the applicable checks and contains the grey end of the colour path or the centre of the exposure path. Omit the colour path's invariant grey sample from scoring. Report retained counts and empty segments along with scores.
+To decide whether a reference lightness and chroma are feasible together, vary the three paper densities independently across the modeled ranges. The search compares only `L*` and `C*`, so a target can be admitted if those are reachable at another hue. Keep each eligible point's original ACES colour, including hue. The reported counts describe the numerical gamut search, not an exact boundary of printable colours.
 
 ### Score and interpretation
 
-At each retained point, subtract the target from the rendered Lab and score `4 ΔL*² + Δa*² + Δb*²`. The factor of four comes from doubling the lightness residual before squaring. Average over points within each paper/path, then over nonempty paper/path combinations within each family, then equally across fitting families. Take the square root for reporting. Report lightness RMS and opponent-colour RMS separately so a drop in the aggregate cannot hide darker colours or a colour shift. Score the holdout anchors and holdout paper separately from fitting.
+Fit A and B together with row sums of one to preserve neutrals at every exposure. The loss is the mean of `4 ΔL*² + ΔC*² + 0.25 × 2 C*fit C*ref (1 − cos Δh)`. The last term weights hue less than chroma and naturally goes to zero at grey. Average points within each paper/family, then papers within a family, then families equally. A deterministic multistart search runs from identity and seeded perturbations without starting from the recorded fit. Report fitting and holdout errors and coverage separately. Verify the baked response on off-grid and signed input independently of the point score.
 
-Fit the six off-diagonal coefficients together, setting each diagonal to one minus the sum of the other two entries in its row. This preserves equal records for neutral input at any exposure. The calibration uses a deterministic multistart minimization from identity and seeded perturbations of identity; a previously fitted matrix is not part of the objective or required as an initial guess.
+### Regenerate the matrices
 
-The objective measures performance in the modeled interior. Check neutral preservation, smooth behaviour on saturated colour and exposure ramps, and the baked LUT separately; those checks answer questions the interior score cannot.
-
-### Regenerate the matrix
-
-In a Python 3.11 virtual environment, install the [pinned calibration dependencies](../../scripts/spektrafilm/direct-paper-requirements.txt) and run:
+In a Python 3.12 virtual environment, install the [pinned calibration dependencies](../../scripts/spektrafilm/direct-paper-requirements.txt) and run:
 
 ```sh
 python -m pip install -r scripts/spektrafilm/direct-paper-requirements.txt
@@ -58,7 +42,7 @@ python scripts/spektrafilm/calibrate_direct.py --check
 python scripts/spektrafilm/calibrate_direct.py --output .cache/direct-paper-candidate
 ```
 
-`--check` compares against the recorded coefficients with a numerical tolerance. `--output` writes candidate parameters, fitting and holdout scores, neutral contrast errors, and input digests. Review the candidate and the baked response before replacing the recorded parameters. This command uses the checked-in paper tables; it does not require an upstream checkout or run during Cargo builds.
+`--check` compares the regenerated matrices against the recorded coefficients and checks the independent 65³ bake probes. `--output` writes candidate parameters, fitting and holdout scores, neutral contrast errors, input digests, and sampled output for the [bake conformance fixture](../../tests/fixtures/spektrafilm/README.md). Review the candidate's baked appearance before promoting its parameters and probes together. The fitter uses the checked-in paper tables and runs independently of Cargo or an upstream checkout.
 
 ## Regeneration
 

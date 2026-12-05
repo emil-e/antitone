@@ -1,5 +1,5 @@
 {
-  "revision": 4,
+  "revision": 5,
   "reference": {
     "ocio_version": "2.6.0",
     "display_parameters": [100, 0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329],
@@ -11,13 +11,47 @@
     "fujifilm_crystal_archive_typeii",
     "kodak_ektacolor_edge"
   ],
-  "holdout_media": ["kodak_supra_endura"],
-  "density_inset": 0.03,
-  "reachable_delta_e76": 0.08,
-  "lightness_residual_weight": 2,
-  "fitting_max_chroma_per_lightness": 0.30,
+  "holdout_media": [
+    "fujifilm_crystal_archive_typeii",
+    "kodak_ektacolor_edge",
+    "kodak_portra_endura",
+    "kodak_supra_endura",
+    "kodak_endura_premier",
+    "kodak_ultra_endura"
+  ],
+  "reachable_delta_lc": 0.08,
+  "squared_error_weights": [4, 1, 0.25],
   "colour_steps": 17,
   "exposure_steps": 17,
+  "bake_probes": [
+    [0, 0, 0],
+    [0.004, 0.004, 0.004],
+    [0.07, 0.07, 0.07],
+    [0.18, 0.18, 0.18],
+    [0.93, 0.93, 0.93],
+    [0.6972, 0.2453, 0.2013],
+    [0.5536, 0.3364, 0.3068],
+    [0.132, 0.051, 0.022],
+    [0.31, 0.47, 1.18],
+    [0.2925, 0.3531, 0.6036],
+    [0.15, 0.26, 0.057],
+    [0.488, 0.422, 0.34],
+    [-0.0026, 0.0418, 0.07097],
+    [0.034, 0.008, -0.024],
+    [0.79, 0.43, -0.01],
+    [4.06, 3.34, 0.275],
+    [0.49, 1.39, 5.17]
+  ],
+  "fitting_dark": {
+    "phase_offset": 0,
+    "luminances": [0.004, 0.008, 0.016, 0.032, 0.064],
+    "chroma_fractions": [0.45, 0.78, 1.05, 1.32, 1.65]
+  },
+  "holdout_dark": {
+    "phase_offset": 0.5,
+    "luminances": [0.006, 0.012, 0.024, 0.048],
+    "chroma_fractions": [0.60, 0.90, 1.20, 1.48]
+  },
   "fitting_anchors": {
     "sky": [
       {"name": "clear blue", "ap1_ratios": [0.32, 0.54, 1], "Y": 0.30, "exposure_chroma_fraction": 0.35, "center_ev": -0.5},
@@ -35,6 +69,12 @@
       {"name": "deeper warm", "ap1_ratios": [1, 0.48, 0.33], "Y": 0.09},
       {"name": "medium warm", "ap1_ratios": [1, 0.61, 0.46], "Y": 0.18},
       {"name": "lighter warm", "ap1_ratios": [1, 0.76, 0.62], "Y": 0.28}
+    ],
+    "red": [
+      {"name": "ochre red", "ap1_ratios": [1, 0.41, 0.19], "Y": 0.19, "exposure_chroma_fraction": 0.75},
+      {"name": "rose red", "ap1_ratios": [1, 0.30, 0.40], "Y": 0.18, "exposure_chroma_fraction": 0.75},
+      {"name": "brick red", "ap1_ratios": [1, 0.40, 0.30], "Y": 0.105, "exposure_chroma_fraction": 0.88},
+      {"name": "bright scarlet", "ap1_ratios": [1, 0.28, 0.21], "Y": 0.23, "exposure_chroma_fraction": 0.90}
     ]
   },
   "holdout_anchors": {
@@ -53,10 +93,16 @@
       {"name": "deep violet-blue holdout", "ap1_ratios": [0.23, 0.38, 1], "Y": 0.22, "exposure_chroma_fraction": 0.45},
       {"name": "blue-cyan holdout", "ap1_ratios": [0.33, 0.68, 1], "Y": 0.38, "exposure_chroma_fraction": 0.4, "center_ev": -0.5}
     ],
-    "fabric-like": [
+    "red": [
       {"name": "red midtone", "ap1_ratios": [1, 0.34, 0.25], "Y": 0.18},
       {"name": "dark red", "ap1_ratios": [1, 0.24, 0.18], "Y": 0.07, "exposure_chroma_fraction": 0.55},
-      {"name": "blue midtone", "ap1_ratios": [0.28, 0.45, 1], "Y": 0.14, "exposure_chroma_fraction": 0.55}
+      {"name": "warm red", "ap1_ratios": [1, 0.46, 0.17], "Y": 0.18, "exposure_chroma_fraction": 0.75},
+      {"name": "cool red", "ap1_ratios": [1, 0.25, 0.48], "Y": 0.18, "exposure_chroma_fraction": 0.75},
+      {"name": "brighter mid red", "ap1_ratios": [1, 0.34, 0.25], "Y": 0.36, "exposure_chroma_fraction": 0.75}
+    ],
+    "blue-deep": [
+      {"name": "deep sky", "ap1_ratios": [0.24, 0.39, 1], "Y": 0.42, "exposure_chroma_fraction": 0.8},
+      {"name": "icy sky", "ap1_ratios": [0.22, 0.55, 1], "Y": 0.28, "exposure_chroma_fraction": 0.8}
     ]
   }
 }

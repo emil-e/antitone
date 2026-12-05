@@ -1,4 +1,4 @@
-"""Target composition and fitting-sample eligibility for the direct-paper tool."""
+"""Direct-paper sample selection and separation of chroma and hue errors."""
 
 from importlib.util import find_spec
 import unittest
@@ -10,54 +10,50 @@ from unittest.mock import Mock, patch
     "requires the direct-paper calibration dependencies",
 )
 class CalibrationTargets(unittest.TestCase):
-    def test_paper_supplies_direction_but_never_chroma_or_lightness(self):
-        import numpy as np
-        from .calibrate_direct import target
-
-        paper = Mock()
-        paper.render.side_effect = [
-            np.tile([50.0, -2.0, 1.0], (3, 1)),
-            np.array([[53, -2, -5], [56, -2, -29], [60, -2, 1]], dtype=float),
-        ]
-        paper.reference.side_effect = [
-            np.tile([48.0, 12.0, 16.0], (3, 1)),
-            np.tile([50.0, 0.0, 0.0], (3, 1)),
-        ]
-
-        aim, chroma = target(paper, np.tile([0.15, 0.24, 0.33], (3, 1)))
-
-        # The paper has less, more, and zero chroma. Only the direction may
-        # change; with no paper direction the reference provides it as well.
-        np.testing.assert_allclose(aim, [[48, -2, -19], [48, -2, -19], [48, 10, 17]])
-        np.testing.assert_allclose(chroma, 20)
-
-    def test_cutoff_selects_the_contiguous_fitting_segment_without_changing_targets(self):
+    def test_eligibility_uses_lightness_and_chroma_but_keeps_original_hue(self):
         import numpy as np
         from . import calibrate_direct as cal
 
-        path = np.arange(15).reshape(5, 3)
-        # Same chroma at L*=50 and L*=30: eligibility must depend on lightness.
-        aim = np.array([[50, 0, 0], [50, 14, 0], [30, 14, 0], [50, 14, 0], [50, 12, 0]])
         paper = Mock()
-        paper.reachable.side_effect = lambda *_: np.array([True, True, True, True, False])
-        config = {
-            "fitting_anchors": {"foliage": [{}]},
-            "holdout_anchors": {"foliage": [{}]},
-            "density_inset": 0.03,
-            "reachable_delta_e76": 0.08,
-        }
-        papers = {"paper": paper}
+        paper.reference.return_value = np.array(
+            [[50.0, 12.0, 16.0], [50.0, -16.0, 12.0], [50.0, 40.0, 0.0]]
+        )
+        rgb = np.arange(9).reshape(3, 3) / 10
+        with patch.object(cal, "Gamut") as factory:
+            factory.return_value.reachable.return_value = np.array([True, True, False])
+            selected, target, total = cal.eligible(paper, 0.08, {"red": rgb})["red"]
 
-        with (
-            patch.object(cal, "paths", return_value=[(path, 0)]),
-            patch.object(cal, "target", return_value=(aim, aim[:, 1])),
-        ):
-            fit, count = cal.make_suite(
-                config, papers, "fitting", ["paper"], max_chroma_per_lightness=0.30
-            )
-            holdout, _ = cal.make_suite(config, papers, "holdout", ["paper"])
+        self.assertEqual(total, 3)
+        np.testing.assert_array_equal(selected, rgb[:2])
+        np.testing.assert_array_equal(target, paper.reference.return_value[:2])
+        np.testing.assert_array_equal(cal.lightness_chroma(target), [[50, 20], [50, 20]])
 
-        self.assertEqual(count, {"foliage": [1]})
-        np.testing.assert_array_equal(fit["foliage"][0][1], path[1:2])
-        np.testing.assert_array_equal(fit["foliage"][0][2], aim[1:2])
-        np.testing.assert_array_equal(holdout["foliage"][0][2], aim[1:4])
+    def test_gamut_accepts_other_hues_but_rejects_unreachable_chroma(self):
+        import numpy as np
+        from .calibrate_direct import Gamut
+
+        class OneHuePaper:
+            low = np.zeros(3)
+            high = np.ones(3)
+
+            def density_to_lab(self, density):
+                return density * [100.0, 30.0, 0.0]
+
+        targets = np.array([[50.0, -12.0, 16.0], [50.0, -24.0, 32.0]])
+        np.testing.assert_array_equal(Gamut(OneHuePaper()).reachable(targets, 0.08), [True, False])
+
+    def test_chroma_and_hue_loss_reconstruct_lab_opponent_error(self):
+        import numpy as np
+        from .calibrate_direct import squared_errors
+
+        target = np.tile([60.0, 3.0, 4.0], (4, 1))
+        actual = np.array(
+            [[61.0, 6.0, 8.0], [60.0, -4.0, 3.0], [60.0, -3.0, -4.0], [60.0, 0.0, 0.0]]
+        )
+        errors = squared_errors(actual, target)
+        np.testing.assert_allclose(errors, [[1, 25, 0], [0, 0, 50], [0, 0, 100], [0, 25, 0]])
+        np.testing.assert_allclose(
+            errors[:, 1:].sum(axis=1), ((actual - target)[:, 1:] ** 2).sum(axis=1)
+        )
+        neutral = np.array([[60.0, 0.0, 0.0]])
+        np.testing.assert_array_equal(squared_errors(actual[:1], neutral), [[1, 100, 0]])
