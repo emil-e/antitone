@@ -1997,53 +1997,50 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
 
 #[test]
 fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
-    let editor = fixture();
+    let mut editor = authored_fixture(&["patches.dng"]);
+    editor.document.project.orientation.turn_clockwise();
+    let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .join("tests/fixtures/raw/bare-light.dng");
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| {
-            editor.document.project.orientation.turn_clockwise();
-            add_ready_fixture(editor);
-            let ready = editor.document.visit.canvas.ready.take().unwrap();
-            editor.load("new.ARW".into(), cx);
-            assert!(editor.document.visit.source.pending());
-            let mut record = ready.record;
-            record.source.id = SourceId(0);
-            record.source.path = "new.ARW".into();
-            crate::editor::source::testing::complete(
-                editor,
-                Ok(Box::new(Ready {
-                    reference: None,
-                    developed: ready.developed,
-                    file: thumbnails::FileKey::new(&record.source.path),
-                    thumbnail: None,
-                    path: record.source.path.clone(),
-                    area: ready.area,
-                    analysis_support: None,
-                    proxy: ready.proxy,
-                    record,
-                })),
-            );
-            assert_eq!(editor.document.state.project.sources.len(), 2);
+        app.enter(|editor, cx| editor.load(path, cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            !e.document.visit.source.pending()
+        });
+        app.update(|editor| {
+            assert_eq!(editor.document.project.sources.len(), 2);
             assert!(editor.photo_orientation().is_identity());
-            assert_eq!(
-                editor.document.project.orientation.turns,
-                crate::geometry::QuarterTurns::One
-            );
-
+            let id = editor.document.visit.current_source.unwrap();
+            let ready = editor
+                .document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .expect(&editor.status);
+            let area = ready.area;
+            assert_ne!(area.width, area.height);
             let recipe = editor
-                .capture_output_photo(
-                    editor.document.visit.current_source.unwrap(),
-                    "turned.tif".into(),
-                )
+                .capture_output_photo(id, "turned.tif".into())
                 .unwrap()
                 .recipe
                 .test_recipe()
                 .unwrap();
             let composition = recipe.composition;
-            assert_eq!(composition.size(), [576, 864]);
-            assert_eq!(composition.source_pixel([0, 0]).unwrap(), [12, 582]);
+            assert_eq!(composition.size(), [area.height, area.width]);
+            assert_eq!(
+                composition.source_pixel([0, 0]).unwrap(),
+                [area.x, area.y + area.height - 1]
+            );
+
             editor.document.project.orientation.turn_counterclockwise();
-            assert_eq!(composition.size(), [576, 864]);
-            assert_eq!(composition.source_pixel([0, 0]).unwrap(), [12, 582]);
+            let updated = editor
+                .capture_output_photo(id, "unturned.tif".into())
+                .unwrap()
+                .recipe
+                .test_recipe()
+                .unwrap();
+            assert_eq!(updated.composition.size(), [area.width, area.height]);
+            assert_eq!(composition.size(), [area.height, area.width]);
         });
     });
 }
@@ -2116,6 +2113,7 @@ fn patch() -> Coverage {
 }
 
 #[test]
+
 fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     let mut editor = fixture();
     for path in ["previous.arw", "current.arw"] {
