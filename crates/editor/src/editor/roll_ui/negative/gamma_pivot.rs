@@ -79,12 +79,15 @@ impl State {
 }
 
 pub(super) fn same_gamma(a: InputInterpretation, b: InputInterpretation) -> bool {
-    a.gamma() == b.gamma() && a.balance() == b.balance()
+    a.gamma() == b.gamma() && a.gamma_balance() == b.gamma_balance()
 }
 
 fn basis_input(mut input: InputInterpretation) -> InputInterpretation {
-    if let InputInterpretation::Film(FilmInterpretation::Negative { gamma, balance, .. }) =
-        &mut input
+    if let InputInterpretation::Film(FilmInterpretation::Negative {
+        gamma,
+        gamma_balance: balance,
+        ..
+    }) = &mut input
     {
         *gamma = crate::processing::DEFAULT_GAMMA;
         *balance = Balance::default();
@@ -217,7 +220,7 @@ impl Editor {
         response: ControlResponse,
         cx: &UiContext<'_, Self>,
     ) {
-        let gamma = (candidate.gamma(), candidate.balance());
+        let gamma = (candidate.gamma(), candidate.gamma_balance());
         let state = &mut self.document.gamma_pivot;
         let continuing = state.gesture(response).is_some();
         if let Some(pending) = &mut state.pending
@@ -303,11 +306,14 @@ impl Editor {
                         .edit_project("Gamma & balance")
                         .map_err(|error| error.to_string())?;
                     edit.update(|project| {
-                        if let Some(FilmInterpretation::Negative { gamma, balance, .. }) =
-                            project.input.film_interpretation_mut()
+                        if let Some(FilmInterpretation::Negative {
+                            gamma,
+                            gamma_balance: balance,
+                            ..
+                        }) = project.input.film_interpretation_mut()
                         {
                             *gamma = candidate.gamma();
-                            *balance = candidate.balance();
+                            *balance = candidate.gamma_balance();
                             project.roll.wb = wb;
                         }
                     });
@@ -345,6 +351,9 @@ fn capture_reference(editor: &Editor, input: InputInterpretation) -> Result<Refe
             .map_err(|error| error.to_string())?;
         crate::background::run(move |cancelled| {
             let gpu = measurement::query_gpu(gpu.as_ref())?;
+            let active = context.source.area();
+            let coverage = coverage.unwrap_or_else(|| inset_reference(active));
+            coverage.bounds(active)?;
             let evidence = query::Evidence::capture_midtones(
                 gpu,
                 &context.source,
@@ -366,7 +375,7 @@ fn capture_reference(editor: &Editor, input: InputInterpretation) -> Result<Refe
     .shared())
 }
 
-fn automatic_reference(editor: &Editor) -> Result<Coverage, String> {
+fn automatic_reference(editor: &Editor) -> Result<Option<Coverage>, String> {
     let project = &editor.document.state.project;
     let id = editor
         .document
@@ -374,27 +383,35 @@ fn automatic_reference(editor: &Editor) -> Result<Coverage, String> {
         .current_source
         .ok_or("No selected photo")?;
     let source = project.source(id).map_err(|error| error.to_string())?;
-    let active: SourceRegion = source.development.active_area.into();
     if let Some(crop) = source.crop {
-        return crop.coverage().map_err(|error| error.to_string());
+        return crop.coverage().map(Some).map_err(|error| error.to_string());
     }
-    if let Some(picture) = project
-        .analysis_regions
-        .iter()
-        .find(|entry| entry.source == id)
-        .and_then(|entry| entry.areas.picture)
-        .and_then(|quad| crate::scan_regions::Areas::coverage(quad).ok())
-        .filter(|coverage| coverage.bounds(active).is_ok())
+    let spatial = editor.document.spatial.ready();
+    if let Some((group, row)) = spatial.groups.iter().find_map(|group| {
+        let row = group.sources.iter().find(|row| row.input.source == id)?;
+        Some((group, row))
+    }) && let Some(picture) = row
+        .picture_crop()
+        .ok()
+        .and_then(|crop| crop.coverage().ok())
     {
-        return Ok(picture);
+        let inputs = editor
+            .document
+            .spatial_inputs_with(&editor.document.initialization);
+        if group.sources.iter().all(|row| inputs.contains(&row.input)) {
+            return Ok(Some(picture));
+        }
     }
+    Ok(None)
+}
 
+fn inset_reference(active: SourceRegion) -> Coverage {
     // Without picture bounds, avoid the immediate scan border without starting detection.
     let [x, y] = [active.width / 20, active.height / 20];
-    Ok(Coverage::rectangle(SourceRegion {
+    Coverage::rectangle(SourceRegion {
         x: active.x + x,
         y: active.y + y,
         width: active.width - 2 * x,
         height: active.height - 2 * y,
-    }))
+    })
 }

@@ -18,8 +18,8 @@ use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
     export::{ExrPrecision, Overwrite},
-    geometry::{Composition, PhotoOrientation, RollOrientation},
-    looks::{LookAsset, LookOrigin, Lut3D},
+    geometry::{Composition, Orientation},
+    looks::{LookAsset, Lut3D},
     processing::{Calibration, InputSettings, RollSettings},
     rendering::OutputTarget,
     scan::DevelopedSource,
@@ -69,12 +69,8 @@ fn fixture() -> (
             AdjustmentLayerSettings::default(),
         )])
         .unwrap();
-    let composition = Composition::new(
-        scan.area(),
-        RollOrientation::default(),
-        PhotoOrientation::default(),
-    )
-    .unwrap();
+    let composition =
+        Composition::new(scan.area(), Orientation::default(), Orientation::default()).unwrap();
     (
         scan,
         calibration,
@@ -97,7 +93,6 @@ fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LookAsset> {
     Arc::new(
         LookAsset::new(
             "Test scene look".into(),
-            LookOrigin::Imported,
             Arc::new(Lut3D::new(2, minimum, maximum, nodes).unwrap()),
         )
         .unwrap(),
@@ -110,12 +105,11 @@ fn repairs(
     Vec<antitone::dust_repair::Repair>,
     Vec<Arc<antitone::dust_repair::EvaluatedRepair>>,
 ) {
-    use antitone::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+    use antitone::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
+        mask: RepairMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
         offset: [-64, 0],
     };
     let input = InputSettings::negative(calibration.validate().unwrap());
@@ -214,9 +208,8 @@ fn compare_tiff(repaired: bool, asset: Arc<LookAsset>) {
             target,
             Overwrite::Confirmed,
             |x, y| {
-                let value = if let Some(repair) = repairs
-                    .iter()
-                    .find(|repair| repair.support().contains([x, y]))
+                let value = if let Some(repair) =
+                    repairs.iter().find(|repair| repair.mask().contains([x, y]))
                 {
                     pipeline
                         .grade_neutral(

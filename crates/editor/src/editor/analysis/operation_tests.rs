@@ -18,7 +18,7 @@ fn confirmation_after_history_freezes_reviewed_areas_and_captures_the_restored_d
     let mut editor = fixture(sources.clone());
     let before = editor.document.project.clone();
     let mut edit = editor.edit_project("Grain").unwrap();
-    edit.update(|project| project.output.grain.amount = 0.12);
+    edit.update(|project| project.rendering.grain.amount = 0.12);
     editor.commit_project(edit).unwrap();
     with_application(editor, |app| {
         open(app);
@@ -85,14 +85,7 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
         app.run_until(LIMIT, |editor| {
             editor.document.analysis_review().is_some() && !editor.interaction_blocked()
         });
-        let reviewed = app.enter(|editor, cx| {
-            let reviewed = editor
-                .document
-                .analysis_review()
-                .unwrap()
-                .approved
-                .records()
-                .collect::<Vec<_>>();
+        app.enter(|editor, cx| {
             assert!(
                 !editor
                     .document
@@ -102,7 +95,6 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
                     .is_cancelled()
             );
             editor.confirm_analysis_review(cx);
-            reviewed
         });
         app.run_until(LIMIT, |editor| {
             editor.document.analysis_operation().is_none() && !editor.interaction_blocked()
@@ -110,7 +102,6 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
         app.read(|editor| {
             assert!(editor.document.analysis_review().is_none());
             assert!(editor.activities.view().is_none());
-            assert_eq!(editor.document.project.analysis_regions, reviewed);
             assert_ne!(editor.document.project.dmin(), before.dmin());
             assert_eq!(editor.history_label(Direction::Undo), Some("Analyze roll"));
         });
@@ -128,13 +119,13 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
 fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_roll() {
     let sources = source_loading::SourceLoader::new();
     let mut editor = fixture(sources.clone());
-    let first = editor.document.project.order[0];
+    let first = editor.document.project.sources[0].id;
     assert_eq!(editor.document.visit.current_source, Some(first));
     editor.photo_settings_mut().exposure = 0.75;
     let before = editor.document.project.clone();
     with_application(editor, |app| {
         open(app);
-        let reviewed = app.enter(|editor, cx| {
+        app.enter(|editor, cx| {
             let reviewed = editor
                 .document
                 .analysis_review()
@@ -158,10 +149,8 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
             approved.entries = reviewed;
             approved.entries[0].areas.picture = None;
             approved.entries[1].areas.opening = None;
-            let records = approved.records().collect::<Vec<_>>();
             editor.confirm_analysis_review(cx);
             assert!(editor.analysis_fitting(), "{}", editor.status);
-            records
         });
         app.run_until(LIMIT, |editor| {
             editor.document.analysis_operation().is_none() && !editor.interaction_blocked()
@@ -169,8 +158,10 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
         app.read(|editor| {
             assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
             let project = &editor.document.project;
-            assert_eq!(project.order, before.order);
-            assert_eq!(project.analysis_regions, reviewed);
+            assert_eq!(
+                project.source_ids().collect::<Vec<_>>(),
+                before.source_ids().collect::<Vec<_>>()
+            );
             assert_ne!(project.dmin(), before.dmin());
             let layers = project
                 .source(first)
@@ -236,7 +227,7 @@ fn document_replacement_retires_a_waiting_review_without_restoring_its_retired_p
         });
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
-            assert!(editor.document.project.order.is_empty());
+            assert!(editor.document.project.sources.is_empty());
             assert!(editor.document.visit.current_source.is_none());
             assert!(editor.document.visit.canvas.ready.is_none());
             assert!(editor.history_label(Direction::Undo).is_none());

@@ -1,7 +1,5 @@
 use super::*;
 use crate::photographic::parameters::ProcessingParameters;
-use crate::project::Development;
-use crate::project::SourceDevelopment;
 
 #[test]
 fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_open_state() {
@@ -32,26 +30,30 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             "{}",
             editor.status
         );
-        assert_eq!(editor.document.state.project.order.len(), 2);
+        assert_eq!(editor.document.state.project.sources.len(), 2);
         let selected = editor.document.visit.current_source;
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_dmax(Some(DVec3::splat(0.02)));
-        editor.document.state.project.analysis_area = Some([96, 96, 320, 320]);
         editor.set_gamma(0.7);
         editor.photo_settings_mut().exposure = 0.75;
         editor.document.project.orientation.turn_clockwise();
-        editor.photo_orientation_mut().flips.horizontal = true;
+        editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(crate::crop::Crop {
             center: [256., 256.],
             size: [288, 288],
             angle: 0.05,
         });
         let before = editor.document.state.project.clone();
-        editor = click_analyze(editor, Duration::from_secs(60));
+        editor = click_analyze(editor, Duration::from_secs(60), |review| {
+            let picture = Coverage::rectangle(rect([96, 96, 320, 320]));
+            for entry in &mut review.approved.entries {
+                entry.areas.edit_picture(picture);
+            }
+        });
         assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
         assert_eq!(editor.document.visit.current_source, selected);
         assert_eq!(editor.gamma(), 0.7);
-        assert_eq!(Some(editor.response()), Editor::response_of(before.input));
+        assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
         assert_eq!(
             editor.document.state.project.orientation,
             before.orientation
@@ -92,7 +94,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
                 .iter()
                 .all(|v| (v - expected).abs() <= 2. / 65535.)
         );
-        let accepted = editor.document.state.project.clone();
+        let accepted = crate::editor::tests::project_for_save(&editor.document.capture());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("authored-roll.antitone.json");
         editor = crate::editor::tests::complete_document_operation(
@@ -107,10 +109,11 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             |editor, cx| editor.open_project(path, cx),
         );
         assert_eq!(editor.document.state.project, accepted);
-        editor.document.state.project.analysis_area = Some([96, 96, 8, 8]);
         let sparse = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |editor, cx| {
-            editor.begin_analysis(cx)
+            let mut request = editor.analysis_request().unwrap();
+            request.picture = Some(rect([96, 96, 8, 8]));
+            editor.start_analysis(request, cx);
         });
         assert!(
             editor.status.contains("picture samples"),
@@ -118,23 +121,15 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             editor.status
         );
         assert_eq!(editor.document.state.project, sparse);
-        editor.document.state.project.analysis_area = accepted.analysis_area;
-        let unvisited = editor.document.state.project.order[1];
-        let camera = editor
+        let unvisited = editor.document.state.project.sources[1].id;
+        let original_path = editor
             .document
             .project
             .source(unvisited)
             .unwrap()
-            .development
-            .camera_model
+            .path
             .clone();
-        editor
-            .document
-            .project
-            .source_mut(unvisited)
-            .unwrap()
-            .development
-            .camera_model = "incompatible-camera".into();
+        editor.document.project.source_mut(unvisited).unwrap().path = "unavailable.dng".into();
         let incompatible = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
@@ -142,13 +137,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         });
         assert!(editor.status.contains("failed"), "{}", editor.status);
         assert_eq!(editor.document.state.project, incompatible);
-        editor
-            .document
-            .project
-            .source_mut(unvisited)
-            .unwrap()
-            .development
-            .camera_model = camera;
+        editor.document.project.source_mut(unvisited).unwrap().path = original_path;
         let before_cancel = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
@@ -170,24 +159,20 @@ fn state() -> Editor {
         .register_with_development(
             Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+
                 id: SourceId(0),
                 path: "scene.ARW".into(),
-                development: SourceDevelopment {
-                    decode: Development::new([1.; 4]),
-                    dimensions: [824, 624],
-                    active_area: [12, 12, 800, 600],
-                    camera_model: "test-camera".into(),
-                    camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-                },
+
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             },
-            Development::new([1.; 4]),
+            [12, 12, 800, 600],
+            [1.; 4],
         )
         .unwrap();
     editor.document.visit.current_source = Some(id);
@@ -200,7 +185,7 @@ fn state() -> Editor {
     };
     editor.photo_settings_mut().contrast = 0.8;
     editor.photo_settings_mut().pivot = 0.3;
-    editor.photo_settings_mut().contrast_colour_mix = 0.4;
+    editor.photo_settings_mut().tone_colour_preservation = 0.4;
     editor.photo_settings_mut().saturation = 1.2;
     editor.photo_settings_mut().vibrance = 0.6;
     editor.document.project.roll.wb = Balance {
@@ -208,7 +193,7 @@ fn state() -> Editor {
         tint: -0.1,
     };
     editor.document.project.orientation.turn_clockwise();
-    editor.photo_orientation_mut().flips.horizontal = true;
+    editor.photo_orientation_mut().flip_horizontal = true;
     *editor.photo_crop_mut() = Some(crate::crop::Crop {
         center: [412., 312.],
         size: [600, 400],
@@ -228,33 +213,41 @@ fn capture_request(editor: &Editor) -> Request {
     }
 }
 
-fn outcome(request: &Request) -> Outcome {
-    let mut document = request.document.clone();
-    document.project.set_dmin(Some([0.8, 0.4, 0.2]));
-    document.project.set_dmax(Some([0.04, 0.02, 0.01]));
-    document.project.set_balance(Balance {
-        warmth: 0.1,
-        tint: -0.05,
-    });
-    document.project.roll.exposure = 2.1;
-    document.project.roll.wb = Balance {
-        warmth: -0.2,
-        tint: 0.1,
-    };
-    for (index, source) in document.project.sources.iter_mut().enumerate() {
-        source.adjustment_layers.as_mut().unwrap().layers[0]
-            .adjustment
-            .photo = AdjustmentLayerSettings {
-            exposure: if index == 0 { 0.4 } else { -0.4 },
-            wb: Balance::default(),
-            ..AdjustmentLayerSettings::default()
-        };
-    }
-    document.project.analysis_area = Some([52, 42, 720, 540]);
-    let frames = document.project.order.len();
+pub(super) fn outcome(request: &Request) -> Outcome {
+    let project = &request.document.project;
+    let layers = project
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| {
+            let mut layers = source.adjustment_layers.clone().unwrap();
+            layers.layers[0].adjustment.photo = AdjustmentLayerSettings {
+                exposure: if index == 0 { 0.4 } else { -0.4 },
+                ..Default::default()
+            };
+            (source.id, layers)
+        })
+        .collect();
     Outcome {
-        document,
-        frames,
+        grade: Grade {
+            calibration: crate::processing::Calibration {
+                dmin: DVec3::new(0.8, 0.4, 0.2),
+                dmax: DVec3::new(0.04, 0.02, 0.01),
+            },
+            gamma_balance: Balance {
+                warmth: 0.1,
+                tint: -0.05,
+            },
+            roll: crate::processing::RollSettings {
+                exposure: 2.1,
+                wb: Balance {
+                    warmth: -0.2,
+                    tint: 0.1,
+                },
+            },
+            layers,
+        },
+        frames: project.sources.len(),
         wb_rejections: Vec::new(),
         support: rect([12, 12, 800, 600]),
     }
@@ -269,12 +262,12 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     editor.document.project.add_source(second).unwrap();
     let request = capture_request(&editor);
     let mut result = outcome(&request);
-    let rejected = request.document.project.order[1];
+    let rejected = request.document.project.sources[1].id;
     result.wb_rejections.push((
         rejected,
         "WB correction is outside the control range".into(),
     ));
-    let expected = result.document.project.clone();
+    let expected = result.project(&request.document.project);
     editor.accept_analysis(
         &request,
         Ok(Some(Box::new(result))),
@@ -282,8 +275,55 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
         &crate::application::UiContext::render_only(),
     );
     assert_eq!(editor.document.project, expected);
-    assert!(editor.document.project.order.contains(&rejected));
+    assert!(editor.document.project.contains_source(rejected));
     assert!(editor.status.contains("1/2"), "{}", editor.status);
+}
+
+#[test]
+fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capture() {
+    use crate::looks::{LookAsset, Lut3D, material, monochrome};
+    let editor = state();
+    let paper_a = monochrome::Paper::default();
+    let paper_b = monochrome::Paper::from_id("foma_fomabrom_variant_glossy_filter_2").unwrap();
+    let install = |editor: &mut Editor, paper: monochrome::Paper, value| {
+        let selection = material::Selection::Monochrome(paper.into());
+        let asset = Arc::new(
+            LookAsset::new(
+                selection.name(),
+                Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
+            )
+            .unwrap(),
+        );
+        let mut edit = editor.edit_document("Film & paper").unwrap();
+        edit.update(|document| {
+            document
+                .project
+                .set_film_and_paper(Some((selection.record(), asset.clone())))
+        });
+        editor.commit_document(edit).unwrap();
+        (selection.record(), asset.id())
+    };
+    crate::application::test_support::with_application(editor, |app| {
+        app.update(|e| install(e, paper_a, 0.3));
+        let request = app.read(capture_request);
+        let fitted = outcome(&request);
+        let before_fit = request.document.project.roll;
+        let fitted_roll = fitted.grade.roll;
+        assert_ne!(before_fit, fitted_roll);
+        let (record, lut) = app.update(|e| install(e, paper_b, 0.7));
+        app.enter(|e, cx| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false, cx));
+        let assert_treatment = |e: &Editor, roll| {
+            assert_eq!(e.document.project.roll, roll);
+            assert_eq!(e.document.project.rendering.look.as_ref(), Some(&record));
+            assert_eq!(e.document.project.film_and_paper_asset().unwrap().id(), lut);
+            assert!(e.document.project.unavailable_film_and_paper().is_none());
+        };
+        app.read(|e| assert_treatment(e, fitted_roll));
+        app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
+        app.read(|e| assert_treatment(e, before_fit));
+        app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
+        app.read(|e| assert_treatment(e, fitted_roll));
+    });
 }
 
 #[test]
@@ -321,7 +361,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
             editor
                 .positive_recipe(
-                    editor.document.project.input,
+                    &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )
@@ -346,7 +386,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     editor.document.visit.canvas.original.start_fixture(view);
     let request = capture_request(&editor);
     let result = outcome(&request);
-    let expected = result.document.project.clone();
+    let expected = result.project(&request.document.project);
     editor.accept_analysis(
         &request,
         Ok(Some(Box::new(result))),
@@ -358,7 +398,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     assert_eq!(editor.dmax().unwrap(), DVec3::new(0.04, 0.02, 0.01));
     assert_eq!(editor.document.project.roll.exposure, 2.1);
     assert_eq!(editor.gamma(), before.input.gamma());
-    assert_eq!(Some(editor.response()), Editor::response_of(before.input));
+    assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
     assert_eq!(editor.document.project.roll.wb, expected.roll.wb);
     assert_eq!(
         editor.photo_settings(),
@@ -414,10 +454,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .photo;
         assert_eq!(&after, prior);
     }
-    assert_eq!(
-        editor.document.state.project.development(),
-        before.development()
-    );
+
     assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.7));
     assert!(!editor.document.source);
     assert!(editor.document.visit.working_view.revision().is_none());
@@ -430,7 +467,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
             editor
                 .positive_recipe(
-                    editor.document.project.input,
+                    &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )
@@ -501,7 +538,11 @@ fn failure_and_cancel_preserve_all_processing_state() {
 fn failed_or_cancelled_analysis_preserves_grading_without_requesting_original_view_work() {
     for cancel in [false, true] {
         let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
-        editor.document.project.input = super::super::tests::fixture().document.project.input;
+        editor.document.project.input = super::super::tests::fixture()
+            .document
+            .project
+            .input
+            .clone();
         editor.document.source = false;
         crate::application::test_support::with_application(editor, |app| {
             let context = egui::Context::default();
@@ -560,7 +601,6 @@ fn failed_or_cancelled_analysis_preserves_grading_without_requesting_original_vi
 fn missing_local_support_never_becomes_whole_camera_picture_statistics() {
     let editor = state();
     assert_eq!(editor.analysis_support(), None);
-    assert_eq!(editor.document.project.analysis_area, None);
     assert!(picture_area(None, None).is_err());
     let support = rect([1372, 46, 5950, 5576]);
     assert_eq!(picture_area(None, Some(support)).unwrap(), suggest(support));
@@ -600,7 +640,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     let editor = state();
     let request = capture_request(&editor);
     let source = request.document.project.source(request.selected).unwrap();
-    let active: Rect = source.development.active_area.into();
+    let active: Rect = request.document.fixture_area(source.id).into();
     let picture = Region::from_picture(
         &crate::scan_regions::PictureGeometry {
             size: [128, 96],
@@ -615,7 +655,12 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
         input: Input {
             source: source.id,
             source_path: source.path.clone(),
-            development: source.development.clone(),
+            development: crate::source::Development::synthetic(
+                crate::source::DevelopmentWhiteBalance::Unity,
+                [1.; 4],
+                request.document.fixture_area(source.id),
+                glam::DMat3::IDENTITY.to_cols_array_2d(),
+            ),
             correction: None,
         },
         picture: Some(picture),
@@ -761,16 +806,32 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
                 .analysis_support,
             None
         );
-        assert_eq!(editor.document.project.analysis_area, None);
         let before = editor.document.state.project.clone();
-        editor = click_analyze(editor, Duration::from_secs(180));
+        let active = editor
+            .document
+            .state
+            .fixture_area(before.sources[0].id)
+            .into();
+        editor = click_analyze(editor, Duration::from_secs(180), |review| {
+            let areas = &review.approved.entries[0].areas;
+            assert!(areas.opening_shared && !areas.opening_edited);
+            let coverage =
+                Areas::coverage(areas.picture.expect("first photo picture samples")).unwrap();
+            let Rect {
+                x,
+                y,
+                width,
+                height,
+            } = coverage.bounds(active).unwrap();
+            assert!(x > 1600 && y > 300 && width < 5500 && height < 5200);
+        });
         assert!(
             editor.status.starts_with("Analyzed 12"),
             "{}",
             editor.status
         );
         assert_eq!(editor.gamma(), before.input.gamma());
-        assert_eq!(Some(editor.response()), Editor::response_of(before.input));
+        assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
         for (mut after, prior) in editor
             .document
             .project
@@ -793,8 +854,6 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
                 .photo;
             assert_eq!(&after, prior);
         }
-        let [x, y, w, h] = editor.document.state.project.analysis_area.unwrap();
-        assert!(x > 1600 && y > 300 && w < 5500 && h < 5200);
         let dmax = editor.dmax().unwrap();
         assert!(
             dmax.x > 0.01 && dmax.y > 0.003 && dmax.z > 0.001,
@@ -805,10 +864,9 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             "holder-driven placement returned"
         );
         println!(
-            "Feedback roll: shared opening recovered from later frame, area={:?}, Dmin={:?} Dmax={dmax:?} balance={:?} EV={}",
-            editor.document.state.project.analysis_area,
+            "Feedback roll: shared opening recovered from later frame, Dmin={:?} Dmax={dmax:?} balance={:?} EV={}",
             editor.dmin(),
-            editor.balance(),
+            editor.gamma_balance(),
             editor.document.project.roll.exposure
         );
     });
@@ -850,7 +908,7 @@ fn click_label(
     }
 }
 
-fn click_analyze(editor: Editor, limit: Duration) -> Editor {
+fn click_analyze(editor: Editor, limit: Duration, review: impl FnOnce(&mut Review)) -> Editor {
     let owner = std::cell::RefCell::new(Some(editor));
     {
         let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
@@ -859,7 +917,10 @@ fn click_analyze(editor: Editor, limit: Duration) -> Editor {
         app.run_until(Duration::from_secs(60), |e| {
             e.document.spatial_preparing.is_none() && !e.analysis_preparing()
         });
-        app.read(|e| assert!(e.document.analysis_review().is_some(), "{}", e.status));
+        app.update(|e| {
+            assert!(e.document.analysis_review().is_some(), "{}", e.status);
+            review(e.document.analysis_review_mut().unwrap());
+        });
         click_label(&mut app, &ctx, "Analyze roll");
         assert!(app.read(|e| e.analysis_fitting()));
         app.run_until(limit, |e| {

@@ -109,7 +109,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
         });
         harness.try_run_realtime().unwrap();
         let layers = harness.read(adjustment_layers::layers);
-        assert_eq!(layers.next_id, 3);
+
         assert_eq!(layers.layers.len(), 2);
         assert_eq!(
             layers.layers[1].adjustment.photo,
@@ -147,7 +147,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
         harness.update(|editor| {
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
             editor.document.project.orientation.turn_clockwise();
-            editor.photo_orientation_mut().flips.horizontal = true;
+            editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() =
                 Some(Crop::from_region(area).straightened(area, 0.13).unwrap());
         });
@@ -170,7 +170,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             let (input, snapshot, layout, start) = harness.read(|editor| {
                 let input = editor
                     .positive_recipe(
-                        editor.document.project.input,
+                        editor.document.project.input.clone(),
                         editor.document.project.roll,
                         editor.photo_settings(),
                     )
@@ -187,7 +187,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             let (preview, preview_end, original_end) = harness.read(|editor| {
                 let preview = editor
                     .view_recipe(
-                        editor.document.project.input,
+                        editor.document.project.input.clone(),
                         editor.document.project.roll,
                         editor.photo_settings(),
                     )
@@ -230,7 +230,6 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
                     preview.grade.layers().last().unwrap().mask
                 )
             });
-            harness.read(|editor| assert_eq!(adjustment_layers::layers(editor).next_id, 3));
             harness.read(|editor| {
                 assert_eq!(
                     adjustment_layers::layers(editor).layers[1]
@@ -355,7 +354,6 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
             });
             let layers = h.read(adjustment_layers::layers);
             assert_eq!(layers.layers.len(), if radial { 3 } else { 2 });
-            assert_eq!(layers.next_id, if radial { 4 } else { 3 });
         }
     });
 }

@@ -32,7 +32,7 @@ fn inputs() -> Vec<DVec3> {
 #[test]
 fn defaults_select_rgb_contrast_and_uniform_oklab_chroma() {
     let defaults = AdjustmentLayerSettings::default();
-    assert_eq!(defaults.contrast_colour_mix, 0.);
+    assert_eq!(defaults.tone_colour_preservation, 0.);
     assert_eq!(defaults.vibrance, 0.);
     for photo in [
         AdjustmentLayerSettings {
@@ -82,7 +82,7 @@ fn preserve_interpolates_oklab_opponents_without_changing_contrasted_lightness()
             for preserve in [0., 0.25, 0.5, 0.75, 1.] {
                 let out = Grade::new(AdjustmentLayerSettings {
                     contrast,
-                    contrast_colour_mix: preserve,
+                    tone_colour_preservation: preserve,
                     ..AdjustmentLayerSettings::default()
                 })
                 .unwrap()
@@ -152,7 +152,7 @@ fn preserve_leaves_the_neutral_curve_unchanged() {
             for preserve in [0.25, 0.5, 1.] {
                 let actual = Grade::new(AdjustmentLayerSettings {
                     contrast,
-                    contrast_colour_mix: preserve,
+                    tone_colour_preservation: preserve,
                     ..AdjustmentLayerSettings::default()
                 })
                 .unwrap()
@@ -170,7 +170,7 @@ fn amount_identity_is_exact_at_every_preserve_and_pivot() {
         for colour in [0., 0.5, 1.] {
             let grade = Grade::new(AdjustmentLayerSettings {
                 pivot,
-                contrast_colour_mix: colour,
+                tone_colour_preservation: colour,
                 ..AdjustmentLayerSettings::default()
             })
             .unwrap();
@@ -303,7 +303,7 @@ fn preserve_keeps_pre_tone_opponents_and_final_tone_lightness() {
         assert!((after - before).abs().max_element() > 0.01);
         assert!((after.y - before.y).abs() > 0.005);
         let preserved = Grade::new(AdjustmentLayerSettings {
-            contrast_colour_mix: 1.,
+            tone_colour_preservation: 1.,
             ..photo
         })
         .unwrap()
@@ -336,7 +336,7 @@ fn invalid_parameters_and_overflow_reject_without_clamps() {
             },
             AdjustmentLayerSettings { pivot: bad, ..base },
             AdjustmentLayerSettings {
-                contrast_colour_mix: bad,
+                tone_colour_preservation: bad,
                 ..base
             },
             AdjustmentLayerSettings {
@@ -396,7 +396,7 @@ fn current_photo_json_defaults_old_fields_and_retains_new_fields_strictly() {
     let unchanged = serde_json::to_value(loaded).unwrap();
     assert!(unchanged.get("shadows").is_none());
     assert!(unchanged.get("highlights").is_none());
-    assert_eq!(loaded.contrast_colour_mix, 0.);
+    assert_eq!(loaded.tone_colour_preservation, 0.);
     assert_eq!(loaded.vibrance, 0.);
     assert_eq!(
         loaded,
@@ -412,7 +412,7 @@ fn current_photo_json_defaults_old_fields_and_retains_new_fields_strictly() {
     let photo = AdjustmentLayerSettings {
         contrast: 1.123456789012345,
         pivot: 0.123456789012345,
-        contrast_colour_mix: 0.23456789012345,
+        tone_colour_preservation: 0.23456789012345,
         shadows: -1.23456789012345,
         highlights: 0.456789012345,
         saturation: 1.23456789012345,
@@ -425,7 +425,7 @@ fn current_photo_json_defaults_old_fields_and_retains_new_fields_strictly() {
         photo
     );
     let halfway = AdjustmentLayerSettings {
-        contrast_colour_mix: 0.5,
+        tone_colour_preservation: 0.5,
         vibrance: 0.5,
         ..photo
     };
@@ -456,8 +456,9 @@ fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::In
             dmax: Some(cal.dmax),
             response: antitone::processing::Response::film(),
             gamma: antitone::processing::DEFAULT_GAMMA,
-            balance: antitone::color::Balance::default(),
+            gamma_balance: antitone::color::Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     }
 }

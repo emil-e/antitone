@@ -144,6 +144,10 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
         key.path() == held_path
     });
     services.sources = provider;
+    let next = editor
+        .document
+        .register(crate::project::Source::new("next.dng".into()))
+        .unwrap();
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
         app.enter(|editor, access| editor.begin_test_picker(PickerCase::Dmin, access));
@@ -174,7 +178,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
                 editor.document.state.project.clone(),
             )
         });
-        app.enter(|editor, cx| editor.load("next.dng".into(), cx));
+        app.enter(|editor, cx| editor.browse_photo(next, cx));
         assert!(app.read(|e| e.document.visit.source.pending()));
         app.enter(|editor, cx| editor.load(path, cx));
         assert!(app.read(|e| e.document.visit.source.pending()));
@@ -207,7 +211,11 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
 
 #[test]
 fn successful_source_revisit_cannot_restore_departed_measurement_results() {
-    let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
+    let next = editor
+        .document
+        .register(crate::project::Source::new("next.dng".into()))
+        .unwrap();
     let hold = crate::background::testing::pause();
     with_application(editor, |app| {
         app.enter(|editor, access| editor.begin_test_picker(PickerCase::Dmin, access));
@@ -240,7 +248,7 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                 editor.document.state.project.clone(),
             )
         });
-        app.enter(|editor, cx| editor.load("next.dng".into(), cx));
+        app.enter(|editor, cx| editor.browse_photo(next, cx));
         assert!(app.read(|e| e.document.visit.source.pending()));
         app.enter(|editor, cx| editor.load(path.clone(), cx));
         assert!(app.read(|e| e.document.visit.source.pending()));
@@ -291,6 +299,13 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
     let mut editor = crate::editor::tests::with_document_services(fixture());
     add_ready_fixture(&mut editor);
     editor.document.cache.set_budget(0);
+    let directory = tempfile::tempdir().unwrap();
+    let next = editor
+        .document
+        .register(crate::project::Source::new(
+            directory.path().join("missing.dng"),
+        ))
+        .unwrap();
     let before = editor.document.state.project.clone();
     let source = Arc::downgrade(
         &editor
@@ -303,8 +318,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
             .developed,
     );
     let gate = testing::Gate::install(&mut editor);
-    let directory = tempfile::tempdir().unwrap();
-    let next_path = directory.path().join("missing.dng");
+
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.begin_test_picker(PickerCase::Dmin, cx));
         app.pump();
@@ -315,7 +329,7 @@ fn leaving_a_visit_retires_its_real_measurement_without_releasing_running_inputs
             editor.apply_pick(cx);
         });
         let call = gate.next(app);
-        app.enter(|editor, cx| editor.load(next_path, cx));
+        app.enter(|editor, cx| editor.browse_photo(next, cx));
         app.pump();
         assert!(call.cancelled.is_cancelled());
         assert!(

@@ -16,14 +16,14 @@ fn documented_states_render() {
         harness.enter(|editor, cx| editor.add_raws(roll.scans.clone(), cx));
         wait_for_photo(&mut harness);
         assert_eq!(
-            harness.read(|editor| editor.document.project.order.len()),
+            harness.read(|editor| editor.document.project.sources.len()),
             roll_size,
             "all scans must be imported"
         );
         orient_roll(&mut harness, roll.orientation);
         harness.read(|editor| {
             assert!(editor.calibration().is_none());
-            assert!(editor.document.project.output.film_and_paper.is_none());
+            assert!(editor.document.project.rendering.look.is_none());
         });
         wait_for_with_timeout(&mut harness, WAIT, |e| {
             !e.document.visit.working_view.updating
@@ -99,7 +99,7 @@ fn documented_states_render() {
 
 struct CaptureRoll {
     scans: Vec<PathBuf>,
-    orientation: RollOrientation,
+    orientation: Orientation,
     guide_photo: usize,
     finished: Option<(PathBuf, usize)>,
 }
@@ -109,8 +109,8 @@ impl CaptureRoll {
         let Some(path) = std::env::var_os("ANTITONE_DOC_PROJECT").map(PathBuf::from) else {
             return Self {
                 scans: vec![fixture("roll-0.dng"), fixture("roll-1.dng")],
-                orientation: RollOrientation {
-                    vertical: true,
+                orientation: Orientation {
+                    flip_vertical: true,
                     ..Default::default()
                 },
                 guide_photo: 1,
@@ -119,9 +119,8 @@ impl CaptureRoll {
         };
         let project = crate::project::Project::load(&path).unwrap();
         let scans: Vec<_> = project
-            .order
-            .iter()
-            .map(|&id| project.resolve_path(id, &path).unwrap())
+            .source_ids()
+            .map(|id| project.resolve_path(id, &path).unwrap())
             .collect();
         assert!(scans.len() >= 2, "the walkthrough needs a roll");
         let find = |variable: &str| {
@@ -170,7 +169,7 @@ fn wait_for_photo(harness: &mut Harness<'_, Editor>) {
 
 fn visit(harness: &mut Harness<'_, Editor>, index: usize) {
     harness.enter(|e, cx| {
-        let id = e.document.project.order[index];
+        let id = e.document.project.sources[index].id;
         e.browse_photo(id, cx);
     });
     wait_for_photo(harness);
@@ -183,7 +182,7 @@ fn click(harness: &mut Harness<'_, Editor>, label: &str) {
     frames(harness);
 }
 
-fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: RollOrientation) {
+fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: Orientation) {
     let turns: &[&str] = match orientation.turns {
         QuarterTurns::Zero => &[],
         QuarterTurns::One => &["Turn right"],
@@ -193,8 +192,8 @@ fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: RollOrientation) 
     for action in turns
         .iter()
         .copied()
-        .chain(orientation.horizontal.then_some("Flip horizontal"))
-        .chain(orientation.vertical.then_some("Flip vertical"))
+        .chain(orientation.flip_horizontal.then_some("Flip horizontal"))
+        .chain(orientation.flip_vertical.then_some("Flip vertical"))
     {
         click(harness, action);
     }
@@ -246,7 +245,7 @@ fn settle_positive(harness: &mut Harness<'_, Editor>) {
         e.document
             .thumbnails
             .ready_count(&e.document, e.preview_target())
-            == e.document.project.order.len()
+            == e.document.project.sources.len()
     });
     settle_view(harness);
 }
@@ -267,11 +266,11 @@ fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
         let asset = e
             .document
             .project
-            .output
-            .film_and_paper
+            .rendering
+            .look
             .as_ref()
             .expect("paper applied");
-        assert_eq!(asset.name(), paper.name());
+        assert_eq!(asset.name, paper.name());
     });
 }
 

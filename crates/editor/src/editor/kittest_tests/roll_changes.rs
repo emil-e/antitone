@@ -40,13 +40,13 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
                 assert!(view.upgrade().is_some());
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(
-                    editor.document.project.order.len(),
-                    original.order.len() + 1
+                    editor.document.project.sources.len(),
+                    original.sources.len() + 1
                 );
-                for id in &original.order {
+                for id in original.source_ids() {
                     assert_eq!(
-                        editor.document.project.source(*id).unwrap(),
-                        original.source(*id).unwrap()
+                        editor.document.project.source(id).unwrap(),
+                        original.source(id).unwrap()
                     );
                 }
             });
@@ -87,16 +87,16 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
                 assert!(!editor.has_hosted_tool());
                 assert_ne!(editor.document.visit.current_source, Some(source));
                 assert_eq!(
-                    editor.document.project.order.len(),
-                    imported.order.len() - 1
+                    editor.document.project.sources.len(),
+                    imported.sources.len() - 1
                 );
-                for id in imported.order.iter().copied().filter(|id| *id != source) {
+                for id in imported.source_ids().filter(|id| *id != source) {
                     assert_eq!(
                         editor.document.project.source(id).unwrap(),
                         imported.source(id).unwrap()
                     );
                 }
-                assert_eq!(editor.document.project.output, imported.output);
+                assert_eq!(editor.document.project.rendering, imported.rendering);
                 assert_eq!(editor.document.project.roll, imported.roll);
                 assert_eq!(
                     editor.history_label(crate::editor::history::Direction::Undo),

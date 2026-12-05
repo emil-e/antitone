@@ -1,10 +1,24 @@
-//! Disposable generated-treatment cache. Saved projects own their accepted samples.
-use super::{LookAsset, LookOrigin, failure, material::Selection, require};
+//! Disposable bakes of catalogue treatments, keyed by their numeric inputs.
+use super::{LookAsset, decode_lut, encode_samples, failure, material::Selection, require};
+use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
 };
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CachedBake {
+    key: String,
+    size: u32,
+    domain_min: [f32; 3],
+    domain_max: [f32; 3],
+    content_id: String,
+    samples: String,
+}
+
 const MAX_FILE_BYTES: u64 = 48 * 1024 * 1024;
 const BUDGET: u64 = 64 * 1024 * 1024;
 pub struct Cache {
@@ -20,29 +34,60 @@ impl Cache {
         crate::sys::cache_dir("antitone").map(|root| Self::at(root.join("looks-v1")))
     }
 
-    fn path(&self, origin: &LookOrigin, size: u32) -> Result<PathBuf, crate::Error> {
-        let key = serde_json::to_vec(&(super::CONTRACT, origin, size)).map_err(failure)?;
-        Ok(self
-            .root
-            .join(format!("{}.json", blake3::hash(&key).to_hex())))
+    fn key(selection: Selection, size: u32) -> Result<String, crate::Error> {
+        use super::spektrafilm;
+        use std::borrow::Cow;
+
+        let (revision, generator) = match selection {
+            Selection::Colour(v) => (spektrafilm::REVISION, Cow::Borrowed(v.fingerprint())),
+            Selection::Monochrome(v) => (spektrafilm::REVISION, Cow::Borrowed(v.fingerprint())),
+            Selection::Frontier(v) => (v.revision(), Cow::Owned(v.fingerprint())),
+        };
+        let bytes = serde_json::to_vec(&(
+            "bake-cache-v2",
+            super::CONTRACT,
+            selection.model(),
+            size,
+            revision,
+            generator,
+        ))
+        .map_err(failure)?;
+        Ok(blake3::hash(&bytes).to_hex().to_string())
     }
 
-    pub fn load_photochemical(
+    /// The cache owns both lookup and baking, so a caller cannot store a LUT for a different model.
+    pub fn prepare(
         &self,
         selection: impl Into<Selection>,
         size: u32,
-    ) -> Result<Option<LookAsset>, crate::Error> {
+        cancel: &AtomicBool,
+    ) -> Result<LookAsset, crate::Error> {
         let selection = selection.into();
-        self.load_origin(&selection.origin(), &selection.name(), size)
+        let key = Self::key(selection, size)?;
+        match self.load(&key, selection, size) {
+            Ok(Some(look)) => return Ok(look),
+            Ok(None) => {}
+            Err(error) => log::warn!(error = error.to_string().as_str(); "lut_cache_ignored"),
+        }
+
+        let look = selection.bake(size, cancel)?;
+        if let Err(error) = self.store(key, &look) {
+            log::warn!(error = error.to_string().as_str(); "lut_cache_write_failed");
+        }
+        Ok(look)
     }
 
-    fn load_origin(
+    fn path(&self, key: &str) -> PathBuf {
+        self.root.join(format!("{key}.json"))
+    }
+
+    fn load(
         &self,
-        origin: &LookOrigin,
-        name: &str,
+        key: &str,
+        selection: Selection,
         size: u32,
     ) -> Result<Option<LookAsset>, crate::Error> {
-        let path = self.path(origin, size)?;
+        let path = self.path(key);
         let file = match fs::File::open(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -56,36 +101,38 @@ impl Cache {
             bytes.len() as u64 <= MAX_FILE_BYTES,
             "cached LUT exceeds the file budget",
         )?;
-        let asset: LookAsset = serde_json::from_slice(&bytes).map_err(failure)?;
+        let stored: CachedBake = serde_json::from_slice(&bytes).map_err(failure)?;
         require(
-            asset.origin() == origin && asset.lut().size() == size,
-            "cached LUT source/specification mismatch",
+            stored.key == key && stored.size == size,
+            "cached LUT bake key mismatch",
         )?;
-        // Cache labels follow the current catalog; embedded project assets do not.
-        let asset = asset.renamed(name);
+        let lut = decode_lut(size, stored.domain_min, stored.domain_max, &stored.samples)?;
+        require(
+            lut.id().to_string() == stored.content_id,
+            "cached LUT content identity mismatch",
+        )?;
+        let look = LookAsset::new(selection.name(), lut)?;
+
         // Optional recency metadata; failure does not invalidate verified samples.
         if let Ok(file) = fs::OpenOptions::new().write(true).open(&path) {
             let _ = file.set_times(fs::FileTimes::new().set_modified(std::time::SystemTime::now()));
         }
-        Ok(Some(asset))
+        Ok(Some(look))
     }
 
-    pub fn store_photochemical(
-        &self,
-        selection: impl Into<Selection>,
-        asset: &LookAsset,
-    ) -> Result<(), crate::Error> {
-        let selection = selection.into();
-        self.store_origin(&selection.origin(), asset)
-    }
-
-    fn store_origin(&self, origin: &LookOrigin, asset: &LookAsset) -> Result<(), crate::Error> {
-        require(
-            asset.origin() == origin,
-            "cache source differs from generated look",
-        )?;
-        let path = self.path(origin, asset.lut().size())?;
-        let bytes = serde_json::to_vec(asset).map_err(failure)?;
+    fn store(&self, key: String, look: &LookAsset) -> Result<(), crate::Error> {
+        let path = self.path(&key);
+        let lut = look.lut();
+        let (domain_min, domain_max) = lut.domain();
+        let stored = CachedBake {
+            key,
+            size: lut.size(),
+            domain_min,
+            domain_max,
+            content_id: lut.id().to_string(),
+            samples: encode_samples(lut).map_err(failure)?,
+        };
+        let bytes = serde_json::to_vec(&stored).map_err(failure)?;
         require(
             bytes.len() as u64 <= MAX_FILE_BYTES,
             "generated LUT exceeds the file budget",
@@ -139,91 +186,82 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::looks::{
-        Lut3D,
-        spektrafilm::{Negative, Paper, Selection},
-    };
-    use std::sync::Arc;
+    use crate::looks::{frontier, monochrome, spektrafilm};
 
     #[test]
-    fn independently_sourced_paper_reuses_its_exact_cached_asset_without_aliasing_colour_media() {
+    fn model_and_grid_key_bakes_without_carrying_attribution_or_display_names() {
         let directory = tempfile::tempdir().unwrap();
         let cache = Cache::at(directory.path().into());
-        let paper = crate::looks::monochrome::Paper::default();
-        let selection = crate::looks::material::Selection::Monochrome(paper.into());
-        let asset = selection
-            .bake(3, &std::sync::atomic::AtomicBool::new(false))
-            .unwrap();
-        assert!(cache.load_photochemical(selection, 3).unwrap().is_none());
-        cache.store_photochemical(selection, &asset).unwrap();
-        assert_eq!(
-            cache.load_photochemical(selection, 3).unwrap(),
-            Some(asset.clone())
-        );
-        let colour = Selection {
+        let cancel = AtomicBool::new(false);
+        let selection = Selection::Monochrome(monochrome::Paper::default().into());
+        let expected = cache.prepare(selection, 3, &cancel).unwrap();
+        let key = Cache::key(selection, 3).unwrap();
+        assert_eq!(cache.load(&key, selection, 3).unwrap(), Some(expected));
+
+        let positive = frontier::Selection {
             negative: None,
-            paper: Paper::default(),
+            variant: frontier::Variant::A,
         };
-        assert!(cache.load_photochemical(colour, 3).unwrap().is_none());
-        assert!(cache.store_photochemical(colour, &asset).is_err());
-        assert!(cache.load_photochemical(selection, 5).unwrap().is_none());
+        let colour = spektrafilm::Selection {
+            negative: None,
+            paper: Default::default(),
+        };
+        for (other, size) in [
+            (selection, 5),
+            (Selection::Colour(colour), 3),
+            (Selection::Frontier(positive), 3),
+        ] {
+            let other_key = Cache::key(other, size).unwrap();
+            assert_ne!(other_key, key);
+            assert!(cache.load(&other_key, other, size).unwrap().is_none());
+        }
+
+        let path = cache.path(&key);
+        let mut wire: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        for field in ["name", "origin", "attribution"] {
+            assert!(wire.get(field).is_none());
+        }
+        wire["key"] = "elsewhere".into();
+        fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+        assert!(cache.load(&key, selection, 3).is_err());
+        let rebuilt = cache.prepare(selection, 3, &cancel).unwrap();
+        assert_eq!(cache.load(&key, selection, 3).unwrap(), Some(rebuilt));
     }
 
     #[test]
-    fn pair_and_grid_key_the_cache_while_projects_preserve_numeric_historic_assets() {
+    fn a_warm_bake_reuses_stored_samples_under_the_current_name() {
         let directory = tempfile::tempdir().unwrap();
         let cache = Cache::at(directory.path().into());
-        let paper_only = Selection {
-            negative: None,
-            paper: Paper::default(),
-        };
-        let portra = Selection {
-            negative: Negative::from_id("kodak_portra_400"),
-            paper: Paper::default(),
-        };
-        let other_paper = Selection {
-            paper: Paper::from_id("kodak_2383").unwrap(),
-            ..portra
-        };
-        let lut = Arc::new(Lut3D::new(3, [-0.5; 3], [1.; 3], vec![[0.4; 3]; 27]).unwrap());
-        let asset = LookAsset::new("Saved name".into(), portra.origin(), lut.clone()).unwrap();
-        cache.store_photochemical(portra, &asset).unwrap();
-        assert_eq!(
-            cache.load_photochemical(portra, 3).unwrap().unwrap().lut(),
-            &lut
+        let selection = Selection::Monochrome(monochrome::Paper::default().into());
+        let key = Cache::key(selection, 3).unwrap();
+        let lut = std::sync::Arc::new(super::super::tests::identity(3));
+        let cached = LookAsset::new("Earlier catalogue name".into(), lut).unwrap();
+        cache.store(key, &cached).unwrap();
+
+        let warm = cache
+            .prepare(selection, 3, &AtomicBool::new(false))
+            .unwrap();
+        assert_eq!(warm.name(), selection.name());
+        assert_eq!(warm.lut().nodes(), cached.lut().nodes());
+        let cold = selection.bake(3, &AtomicBool::new(false)).unwrap();
+        assert_ne!(
+            warm.id(),
+            cold.id(),
+            "a cache hit must not rebake the treatment"
         );
-        assert!(cache.load_photochemical(paper_only, 3).unwrap().is_none());
-        assert!(cache.load_photochemical(other_paper, 3).unwrap().is_none());
-        assert!(cache.load_photochemical(portra, 5).unwrap().is_none());
-        assert!(cache.store_photochemical(other_paper, &asset).is_err());
-        let historic = LookAsset::new(
-            "Historical source".into(),
-            LookOrigin::Photochemical {
-                negative: Some("retired_stock".into()),
-                paper: "retired_paper".into(),
-                revision: "a".repeat(40),
-                generator: "historic".into(),
-                attribution: crate::looks::spektrafilm::ATTRIBUTION.into(),
-            },
-            lut,
-        )
-        .unwrap();
-        let encoded = serde_json::to_vec(&historic).unwrap();
-        let text = std::str::from_utf8(&encoded).unwrap();
-        assert!(text.contains("Andrea Volpato") && text.contains("CC BY-SA 4.0"));
-        let reopened: LookAsset = serde_json::from_slice(&encoded).unwrap();
-        assert_eq!(reopened, historic);
-        let mut missing_notice: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
-        missing_notice["origin"]
-            .as_object_mut()
-            .unwrap()
-            .remove("attribution");
-        assert!(serde_json::from_value::<LookAsset>(missing_notice).is_err());
-        assert_eq!(Selection::from_origin(reopened.origin()), None);
-        std::fs::remove_dir_all(directory.path()).unwrap();
-        assert_eq!(
-            serde_json::from_slice::<LookAsset>(&encoded).unwrap(),
-            historic
-        );
+    }
+
+    #[test]
+    fn frontier_cache_distinguishes_variants_and_absent_negative() {
+        let stock = spektrafilm::Negative::from_id("kodak_portra_400").unwrap();
+        let mut keys = std::collections::HashSet::new();
+        let ektar = spektrafilm::Negative::from_id("kodak_ektar_100").unwrap();
+        for negative in [None, Some(stock), Some(ektar)] {
+            for variant in frontier::Variant::all() {
+                let selection = Selection::Frontier(frontier::Selection { negative, variant });
+                assert!(keys.insert(Cache::key(selection, 3).unwrap()));
+            }
+        }
     }
 }

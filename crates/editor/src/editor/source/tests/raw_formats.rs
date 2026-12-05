@@ -36,8 +36,8 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
     assert!(document.project.input.is_negative());
     let loader = source_loading::SourceLoader::new();
     let initialization = crate::source::Initialization::default();
-    for input in [InputSettings::Digital, InputSettings::default()] {
-        document.project.input = input;
+    for input in [InputSettings::Digital {}, InputSettings::default()] {
+        document.project.input = input.clone();
         assert_eq!(document.project.input, input);
         assert_eq!(document.project.sources.len(), 2);
         for (source, balance) in document
@@ -61,7 +61,6 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
                     .source_key_with(source.id, &initialization)
                     .unwrap()
                     .development()
-                    .decode
                     .white_balance,
                 expected
             );
@@ -147,7 +146,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let mode = if digital { "digital" } else { "negative" };
             let mut document = Document::default();
             document.project.input = if digital {
-                InputSettings::Digital
+                InputSettings::Digital {}
             } else {
                 // Exercise inversion, not calibration quality of these scene photographs.
                 Calibration {
@@ -158,9 +157,12 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             };
             document.import(std::slice::from_ref(path)).unwrap();
             let document: DocumentScope = document.into();
-            let id = document.project.order[0];
+            let id = document.project.sources[0].id;
             let expected = document.project.source(id).unwrap();
-            assert_eq!(expected.orientation, header.photo_orientation().unwrap());
+            assert_eq!(
+                expected.orientation.unwrap_or_default(),
+                header.photo_orientation().unwrap()
+            );
             let loader = source_loading::SourceLoader::new();
             let load = |document: &DocumentScope,
                         loader: &source_loading::SourceLoader,
@@ -205,8 +207,12 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             bases.push(pixels);
             let ready = developed.prepare_gpu(&renderer, &|| false).unwrap();
             assert!(ready.proxy.size().into_iter().all(|n| n > 0 && n <= 1024));
-            let composition =
-                Composition::new(scan.area(), Default::default(), expected.orientation).unwrap();
+            let composition = Composition::new(
+                scan.area(),
+                Default::default(),
+                expected.orientation.unwrap_or_default(),
+            )
+            .unwrap();
             let frame = FrameRaster::new(
                 composition,
                 FramePoint([0., 0.]),
@@ -261,10 +267,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 .save(&project_path, crate::project::Save::New)
                 .unwrap();
             let reopened: DocumentScope = Document::open(&project_path).unwrap().into();
-            assert_eq!(
-                reopened.project.source(id).unwrap().development,
-                captured.project.source(id).unwrap().development
-            );
+
             assert_eq!(reopened.project.input, document.project.input);
             let misses = Arc::new(AtomicUsize::new(0));
             let observed = misses.clone();
@@ -272,8 +275,9 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let provider = ProviderFixture::observing(reload.provider(None), move |_, _| {
                 observed.fetch_add(1, Ordering::Relaxed);
             });
-            let mut export_recipe = reopened.image_recipe(id).unwrap();
-            let reopened = load(&reopened, &reload, provider);
+            let reopened_scope = reopened;
+            let reopened = load(&reopened_scope, &reload, provider);
+            let mut export_recipe = reopened_scope.image_recipe(id).unwrap();
             assert_eq!(misses.load(Ordering::Relaxed), 1);
             let reopened_scan = reopened.context.source.clone();
             assert!(
@@ -285,13 +289,23 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 reopened_pixels == *bases.last().unwrap(),
                 "save/reopen must preserve developed camera pixels"
             );
-            assert_eq!(reopened.context.reference, ready.reference);
+            assert_eq!(
+                reopened
+                    .context
+                    .reference
+                    .as_ref()
+                    .map(crate::exposure_reference::ReferenceExposure::ev),
+                ready
+                    .reference
+                    .as_ref()
+                    .map(crate::exposure_reference::ReferenceExposure::ev)
+            );
             let area = scan.area();
             let export_size = [area.width.min(192), area.height.min(128)];
             let crop = Composition::with_crop(
                 area,
                 Default::default(),
-                expected.orientation,
+                expected.orientation.unwrap_or_default(),
                 Some(crate::crop::Crop {
                     center: [
                         f64::from(area.x) + f64::from(area.width) / 2.,

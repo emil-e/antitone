@@ -12,7 +12,7 @@ fn crop_with_repairs_keeps_proxy_visible_until_requested_rendering_arrives() {
 
 fn proxy_then_rendering(repaired: bool) {
     editor_harness(|mut h, _| {
-        h.update(|editor| editor.document.project.input = InputSettings::Digital);
+        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked() && editor.document.visit.working_view.idle()
@@ -32,7 +32,7 @@ fn proxy_then_rendering(repaired: bool) {
                     .unwrap()
                     .repairs
                     .insert(
-                        crate::dust_repair::SupportMask::new([90, 30], [2, 2], vec![true; 4])
+                        crate::dust_repair::RepairMask::new([90, 30], [2, 2], vec![true; 4])
                             .unwrap(),
                         crate::dust_repair::RepairOrigin::Manual,
                         [-39, 0],

@@ -3,7 +3,7 @@ use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
     adjustment_layers::AdjustmentLayerSnapshot,
-    dust_repair::{Repair, RepairId, RepairOrigin, SupportMask},
+    dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
     photographic::stages::grain::{GrainPreset, GrainSettings},
     processing::InputPipeline,
 };
@@ -17,10 +17,10 @@ fn capture(
     AuthoredPhotograph::from(Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             Default::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
-            InputSettings::Digital
+            InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap(),
             scan.area(),
@@ -77,8 +77,8 @@ fn small_source_composed_processing_accepts_and_executes_finite_grain() {
         );
         let spec = SourceRequest::new(
             frame,
-            InputSettings::Digital,
-            InputSettings::Digital
+            InputSettings::Digital {},
+            InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap(),
             None,
@@ -174,10 +174,10 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
                 colour: 0.5,
             };
             let input = capture(&device, &scan, film, composition.crop().size);
-            let matrix = InputSettings::Digital
+            let matrix = InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap();
-            let spec = SourceRequest::new(frame, InputSettings::Digital, matrix, None)
+            let spec = SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
                 .unwrap()
                 .with_definition(input.definition())
                 .unwrap();
@@ -194,7 +194,7 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
             .unwrap()
             .unwrap();
             let pixels = render(&device, &queue, source, &input);
-            let scalar = InputPipeline::new(InputSettings::Digital, matrix).unwrap();
+            let scalar = InputPipeline::new(InputSettings::Digital {}, matrix).unwrap();
             if !ramp {
                 let expected = scalar
                     .apply(scan.pixel(scan.area().x + 12, scan.area().y + 12).unwrap())
@@ -284,10 +284,9 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             // An explicit neutral repair payload isolates raster reconstruction from healer fitting.
             let repair = Repair {
                 id: RepairId(1),
-                enabled: true,
                 origin: RepairOrigin::Manual,
                 offset: [32, 0],
-                support: SupportMask::new(point, [3, 3], vec![true; 9]).unwrap(),
+                mask: RepairMask::new(point, [3, 3], vec![true; 9]).unwrap(),
             };
             let evaluated = Arc::new(
                 crate::dust_repair::evaluate(&repair, scan.area(), |_| Ok([1.5, -0.2, 0.3]))
@@ -319,7 +318,7 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             )
             .unwrap();
             if !at_source_edge {
-                assert!(evaluated.support().selected_points().all(|p| {
+                assert!(evaluated.mask().selected_points().all(|p| {
                     frame
                         .composition
                         .source_to_frame(crate::geometry::SourcePoint(
@@ -340,8 +339,8 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             input.replacements = patches.clone();
             let spec = SourceRequest::new(
                 frame,
-                InputSettings::Digital,
-                InputSettings::Digital
+                InputSettings::Digital {},
+                InputSettings::Digital {}
                     .positive_matrix(scan.camera_to_ap1(), None)
                     .unwrap(),
                 None,

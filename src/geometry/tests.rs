@@ -29,12 +29,12 @@ fn rotated_source_basis_preserves_coverage_through_discrete_actions_and_rasters(
                 for vertical in [false, true] {
                     let composition = Composition::with_crop(
                         area,
-                        RollOrientation {
+                        Orientation {
                             turns,
-                            horizontal,
-                            vertical,
+                            flip_horizontal: horizontal,
+                            flip_vertical: vertical,
                         },
-                        PhotoOrientation::default(),
+                        Orientation::default(),
                         Some(crop),
                     )
                     .unwrap();
@@ -81,25 +81,7 @@ const AREA: SourceRegion = SourceRegion {
     height: 3,
 };
 
-fn flips() -> [Flips; 4] {
-    [
-        Flips::default(),
-        Flips {
-            horizontal: true,
-            vertical: false,
-        },
-        Flips {
-            horizontal: false,
-            vertical: true,
-        },
-        Flips {
-            horizontal: true,
-            vertical: true,
-        },
-    ]
-}
-
-fn rolls() -> impl Iterator<Item = RollOrientation> {
+fn orientations() -> impl Iterator<Item = Orientation> {
     [
         QuarterTurns::Zero,
         QuarterTurns::One,
@@ -108,46 +90,26 @@ fn rolls() -> impl Iterator<Item = RollOrientation> {
     ]
     .into_iter()
     .flat_map(|turns| {
-        flips().map(|flips| RollOrientation {
-            turns,
-            ..flips.into()
+        [false, true].into_iter().flat_map(move |flip_horizontal| {
+            [false, true].map(|flip_vertical| Orientation {
+                turns,
+                flip_horizontal,
+                flip_vertical,
+            })
         })
     })
 }
 
-fn fixture(roll: RollOrientation, photo: PhotoOrientation) -> Vec<Vec<[u32; 2]>> {
+fn fixture(roll: Orientation, photo: Orientation) -> Vec<Vec<[u32; 2]>> {
     fixture_region(AREA, roll, photo)
 }
 
-fn fixture_region(
-    area: SourceRegion,
-    roll: RollOrientation,
-    photo: PhotoOrientation,
-) -> Vec<Vec<[u32; 2]>> {
+fn fixture_region(area: SourceRegion, roll: Orientation, photo: Orientation) -> Vec<Vec<[u32; 2]>> {
     let mut image: Vec<Vec<_>> = (0..area.height)
         .map(|y| (0..area.width).map(|x| [area.x + x, area.y + y]).collect())
         .collect();
-    let reflect = |image: &mut Vec<Vec<[u32; 2]>>, flips: Flips| {
-        if flips.horizontal {
-            for row in image.iter_mut() {
-                row.reverse();
-            }
-        }
-        if flips.vertical {
-            image.reverse();
-        }
-    };
-    for (turns, flips) in [
-        (
-            roll.turns,
-            Flips {
-                horizontal: roll.horizontal,
-                vertical: roll.vertical,
-            },
-        ),
-        (photo.turns, photo.flips),
-    ] {
-        let turns = match turns {
+    for orientation in [roll, photo] {
+        let turns = match orientation.turns {
             QuarterTurns::Zero => 0,
             QuarterTurns::One => 1,
             QuarterTurns::Two => 2,
@@ -158,62 +120,54 @@ fn fixture_region(
                 .map(|x| image.iter().rev().map(|row| row[x]).collect())
                 .collect();
         }
-        reflect(&mut image, flips);
+        if orientation.flip_horizontal {
+            for row in &mut image {
+                row.reverse();
+            }
+        }
+        if orientation.flip_vertical {
+            image.reverse();
+        }
     }
     image
 }
 
 #[test]
 fn every_discrete_composition_matches_independent_pixel_permutation_and_roundtrips() {
-    for roll in rolls() {
-        for turns in [
-            QuarterTurns::Zero,
-            QuarterTurns::One,
-            QuarterTurns::Two,
-            QuarterTurns::Three,
-        ] {
-            for photo_flips in flips() {
-                let photo = PhotoOrientation {
-                    turns,
-                    flips: photo_flips,
-                };
-                let composition = Composition::new(AREA, roll, photo).unwrap();
-                let expected = fixture(roll, photo);
-                assert_eq!(
-                    composition.size(),
-                    [expected[0].len() as u32, expected.len() as u32]
-                );
-                for (y, row) in expected.iter().enumerate() {
-                    for (x, &source) in row.iter().enumerate() {
-                        assert_eq!(
-                            composition.source_pixel([x as u32, y as u32]).unwrap(),
-                            source
-                        );
-                        let p = SourcePoint(source.map(|v| f64::from(v) + 0.5));
-                        let frame = composition.source_to_frame(p);
-                        assert_eq!(frame, FramePoint([x as f64 + 0.5, y as f64 + 0.5]));
-                        assert_eq!(composition.frame_to_source(frame), p);
-                    }
+    for roll in orientations() {
+        for photo in orientations() {
+            let composition = Composition::new(AREA, roll, photo).unwrap();
+            let expected = fixture(roll, photo);
+            assert_eq!(
+                composition.size(),
+                [expected[0].len() as u32, expected.len() as u32]
+            );
+            for (y, row) in expected.iter().enumerate() {
+                for (x, &source) in row.iter().enumerate() {
+                    assert_eq!(
+                        composition.source_pixel([x as u32, y as u32]).unwrap(),
+                        source
+                    );
+                    let p = SourcePoint(source.map(|v| f64::from(v) + 0.5));
+                    let frame = composition.source_to_frame(p);
+                    assert_eq!(frame, FramePoint([x as f64 + 0.5, y as f64 + 0.5]));
+                    assert_eq!(composition.frame_to_source(frame), p);
                 }
-                let outside = SourcePoint([-3.25, 100.5]);
-                assert_eq!(
-                    composition.frame_to_source(composition.source_to_frame(outside)),
-                    outside
-                );
-                assert!(composition.source_pixel(composition.size()).is_err());
             }
+            let outside = SourcePoint([-3.25, 100.5]);
+            assert_eq!(
+                composition.frame_to_source(composition.source_to_frame(outside)),
+                outside
+            );
+            assert!(composition.source_pixel(composition.size()).is_err());
         }
     }
 }
 
 #[test]
 fn displayed_turn_actions_rotate_flipped_photos_and_are_reversible() {
-    for roll in rolls() {
-        for photo_flips in flips() {
-            let original = PhotoOrientation {
-                turns: QuarterTurns::One,
-                flips: photo_flips,
-            };
+    for roll in orientations() {
+        for original in orientations() {
             let mut turned = original;
             turned.turn_clockwise();
             let old = fixture(roll, original);
@@ -233,14 +187,14 @@ fn displayed_turn_actions_rotate_flipped_photos_and_are_reversible() {
 
 #[test]
 fn roll_turn_actions_rotate_the_scan_baseline_and_are_reversible() {
-    for roll in rolls() {
-        let original = fixture(roll, PhotoOrientation::default());
+    for roll in orientations() {
+        let original = fixture(roll, Orientation::default());
         let expected: Vec<Vec<_>> = (0..original[0].len())
             .map(|x| original.iter().rev().map(|row| row[x]).collect())
             .collect();
         let mut turned = roll;
         turned.turn_clockwise();
-        assert_eq!(fixture(turned, PhotoOrientation::default()), expected);
+        assert_eq!(fixture(turned, Orientation::default()), expected);
         turned.turn_counterclockwise();
         assert_eq!(turned, roll);
         for _ in 0..4 {
@@ -256,7 +210,7 @@ fn roll_turn_actions_rotate_the_scan_baseline_and_are_reversible() {
 
 #[test]
 fn texture_mapping_uses_the_same_source_coordinates_as_export() {
-    for roll in rolls() {
+    for roll in orientations() {
         for turns in [
             QuarterTurns::Zero,
             QuarterTurns::One,
@@ -266,9 +220,9 @@ fn texture_mapping_uses_the_same_source_coordinates_as_export() {
             let composition = Composition::new(
                 AREA,
                 roll,
-                PhotoOrientation {
+                Orientation {
                     turns,
-                    flips: Flips::default(),
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -342,71 +296,56 @@ fn crops_preserve_selected_content_through_every_orientation_and_texture_adapter
         height: 2,
     };
     let crop = Crop::from_region(region);
-    for roll in rolls() {
-        for turns in [
-            QuarterTurns::Zero,
-            QuarterTurns::One,
-            QuarterTurns::Two,
-            QuarterTurns::Three,
-        ] {
-            for reflected in flips() {
-                let photo = PhotoOrientation {
-                    turns,
-                    flips: reflected,
-                };
-                let composition = Composition::with_crop(AREA, roll, photo, Some(crop)).unwrap();
-                let expected = fixture_region(region, roll, photo);
-                assert_eq!(composition.area(), AREA);
-                assert_eq!(composition.region(), region);
-                assert_eq!(
-                    composition.size(),
-                    [expected[0].len() as u32, expected.len() as u32]
-                );
-                let mapping = composition.texture_mapping(
-                    FramePoint([0., 0.]),
-                    FramePoint(composition.size().map(f64::from)),
-                    AREA,
-                );
-                for (y, row) in expected.iter().enumerate() {
-                    for (x, &pixel) in row.iter().enumerate() {
-                        assert_eq!(
-                            composition.source_pixel([x as u32, y as u32]).unwrap(),
-                            pixel
-                        );
-                        let uv = [
-                            (x as f32 + 0.5) / composition.size()[0] as f32,
-                            (y as f32 + 0.5) / composition.size()[1] as f32,
-                        ];
-                        let point = [
-                            mapping.origin[0]
-                                + uv[0] * mapping.x_axis[0]
-                                + uv[1] * mapping.y_axis[0],
-                            mapping.origin[1]
-                                + uv[0] * mapping.x_axis[1]
-                                + uv[1] * mapping.y_axis[1],
-                        ];
-                        assert_eq!(
-                            [
-                                AREA.x + (point[0] * AREA.width as f32).floor() as u32,
-                                AREA.y + (point[1] * AREA.height as f32).floor() as u32
-                            ],
-                            pixel
-                        );
-                    }
+    for roll in orientations() {
+        for photo in orientations() {
+            let composition = Composition::with_crop(AREA, roll, photo, Some(crop)).unwrap();
+            let expected = fixture_region(region, roll, photo);
+            assert_eq!(composition.area(), AREA);
+            assert_eq!(composition.region(), region);
+            assert_eq!(
+                composition.size(),
+                [expected[0].len() as u32, expected.len() as u32]
+            );
+            let mapping = composition.texture_mapping(
+                FramePoint([0., 0.]),
+                FramePoint(composition.size().map(f64::from)),
+                AREA,
+            );
+            for (y, row) in expected.iter().enumerate() {
+                for (x, &pixel) in row.iter().enumerate() {
+                    assert_eq!(
+                        composition.source_pixel([x as u32, y as u32]).unwrap(),
+                        pixel
+                    );
+                    let uv = [
+                        (x as f32 + 0.5) / composition.size()[0] as f32,
+                        (y as f32 + 0.5) / composition.size()[1] as f32,
+                    ];
+                    let point = [
+                        mapping.origin[0] + uv[0] * mapping.x_axis[0] + uv[1] * mapping.y_axis[0],
+                        mapping.origin[1] + uv[0] * mapping.x_axis[1] + uv[1] * mapping.y_axis[1],
+                    ];
+                    assert_eq!(
+                        [
+                            AREA.x + (point[0] * AREA.width as f32).floor() as u32,
+                            AREA.y + (point[1] * AREA.height as f32).floor() as u32
+                        ],
+                        pixel
+                    );
                 }
-                assert_eq!(
-                    composition.crop_from_frame(
-                        FramePoint([0., 0.]),
-                        FramePoint(composition.size().map(f64::from))
-                    ),
-                    crop
-                );
-                let outside = SourcePoint([-33.25, 120.5]);
-                assert_eq!(
-                    composition.frame_to_source(composition.source_to_frame(outside)),
-                    outside
-                );
             }
+            assert_eq!(
+                composition.crop_from_frame(
+                    FramePoint([0., 0.]),
+                    FramePoint(composition.size().map(f64::from))
+                ),
+                crop
+            );
+            let outside = SourcePoint([-33.25, 120.5]);
+            assert_eq!(
+                composition.frame_to_source(composition.source_to_frame(outside)),
+                outside
+            );
         }
     }
 }
@@ -417,8 +356,8 @@ fn invalid_regions_and_empty_rasters_are_rejected() {
     assert!(
         Composition::new(
             SourceRegion { width: 0, ..AREA },
-            RollOrientation::default(),
-            PhotoOrientation::default()
+            Orientation::default(),
+            Orientation::default()
         )
         .is_err()
     );

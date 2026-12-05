@@ -1,10 +1,10 @@
 use super::*;
-use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use crate::evaluation as e;
 use crate::photographic::stages::healing::{fixtures, operation as definition};
 use crate::{
     crop::Crop,
-    geometry::{PhotoOrientation, QuarterTurns, RollOrientation},
+    geometry::{Orientation, QuarterTurns},
 };
 use glam::DVec3;
 use std::sync::Arc;
@@ -12,11 +12,11 @@ use std::sync::Arc;
 fn composition(area: SourceRegion, angle: f64) -> Composition {
     Composition::with_crop(
         area,
-        RollOrientation {
+        Orientation {
             turns: QuarterTurns::One,
             ..Default::default()
         },
-        PhotoOrientation::default(),
+        Orientation::default(),
         Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,
@@ -218,11 +218,11 @@ fn straightened_sdr_block_keeps_a_nearly_zero_channel_encodable() {
     let area = SourceRegion::from([12, 12, 8640, 5760]);
     let composition = Composition::with_crop(
         area,
-        RollOrientation {
+        Orientation {
             turns: QuarterTurns::One,
             ..Default::default()
         },
-        PhotoOrientation::default(),
+        Orientation::default(),
         Some(Crop {
             center: [4332., 2892.],
             size: [8128, 5248],
@@ -663,9 +663,8 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
     let composition = Composition::new(area, Default::default(), Default::default()).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support: SupportMask::new(
+        mask: RepairMask::new(
             [start + 126, start + 32],
             [3, 3],
             vec![true, false, true, false, true, false, true, false, true],
@@ -750,7 +749,7 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
                 start + origin[0] + index as u32 % 128,
                 start + origin[1] + index as u32 / 128,
             ];
-            if evaluated.support().contains(point) {
+            if evaluated.mask().contains(point) {
                 repaired_count += 1;
                 let expected = evaluated.pixel(point, [0.; 3]);
                 for c in 0..3 {

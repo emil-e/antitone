@@ -43,7 +43,14 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
                 editor.status
             )
         });
-        let ids = harness.read(|editor| editor.document.state.project.order.clone());
+        let ids = harness.read(|editor| {
+            editor
+                .document
+                .state
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+        });
         let project_path = directory.path().join("roll.antitone.json");
         harness.update(|e| {
             e.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
@@ -179,13 +186,9 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         let mut expected = before.clone();
-        expected.order = vec![ids[1], ids[3], ids[4]];
         expected
             .sources
             .retain(|source| source.id != ids[0] && source.id != ids[2]);
-        expected
-            .analysis_regions
-            .retain(|entry| entry.source != ids[0] && entry.source != ids[2]);
         harness.read(|editor| assert_eq!(editor.document.state.project, expected));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, Some(ids[4])));
         harness.read(|editor| assert_eq!(editor.document.active_index(), Some(2)));
@@ -219,11 +222,9 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.get_by_label("Remove photos").click();
         harness.step();
         wait_for(&mut harness, |editor| {
-            editor.document.project.order.is_empty()
+            editor.document.project.sources.is_empty()
         });
-        expected.order.clear();
         expected.sources.clear();
-        expected.analysis_regions.clear();
         harness.read(|editor| assert_eq!(editor.document.state.project, expected));
         harness.read(|editor| {
             assert!(
@@ -258,9 +259,16 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         let new_id = harness.read(|editor| editor.document.visit.current_source.unwrap());
-        assert_ne!(new_id, ids[0]);
         harness.read(|editor| {
-            assert_eq!(editor.document.state.project.order, vec![new_id]);
+            assert_eq!(
+                editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
+                vec![new_id]
+            );
             let source = editor.document.state.project.source(new_id).unwrap();
             assert_eq!(source.path, paths[0]);
             assert_eq!(
@@ -272,7 +280,10 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             );
             assert!(source.repairs.repairs().is_empty());
             assert_eq!(editor.document.state.project.sources.len(), 1);
-            assert_eq!(editor.document.project.flat_field(), before.flat_field());
+            assert_eq!(
+                editor.document.project.input.flat_field(),
+                before.input.flat_field()
+            );
             assert_eq!(editor.photo_settings().exposure, 0.);
         });
         harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));

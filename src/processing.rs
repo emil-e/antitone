@@ -2,6 +2,7 @@ use glam::{DMat3, DVec3};
 
 use crate::Error;
 use crate::color::Balance;
+use crate::flat_field::FlatFieldSettings;
 pub(crate) use crate::photographic::stages::interpretation::{log_ratio, validate_camera_matrix};
 pub use crate::photographic::stages::{
     grading::RollPipeline,
@@ -129,7 +130,7 @@ pub struct NegativeInput {
     pub calibration: Calibration,
     pub response: Response,
     pub gamma: f64,
-    pub balance: Balance,
+    pub gamma_balance: Balance,
 }
 
 impl From<Calibration> for NegativeInput {
@@ -139,21 +140,21 @@ impl From<Calibration> for NegativeInput {
             calibration,
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         }
     }
 }
 
 impl NegativeInput {
     pub fn channel_gammas(self) -> Result<DVec3, Error> {
-        negative_channel_gammas(self.response, self.gamma, self.balance)
+        negative_channel_gammas(self.response, self.gamma, self.gamma_balance)
     }
 }
 
 fn negative_channel_gammas(
     response: Response,
     gamma: f64,
-    balance: Balance,
+    gamma_balance: Balance,
 ) -> Result<DVec3, Error> {
     response.shape()?;
     if !gamma.is_finite() || !(MIN_GAMMA..=MAX_GAMMA).contains(&gamma) {
@@ -161,7 +162,7 @@ fn negative_channel_gammas(
             "global gamma must be within 0.1..3",
         ));
     }
-    Ok(balance.offsets()?.exp() * gamma)
+    Ok(gamma_balance.offsets()?.exp() * gamma)
 }
 
 /// Controls that interpret camera light transmitted through film.
@@ -178,7 +179,7 @@ pub enum FilmInterpretation {
         dmax: Option<DVec3>,
         response: Response,
         gamma: f64,
-        balance: Balance,
+        gamma_balance: Balance,
     },
 }
 
@@ -196,9 +197,9 @@ impl InputInterpretation {
             Self::Film(FilmInterpretation::Negative {
                 response,
                 gamma,
-                balance,
+                gamma_balance,
                 ..
-            }) => negative_channel_gammas(response, gamma, balance).map(|_| ()),
+            }) => negative_channel_gammas(response, gamma, gamma_balance).map(|_| ()),
             Self::Digital => Ok(()),
         }
     }
@@ -215,7 +216,7 @@ impl InputInterpretation {
             dmax: Some(calibration.dmax),
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         })
     }
 
@@ -240,13 +241,13 @@ impl InputInterpretation {
             Self::Film(FilmInterpretation::Negative {
                 response,
                 gamma,
-                balance,
+                gamma_balance,
                 ..
             }) => Some(NegativeInput {
                 calibration: self.calibration()?,
                 response: *response,
                 gamma: *gamma,
-                balance: *balance,
+                gamma_balance: *gamma_balance,
             }),
             Self::Digital => None,
         }
@@ -310,17 +311,12 @@ impl InputInterpretation {
         }
     }
 
-    /// The interpretation balance (Digital is already a positive: neutral).
-    pub fn balance(&self) -> Balance {
+    /// Per-channel gamma balance (neutral for Digital).
+    pub fn gamma_balance(&self) -> Balance {
         match self {
-            Self::Film(FilmInterpretation::Negative { balance, .. }) => *balance,
+            Self::Film(FilmInterpretation::Negative { gamma_balance, .. }) => *gamma_balance,
             Self::Digital => Balance::default(),
         }
-    }
-
-    /// The processing-model version this interpretation maps to.
-    pub fn processing_model(&self) -> u32 {
-        crate::PROCESSING_MODEL_VERSION
     }
 
     /// The same input stage over a source-refined calibration (Digital ignores it).
@@ -347,7 +343,7 @@ impl From<NegativeInput> for FilmInterpretation {
             dmax: Some(negative.calibration.dmax),
             response: negative.response,
             gamma: negative.gamma,
-            balance: negative.balance,
+            gamma_balance: negative.gamma_balance,
         }
     }
 }
@@ -371,7 +367,7 @@ impl Default for FilmInterpretation {
             dmax: None,
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         }
     }
 }
@@ -383,14 +379,15 @@ impl Default for InputInterpretation {
 }
 
 /// Accepted input mode and its settings. Film-scan controls do not enter interpretation.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(
     feature = "project",
     serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)
 )]
 pub enum InputSettings {
-    Digital,
+    // An empty record makes Serde reject extra keys on this internally tagged variant.
+    Digital {},
     Film {
         interpretation: FilmInterpretation,
         #[cfg_attr(
@@ -401,30 +398,50 @@ pub enum InputSettings {
             )
         )]
         noise_reduction: crate::photographic::stages::denoise::DenoiseSettings,
+        #[cfg_attr(
+            feature = "project",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        flat_field: Option<FlatFieldSettings>,
     },
 }
 
 impl InputSettings {
+    pub fn flat_field(&self) -> Option<&FlatFieldSettings> {
+        match self {
+            Self::Film { flat_field, .. } => flat_field.as_ref(),
+            Self::Digital {} => None,
+        }
+    }
+
+    /// The correction slot belongs to Film; Digital has no slot to edit.
+    pub fn flat_field_mut(&mut self) -> Option<&mut Option<FlatFieldSettings>> {
+        match self {
+            Self::Film { flat_field, .. } => Some(flat_field),
+            Self::Digital {} => None,
+        }
+    }
+
     pub fn interpretation(&self) -> InputInterpretation {
-        match *self {
-            Self::Digital => InputInterpretation::Digital,
-            Self::Film { interpretation, .. } => InputInterpretation::Film(interpretation),
+        match self {
+            Self::Digital {} => InputInterpretation::Digital,
+            Self::Film { interpretation, .. } => InputInterpretation::Film(*interpretation),
         }
     }
 
     pub fn film_interpretation_mut(&mut self) -> Option<&mut FilmInterpretation> {
         match self {
             Self::Film { interpretation, .. } => Some(interpretation),
-            Self::Digital => None,
+            Self::Digital {} => None,
         }
     }
 
     pub fn noise_reduction(&self) -> Option<crate::photographic::stages::denoise::DenoiseSettings> {
-        match *self {
+        match self {
             Self::Film {
                 noise_reduction, ..
-            } => Some(noise_reduction),
-            Self::Digital => None,
+            } => Some(*noise_reduction),
+            Self::Digital {} => None,
         }
     }
 
@@ -438,12 +455,17 @@ impl InputSettings {
 
     /// Whether leaving the input mode would discard user-editable settings.
     pub fn has_stage_settings(&self) -> bool {
-        match *self {
+        match self {
             Self::Film {
                 interpretation,
                 noise_reduction,
-            } => interpretation != FilmInterpretation::default() || !noise_reduction.is_default(),
-            Self::Digital => false,
+                flat_field,
+            } => {
+                *interpretation != FilmInterpretation::default()
+                    || !noise_reduction.is_default()
+                    || flat_field.is_some()
+            }
+            Self::Digital {} => false,
         }
     }
 
@@ -475,16 +497,12 @@ impl InputSettings {
         self.interpretation().gamma()
     }
 
-    pub fn balance(&self) -> Balance {
-        self.interpretation().balance()
+    pub fn gamma_balance(&self) -> Balance {
+        self.interpretation().gamma_balance()
     }
 
     pub fn development_wb(&self) -> Option<[f64; 4]> {
         self.interpretation().development_wb()
-    }
-
-    pub fn processing_model(&self) -> u32 {
-        self.interpretation().processing_model()
     }
 
     #[cfg(all(test, any(feature = "raw", feature = "project")))]
@@ -497,7 +515,7 @@ impl InputSettings {
     }
 
     pub fn with_calibration(&self, calibration: Calibration) -> Self {
-        let mut input = *self;
+        let mut input = self.clone();
         if let Some(FilmInterpretation::Negative { dmin, dmax, .. }) =
             input.film_interpretation_mut()
         {
@@ -519,6 +537,7 @@ impl From<NegativeInput> for InputSettings {
         Self::Film {
             interpretation: negative.into(),
             noise_reduction: Default::default(),
+            flat_field: None,
         }
     }
 }
@@ -537,7 +556,7 @@ impl From<&InputSettings> for InputInterpretation {
 
 impl From<&InputSettings> for InputSettings {
     fn from(input: &InputSettings) -> Self {
-        *input
+        input.clone()
     }
 }
 
@@ -546,6 +565,7 @@ impl Default for InputSettings {
         Self::Film {
             interpretation: FilmInterpretation::default(),
             noise_reduction: Default::default(),
+            flat_field: None,
         }
     }
 }

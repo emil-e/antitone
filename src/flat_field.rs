@@ -1,6 +1,30 @@
 //! Bounded camera-RGB flat-field estimation and source-coordinate evaluation.
 use crate::Error;
 use glam::DVec3;
+use std::{path::Path, sync::Arc};
+
+/// The accepted correction and its descriptive reference filename.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
+pub struct FlatFieldSettings {
+    pub reference_name: String,
+    pub map: Arc<FlatField>,
+}
+
+impl FlatFieldSettings {
+    pub fn new(reference: impl AsRef<Path>, map: Arc<FlatField>) -> Self {
+        Self {
+            reference_name: reference
+                .as_ref()
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            map,
+        }
+    }
+}
 
 #[cfg(feature = "raw")]
 pub mod reference;

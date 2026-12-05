@@ -9,7 +9,7 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
         .spatial_inputs()
         .into_iter()
         .map(|input| {
-            let [x, y, w, h] = input.development.active_area;
+            let [x, y, w, h] = input.development.layout.active_area;
             let picture = Region {
                 angle: 0.,
                 skew: 0.,
@@ -39,7 +39,7 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
     let value = Metadata {
         version: VERSION,
         groups: vec![Group {
-            development: document.project.sources[0].development.decode.clone(),
+            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }],
@@ -90,11 +90,7 @@ fn automatic_regions_stay_in_memory_and_reopen_without_evidence_or_precision_fie
     let payload: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(payload.get("spatial_metadata").is_none());
-    assert!(
-        payload["sources"][0]["development"]
-            .get("precision_floor")
-            .is_none()
-    );
+    assert!(payload["sources"][0].get("precision_floor").is_none());
     assert!(reopened.spatial_metadata.groups.is_empty());
     assert_eq!(*scope.spatial.ready(), regions);
     assert!(!reopened.dirty());
@@ -134,13 +130,12 @@ fn a_captured_save_excludes_later_regions_and_completion_preserves_the_live_resu
 }
 
 #[test]
-fn accepted_crop_and_analysis_area_survive_without_automatic_evidence() {
+fn accepted_crop_survives_without_automatic_evidence() {
     let mut scope = authored();
-    let id = scope.project.order[0];
-    let [x, y, width, height] = scope.project.source(id).unwrap().development.active_area;
+    let id = scope.project.sources[0].id;
+    let [x, y, width, height] = scope.state.fixture_area(id);
     let area = [x + 1, y + 1, width - 2, height - 2];
     scope.project.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(area.into()));
-    scope.project.analysis_area = Some(area);
     let regions = metadata(&scope.capture(), 8.);
     publish(&mut scope, regions);
     let accepted = scope.project.clone();

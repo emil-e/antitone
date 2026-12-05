@@ -22,7 +22,7 @@ fn editor() -> (Editor, crate::source::SourceLoader) {
     let mut document = Document::default();
     document.import(&[path]).unwrap();
     editor.document.install(document);
-    editor.document.visit.current_source = editor.document.state.project.order.first().copied();
+    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     let (device, queue) = gpu();
     let scheduler = crate::source::SourceLoader::new();
     editor.source_services = Some(source::Services::fixture(
@@ -222,14 +222,15 @@ fn successful_save_continues_new_open_and_close_without_another_ui_pass() {
                 match &transition {
                     Transition::New => {
                         assert!(
-                            e.document.state.project.order.is_empty() && e.document.path.is_none()
+                            e.document.state.project.sources.is_empty()
+                                && e.document.path.is_none()
                         );
                         assert!(store.upgrade().is_none() && !e.allow_close);
                     }
                     Transition::Open(path) => {
                         assert_eq!(e.document.path.as_ref(), Some(path));
                         assert!(
-                            e.document.state.project.order.is_empty()
+                            e.document.state.project.sources.is_empty()
                                 && store.upgrade().is_none()
                                 && !e.allow_close
                         );
@@ -294,13 +295,17 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
         .unwrap();
     let parent = Arc::new(crate::source::SourceCache::new(0));
     let accepted = document.project.clone();
-    let source = document.project.order[0];
+    let source = document.project.sources[0].id;
     let path = document.source_path(source).unwrap();
     let scan =
         crate::scan::DevelopedSource::open(&path, document.project.acquisition_wb()).unwrap();
     let key = crate::source::SourceKey::capture(
         &path,
-        &document.project.source(source).unwrap().development,
+        &crate::source::Development::from_developed(
+            &scan,
+            crate::source::DevelopmentWhiteBalance::AsShot,
+        )
+        .unwrap(),
     )
     .unwrap();
     parent.publish_source(key.clone(), scan.clone()).unwrap();

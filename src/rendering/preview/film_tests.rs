@@ -32,7 +32,7 @@ fn pixel_processing_requires_declared_geometry_not_a_particular_preceding_repres
         .unwrap();
         let grade = AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             Default::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             DMat3::IDENTITY,
@@ -169,7 +169,7 @@ fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
         let render = |grade, area, frame_size| {
             let pipeline = AuthoredPhotograph::compose(
                 &device.limits(),
-                InputTransform::new(InputSettings::Digital, DMat3::IDENTITY).unwrap(),
+                InputTransform::new(InputSettings::Digital {}, DMat3::IDENTITY).unwrap(),
                 grade,
                 area,
             )

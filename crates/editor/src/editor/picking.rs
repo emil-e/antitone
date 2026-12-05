@@ -108,7 +108,7 @@ impl Editor {
 
     pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
         if self.document.analysis_review().is_some() {
-            self.status = "Analysis review cancelled; areas and grade unchanged".into();
+            self.status = "Analysis review cancelled; grade unchanged".into();
             self.end_analysis_review(cx);
         } else if self.document.visit.picker.display().is_some() {
             self.end_tool();
@@ -369,10 +369,10 @@ mod tests {
     fn picker_uses_current_composition_and_navigation_without_a_private_view() {
         for source in [false, true] {
             let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-            editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+            editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
             editor.document.project.orientation.turn_clockwise();
-            editor.photo_orientation_mut().flips.horizontal = true;
+            editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
                 x: area.x + 20,
                 y: area.y + 10,
@@ -382,7 +382,7 @@ mod tests {
             editor.document.source = source;
             let project = editor.document.project.clone();
             let canvas = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(800., 600.));
-            let normal = editor.normal_canvas_composition(area);
+            let normal = editor.normal_canvas_composition(area).unwrap();
             let viewport = &mut editor.document.visit.canvas.viewport;
             let fit = viewport.layout_composition(canvas, normal, 2.);
             viewport.zoom_at(fit, 2., 2., canvas.center());

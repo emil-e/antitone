@@ -19,9 +19,10 @@ mod reference_export;
 
 use antitone::{
     processing::InputSettings,
-    project::{Project, Save, Source, SourceDevelopment, SourceId},
+    project::{Project, Save, Source, SourceId},
     raw::{DemosaicBackend, RawFile, Rect},
     scan::DevelopedSource,
+    source::Development,
     source::{SourceCache, SourceKey},
 };
 use glam::DVec3;
@@ -55,20 +56,27 @@ mod render_fixture;
 #[path = "dng_integration/exports.rs"]
 mod exports;
 
-fn record(path: &Path, scan: &DevelopedSource) -> Source {
-    Source {
+fn record(path: &Path, scan: &DevelopedSource) -> antitone::source::ResolvedSource {
+    let development =
+        Development::from_developed(scan, antitone::source::DevelopmentWhiteBalance::AsShot)
+            .unwrap();
+    let registration = Source {
         id: SourceId(0),
         capture_time: None,
-        development_mode: antitone::project::DevelopmentMode::Unity,
+        starting_ev: None,
+
         path: path.into(),
-        development: SourceDevelopment::from_developed(scan).unwrap(),
 
         repairs: Default::default(),
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
+    };
+    antitone::source::ResolvedSource {
+        source: registration,
+        development,
     }
 }
 
@@ -134,29 +142,36 @@ fn lossless_jpeg_14bit_preserves_developed_pixels() {
 
 #[test]
 fn linear_rgb_header_describes_the_admitted_continuous_camera_source() {
-    use antitone::project::Developer;
-
     let file = Fixture {
         orientation: 6,
         ..Fixture::lossless_linear_rgb()
     }
     .write();
-    let (raw, expected) = SourceDevelopment::read_header(file.path(), None).unwrap();
+    let (raw, expected) = Development::read_header(
+        file.path(),
+        antitone::source::DevelopmentWhiteBalance::AsShot,
+        None,
+    )
+    .unwrap();
     assert!(raw.camera_image().is_err());
-    assert_eq!(expected.decode.backend, Developer::DngSdk);
-    assert_eq!(expected.dimensions, [56, 56]);
-    assert_eq!(expected.active_area, [3, 5, 48, 46]);
+    assert!(raw.metadata().uses_sdk());
+    assert_eq!(expected.layout.dimensions, [56, 56]);
+    assert_eq!(expected.layout.active_area, [3, 5, 48, 46]);
     assert_eq!(
         raw.metadata().photo_orientation().unwrap(),
-        antitone::geometry::PhotoOrientation {
+        antitone::geometry::Orientation {
             turns: antitone::geometry::QuarterTurns::One,
             ..Default::default()
         }
     );
 
-    let developed = DevelopedSource::from_raw(raw, Some(expected.decode.white_balance)).unwrap();
+    let developed = DevelopedSource::from_raw(raw, Some(expected.white_balance)).unwrap();
     assert_eq!(
-        SourceDevelopment::from_developed(&developed).unwrap(),
+        Development::from_developed(
+            &developed,
+            antitone::source::DevelopmentWhiteBalance::AsShot
+        )
+        .unwrap(),
         expected
     );
     let image = developed.camera_image().unwrap();
@@ -265,7 +280,7 @@ fn zero_signal_is_sampled_but_cannot_define_a_reference_or_flat_field() {
 }
 
 #[test]
-fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_distinct() {
+fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
     let file = Fixture {
         neutral: [(1, 2), (1, 1), (2, 3)],
         ..Default::default()
@@ -275,54 +290,39 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
     assert_eq!(scan.white_balance(), [2., 1., 1.5, 1.]);
     let source = record(file.path(), &scan);
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Project::default()
     };
-    let id = project.add_source(source).unwrap();
+    let id = project.add_source(source.source).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sdk.antitone");
     project.save(&path, Save::New).unwrap();
     let loaded = Project::load(&path).unwrap();
-    serde_json::to_value(&loaded).unwrap();
-    let reopened = DevelopedSource::open(
-        &loaded.source(id).unwrap().path,
-        Some(loaded.source(id).unwrap().development.decode.white_balance),
-    )
-    .unwrap();
-    assert_eq!(
-        record(file.path(), &reopened).development,
-        loaded.source(id).unwrap().development
-    );
-    let key = SourceKey::capture(file.path(), &loaded.source(id).unwrap().development).unwrap();
+    let source = loaded.source(id).unwrap();
+
+    let reopened = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
+    assert_eq!(reopened.area(), scan.area());
+    assert_eq!(reopened.white_balance(), [2., 1., 1.5, 1.]);
+    let observed =
+        Development::from_developed(&reopened, antitone::source::DevelopmentWhiteBalance::AsShot)
+            .unwrap();
+    let key = SourceKey::capture(file.path(), &observed).unwrap();
     let store = SourceCache::new(u64::MAX);
     store
         .publish_source(key.clone(), scan.clone())
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
-    let mut old_project = loaded.clone();
-    let recipe = loaded.image_recipe(id).unwrap();
+    let mut recipe = loaded.image_recipe(id, reopened.area()).unwrap();
     recipe.neutral.require_source(&reopened).unwrap();
-    let mut wrong = loaded.source(id).unwrap().development.clone();
-    wrong.decode.white_balance[0] *= 2.;
+    let mut wrong = observed;
+    wrong.white_balance[0] *= 2.;
     let stale = SourceKey::capture(file.path(), &wrong).unwrap();
     assert_ne!(stale, key);
     assert!(store.get(&stale).is_none());
     assert!(store.publish_source(stale, scan.clone()).is_err());
-    old_project.source_mut(id).unwrap().development = wrong;
-    assert!(
-        old_project
-            .image_recipe(id)
-            .unwrap()
-            .neutral
-            .require_source(&reopened)
-            .is_err()
-    );
-    let legacy = antitone::project::Development::new([1.; 4]);
-    assert_ne!(
-        legacy.backend, loaded.sources[0].development.decode.backend,
-        "the DNG source keeps its own decode identity"
-    );
+    recipe.neutral.source_development = wrong.into();
+    assert!(recipe.neutral.require_source(&reopened).is_err());
 }
 
 #[test]
@@ -336,8 +336,8 @@ fn sdk_flat_reference_uses_camera_coordinates_without_saved_opcode_fingerprints(
     let reference = record(plain.path(), &a);
     let other = record(gained.path(), &b);
     assert_eq!(
-        reference.development.dimensions,
-        other.development.dimensions
+        reference.development.layout.dimensions,
+        other.development.layout.dimensions
     );
     assert_eq!(
         reference.development.camera_to_ap1,
@@ -350,7 +350,8 @@ fn sdk_flat_reference_uses_camera_coordinates_without_saved_opcode_fingerprints(
         vec![DVec3::ONE; 4],
     )
     .unwrap();
-    let settings = antitone::project::FlatFieldSettings::new(reference.path.clone(), Arc::new(map));
+    let settings =
+        antitone::flat_field::FlatFieldSettings::new(reference.source.path.clone(), Arc::new(map));
     assert_eq!(
         settings.reference_name,
         plain.path().file_name().unwrap().to_string_lossy()
@@ -397,16 +398,30 @@ fn sdk_runtime_wb_rejects_unequal_greens_and_out_of_range_gains_and_normalizes_v
         assert!(DevelopedSource::open(file.path(), Some(wb)).is_err());
     }
     let requested = Some([4., 2., 3., 2.]);
-    let (_, expected) = SourceDevelopment::read_header(file.path(), requested).unwrap();
-    assert!(expected.decode.uses_sdk());
-    assert_eq!(expected.decode.white_balance, [2., 1., 1.5, 1.]);
+    let (raw, expected) = Development::read_header(
+        file.path(),
+        antitone::source::DevelopmentWhiteBalance::AsShot,
+        requested,
+    )
+    .unwrap();
+    assert!(raw.metadata().uses_sdk());
+    assert_eq!(expected.white_balance, [2., 1., 1.5, 1.]);
 
-    let (as_shot_raw, as_shot) = SourceDevelopment::read_header(file.path(), None).unwrap();
-    assert_ne!(as_shot.decode.white_balance, expected.decode.white_balance);
+    let (as_shot_raw, as_shot) = Development::read_header(
+        file.path(),
+        antitone::source::DevelopmentWhiteBalance::AsShot,
+        None,
+    )
+    .unwrap();
+    assert_ne!(as_shot.white_balance, expected.white_balance);
     assert_ne!(as_shot.camera_to_ap1, expected.camera_to_ap1);
     let developed = DevelopedSource::from_raw(as_shot_raw, requested).unwrap();
     assert_eq!(
-        SourceDevelopment::from_developed(&developed).unwrap(),
+        Development::from_developed(
+            &developed,
+            antitone::source::DevelopmentWhiteBalance::AsShot
+        )
+        .unwrap(),
         expected
     );
 }
@@ -459,10 +474,10 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
         let (w, h, proxy) = scan.preview_source(256).unwrap();
         assert_eq!(proxy.len(), w as usize * h as usize);
         let mut project = Project {
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             ..Project::default()
         };
-        let id = project.add_source(record(&path, &scan)).unwrap();
+        let id = project.add_source(record(&path, &scan).source).unwrap();
         let temporary = tempfile::tempdir().unwrap();
         let destination = temporary.path().join("camera.antitone");
         project.save(&destination, Save::New).unwrap();
@@ -476,7 +491,13 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
         serde_json::to_value(&loaded).unwrap();
         let source = loaded.source(id).unwrap();
         let reopened = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
-        assert_eq!(record(&path, &reopened).development, source.development);
+        let observed = Development::from_developed(
+            &reopened,
+            antitone::source::DevelopmentWhiteBalance::AsShot,
+        )
+        .unwrap();
+        assert_eq!(reopened.area(), area);
+        assert_eq!(observed.white_balance, wb);
         assert_eq!(
             reopened
                 .camera_image()
@@ -485,7 +506,7 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
                 .unwrap(),
             before
         );
-        let key = SourceKey::capture(&source.path, &source.development).unwrap();
+        let key = SourceKey::capture(&source.path, &observed).unwrap();
         let store = SourceCache::new(u64::MAX);
         store
             .publish_source(key.clone(), reopened.clone())
@@ -509,10 +530,10 @@ fn supplied_m9_shared_source_and_project_roundtrip() {
     let (w, h, proxy) = scan.preview_source(256).unwrap();
     assert_eq!(proxy.len(), w as usize * h as usize);
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Project::default()
     };
-    let id = project.add_source(record(path, &scan)).unwrap();
+    let id = project.add_source(record(path, &scan).source).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let destination = directory.path().join("m9.antitone");
     project.save(&destination, Save::New).unwrap();
@@ -521,7 +542,7 @@ fn supplied_m9_shared_source_and_project_roundtrip() {
     serde_json::to_value(&loaded).unwrap();
     let source = loaded.source(id).unwrap();
     let scan = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
-    assert_eq!(record(path, &scan).development, source.development);
+    assert_eq!(scan.area(), Rect::from([2, 2, 5212, 3468]));
     assert_eq!(
         scan.camera_image().unwrap().pixel(1024, 1024).unwrap(),
         before

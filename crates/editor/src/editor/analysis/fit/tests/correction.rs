@@ -14,21 +14,18 @@ use std::{
 
 fn pending_map(request: &mut Request, device: &wgpu::Device) -> CorrectionResources {
     let source = request.document.project.source(request.selected).unwrap();
-    let settings = crate::project::FlatFieldSettings::new(
+    let settings = crate::flat_field::FlatFieldSettings::new(
         "reference.dng",
         Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.development.active_area,
+                request.document.fixture_area(source.id),
                 [2, 2],
                 vec![glam::DVec3::new(1.1, 0.9, 1.05); 4],
             )
             .unwrap(),
         ),
     );
-    request
-        .document
-        .project
-        .set_flat_field(Some(settings.clone()));
+    *request.document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     let correction = CorrectionResources::prepare(Some(settings), Some(device.clone()));
     assert!(correction.pending());
     correction

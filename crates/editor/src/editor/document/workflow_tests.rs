@@ -96,7 +96,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         });
         let (accepted, selected, visit) = app.read(|e| {
             assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
-            assert_eq!(e.document.state.project.order.len(), 1);
+            assert_eq!(e.document.state.project.sources.len(), 1);
             assert!(e.document.dirty());
             (
                 e.document.state.project.clone(),
@@ -119,7 +119,7 @@ fn import_history_correction_and_new_run_without_backend_or_painting() {
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
             assert!(
-                e.document.state.project.order.is_empty(),
+                e.document.state.project.sources.is_empty(),
                 "status={} undo={:?}",
                 e.status,
                 e.history_label(crate::editor::history::Direction::Undo)
@@ -182,16 +182,16 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
         });
         let baseline = app.read(|e| e.document.project.sources.clone());
         for (target, history) in [
-            (InputSettings::Digital, None),
+            (InputSettings::Digital {}, None),
             (InputSettings::default(), None),
-            (InputSettings::Digital, Some(history::Direction::Undo)),
+            (InputSettings::Digital {}, Some(history::Direction::Undo)),
             (InputSettings::default(), Some(history::Direction::Redo)),
         ] {
             app.enter(|e, cx| {
                 if let Some(direction) = history {
                     e.restore_history(direction, cx);
                 } else {
-                    e.request_input(target, cx);
+                    e.request_input(target.clone(), cx);
                 }
             });
             app.run_until(Duration::from_secs(15), |e| {
@@ -201,31 +201,32 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 assert_eq!(e.document.project.input, target, "{}", e.status);
                 assert_eq!(
                     e.document.project.sources, baseline,
-                    "switching does not rewrite registered baselines"
+                    "switching does not rewrite saved photos"
                 );
                 let inputs: Vec<_> = e
                     .document
                     .project
-                    .order
-                    .iter()
-                    .map(|id| e.document.source_input(*id).unwrap())
+                    .source_ids()
+                    .map(|id| e.document.source_input(id).unwrap())
                     .collect();
                 (inputs, e.source_provider().unwrap())
             });
             for input in requests {
-                let expected =
-                    crate::editor::document::read_source(input.path(), target.development_wb())
-                        .unwrap();
+                let expected = crate::source::open_source(input.path(), target.development_wb())
+                    .unwrap()
+                    .0
+                    .development;
                 let (prepared, record, _) = pollster::block_on(
                     input.source(provider.as_ref(), source_loading::Priority::Foreground),
                 )
                 .unwrap()
                 .into_parts();
-                assert_eq!(record.development, expected.development);
                 assert_eq!(
-                    prepared.source.white_balance(),
-                    expected.development.decode.white_balance
+                    record.development.layout.active_area,
+                    prepared.source.layout().unwrap().active_area
                 );
+                assert_eq!(record.development.white_balance, expected.white_balance);
+                assert_eq!(prepared.source.white_balance(), expected.white_balance);
             }
             app.read(|e| {
                 assert_eq!(e.document.project.sources, baseline);
@@ -241,7 +242,10 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
 
 #[test]
 fn input_switch_clears_live_correction_atomically_and_history_restores_activation() {
-    use crate::{flat_field::FlatField, processing::InputSettings, project::FlatFieldSettings};
+    use crate::{
+        flat_field::{FlatField, FlatFieldSettings},
+        processing::InputSettings,
+    };
 
     let scheduler = source_loading::SourceLoader::new();
 
@@ -263,14 +267,14 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 .unwrap();
             let map = Arc::new(
                 FlatField::from_nodes(
-                    source.development.active_area,
+                    candidate.fixture_area(source.id),
                     [2, 2],
                     vec![glam::DVec3::splat(2.); 4],
                 )
                 .unwrap(),
             );
             let field = FlatFieldSettings::new(source.path.clone(), map);
-            candidate.project.set_flat_field(Some(field));
+            *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             e.start_correction(candidate, cx);
         });
         app.run_until(Duration::from_secs(15), |e| {
@@ -289,13 +293,13 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 &services.queue,
                 ready.path.clone(),
                 e.document.project.acquisition_wb(),
-                Some(&ready.record),
+                Some(&ready.record.clone().source),
                 None,
             )
             .unwrap();
             (
-                e.document.project.input,
-                e.document.state.project.flat_field.clone(),
+                e.document.project.input.clone(),
+                e.document.state.project.input.flat_field().cloned(),
                 digital_proxy_pixels(e, &uncorrected, None),
             )
         });
@@ -316,16 +320,16 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 .any(|(a, b)| (a[0] - b[0]).abs() > 0.01)
         );
         app.enter(|e, cx| {
-            e.request_input(InputSettings::Digital, cx);
+            e.request_input(InputSettings::Digital {}, cx);
             assert_eq!(e.document.project.input, negative);
             assert!(e.dialogs.is_open());
             e.dialogs.answer_for_test("Switch stage");
         });
         app.pump();
         app.read(|e| {
-            assert_eq!(e.document.project.input, InputSettings::Digital);
+            assert_eq!(e.document.project.input, InputSettings::Digital {});
             assert!(e.correction().prepared().is_none());
-            assert!(e.document.project.flat_field().is_none());
+            assert!(e.document.project.input.flat_field().is_none());
         });
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked()
@@ -335,13 +339,13 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.read(|e| {
             assert_eq!(
                 e.document.project.input,
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 "{}",
                 e.status
             );
             assert!(e.correction().prepared().is_none() && !e.document.source);
             assert!(e.source_context().unwrap().correction.map().is_none());
-            assert!(e.document.state.project.flat_field.is_none());
+            assert!(e.document.state.project.input.flat_field().is_none());
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Input stage")
@@ -372,7 +376,10 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.read(|e| {
             assert_eq!(e.document.project.input, negative, "{}", e.status);
             assert!(e.correction().prepared().is_some() && !e.document.source);
-            assert_eq!(e.document.state.project.flat_field, correction);
+            assert_eq!(
+                e.document.state.project.input.flat_field().cloned(),
+                correction
+            );
         });
         app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
         app.run_until(Duration::from_secs(15), |e| {
@@ -383,7 +390,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.enter(|e, cx| {
             assert_eq!(
                 e.document.project.input,
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 "{}",
                 e.status
             );
@@ -403,7 +410,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 "{}",
                 e.status
             );
-            assert!(e.document.state.project.flat_field.is_none());
+            assert!(e.document.state.project.input.flat_field().is_none());
         });
     });
     scheduler.close();
@@ -424,20 +431,30 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         frame.output = ready.proxy.size();
 
         let mut project = crate::project::Project {
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             ..Default::default()
         };
-        project.output.grain.enabled = false;
-        project.output.halation.enabled = false;
+        project.rendering.grain.enabled = false;
+        project.rendering.halation.enabled = false;
+        let source = ready.record.clone().source;
+        let metadata = crate::development_metadata::Metadata {
+            entries: vec![crate::development_metadata::Entry {
+                initial_photo: None,
+                source: source.id,
+                origin: ready.developed.path().to_owned(),
+                development: ready.record.development.clone(),
+            }],
+        };
+        let development = crate::development_metadata::Capture::for_source(
+            &source,
+            ready.developed.path(),
+            ready.record.development.mode,
+            &metadata,
+        );
         let mut recipe = project
             .image_recipe_with_source(
-                &ready.record,
-                crate::development_metadata::Development::captured(
-                    &ready.record,
-                    ready.developed.path(),
-                    ready.record.development_mode,
-                    &Default::default(),
-                ),
+                &source,
+                development,
                 ready.reference.clone().or(Some(
                     crate::exposure_reference::ReferenceExposure::Unavailable(
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,

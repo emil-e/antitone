@@ -1,6 +1,5 @@
 use super::*;
 use crate::photographic::parameters::ProcessingParameters;
-use crate::project::Development;
 
 mod correction;
 
@@ -147,24 +146,20 @@ pub(super) fn fixture() -> Document {
             .register_with_development(
                 Source {
                     capture_time: None,
-                    development_mode: crate::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+
                     id: SourceId(0),
                     path,
-                    development: SourceDevelopment {
-                        decode: Development::new([1.; 4]),
-                        dimensions: [900, 600],
-                        active_area: [0, 0, 900, 600],
-                        camera_model: "test-camera".into(),
-                        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                    },
+
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Default::default(),
+                    orientation: Some(Default::default()),
                     crop: None,
                 },
-                Development::new([1.; 4]),
+                [0, 0, 900, 600],
+                [1.; 4],
             )
             .unwrap();
     }
@@ -195,9 +190,9 @@ fn transient_reference_with_the_same_development_cannot_seed_the_working_photo()
     let mut editor = super::super::tests::fixture();
     super::super::tests::add_ready_fixture(&mut editor);
     let ready = editor.document.visit.canvas.ready.as_mut().unwrap();
-    ready.record.path = "different-reference.ARW".into();
+    ready.record.source.path = "different-reference.ARW".into();
     ready.thumbnail = Some((
-        FileKey::new(&ready.record.path),
+        FileKey::new(&ready.record.source.path),
         Arc::new(Proxy::from_cached([1, 1], vec![[0.; 4]], glam::DMat3::IDENTITY).unwrap()),
     ));
     editor.seed_thumbnail();
@@ -227,16 +222,10 @@ fn captured_locators_distinguish_sources_and_share_aliases() {
 #[test]
 fn queued_thumbnail_results_do_not_install_after_source_development_changes() {
     let mut document = fixture();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, key) = typed_ticket(&mut thumbnails, key(&document, id));
-    document
-        .project
-        .source_mut(id)
-        .unwrap()
-        .development
-        .decode
-        .white_balance[0] = 2.;
+    document.project.input = InputSettings::Digital {};
     thumbnails.complete(
         Outcome {
             proxy: None,
@@ -270,7 +259,7 @@ fn cache_is_bounded_lru_and_replacement_does_not_grow_it() {
 #[test]
 fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
     let mut document = fixture();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let original = key(&document, id);
     document
         .project
@@ -284,13 +273,14 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
         .photo
         .exposure = 7.12345;
     document.project.roll.exposure = 1.5;
-    document.project.orientation.horizontal = true;
+    document.project.orientation.flip_horizontal = true;
     document.project.orientation.turn_clockwise();
     document
         .project
         .source_mut(id)
         .unwrap()
         .orientation
+        .get_or_insert_default()
         .turn_clockwise();
     document.project.source_mut(id).unwrap().crop = Some(Crop::from_region(Rect {
         x: 30,
@@ -303,13 +293,13 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
     document.project.source_mut(id).unwrap().path = "moved.ARW".into();
     assert_ne!(key(&document, id), original);
     let mut candidate = original.clone();
-    let mut development = original.source.development.registered().clone();
+    let mut development = original.source.development.resolved().unwrap().clone();
     development.camera_to_ap1[0][0] += 0.1;
     candidate.source.development = development.into();
     assert_ne!(candidate, original);
     candidate = original.clone();
-    let mut development = original.source.development.registered().clone();
-    development.decode.white_balance = [2., 1., 1., 1.];
+    let mut development = original.source.development.resolved().unwrap().clone();
+    development.white_balance = [2., 1., 1., 1.];
     candidate.source.development = development.into();
     assert_ne!(candidate, original);
     candidate = original.clone();
@@ -326,7 +316,7 @@ fn failed_thumbnail_entries_charge_owned_diagnostics_to_the_optional_cache() {
     let mut thumbnails = Thumbnails::default();
     thumbnails.processed.cache.set_budget(8192);
     thumbnails.processed.cache.insert(
-        key(&document, document.project.order[0]),
+        key(&document, document.project.sources[0].id),
         Err("failure ".repeat(2048)),
     );
     assert!(
@@ -340,15 +330,15 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     let mut document = fixture();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let plain = key(&document, id);
     let source = document.project.source(id).unwrap();
-    let a = source.development.active_area;
+    let a = document.fixture_area(id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(a, [2, 2], vec![DVec3::splat(1.1); 4]).unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-    document.project.set_flat_field(Some(settings));
+    let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+    *document.project.input.flat_field_mut().unwrap() = Some(settings);
     let corrected = key(&document, id);
     assert_ne!(corrected, plain);
     assert_eq!(corrected.source, plain.source);
@@ -357,16 +347,14 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
         .neutral
         .correction = Some(Arc::new((**corrected.field().unwrap()).clone()));
     assert_eq!(corrected, recreated);
-    document.project.flat_field_mut().unwrap().enabled = false;
-    assert_eq!(key(&document, id), plain);
-    document.project.set_flat_field(None);
+    *document.project.input.flat_field_mut().unwrap() = None;
     assert_eq!(key(&document, id), plain);
 }
 
 #[test]
 fn cancelled_gpu_ticket_retires_logical_authority_and_stale_results_do_not_install() {
     let document = fixture();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let image_key = key(&document, id);
     let (old, old_key) = typed_ticket(&mut thumbnails, image_key.clone());
@@ -404,10 +392,10 @@ fn cancelled_gpu_ticket_retires_logical_authority_and_stale_results_do_not_insta
 #[test]
 fn changed_document_identity_rejects_result_and_typed_worker_stop_clears_pending() {
     let mut document = fixture();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, old_key) = typed_ticket(&mut thumbnails, key(&document, id));
-    document.project.development_mut().unwrap().white_balance[0] = 2.;
+    document.project.input = InputSettings::Digital {};
     thumbnails.complete(
         Outcome {
             proxy: None,
@@ -594,7 +582,7 @@ fn unavailable_source_parameters_cannot_fall_back_to_a_calibrated_positive() {
     let source = editor
         .document
         .project
-        .source(editor.document.project.order[0])
+        .source(editor.document.project.sources[0].id)
         .unwrap()
         .clone();
     assert!(
@@ -636,8 +624,8 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     ))
     .unwrap();
     editor.initialize_viewer(&device, &queue);
-    let id = editor.document.state.project.order[0];
-    let other = editor.document.state.project.order[1];
+    let id = editor.document.state.project.sources[0].id;
+    let other = editor.document.state.project.sources[1].id;
     editor.document.visit.current_source = Some(id);
     editor.source_exposure = 3.;
     let source = editor.document.state.project.source(id).unwrap().clone();
@@ -679,7 +667,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         exposure: 1.25,
         contrast: 1.2,
         pivot: 0.25,
-        contrast_colour_mix: 0.75,
+        tone_colour_preservation: 0.75,
         saturation: 1.3,
         vibrance: 0.25,
         ..Default::default()
@@ -736,8 +724,8 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
     *editor.document = fixture();
     editor.set_dmin(None);
     editor.set_dmax(None);
-    let id = editor.document.state.project.order[0];
-    let other = editor.document.state.project.order[1];
+    let id = editor.document.state.project.sources[0].id;
+    let other = editor.document.state.project.sources[1].id;
     editor.document.visit.current_source = Some(id);
     let before = editor.document.state.project.clone();
     let original_key = key(&editor.document, id);
@@ -780,7 +768,16 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
         Duration::from_secs(15),
         |editor, cx| editor.add_raws(vec![neutral, red], cx),
     );
-    let ids = editor.document.state.project.order.clone();
+    let ids = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .collect::<Vec<_>>();
+    for &id in &ids {
+        let source = editor.document.source_input(id).unwrap();
+        pollster::block_on(source.development().unwrap().acquire()).unwrap();
+    }
     let before = editor.document.state.project.clone();
     let keys = ids
         .iter()
@@ -837,7 +834,7 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         editor.source_white_balance = SourceWhiteBalance::AsShot;
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
-        assert_eq!(ready.record.development.decode.uses_sdk(), uses_sdk);
+        assert_eq!(ready.developed.metadata().uses_sdk(), uses_sdk);
         assert_eq!(ready.developed.white_balance(), crate::project::UNITY_WB);
 
         // Use a separate as-shot development as the reference, not SourcePreview.
@@ -846,7 +843,11 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         let source_ap1 = ready.developed.camera_to_ap1() * ready.developed.pixel(32, 32).unwrap();
         let balanced_ap1 = balanced.camera_to_ap1() * balanced.pixel(32, 32).unwrap();
         assert!((balanced_ap1 - source_ap1).abs().max_element() > 0.01);
-        let source = editor.document.project.source(ready.record.id).unwrap();
+        let source = editor
+            .document
+            .project
+            .source(ready.record.source.id)
+            .unwrap();
         let view = ready
             .developed
             .metadata()
@@ -900,16 +901,24 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
     for (path, uses_sdk) in [(path, true), (native.path().to_owned(), false)] {
         let mut editor = Editor::state();
         editor.initialize_viewer(&device, &queue);
-        editor.document.state.project.input = InputSettings::Digital;
+        editor.document.state.project.input = InputSettings::Digital {};
         editor.document.import(&[path]).unwrap();
-        editor.document.project.input = InputSettings::Digital;
+        editor.document.project.input = InputSettings::Digital {};
         editor.document.source = true;
         editor.source_exposure = 0.37;
-        let id = editor.document.state.project.order[0];
+        let id = editor.document.state.project.sources[0].id;
         let source = editor.document.state.project.source(id).unwrap().clone();
-        assert_eq!(source.development.decode.uses_sdk(), uses_sdk);
+        assert_eq!(
+            crate::raw::RawFile::open(&source.path)
+                .unwrap()
+                .metadata()
+                .uses_sdk(),
+            uses_sdk
+        );
         assert_ne!(
-            source.development.decode.white_balance,
+            DevelopedSource::open(&source.path, None)
+                .unwrap()
+                .white_balance(),
             crate::project::UNITY_WB
         );
         let expected = ProcessingParameters::source_inspection(1.37).unwrap();
@@ -918,9 +927,13 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             positive.neutral.processing_transform().unwrap(),
             (
                 crate::processing::InputInterpretation::Digital,
-                glam::DMat3::from_cols_array_2d(&source.development.camera_to_ap1),
+                crate::raw::RawFile::open(&source.path)
+                    .unwrap()
+                    .metadata()
+                    .camera_to_ap1()
+                    .unwrap(),
             ),
-            "the graded card must use the recorded as-shot development without a second white balance"
+            "the graded card must use the acquired as-shot development without a second white balance"
         );
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
             editor.source_white_balance = white;
@@ -934,7 +947,7 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
 #[test]
 fn critical_pressure_retires_gpu_ticket_once_and_drops_optional_images() {
     let document = fixture();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     thumbnails.apply_test_budgets(memory::CacheBudgets::for_memory(
         48 << 30,
@@ -944,7 +957,10 @@ fn critical_pressure_retires_gpu_ticket_once_and_drops_optional_images() {
         .processed
         .cache
         .insert(key(&document, id), Err("cached error".into()));
-    typed_ticket(&mut thumbnails, key(&document, document.project.order[1]));
+    typed_ticket(
+        &mut thumbnails,
+        key(&document, document.project.sources[1].id),
+    );
     let generation = thumbnails
         .processed
         .generation
@@ -975,13 +991,19 @@ fn visible_then_eager_rendering_does_not_wait_for_refinement_or_grading_idle() {
     *editor.document = fixture();
     editor.memory_pressure = memory::Pressure::Normal;
     editor.apply_cache_budgets();
-    let first = editor.document.state.project.order[0];
-    let last = *editor.document.state.project.order.last().unwrap();
+    let first = editor.document.state.project.sources[0].id;
+    let last = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .next_back()
+        .unwrap();
     for id in editor
         .document
         .project
-        .order
-        .clone()
+        .source_ids()
+        .collect::<Vec<_>>()
         .into_iter()
         .filter(|id| *id != first && *id != last)
     {
@@ -1036,7 +1058,7 @@ fn eager_zero_budget_pass_completes_unvisited_work_without_idle_or_eviction_loop
         cpu_bytes: 0,
         gpu_bytes: 0,
     });
-    let count = editor.document.state.project.order.len();
+    let count = editor.document.state.project.sources.len();
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
     let context = egui::Context::default();
@@ -1098,7 +1120,13 @@ fn visible_work_advances_while_modal_input_remains_reserved() {
     *editor.document = fixture();
     editor.memory_pressure = memory::Pressure::Warning;
     editor.apply_cache_budgets();
-    let ids = editor.document.state.project.order[..2].to_vec();
+    let ids = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .take(2)
+        .collect::<Vec<_>>();
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
     let modal = editor
@@ -1150,7 +1178,7 @@ fn worker_completion_wakes_an_awaiting_service_consumer_without_frame_polling() 
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
         let mut thumbnails = Thumbnails::with_disk(device, queue, renderers, None);
         let document = fixture();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         let job = service_job(
             &thumbnails,
             key(&document, id),
@@ -1170,12 +1198,18 @@ fn worker_completion_wakes_an_awaiting_service_consumer_without_frame_polling() 
 fn eager_prefetch_fixture() -> (Editor, mpsc::Receiver<Submission>) {
     let mut editor = Editor::state();
     *editor.document = fixture();
-    let last = *editor.document.state.project.order.last().unwrap();
+    let last = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .next_back()
+        .unwrap();
     for id in editor
         .document
         .project
-        .order
-        .clone()
+        .source_ids()
+        .collect::<Vec<_>>()
         .into_iter()
         .filter(|id| *id != last)
     {
@@ -1287,8 +1321,14 @@ fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_produ
         .processed
         .cache
         .retain(|_, _| false);
-    let last = *editor.document.state.project.order.last().unwrap();
-    for &id in &editor.document.state.project.order {
+    let last = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .next_back()
+        .unwrap();
+    for id in editor.document.state.project.source_ids() {
         if id != last {
             editor
                 .document
@@ -1328,8 +1368,14 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
         .processed
         .cache
         .retain(|_, _| false);
-    let last = *editor.document.state.project.order.last().unwrap();
-    for &id in &editor.document.state.project.order {
+    let last = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .next_back()
+        .unwrap();
+    for id in editor.document.state.project.source_ids() {
         if id != last {
             editor
                 .document
@@ -1373,7 +1419,13 @@ fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
 #[test]
 fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
     let (editor, requests) = eager_prefetch_fixture();
-    let last = *editor.document.state.project.order.last().unwrap();
+    let last = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .next_back()
+        .unwrap();
     let context = egui::Context::default();
     let budgets = memory::CacheBudgets::for_memory(48 << 30, memory::Pressure::Normal);
     crate::application::test_support::with_application(editor, |app| {
@@ -1403,7 +1455,7 @@ fn view_activity_preserves_offscreen_work_but_a_visible_miss_takes_priority() {
                 "view activity does not retire unrelated thumbnail demand",
             )
         });
-        let first = app.read(|e| e.document.state.project.order[0]);
+        let first = app.read(|e| e.document.state.project.sources[0].id);
         app.enter(|e, cx| {
             e.document
                 .thumbnails
@@ -1449,7 +1501,7 @@ fn memory_pressure_suspends_eager_prefetch_without_blocking_visible_work() {
     ] {
         let (mut editor, requests) = eager_prefetch_fixture();
         if pressure != memory::Pressure::Normal {
-            let first = editor.document.project.order[0];
+            let first = editor.document.project.sources[0].id;
             editor
                 .document
                 .thumbnails
@@ -1478,9 +1530,9 @@ fn memory_pressure_suspends_eager_prefetch_without_blocking_visible_work() {
             let submitted = take_submission(app, &requests);
             let expected = app.read(|e| {
                 if pressure == memory::Pressure::Normal {
-                    *e.document.state.project.order.last().unwrap()
+                    e.document.state.project.source_ids().next_back().unwrap()
                 } else {
-                    e.document.state.project.order[0]
+                    e.document.state.project.sources[0].id
                 }
             });
             assert_eq!(submitted.job.key.source.id, expected);
@@ -1511,7 +1563,12 @@ fn hidden_filmstrip_requests_rendered_thumbnails_and_keeps_resource_backoff() {
         .processed
         .cache
         .retain(|_, _| false);
-    let ids = editor.document.state.project.order.clone();
+    let ids = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .collect::<Vec<_>>();
     let context = egui::Context::default();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
@@ -1554,7 +1611,13 @@ fn hidden_filmstrip_requests_rendered_thumbnails_and_keeps_resource_backoff() {
 #[test]
 fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
     let (mut editor, requests) = eager_prefetch_fixture();
-    let target = *editor.document.state.project.order.last().unwrap();
+    let target = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .next_back()
+        .unwrap();
     super::super::tests::add_ready_fixture(&mut editor);
     editor
         .document
@@ -1562,7 +1625,13 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
         .processed
         .cache
         .retain(|_, _| false);
-    for id in editor.document.state.project.order.clone() {
+    for id in editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .collect::<Vec<_>>()
+    {
         if id != target {
             editor
                 .document
@@ -1655,7 +1724,7 @@ fn fullscreen_and_photo_switches_keep_document_owned_thumbnail_work() {
 fn modal_input_preserves_the_existing_current_visible_ticket() {
     let mut editor = super::super::tests::fixture();
     editor.document = editor.document.replacement(fixture());
-    let id = editor.document.state.project.order[0];
+    let id = editor.document.state.project.sources[0].id;
     let (thumbnails, requests) = controlled();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     crate::application::test_support::with_application(editor, |app| {
@@ -1695,9 +1764,15 @@ fn modal_input_preserves_the_existing_current_visible_ticket() {
 fn crop_draft_preserves_offscreen_rendering_and_its_completion() {
     let (mut editor, requests) = eager_prefetch_fixture();
     super::super::tests::add_ready_fixture(&mut editor);
-    let last = *editor.document.state.project.order.last().unwrap();
+    let last = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .next_back()
+        .unwrap();
     let image_key = key(&editor.document, last);
-    for &id in &editor.document.state.project.order {
+    for id in editor.document.state.project.source_ids() {
         if id != last {
             editor
                 .document
@@ -1758,10 +1833,10 @@ fn camera_product_forecast_bounds_a_square_continuous_source() {
             .await
             .unwrap();
         let mut document = fixture();
-        let id = document.project.order[0];
-        let development = &mut document.project.source_mut(id).unwrap().development;
-        development.dimensions = [256, 256];
-        development.active_area = [0, 0, 256, 256];
+        let id = document.project.sources[0].id;
+        let mut development = document.source_key(id).unwrap().development().clone();
+        development.layout.active_area = [0, 0, 256, 256];
+        document.record_development(id, development);
         let image = CameraCalculation::new_continuous_shared(
             renderer.evaluation().clone(),
             renderer.looks().clone(),
@@ -1797,12 +1872,18 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
             &queue,
             &crate::editor::display::DisplayFixture::for_device(&device),
         ));
-        editor.document.state.project.order.truncate(36);
+        editor.document.state.project.sources.truncate(36);
         editor.set_cache_limits(cache_limits::CacheLimits {
             cpu_bytes: 0,
             gpu_bytes: 256 << 20,
         });
-        for id in editor.document.state.project.order.clone() {
+        for id in editor
+            .document
+            .state
+            .project
+            .source_ids()
+            .collect::<Vec<_>>()
+        {
             let image = Arc::new(
                 CameraCalculation::new_shared(
                     renderer.evaluation().clone(),
@@ -1878,12 +1959,15 @@ fn warm_normal_roll_survives_rapid_forward_and_reverse_scrolling() {
 #[test]
 fn critical_pressure_releases_the_seed_when_the_working_source_is_gone() {
     let document: crate::editor::document_scope::DocumentScope = fixture().into();
-    let source = document.project.source(document.project.order[0]).unwrap();
+    let source = document
+        .project
+        .source(document.project.sources[0].id)
+        .unwrap();
     let mut thumbnails = Thumbnails::default();
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.sources.set_budget(0);
     thumbnails.seed(
-        source,
+        document.source_key(source.id).unwrap().development(),
         FileKey::new(&document.source_path(source.id).unwrap()),
         Arc::new(Proxy::from_cached([1, 1], vec![[0.; 4]], glam::DMat3::IDENTITY).unwrap()),
     );
@@ -1896,14 +1980,14 @@ fn critical_pressure_releases_the_seed_when_the_working_source_is_gone() {
 #[test]
 fn obsolete_scroll_work_is_replaced_once_without_dropping_valid_source_seeds() {
     let document = fixture();
-    let id = document.project.order[0];
-    let next = document.project.order[1];
+    let id = document.project.sources[0].id;
+    let next = document.project.sources[1].id;
     let mut editor = super::super::tests::fixture();
     editor.document = editor.document.replacement(document);
     let (thumbnails, requests) = controlled();
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
     editor.document.thumbnails.seed(
-        editor.document.state.project.source(id).unwrap(),
+        editor.document.source_key(id).unwrap().development(),
         FileKey::new(&editor.document.source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([1, 1], vec![[1.; 4]], glam::DMat3::IDENTITY).unwrap()),
     );
@@ -1956,11 +2040,10 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let mut document = Document::default();
         let mut source = fixture().project.sources.remove(0);
         source.path = path.clone();
-        source.development.dimensions = [2, 1];
-        source.development.active_area = [0, 0, 2, 1];
-        let development = Development::new([1.; 4]);
+
+        let development = [1.; 4];
         let id = document
-            .register_with_development(source, development.clone())
+            .register_with_development(source, [0, 0, 2, 1], development)
             .unwrap();
         document.project.input = crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
@@ -1968,14 +2051,20 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
                 dmax: None,
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(
-            &SourceKey::new(&source, FileKey::new(&path)),
+            &SourceKey::new(
+                &source,
+                FileKey::new(&path),
+                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                &document.development_metadata,
+            ),
             &Proxy::from_cached([2, 1], vec![[1., 2., 3., 0.]; 2], glam::DMat3::IDENTITY).unwrap(),
         )
         .unwrap();
@@ -2037,7 +2126,7 @@ fn replacing_a_document_releases_thumbnail_images_even_for_identical_project_dat
             .renderer(&queue)
             .resident_proxy(
                 &pixels,
-                ready.record.development.active_area,
+                ready.record.development.layout.active_area,
                 editor.document.target(),
             )
             .unwrap();

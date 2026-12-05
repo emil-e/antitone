@@ -1,8 +1,8 @@
 use super::*;
-#[cfg(test)]
-use crate::project::FlatFieldSettings;
 use crate::{
-    cancellation::Cancellation, flat_field::reference as reference_field, scan::DevelopedSource,
+    cancellation::Cancellation,
+    flat_field::{FlatFieldSettings, reference as reference_field},
+    scan::DevelopedSource,
     viewport::CanvasLayout,
 };
 use std::{cell::RefCell, rc::Rc};
@@ -28,17 +28,41 @@ pub(super) struct FlatPreview {
 }
 
 impl Editor {
-    fn change_correction(&mut self, enabled: Option<bool>, cx: &UiContext<'_, Self>) {
+    pub(super) fn preview_bypasses_flat_field(&self) -> bool {
+        !self.tool_interacting() && self.flat_preview_bypassed()
+    }
+
+    fn flat_preview_bypassed(&self) -> bool {
+        self.document
+            .state
+            .project
+            .input
+            .flat_field()
+            .is_some_and(|settings| {
+                self.document
+                    .flat_preview_bypass
+                    .ptr_eq(&Arc::downgrade(&settings.map))
+            })
+    }
+
+    fn set_flat_preview_bypass(&mut self, bypass: bool) {
+        self.document.flat_preview_bypass = self
+            .document
+            .state
+            .project
+            .input
+            .flat_field()
+            .filter(|_| bypass)
+            .map(|settings| Arc::downgrade(&settings.map))
+            .unwrap_or_default();
+    }
+
+    fn clear_correction(&mut self, cx: &UiContext<'_, Self>) {
         let mut candidate = self.document.capture();
-        if let Some(enabled) = enabled {
-            candidate
-                .project
-                .flat_field_mut()
-                .expect("accepted correction")
-                .enabled = enabled;
-        } else {
-            candidate.project.set_flat_field(None);
-        }
+        let Some(flat_field) = candidate.project.input.flat_field_mut() else {
+            return;
+        };
+        *flat_field = None;
         self.start_correction(candidate, cx);
     }
 
@@ -62,16 +86,15 @@ impl Editor {
             .is_some_and(|tool| tool.is::<FlatTool>());
         let correction = self.correction();
         self.document.correction.observe(cx);
-        let settings = self.document.state.project.flat_field();
+        let settings = self.document.state.project.input.flat_field();
         let configured = settings.is_some();
         let available = self.tool_start_available();
+        let bypassed = self.flat_preview_bypassed();
         let summary = match settings {
-            Some(settings) if settings.enabled && self.correction().error().is_some() => {
-                "Unavailable"
-            }
-            Some(settings) if settings.enabled && self.correction().pending() => "Preparing…",
-            Some(settings) if settings.enabled => "Enabled",
-            Some(_) => "Disabled",
+            Some(_) if correction.error().is_some() => "Unavailable",
+            Some(_) if self.preview_bypasses_flat_field() => "Preview bypassed",
+            Some(_) if correction.pending() => "Preparing…",
+            Some(_) => "Applied",
             None => "Not configured",
         };
         let (_, action) = ui::section(
@@ -107,11 +130,15 @@ impl Editor {
                     });
                 }
                 ui.add_enabled_ui(available, |ui| {
-                    if let Some(settings) = self.document.state.project.flat_field() {
+                    if let Some(settings) = self.document.state.project.input.flat_field() {
                         let name = settings.reference_name.clone();
-                        let mut enabled = settings.enabled;
-                        if ui.add_enabled(!self.tool_interacting(), egui::Checkbox::new(&mut enabled, "Enabled")).changed() {
-                            self.change_correction(Some(enabled), cx);
+                        let mut bypass = bypassed;
+                        let toggle = ui.add_enabled(
+                            !self.tool_interacting(),
+                            egui::Checkbox::new(&mut bypass, "Bypass in preview"),
+                        );
+                        if toggle.changed() {
+                            self.set_flat_preview_bypass(bypass);
                         }
                         ui.add(egui::Label::new(name).truncate());
                     } else if ui::TextAction::new("Choose reference…")
@@ -131,7 +158,7 @@ impl Editor {
             },
         );
         if action.reset {
-            self.change_correction(None, cx);
+            self.clear_correction(cx);
         }
     }
 }
@@ -179,7 +206,7 @@ impl FlatTool {
     }
 
     fn preview_input(editor: &Editor, path: PathBuf) -> source::Request {
-        let mut request = editor.source_input(path);
+        let mut request = editor.reference_request(path);
         request.correction = Default::default();
         request
     }
@@ -354,7 +381,7 @@ impl tool::Tool for FlatTool {
                     region,
                     document: change.edit.initial().as_ref().clone(),
                     source: reference.developed.clone(),
-                    reference: reference.record.path.clone(),
+                    reference: reference.record.source.path.clone(),
                 };
                 editor.end_tool();
                 editor.document.flat_correction = cx.spawn(move |cx| async move {
@@ -449,7 +476,7 @@ impl Change {
             }
             let correction = Correction::prepare(
                 &device,
-                document.project.active_flat_field(),
+                document.project.input.flat_field(),
                 previous.as_ref(),
             )?;
             Ok((document, correction))
@@ -509,15 +536,16 @@ impl CorrectionInput {
             if cancelled.is_cancelled() {
                 return Err(Error::UnusableSample("correction retired"));
             }
+            let flat_field =
+                self.document
+                    .project
+                    .input
+                    .flat_field_mut()
+                    .ok_or(Error::InvalidParameter(
+                        "flat-field correction requires Film input",
+                    ))?;
             let map = Arc::new(reference_field::estimate(&self.source, self.region)?);
-            let enabled = self
-                .document
-                .project
-                .flat_field()
-                .is_none_or(|field| field.enabled);
-            let mut settings = crate::project::FlatFieldSettings::new(self.reference, map);
-            settings.enabled = enabled;
-            self.document.project.set_flat_field(Some(settings));
+            *flat_field = Some(FlatFieldSettings::new(self.reference, map));
             Ok(self.document)
         })
         .await

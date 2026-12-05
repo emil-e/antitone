@@ -183,36 +183,6 @@ impl SourceRaster {
     }
 }
 
-/// Independently editable acquisition or displayed-axis reflections.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
-pub struct Flips {
-    pub horizontal: bool,
-    pub vertical: bool,
-}
-
-impl Flips {
-    pub fn is_identity(&self) -> bool {
-        !self.horizontal && !self.vertical
-    }
-
-    fn apply(self, point: [f64; 2], size: [u32; 2]) -> [f64; 2] {
-        [
-            if self.horizontal {
-                f64::from(size[0]) - point[0]
-            } else {
-                point[0]
-            },
-            if self.vertical {
-                f64::from(size[1]) - point[1]
-            } else {
-                point[1]
-            },
-        ]
-    }
-}
-
 /// Clockwise quarter-turn count; serialization rejects noncanonical values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
@@ -226,10 +196,6 @@ pub enum QuarterTurns {
 }
 
 impl QuarterTurns {
-    fn is_zero(&self) -> bool {
-        *self == Self::Zero
-    }
-
     fn clockwise(self) -> Self {
         match self {
             Self::Zero => Self::One,
@@ -273,109 +239,69 @@ impl QuarterTurns {
     }
 }
 
-/// Shared scan orientation. Flat flip fields preserve the original schema-3 representation.
+/// Clockwise quarter-turns followed by flips in the resulting axes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
-pub struct RollOrientation {
-    #[cfg_attr(
-        feature = "project",
-        serde(default, skip_serializing_if = "QuarterTurns::is_zero")
-    )]
-    pub turns: QuarterTurns,
-    pub horizontal: bool,
-    pub vertical: bool,
-}
-
-impl RollOrientation {
-    fn discrete(self) -> PhotoOrientation {
-        PhotoOrientation {
-            turns: self.turns,
-            flips: Flips {
-                horizontal: self.horizontal,
-                vertical: self.vertical,
-            },
-        }
-    }
-
-    pub fn is_identity(&self) -> bool {
-        self.discrete().is_identity()
-    }
-
-    /// Turns the shared scan baseline; per-photo exceptions are applied afterward.
-    pub fn turn_clockwise(&mut self) {
-        self.turns = self.turns.clockwise();
-        std::mem::swap(&mut self.horizontal, &mut self.vertical);
-    }
-
-    pub fn turn_counterclockwise(&mut self) {
-        self.turns = self.turns.counterclockwise();
-        std::mem::swap(&mut self.horizontal, &mut self.vertical);
-    }
-}
-
-impl From<Flips> for RollOrientation {
-    fn from(flips: Flips) -> Self {
-        Self {
-            horizontal: flips.horizontal,
-            vertical: flips.vertical,
-            turns: QuarterTurns::Zero,
-        }
-    }
-}
-
-/// Per-photo quarter-turns followed by flips in the resulting displayed axes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
-pub struct PhotoOrientation {
-    pub turns: QuarterTurns,
-    pub flips: Flips,
-}
-
-impl PhotoOrientation {
-    pub fn is_identity(&self) -> bool {
-        self.turns.is_zero() && self.flips.is_identity()
-    }
-
-    fn apply(self, point: [f64; 2], size: [u32; 2]) -> [f64; 2] {
-        self.flips
-            .apply(self.turns.apply(point, size), self.turns.size(size))
-    }
-
-    fn unapply(self, point: [f64; 2], size: [u32; 2]) -> [f64; 2] {
-        self.turns.inverse().apply(
-            self.flips.apply(point, self.turns.size(size)),
-            self.turns.size(size),
-        )
-    }
-
-    /// Rotates the currently displayed photo, including its displayed-axis flips.
-    pub fn turn_clockwise(&mut self) {
-        self.turns = self.turns.clockwise();
-        std::mem::swap(&mut self.flips.horizontal, &mut self.flips.vertical);
-    }
-
-    pub fn turn_counterclockwise(&mut self) {
-        self.turns = self.turns.counterclockwise();
-        std::mem::swap(&mut self.flips.horizontal, &mut self.flips.vertical);
-    }
-}
-
-/// Full active-source orientation. Mapping is continuous and does not clamp coverage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Orientation {
-    area: SourceRegion,
-    roll: RollOrientation,
-    photo: PhotoOrientation,
+    pub turns: QuarterTurns,
+    pub flip_horizontal: bool,
+    pub flip_vertical: bool,
 }
 
 impl Orientation {
-    pub fn new(
-        area: SourceRegion,
-        roll: RollOrientation,
-        photo: PhotoOrientation,
-    ) -> Result<Self, Error> {
+    pub fn is_identity(&self) -> bool {
+        self.turns == QuarterTurns::Zero && !self.flip_horizontal && !self.flip_vertical
+    }
+
+    fn reflect(self, [x, y]: [f64; 2], [width, height]: [u32; 2]) -> [f64; 2] {
+        [
+            if self.flip_horizontal {
+                f64::from(width) - x
+            } else {
+                x
+            },
+            if self.flip_vertical {
+                f64::from(height) - y
+            } else {
+                y
+            },
+        ]
+    }
+
+    fn apply(self, point: [f64; 2], size: [u32; 2]) -> [f64; 2] {
+        self.reflect(self.turns.apply(point, size), self.turns.size(size))
+    }
+
+    fn unapply(self, point: [f64; 2], size: [u32; 2]) -> [f64; 2] {
+        let turned = self.turns.size(size);
+        self.turns
+            .inverse()
+            .apply(self.reflect(point, turned), turned)
+    }
+
+    /// Rotates the already oriented image; displayed-axis flips change axes on a turn.
+    pub fn turn_clockwise(&mut self) {
+        self.turns = self.turns.clockwise();
+        std::mem::swap(&mut self.flip_horizontal, &mut self.flip_vertical);
+    }
+
+    pub fn turn_counterclockwise(&mut self) {
+        self.turns = self.turns.counterclockwise();
+        std::mem::swap(&mut self.flip_horizontal, &mut self.flip_vertical);
+    }
+}
+
+/// Active-source mapping in Roll-then-Photo order. Coordinates are not clamped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceOrientation {
+    area: SourceRegion,
+    roll: Orientation,
+    photo: Orientation,
+}
+
+impl SourceOrientation {
+    pub fn new(area: SourceRegion, roll: Orientation, photo: Orientation) -> Result<Self, Error> {
         Ok(Self {
             area: area.validate()?,
             roll,
@@ -395,20 +321,26 @@ impl Orientation {
         self.photo.turns.size(self.roll.turns.size(size))
     }
 
+    fn apply(self, local: [f64; 2], size: [u32; 2]) -> [f64; 2] {
+        let rolled = self.roll.apply(local, size);
+        self.photo.apply(rolled, self.roll.turns.size(size))
+    }
+
+    fn unapply(self, point: [f64; 2], size: [u32; 2]) -> [f64; 2] {
+        let rolled = self.photo.unapply(point, self.roll.turns.size(size));
+        self.roll.unapply(rolled, size)
+    }
+
     pub fn source_to_oriented(self, point: SourcePoint) -> OrientedPoint {
         let local = [
             point.0[0] - f64::from(self.area.x),
             point.0[1] - f64::from(self.area.y),
         ];
-        let size = [self.area.width, self.area.height];
-        let rolled = self.roll.discrete().apply(local, size);
-        OrientedPoint(self.photo.apply(rolled, self.roll.turns.size(size)))
+        OrientedPoint(self.apply(local, [self.area.width, self.area.height]))
     }
 
     pub fn oriented_to_source(self, point: OrientedPoint) -> SourcePoint {
-        let size = [self.area.width, self.area.height];
-        let unphoto = self.photo.unapply(point.0, self.roll.turns.size(size));
-        let local = self.roll.discrete().unapply(unphoto, size);
+        let local = self.unapply(point.0, [self.area.width, self.area.height]);
         SourcePoint([
             local[0] + f64::from(self.area.x),
             local[1] + f64::from(self.area.y),
@@ -419,26 +351,22 @@ impl Orientation {
 /// Source-anchored frame followed by exact orientation; selected source content stays immutable.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Composition {
-    orientation: Orientation,
+    orientation: SourceOrientation,
     crop: Crop,
 }
 
 impl Composition {
-    pub fn new(
-        area: SourceRegion,
-        roll: RollOrientation,
-        photo: PhotoOrientation,
-    ) -> Result<Self, Error> {
+    pub fn new(area: SourceRegion, roll: Orientation, photo: Orientation) -> Result<Self, Error> {
         Self::with_crop(area, roll, photo, None)
     }
 
     pub fn with_crop(
         area: SourceRegion,
-        roll: RollOrientation,
-        photo: PhotoOrientation,
+        roll: Orientation,
+        photo: Orientation,
         crop: Option<Crop>,
     ) -> Result<Self, Error> {
-        let orientation = Orientation::new(area, roll, photo)?;
+        let orientation = SourceOrientation::new(area, roll, photo)?;
         let crop = crop.unwrap_or(Crop::from_region(area));
         crop.region(area)?;
         Ok(Self { orientation, crop })
@@ -482,8 +410,8 @@ impl Composition {
     /// Reflection changes the sign of a displayed image-under-frame straighten action.
     pub fn handedness(self) -> f64 {
         let roll = self.orientation.roll;
-        let photo = self.orientation.photo.flips;
-        if roll.horizontal ^ roll.vertical ^ photo.horizontal ^ photo.vertical {
+        let photo = self.orientation.photo;
+        if roll.flip_horizontal ^ roll.flip_vertical ^ photo.flip_horizontal ^ photo.flip_vertical {
             -1.
         } else {
             1.
@@ -492,29 +420,12 @@ impl Composition {
 
     pub fn source_to_frame(self, point: SourcePoint) -> FramePoint {
         let local = self.crop.local_point(point);
-        let rolled = self
-            .orientation
-            .roll
-            .discrete()
-            .apply(local, self.crop.size);
-        FramePoint(
-            self.orientation
-                .photo
-                .apply(rolled, self.orientation.roll.turns.size(self.crop.size)),
-        )
+        FramePoint(self.orientation.apply(local, self.crop.size))
     }
 
     pub fn frame_to_source(self, point: FramePoint) -> SourcePoint {
-        let unphoto = self
-            .orientation
-            .photo
-            .unapply(point.0, self.orientation.roll.turns.size(self.crop.size));
-        self.crop.source_point(
-            self.orientation
-                .roll
-                .discrete()
-                .unapply(unphoto, self.crop.size),
-        )
+        self.crop
+            .source_point(self.orientation.unapply(point.0, self.crop.size))
     }
 
     pub fn coverage(self, min: FramePoint, max: FramePoint) -> Result<Coverage, Error> {

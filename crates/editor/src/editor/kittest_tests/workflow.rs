@@ -96,17 +96,26 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
         assert!(!e.document.visit.canvas.original.failed(), "{}", e.status);
         if e.document.visit.working_view.revision().is_some() {
             let expected = if e.document.source {
+                let correction = e.correction();
+                let map = correction
+                    .map()
+                    .filter(|_| !e.preview_bypasses_flat_field() && correction.error().is_none())
+                    .cloned();
                 PhotographRequest::inspection(e.source_parameters(e.source_exposure).unwrap())
                     .unwrap()
+                    .with_inspection_correction(map)
             } else {
-                PhotographRequest::Recipe(Arc::new(
-                    e.view_recipe(
-                        e.document.project.input,
+                let mut recipe = e
+                    .view_recipe(
+                        e.document.project.input.clone(),
                         e.document.project.roll,
                         e.photo_settings(),
                     )
-                    .unwrap(),
-                ))
+                    .unwrap();
+                if e.preview_bypasses_flat_field() {
+                    recipe.neutral.correction = None;
+                }
+                PhotographRequest::Recipe(Arc::new(recipe))
             };
             !e.document.visit.working_view.updating
                 && e.document
@@ -162,7 +171,8 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                 .unwrap()
         });
         harness.update(|editor| *editor.document = saved);
-        let project = harness.read(|editor| editor.document.state.project.clone());
+        let project = harness
+            .read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         open_project(&mut harness, path);
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| assert_eq!(editor.document.state.project, project));
@@ -227,7 +237,7 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                     assert!(editor.document.visit.canvas.original.settled().is_none())
                 });
                 let mut expected = project.clone();
-                expected.output.display_target = target;
+                expected.rendering.display_target = target;
                 harness.read(|editor| assert_eq!(editor.document.state.project, expected));
             }
             wait_for(&mut harness, |e| {
@@ -466,7 +476,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
                 );
             }
             let mut expected = project.clone();
-            expected.output.display_target = target;
+            expected.rendering.display_target = target;
             harness.read(|editor| assert_eq!(editor.document.state.project, expected));
             save_capture(
                 &png,
@@ -651,6 +661,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .as_ref()
                 .unwrap()
                 .record
+                .source
                 .adjustment_layers
                 .clone()
         });
@@ -698,7 +709,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 serde_json::to_value(&editor.document.project).unwrap();
                 editor
                     .view_recipe(
-                        editor.document.project.input,
+                        editor.document.project.input.clone(),
                         editor.document.project.roll,
                         editor.photo_settings(),
                     )
@@ -731,6 +742,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                         .as_ref()
                         .unwrap()
                         .record
+                        .source
                         .adjustment_layers,
                     original_layers,
                     "Ready remains the original accepted-load record"
@@ -740,16 +752,16 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         harness.enter(|editor, cx| {
             let mut bad = editor
                 .view_recipe(
-                    editor.document.project.input,
+                    editor.document.project.input.clone(),
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )
                 .unwrap();
             // A capture for a different camera basis must never publish over live detail.
             let mut incompatible = bad.neutral.source_development.resolved().unwrap().clone();
-            incompatible.camera_model.push_str(" (different camera)");
+            incompatible.camera_to_ap1[0][0] *= 1.01;
             bad.neutral.source_development =
-                crate::development_metadata::Development::fixed(incompatible);
+                crate::development_metadata::Capture::fixed(incompatible);
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let frame = editor.document.visit.working_view.current_frame().unwrap();
             let error = editor

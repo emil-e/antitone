@@ -15,24 +15,29 @@ pub(super) fn recipe(
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
     let path = pixels.source.path();
-    let mode = crate::project::DevelopmentMode::for_input(input);
+    let mode = crate::source::DevelopmentWhiteBalance::for_input(&input);
+    let development = crate::source::Development::from_developed(&pixels.source, mode).unwrap();
     let record = crate::project::Source {
         id: SourceId(0),
         path: path.into(),
         capture_time: None,
-        development_mode: mode,
-        development: crate::project::SourceDevelopment::from_developed(&pixels.source).unwrap(),
-        orientation: Default::default(),
+        starting_ev: None,
+
+        orientation: Some(Default::default()),
         crop: None,
         repairs: Default::default(),
         adjustment_layers: None,
     };
-    let development = crate::development_metadata::Development::captured(
-        &record,
-        path,
-        mode,
-        &Default::default(),
-    );
+    let metadata = crate::development_metadata::Metadata {
+        entries: vec![crate::development_metadata::Entry {
+            initial_photo: None,
+            source: record.id,
+            origin: path.to_owned(),
+            development,
+        }],
+    };
+    let development =
+        crate::development_metadata::Capture::for_source(&record, path, mode, &metadata);
     crate::image_recipe::ImageRecipe {
         neutral: crate::image_recipe::SourceRecipe {
             source: SourceId(0),
@@ -353,7 +358,7 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
     let original = recipe(
         &pixels,
         composition,
-        InputSettings::Digital,
+        InputSettings::Digital {},
         Default::default(),
     );
     let first = demand(

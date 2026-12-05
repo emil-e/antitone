@@ -243,6 +243,11 @@ pub struct CameraPixels {
 
 impl CameraPixels {
     pub const MAX_EDGE: u32 = 256;
+
+    pub fn camera_to_ap1(&self) -> DMat3 {
+        self.matrix
+    }
+
     #[cfg(all(feature = "gpu", feature = "render", feature = "project"))]
     pub const SAMPLING_VERSION: u32 = 1;
 

@@ -73,7 +73,14 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             set_layout(&mut h, size, width);
             stage(&mut h, "Photo");
             workflow::wait_settled(&mut h);
-            let ids = h.read(|editor| editor.document.state.project.order.clone());
+            let ids = h.read(|editor| {
+                editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>()
+            });
             let before = h.read(|editor| editor.document.state.project.clone());
             h.enter(|editor, cx| {
                 crate::editor::auto_crop::start_review(editor, vec![ids[0], ids[2]], "Subset", cx);
@@ -150,11 +157,16 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 &h.render().unwrap(),
                 &format!("auto-crop-batch-{name}-offscreen"),
             );
-            let saved = h.read(|editor| editor.document.path.clone().unwrap());
+            let (saved, persisted) = h.read(|editor| {
+                (
+                    editor.document.path.clone().unwrap(),
+                    crate::editor::tests::project_for_save(&editor.document.capture()),
+                )
+            });
             save_existing_project(&mut h);
             h.read(|editor| assert!(editor.document.auto_crop.reviewing()));
             let accepted = crate::project::Project::load(&saved).unwrap();
-            assert_eq!(accepted, before);
+            assert_eq!(accepted, persisted);
 
             let output = directory.path().join("draft.tiff");
             native_file_action(&mut h, crate::platform::menu::Action::Export);
@@ -166,7 +178,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 captured
             });
             for photo in &captured.photos {
-                let recipe = photo.recipe.as_ref().unwrap();
+                let recipe = photo.recipe.test_recipe().unwrap();
                 assert_eq!(
                     recipe.composition.crop(),
                     before
@@ -234,9 +246,11 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 Crop::from_region(editor.document.visit.canvas.ready.as_ref().unwrap().area)
             });
             wait_crop(&mut h, full);
+            let persisted =
+                h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
             save_existing_project(&mut h);
             let accepted = crate::project::Project::load(&saved).unwrap();
-            assert_eq!(accepted, expected);
+            assert_eq!(accepted, persisted);
 
             h.get_by_label("crop-0.dng").click();
             h.step();

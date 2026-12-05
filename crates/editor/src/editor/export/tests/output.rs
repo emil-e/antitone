@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{RepairOrigin, SupportMask};
+use crate::dust_repair::{RepairMask, RepairOrigin};
 use crate::editor::*;
 use tiff::decoder::{Decoder, DecodingResult};
 
@@ -54,9 +54,15 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
             editor.status
         );
         assert!(
-            editor.document.state.project.sources[0]
-                .development
-                .decode
+            editor
+                .document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .unwrap()
+                .developed
+                .metadata()
                 .uses_sdk()
         );
         editor.set_dmin(Some(DVec3::splat(0.75)));
@@ -227,8 +233,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         assert_eq!(editor.photo_settings().exposure, 0.75);
         editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
             let source = editor.document.visit.current_source.unwrap();
-            let path = editor.document.source_path(source).unwrap();
-            editor.start_source_acquisition(path, cx);
+            editor.start_source_acquisition(source, cx);
         });
         assert!(
             editor.document.visit.canvas.ready.is_some(),
@@ -301,7 +306,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             .unwrap()
             .repairs
             .insert(
-                SupportMask::new(
+                RepairMask::new(
                     [area.x + area.width / 2, area.y + area.height / 2],
                     [3, 3],
                     vec![true; 9],
@@ -314,7 +319,6 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
         let look = Arc::new(
             crate::looks::LookAsset::new(
                 "Worker capture".into(),
-                crate::looks::LookOrigin::Imported,
                 Arc::new(
                     crate::looks::Lut3D::new(
                         2,
@@ -335,11 +339,11 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             )
             .unwrap(),
         );
-        editor.document.state.project.output.lut = Some(look.clone());
+        editor.document.state.project.rendering.lut = Some(look.clone());
         let directory = tempfile::tempdir().unwrap();
         let mut reference: Option<Vec<u16>> = None;
         for with_look in [true, false] {
-            editor.document.state.project.output.lut = with_look.then(|| look.clone());
+            editor.document.state.project.rendering.lut = with_look.then(|| look.clone());
             let path = directory.path().join(format!("look-{with_look}.tif"));
             assert!(
                 editor
@@ -357,10 +361,10 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
                     cx,
                 );
                 // Change live state after capture; neither file may follow this newer value.
-                editor.document.state.project.output.lut = (!with_look).then(|| look.clone());
+                editor.document.state.project.rendering.lut = (!with_look).then(|| look.clone());
             });
             assert!(editor.dialogs.message().is_none(), "{}", editor.status);
-            editor.document.state.project.output.lut = Some(look.clone());
+            editor.document.state.project.rendering.lut = Some(look.clone());
             let pixels = tiff_pixels(&path);
             let (triplets, tail) = pixels.as_chunks::<3>();
             assert!(tail.is_empty());

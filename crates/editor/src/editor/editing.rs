@@ -12,15 +12,96 @@ mod authoring_tests;
 #[cfg(test)]
 mod tests;
 
-/// An immutable model version shared by accepted state, readers and undo history.
-#[derive(Clone, Debug, PartialEq)]
+/// Accepted model and the prepared treatment captured by its readers and undo history.
+#[derive(Clone, Debug)]
 pub(in crate::editor) struct ProjectVersion {
     project: Arc<Project>,
+    film_and_paper: Option<Arc<PreparedFilmAndPaper>>,
+}
+
+#[derive(Clone, Debug)]
+struct PreparedFilmAndPaper {
+    model: crate::project::LookModel,
+    result: Result<Arc<crate::looks::LookAsset>, Arc<str>>,
+}
+
+impl PartialEq for ProjectVersion {
+    fn eq(&self, other: &Self) -> bool {
+        self.project == other.project
+    }
 }
 
 impl ProjectVersion {
     pub(in crate::editor) fn snapshot(&self) -> Arc<Project> {
         self.project.clone()
+    }
+
+    pub(super) fn with_edits(&self, project: Arc<Project>) -> Self {
+        Self {
+            project,
+            film_and_paper: self.film_and_paper.clone(),
+        }
+    }
+
+    pub(super) fn record_film_and_paper(
+        &mut self,
+        result: Result<Arc<crate::looks::LookAsset>, String>,
+    ) {
+        self.film_and_paper = self.rendering.look.as_ref().map(|record| {
+            Arc::new(PreparedFilmAndPaper {
+                model: record.model.clone(),
+                result: result.map_err(Into::into),
+            })
+        });
+    }
+
+    pub(super) fn set_film_and_paper(
+        &mut self,
+        choice: Option<(crate::project::Look, Arc<crate::looks::LookAsset>)>,
+    ) {
+        match choice {
+            Some((record, asset)) => {
+                self.rendering.look = Some(record);
+                self.record_film_and_paper(Ok(asset));
+            }
+            None => {
+                self.rendering.look = None;
+                self.film_and_paper = None;
+            }
+        }
+    }
+
+    fn prepared_film_and_paper(&self) -> Option<&PreparedFilmAndPaper> {
+        let materials = self.rendering.look.as_ref()?;
+        self.film_and_paper
+            .as_deref()
+            .filter(|prepared| prepared.model == materials.model)
+    }
+
+    pub(super) fn film_and_paper_asset(&self) -> Option<Arc<crate::looks::LookAsset>> {
+        self.prepared_film_and_paper()?
+            .result
+            .as_ref()
+            .ok()
+            .cloned()
+    }
+
+    #[cfg(test)]
+    pub(super) fn prepared_materials(&self) -> Option<crate::looks::material::Selection> {
+        self.prepared_film_and_paper()?.result.as_ref().ok()?;
+        self.rendering.look.as_ref()?.resolve().ok()
+    }
+
+    pub(super) fn luts(&self) -> crate::looks::LutChain {
+        self.rendering.luts(self.film_and_paper_asset())
+    }
+
+    pub(super) fn unavailable_film_and_paper(&self) -> Option<&str> {
+        self.rendering.look.as_ref()?;
+        match self.prepared_film_and_paper() {
+            Some(prepared) => prepared.result.as_ref().err().map(AsRef::as_ref),
+            None => Some("The selected Film & paper treatment has not been prepared."),
+        }
     }
 }
 
@@ -30,15 +111,10 @@ impl Default for ProjectVersion {
     }
 }
 
+#[cfg(test)]
 impl serde::Serialize for ProjectVersion {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.as_ref().serialize(serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for ProjectVersion {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Project::deserialize(deserializer).map(Into::into)
     }
 }
 
@@ -50,7 +126,10 @@ impl From<Project> for ProjectVersion {
 
 impl From<Arc<Project>> for ProjectVersion {
     fn from(project: Arc<Project>) -> Self {
-        Self { project }
+        Self {
+            project,
+            film_and_paper: None,
+        }
     }
 }
 
@@ -258,7 +337,7 @@ impl Editor {
             return Ok(());
         }
         let (label, photo) = edit.description();
-        let project = edit.into_snapshot().into();
+        let project = self.document.state.project.with_edits(edit.into_snapshot());
         let before = std::mem::replace(&mut self.document.state.project, project);
         self.record_edit_in_group(before, label, photo, group);
         Ok(())
@@ -327,26 +406,27 @@ impl Editor {
             .crop
     }
 
-    pub(super) fn photo_orientation(&self) -> PhotoOrientation {
+    pub(super) fn photo_orientation(&self) -> Orientation {
         let project = self.document.project_snapshot();
         self.document
             .visit
             .current_source
             .and_then(|id| project.source(id).ok())
-            .map(|source| source.orientation)
+            .map(|source| self.document.photo_orientation_for(source))
             .unwrap_or_default()
     }
 
     #[cfg(test)]
-    pub(super) fn photo_orientation_mut(&mut self) -> &mut PhotoOrientation {
+    pub(super) fn photo_orientation_mut(&mut self) -> &mut Orientation {
         let id = self.document.visit.current_source.expect("selected photo");
-        &mut self
-            .document
+        let orientation = self.photo_orientation();
+        self.document
             .state
             .project
             .source_mut(id)
             .expect("selected source")
             .orientation
+            .get_or_insert(orientation)
     }
 
     pub(super) fn editing(&self) -> bool {
@@ -428,10 +508,11 @@ impl Editor {
     pub(super) fn edit_photo_geometry(
         &mut self,
         label: &'static str,
-        edit: impl FnOnce(&mut PhotoOrientation, &mut Option<Crop>) -> Result<(), Error>,
+        edit: impl FnOnce(&mut Orientation, &mut Option<Crop>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let mut draft = self.edit_photo(label)?;
-        let mut orientation = self.photo_orientation();
+        let before_orientation = self.photo_orientation();
+        let mut orientation = before_orientation;
         let mut crop = self.photo_crop();
         edit(&mut orientation, &mut crop)?;
         if let Some(candidate) = crop {
@@ -442,21 +523,13 @@ impl Editor {
                 .ready
                 .as_ref()
                 .map(|ready| ready.area)
-                .or_else(|| {
-                    let source = self
-                        .document
-                        .state
-                        .project
-                        .source(self.document.visit.current_source?)
-                        .ok()?;
-                    Some(source.development.active_area.into())
-                })
+                .or_else(|| self.selected_area())
                 .ok_or(Error::InvalidParameter(
                     "Photo geometry source is unavailable",
                 ))?;
             candidate.region(area)?;
         }
-        if orientation == self.photo_orientation() && crop == self.photo_crop() {
+        if orientation == before_orientation && crop == self.photo_crop() {
             return Ok(());
         }
         let source = self
@@ -466,7 +539,9 @@ impl Editor {
             .expect("current edit source");
         draft.update(|project| {
             let source = project.source_mut(source).expect("current edit source");
-            source.orientation = orientation;
+            if orientation != before_orientation {
+                source.orientation = Some(orientation);
+            }
             source.crop = crop;
         });
         self.commit_project(draft)?;

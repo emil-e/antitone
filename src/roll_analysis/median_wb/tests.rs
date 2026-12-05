@@ -38,7 +38,7 @@ fn estimate_authored(
                 shoulder: 0.,
             },
             gamma: 0.6,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         },
         &vec![matrix; groups.len()],
         &mut AuthoredPositives,

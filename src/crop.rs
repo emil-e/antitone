@@ -71,15 +71,16 @@ impl Crop {
         Coverage::new([[0., 0.], [w, 0.], [w, h], [0., h]].map(|p| self.source_point(p)))
     }
 
-    /// Source iteration bounds, not a substitute for the rotated crop's actual coverage.
-    pub fn region(self, active: SourceRegion) -> Result<SourceRegion, Error> {
-        active.validate()?;
-        if !self.angle.is_finite() {
-            return Err(Error::InvalidParameter("nonfinite crop angle"));
+    #[cfg(feature = "project")]
+    pub(crate) fn validate(self) -> Result<(), Error> {
+        if self.angle == 0.0 {
+            self.axis_aligned_region().map(|_| ())
+        } else {
+            self.coverage().map(|_| ())
         }
-        if self.angle != 0. {
-            return self.coverage()?.bounds(active);
-        }
+    }
+
+    fn axis_aligned_region(self) -> Result<SourceRegion, Error> {
         let min = std::array::from_fn::<_, 2, _>(|axis| {
             self.center[axis] - f64::from(self.size[axis]) * 0.5
         });
@@ -92,13 +93,22 @@ impl Crop {
                 "crop must have finite integer source edges and positive dimensions",
             ));
         }
-        let region = SourceRegion {
+        SourceRegion {
             x: min[0] as u32,
             y: min[1] as u32,
             width: self.size[0],
             height: self.size[1],
-        };
-        if !active.contains_region(region) {
+        }
+        .validate()
+    }
+
+    /// Source iteration bounds, not a substitute for the rotated crop's actual coverage.
+    pub fn region(self, active: SourceRegion) -> Result<SourceRegion, Error> {
+        if self.angle != 0. {
+            return self.coverage()?.bounds(active);
+        }
+        let region = self.axis_aligned_region()?;
+        if !active.validate()?.contains_region(region) {
             return Err(Error::InvalidParameter(
                 "crop is outside the active source area",
             ));

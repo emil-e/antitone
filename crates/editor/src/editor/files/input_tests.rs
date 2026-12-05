@@ -56,7 +56,7 @@ fn document_replacement_cancels_close_before_poll_while_waiting_and_after_a_read
             app.read(|editor| {
                 assert!(!editor.allow_close);
                 assert!(!editor.document.files.pending());
-                assert!(editor.document.project.order.is_empty());
+                assert!(editor.document.project.sources.is_empty());
                 assert_eq!(editor.dialogs.is_open(), phase == 1);
                 assert_eq!(editor.workspace_input.is_blocked(), phase == 1);
             });
@@ -66,7 +66,7 @@ fn document_replacement_cancels_close_before_poll_while_waiting_and_after_a_read
                 app.read(|editor| {
                     assert!(!editor.allow_close);
                     assert!(!editor.workspace_input.is_blocked());
-                    assert!(editor.document.project.order.is_empty());
+                    assert!(editor.document.project.sources.is_empty());
                 });
             }
         });

@@ -1,4 +1,4 @@
-use super::editing::ProjectVersion as Project;
+use super::editing::ProjectVersion;
 use super::*;
 
 const HISTORY_LIMIT: usize = 100;
@@ -19,8 +19,8 @@ impl Direction {
 }
 
 struct Entry {
-    before: Project,
-    after: Project,
+    before: ProjectVersion,
+    after: ProjectVersion,
     label: &'static str,
     photo: Option<SourceId>,
 }
@@ -35,7 +35,7 @@ pub(super) struct History {
 }
 
 struct Restored {
-    before: Project,
+    before: ProjectVersion,
     label: &'static str,
     photo: Option<SourceId>,
 }
@@ -50,8 +50,8 @@ impl History {
 
     fn record(
         &mut self,
-        before: Project,
-        after: Project,
+        before: ProjectVersion,
+        after: ProjectVersion,
         label: &'static str,
         photo: Option<SourceId>,
         group: Option<egui::Id>,
@@ -91,8 +91,8 @@ impl History {
         &self,
         id: egui::Id,
         photo: Option<SourceId>,
-        current: &Project,
-    ) -> Option<Project> {
+        current: &ProjectVersion,
+    ) -> Option<ProjectVersion> {
         self.undo
             .last()
             .filter(|entry| {
@@ -124,7 +124,7 @@ impl History {
         }
     }
 
-    fn restore(&mut self, accepted: &mut Project, direction: Direction) -> Option<Restored> {
+    fn restore(&mut self, accepted: &mut ProjectVersion, direction: Direction) -> Option<Restored> {
         self.finish_group();
         let (from, to) = match direction {
             Direction::Undo => (&mut self.undo, &mut self.redo),
@@ -159,13 +159,13 @@ impl History {
 
 impl Editor {
     #[cfg(test)]
-    pub(super) fn history_snapshot(&mut self) -> Project {
+    pub(super) fn history_snapshot(&mut self) -> ProjectVersion {
         self.document.state.project.clone()
     }
 
     pub(super) fn record_edit(
         &mut self,
-        before: Project,
+        before: ProjectVersion,
         label: &'static str,
         photo: Option<SourceId>,
     ) {
@@ -174,7 +174,7 @@ impl Editor {
 
     pub(super) fn record_edit_in_group(
         &mut self,
-        before: Project,
+        before: ProjectVersion,
         label: &'static str,
         photo: Option<SourceId>,
         group: Option<egui::Id>,
@@ -214,8 +214,20 @@ impl Editor {
         };
         self.document.roll_order.drag = None;
         // Replaying a permutation reveals the saved order without replacing the visit.
-        let reordered = before.order != self.document.project.order
-            && before.sources == self.document.project.sources;
+        let project = &self.document.state.project;
+        let reordered = before.sources.len() == project.sources.len()
+            && before.source_ids().ne(project.source_ids())
+            && {
+                let previous: std::collections::HashMap<_, _> = before
+                    .sources
+                    .iter()
+                    .map(|source| (source.id, source))
+                    .collect();
+                project
+                    .sources
+                    .iter()
+                    .all(|source| previous.get(&source.id) == Some(&source))
+            };
         if reordered {
             self.document.roll_order.sort = Default::default();
         }
@@ -223,18 +235,18 @@ impl Editor {
             .sampling_inputs
             .retain(&self.document.state, &self.document.initialization);
         let selected = photo
-            .filter(|id| self.document.project.order.contains(id))
+            .filter(|id| project.contains_source(*id))
             .or(self
                 .document
                 .visit
                 .current_source
-                .filter(|id| self.document.project.order.contains(id)))
+                .filter(|id| project.contains_source(*id)))
             .or_else(|| {
-                self.document
-                    .project
-                    .order
-                    .get(previous_index.min(self.document.project.order.len().saturating_sub(1)))
-                    .copied()
+                let last = project.sources.len().saturating_sub(1);
+                project
+                    .sources
+                    .get(previous_index.min(last))
+                    .map(|source| source.id)
             });
         let next = selected.and_then(|id| self.document.source_input(id).ok());
         let stage_changed = before.input.is_negative() != self.document.project.input.is_negative();
@@ -257,8 +269,8 @@ impl Editor {
         if !same_visit {
             if self.document.visit.current_source == selected {
                 self.reinterpret_photo();
-                if let Some(input) = next {
-                    self.start_source_acquisition(input.path().to_owned(), cx);
+                if let Some(selected) = selected {
+                    self.start_source_acquisition(selected, cx);
                 }
             } else {
                 self.activate_photo(selected, cx);
@@ -269,7 +281,7 @@ impl Editor {
         }
         self.document
             .roll_selection
-            .reconcile(&self.document.state.project.order, selected);
+            .reconcile(&self.document.state.project, selected);
         self.acquire_working(cx);
         self.status = format!("{} {label}", direction.verb());
     }

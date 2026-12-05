@@ -35,7 +35,7 @@ fn gated() -> (Arc<ProviderFixture>, Arc<AtomicBool>, HeldSources) {
 }
 
 #[test]
-fn reviewed_fit_keeps_the_browsed_photo_and_undoes_support_and_grade_together() {
+fn reviewed_fit_keeps_the_browsed_photo_and_undo_restores_the_grade() {
     reviewed_fit_with_browsing(false);
 }
 
@@ -48,7 +48,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
     let (provider, enabled, control) = gated();
     let mut editor = fixture_with_provider(provider);
     let first = editor.document.visit.current_source.unwrap();
-    let other = editor.document.state.project.order[1];
+    let other = editor.document.state.project.sources[1].id;
     let next_path = editor.document.source_path(other).unwrap();
     editor.select_roll_photo(
         1,
@@ -101,7 +101,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         app.read(|e| {
             assert_eq!(e.document.visit.current_source, Some(other));
             let ready = e.document.visit.canvas.ready.as_ref().expect(&e.status);
-            assert_eq!(ready.record.id, other);
+            assert_eq!(ready.record.source.id, other);
             assert!(view.upgrade().is_some());
             assert!(e.document.analysis_review().is_none());
             assert_eq!(e.tab, 0);
@@ -110,7 +110,6 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
                 !e.document.roll_selection.contains(first)
                     && e.document.roll_selection.contains(other)
             );
-            assert_eq!(e.document.state.project.analysis_regions.len(), 2);
             assert_ne!(e.document.state.project.dmin(), before.dmin());
             assert_eq!(
                 e.history_label(Direction::Undo),
@@ -136,7 +135,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
     let scheduler = source_loading::SourceLoader::new();
     let mut editor = fixture(scheduler.clone());
     let first = editor.document.visit.current_source.unwrap();
-    let other = editor.document.project.order[1];
+    let other = editor.document.project.sources[1].id;
     let old_layer = editor
         .document
         .project
@@ -212,7 +211,6 @@ fn fresh_negative_analysis_measures_both_anchors_and_undo_restores_the_uncalibra
                     <= 2. / 65535.
             );
             assert!(e.document.project.input.ready());
-            assert_eq!(e.document.state.project.analysis_regions.len(), 2);
         });
         app.enter(|e, access| e.restore_history(Direction::Undo, access));
         app.run_until(LIMIT, |e| !e.interaction_blocked());
@@ -394,8 +392,7 @@ fn new_document_supersedes_a_queued_fit_without_consuming_its_areas_or_history()
         drop(admission);
         app.run_until(LIMIT, |e| !e.interaction_blocked());
         app.read(|e| {
-            assert!(e.document.state.project.order.is_empty());
-            assert!(e.document.state.project.analysis_regions.is_empty());
+            assert!(e.document.state.project.sources.is_empty());
             assert!(e.history_label(Direction::Undo).is_none());
         });
     });

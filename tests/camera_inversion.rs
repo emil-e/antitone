@@ -29,7 +29,7 @@ fn negative(cal: Calibration, response: Response, balance: Balance) -> NegativeI
         calibration: cal,
         response,
         gamma: DEFAULT_GAMMA,
-        balance,
+        gamma_balance: balance,
     }
 }
 
@@ -40,9 +40,10 @@ fn input(negative: NegativeInput) -> InputSettings {
             dmax: Some(negative.calibration.dmax),
             response: negative.response,
             gamma: negative.gamma,
-            balance: negative.balance,
+            gamma_balance: negative.gamma_balance,
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     }
 }
 
@@ -217,8 +218,8 @@ fn roll_neutral_fits_actual_response_to_unequal_camera_white_not_equal_channels(
         let patch = [0.02, 0.05, 0.1, 0.25].map(|e| forward(cal, truth, target * e));
         let initial = negative(cal, response, Balance::default());
         let balance = roll_neutral(initial, &patch, matrix()).unwrap();
-        assert!((balance.warmth - truth.balance.warmth).abs() < 1e-8);
-        assert!((balance.tint - truth.balance.tint).abs() < 1e-8);
+        assert!((balance.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
+        assert!((balance.tint - truth.gamma_balance.tint).abs() < 1e-8);
         let fitted = negative(cal, response, balance);
         let values: Vec<_> = patch
             .iter()
@@ -267,8 +268,8 @@ fn roll_neutral_recovers_the_same_balance_across_dark_middle_and_light_patches()
         &points[60..],
     ] {
         let fitted = roll_neutral(initial, patch, matrix()).unwrap();
-        assert!((fitted.warmth - truth.balance.warmth).abs() < 1e-8);
-        assert!((fitted.tint - truth.balance.tint).abs() < 1e-8);
+        assert!((fitted.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
+        assert!((fitted.tint - truth.gamma_balance.tint).abs() < 1e-8);
     }
 }
 

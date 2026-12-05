@@ -17,10 +17,10 @@ impl Editor {
                 self.document
                     .state
                     .project
-                    .output
-                    .film_and_paper
+                    .rendering
+                    .look
                     .as_ref()
-                    .and_then(|asset| MaterialSelection::from_origin(asset.origin()))
+                    .and_then(|record| record.resolve().ok())
             })
     }
     pub(super) fn select_negative(
@@ -36,7 +36,7 @@ impl Editor {
             .map(MaterialSelection::paper)
             .or_else(|| negative.map(material::Negative::default_paper));
         if let Some(selection) = paper.and_then(|paper| MaterialSelection::new(negative, paper)) {
-            self.select_look(Source::Photochemical(selection), cx);
+            self.select_look(Source::Materials(selection), cx);
         } else if let (Some(previous), Some(negative)) = (current, negative) {
             self.request_material_switch(
                 previous,
@@ -66,7 +66,7 @@ impl Editor {
         match paper {
             Some(paper) => {
                 if let Some(selection) = MaterialSelection::new(negative, paper) {
-                    self.select_look(Source::Photochemical(selection), cx);
+                    self.select_look(Source::Materials(selection), cx);
                 } else if let Some(previous) = current {
                     self.request_material_switch(
                         previous,
@@ -110,7 +110,7 @@ impl Editor {
         });
         self.document.film_and_paper.confirmation = cx.spawn(move |cx| async move {
             if response.await == Ok(ui::DialogChoice::Confirm) {
-                cx.update(|editor| editor.prepare_look(Source::Photochemical(selection), &cx));
+                cx.update(|editor| editor.prepare_look(Source::Materials(selection), &cx));
             }
         });
     }
@@ -118,29 +118,20 @@ impl Editor {
         let selection = self.material_selection();
         let negative = selection.and_then(MaterialSelection::negative);
         let paper = selection.map(MaterialSelection::paper);
-        let current_definition = self
-            .document
-            .film_and_paper
-            .pending
-            .as_ref()
-            .is_some_and(|op| op.selection.is_some())
-            || selection.is_some_and(|s| {
-                self.document
-                    .project
-                    .output
-                    .film_and_paper
-                    .as_ref()
-                    .is_some_and(|asset| asset.origin() == &s.origin())
-            });
         let name = self
             .document
             .project
-            .output
-            .film_and_paper
+            .rendering
+            .look
             .as_ref()
-            .map_or("None", |asset| asset.name())
+            .map_or("None", |record| record.name.as_str())
             .to_owned();
-        let changed = self.document.project.output.film_and_paper.is_some();
+        let changed = self.document.project.rendering.look.is_some();
+        let unavailable = self
+            .document
+            .project
+            .unavailable_film_and_paper()
+            .map(str::to_owned);
         let mut negative_choice = None;
         let mut paper_choice = None;
         let mut clear = false;
@@ -157,6 +148,9 @@ impl Editor {
                     default_open: Some(true),
                 },
                 |ui| {
+                    if let Some(reason) = unavailable {
+                        ui::ContextualStatus::new(ui::StatusLevel::Warning, reason).compact(ui);
+                    }
                     ui::labelled_inspector_dropdown(
                         ui,
                         "negative-stock",
@@ -169,7 +163,7 @@ impl Editor {
                                 negative_choice = Some(None);
                             }
                             for stock in material::Negative::all() {
-                                let selected = negative == Some(stock) && current_definition;
+                                let selected = negative == Some(stock);
                                 let response = ui.selectable_label(selected, stock.name());
                                 let response = if paper.is_some_and(|p| !p.supports_negative(stock))
                                 {
@@ -179,7 +173,7 @@ impl Editor {
                                 } else {
                                     response
                                 };
-                                if response.clicked() && !selected {
+                                if response.clicked() {
                                     negative_choice = Some(Some(stock));
                                     ui.close();
                                 }
@@ -205,7 +199,7 @@ impl Editor {
                                 paper_choice = Some(None);
                             }
                             for medium in material::Paper::all() {
-                                let selected = paper == Some(medium) && current_definition;
+                                let selected = paper == Some(medium);
                                 let response = ui.selectable_label(selected, medium.name());
                                 let response =
                                     if negative.is_some_and(|n| !medium.supports_negative(n)) {
@@ -215,7 +209,7 @@ impl Editor {
                                     } else {
                                         response
                                     };
-                                if response.clicked() && !selected {
+                                if response.clicked() {
                                     paper_choice = Some(Some(medium));
                                     ui.close();
                                 }

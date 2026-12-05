@@ -1,6 +1,6 @@
 //! Shared preparation and immutable flat-field GPU inputs.
 use super::GpuFlatField;
-use crate::{Error, project::FlatFieldSettings};
+use crate::{Error, flat_field::FlatFieldSettings};
 use futures_util::{
     FutureExt,
     future::{BoxFuture, Shared},

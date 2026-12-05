@@ -1,25 +1,19 @@
 use super::*;
-use crate::project::Development;
-use crate::{application::test_support::with_application, project::SourceDevelopment};
+use crate::application::test_support::with_application;
 
 fn record(path: &str) -> Source {
     Source {
         capture_time: None,
-        development_mode: crate::project::DevelopmentMode::Unity,
+        starting_ev: None,
+
         id: SourceId(0),
         path: path.into(),
-        development: SourceDevelopment {
-            decode: Development::new([1.; 4]),
-            dimensions: [824, 624],
-            active_area: [12, 12, 800, 600],
-            camera_model: "test-camera".into(),
-            camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-        },
+
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
         repairs: Default::default(),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     }
 }
@@ -33,14 +27,14 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
         let source = editor.document.project.source(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.development.active_area,
+                [12, 12, 800, 600],
                 [2, 2],
                 vec![DVec3::ONE; 4],
             )
             .unwrap(),
         );
-        let settings = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-        editor.document.project.set_flat_field(Some(settings));
+        let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+        *editor.document.project.input.flat_field_mut().unwrap() = Some(settings);
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 let _ = editor.correction();
@@ -59,7 +53,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
                 assert!(!editor.correction().pending());
                 assert!(editor.correction().prepared().is_none());
                 assert_eq!(
-                    editor.document.project.active_flat_field().is_none(),
+                    editor.document.project.input.flat_field().is_none(),
                     replace
                 );
                 assert!(!editor.interaction_blocked() && editor.activities.view().is_none());
@@ -71,7 +65,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
 #[test]
 fn removed_reference_preview_does_not_reuse_a_deleted_record() {
     use crate::{
-        project::DevelopmentMode,
+        source::DevelopmentWhiteBalance,
         source::{Priority, SourceLoader},
     };
 
@@ -98,20 +92,17 @@ fn removed_reference_preview_does_not_reuse_a_deleted_record() {
         request.source.record().unwrap()
     };
 
-    editor.document.project.input = crate::processing::InputSettings::Digital;
+    editor.document.project.input = crate::processing::InputSettings::Digital {};
     let digital = acquire(&editor);
-    assert_eq!(digital.development_mode, DevelopmentMode::AsShot);
+    assert_eq!(digital.development.mode, DevelopmentWhiteBalance::AsShot);
 
     editor.document.project.input = crate::project::Project::default().input;
     let negative = acquire(&editor);
-    assert_eq!(negative.development_mode, DevelopmentMode::Unity);
-    assert_eq!(
-        negative.development.decode.white_balance,
-        crate::project::UNITY_WB
-    );
+    assert_eq!(negative.development.mode, DevelopmentWhiteBalance::Unity);
+    assert_eq!(negative.development.white_balance, crate::project::UNITY_WB);
     assert_ne!(
-        digital.development.decode.white_balance,
-        negative.development.decode.white_balance
+        digital.development.white_balance,
+        negative.development.white_balance
     );
 }
 
@@ -125,12 +116,15 @@ fn correction_provenance_does_not_register_or_retain_photos() {
             .unwrap(),
     );
     let settings = FlatFieldSettings::new("light.ARW", map);
-    document.project.set_flat_field(Some(settings.clone()));
+    *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     assert_eq!(document.project.sources, sources);
-    assert_eq!(document.project.order, vec![photo]);
+    assert_eq!(
+        document.project.source_ids().collect::<Vec<_>>(),
+        vec![photo]
+    );
     document.project.remove_from_filmstrip(photo).unwrap();
     assert!(document.project.sources.is_empty());
-    assert_eq!(document.project.flat_field(), Some(&settings));
+    assert_eq!(document.project.input.flat_field(), Some(&settings));
 }
 
 #[test]
@@ -242,9 +236,9 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     editor.set_dmax(Some(DVec3::splat(0.01)));
     editor.document.source = false;
     editor.document.project.orientation.turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
     editor.photo_orientation_mut().turn_counterclockwise();
-    editor.photo_orientation_mut().flips.vertical = true;
+    editor.photo_orientation_mut().flip_vertical = true;
     *editor.photo_crop_mut() = Some(Crop {
         center: [400.25, 200.75],
         size: [300, 200],
@@ -286,8 +280,8 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
     let area = ready.area;
     let mut reference = ready.clone();
-    reference.record.path = "light.ARW".into();
-    reference.path = reference.record.path.clone();
+    reference.record.source.path = "light.ARW".into();
+    reference.path = reference.record.source.path.clone();
     reference.file = thumbnails::FileKey::new(&reference.path);
     let region = Rect {
         x: 37,
@@ -326,12 +320,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     );
     assert_eq!(
         layout.composition,
-        Composition::new(
-            area,
-            RollOrientation::default(),
-            PhotoOrientation::default()
-        )
-        .unwrap()
+        Composition::new(area, Orientation::default(), Orientation::default()).unwrap()
     );
     assert_eq!(
         layout.frame_bounds(editor.test_pick_region().unwrap()),
@@ -365,7 +354,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
             assert_eq!(e.document.project.orientation, original.orientation);
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             assert!(!e.document.source && e.document.flat_edit().is_none());
-            assert_eq!(e.normal_canvas_composition(area), composition);
+            assert_eq!(e.normal_canvas_composition(area).unwrap(), composition);
             assert!(
                 e.canvas_frame.layout.is_none(),
                 "retirement cannot leave reference navigation metadata"
@@ -506,16 +495,28 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                         .unwrap()
                         .adjustment_layers
                 );
-                assert_eq!(e.document.state.project.order, original.order);
+                assert_eq!(
+                    e.document.state.project.source_ids().collect::<Vec<_>>(),
+                    original.source_ids().collect::<Vec<_>>()
+                );
                 assert_eq!((e.dmin(), e.dmax()), rgb);
                 assert_eq!(e.document.visit.current_source, selected);
-                let settings = e.document.state.project.flat_field().cloned().unwrap();
+                let settings = e
+                    .document
+                    .state
+                    .project
+                    .input
+                    .flat_field()
+                    .cloned()
+                    .unwrap();
                 assert_eq!(e.document.project.sources.len(), original.sources.len());
                 assert_eq!(settings.reference_name, "bare-light.dng");
                 settings
             });
             let directory = tempfile::tempdir().unwrap();
             let accepted = app.read(|e| e.document.state.project.clone());
+            let persisted =
+                app.read(|e| crate::editor::tests::project_for_save(&e.document.capture()));
             app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
             app.run_until(Duration::from_secs(60), |e| !e.interaction_blocked());
             app.read(|e| {
@@ -563,14 +564,20 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     && !e.document.visit.source.pending()
             });
             app.read(|e| {
-                assert_eq!(e.document.state.project, accepted);
+                assert_eq!(e.document.state.project, persisted);
                 assert_eq!(
                     e.correction().prepared().unwrap().gpu.field().clone(),
                     settings.map
                 );
             });
             let mut missing = accepted;
-            missing.flat_field_mut().unwrap().reference_name = "unavailable.dng".into();
+            missing
+                .input
+                .flat_field_mut()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .reference_name = "unavailable.dng".into();
             let path = directory.path().join("missing-reference.antitone.json");
             missing.save(&path, crate::project::Save::New).unwrap();
             app.enter(|e, cx| e.open_project(path, cx));

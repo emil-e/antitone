@@ -96,12 +96,12 @@ fn show_cards(
             .project
             .sources
             .iter()
-            .any(|source| source.capture_time.is_some());
+            .any(|source| editor.document.capture_time(source).is_some());
         editor.document.roll_order.control(ui, has_capture_time);
         ui.add(egui::Separator::default().spacing(1.));
 
         let project = editor.document.state.project.clone();
-        let order = editor.document.roll_order.sort.ids(&project);
+        let order = editor.document.displayed_order();
         let can_drag = ui.is_enabled() && order.len() > 1 && editor.reorder_available();
         let view = &mut editor.document.roll_order;
         if !can_drag || view.drag.as_ref().is_some_and(|drag| !drag.current(&order)) {

@@ -419,16 +419,20 @@ fn resampled_measurements_accept_finite_developed_samples_from_clipped_sensor_si
 }
 
 #[cfg(feature = "project")]
-fn development(scan: &antitone::scan::DevelopedSource) -> antitone::project::SourceDevelopment {
-    antitone::project::SourceDevelopment::from_developed(scan).unwrap()
+fn development(scan: &antitone::scan::DevelopedSource) -> antitone::source::Development {
+    antitone::source::Development::from_developed(
+        scan,
+        antitone::source::DevelopmentWhiteBalance::AsShot,
+    )
+    .unwrap()
 }
 
 #[cfg(feature = "project")]
 #[test]
 fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     use antitone::{
-        flat_field::FlatField,
-        project::{FlatFieldSettings, Project, Save, Source, SourceId},
+        flat_field::{FlatField, FlatFieldSettings},
+        project::{Project, Save, Source, SourceId},
     };
     use std::sync::Arc;
     let file = source(Order::Little, profile_tags(Order::Little), false, false);
@@ -455,9 +459,10 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
                 dmax: Some(DVec3::splat(0.01)),
                 response: antitone::processing::Response::film(),
                 gamma: antitone::processing::DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
@@ -465,11 +470,11 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         .add_source(Source {
             id: SourceId(0),
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
-            path: file.path().into(),
-            development: first_development,
+            starting_ev: None,
 
-            orientation: Default::default(),
+            path: file.path().into(),
+
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
@@ -491,19 +496,26 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         .unwrap(),
     );
     let field = FlatFieldSettings::new(project.source(id).unwrap().path.clone(), map.clone());
-    project.set_flat_field(Some(field));
+    *project.input.flat_field_mut().unwrap() = Some(field);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sony.antitone");
     project.save(&path, Save::New).unwrap();
     let reopened = Project::load(&path).unwrap();
     serde_json::to_value(&reopened).unwrap();
-    let recipe = reopened.image_recipe(id).unwrap();
-    assert_eq!(recipe, project.image_recipe(id).unwrap());
+    let recipe = reopened
+        .image_recipe(id, first_development.layout.active_area.into())
+        .unwrap();
+    assert_eq!(
+        recipe,
+        project
+            .image_recipe(id, first_development.layout.active_area.into())
+            .unwrap()
+    );
     recipe.neutral.require_source(&scan).unwrap();
-    recipe.neutral.require_source(&other).unwrap();
+    assert!(recipe.neutral.require_source(&other).is_err());
     let mut different = recipe.neutral.clone();
     let mut development = different.source_development.resolved().unwrap().clone();
-    development.decode.white_balance[0] *= 2.;
+    development.white_balance[0] *= 2.;
     different.source_development = development.into();
     assert!(different.require_source(&scan).is_err());
 }
@@ -515,7 +527,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
         adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
         export::{ExrPrecision, Overwrite},
         flat_field::FlatField,
-        geometry::{Composition, PhotoOrientation, RollOrientation},
+        geometry::{Composition, Orientation},
         photographic::stages::flat_field::GpuFlatField,
         processing::{Calibration, InputSettings, RollSettings},
         rendering::OutputTarget,
@@ -580,15 +592,12 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
             .collect(),
         )
         .unwrap();
-        let composition = Composition::new(
-            scan.area(),
-            RollOrientation::default(),
-            PhotoOrientation::default(),
-        )
-        .unwrap();
+        let composition =
+            Composition::new(scan.area(), Orientation::default(), Orientation::default()).unwrap();
         let input = InputSettings::negative((calibration).validate().unwrap());
         let scalar =
-            AdjustmentLayerPipeline::new(input, roll, grade.clone(), scan.camera_to_ap1()).unwrap();
+            AdjustmentLayerPipeline::new(&input, roll, grade.clone(), scan.camera_to_ap1())
+                .unwrap();
         for format in [
             Format::Tiff(OutputTarget::Srgb),
             Format::Exr(ExrPrecision::Full),
@@ -603,7 +612,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
                     source: &scan,
                     reference_ev: None,
                     field: field.clone(),
-                    input,
+                    input: input.clone(),
                     roll,
                     grade: grade.clone(),
                     repairs: &[],
@@ -704,55 +713,29 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
 /// pixels are byte-identical to an unoriented development of the same sensor data.
 #[test]
 fn oriented_sources_seed_composition_and_keep_native_rasters() {
-    use antitone::geometry::{Flips, PhotoOrientation, QuarterTurns};
-    const MIRROR: Flips = Flips {
-        horizontal: true,
-        vertical: false,
+    use antitone::geometry::{
+        Orientation,
+        QuarterTurns::{One, Three, Two},
     };
-    for (orientation, seed) in [
-        (
-            3u16,
-            PhotoOrientation {
-                turns: QuarterTurns::Two,
-                flips: Flips::default(),
-            },
-        ),
-        (
-            5,
-            PhotoOrientation {
-                turns: QuarterTurns::One,
-                flips: MIRROR,
-            },
-        ),
-        (
-            6,
-            PhotoOrientation {
-                turns: QuarterTurns::One,
-                flips: Flips::default(),
-            },
-        ),
-        (
-            7,
-            PhotoOrientation {
-                turns: QuarterTurns::Three,
-                flips: MIRROR,
-            },
-        ),
-        (
-            8,
-            PhotoOrientation {
-                turns: QuarterTurns::Three,
-                flips: Flips::default(),
-            },
-        ),
+    for (orientation, turns, flip_horizontal) in [
+        (3u16, Two, false),
+        (5, One, true),
+        (6, One, false),
+        (7, Three, true),
+        (8, Three, false),
     ] {
+        let seed = Orientation {
+            turns,
+            flip_horizontal,
+            flip_vertical: false,
+        };
         for dng in [false, true] {
             let native = fixture::source(Order::Little, vec![], dng, false);
             let oriented = fixture::source_oriented(Order::Little, vec![], dng, false, orientation);
             let mut unrotated = RawFile::open(native.path()).unwrap();
             assert_eq!(
                 unrotated.metadata().photo_orientation().unwrap(),
-                PhotoOrientation::default()
+                Orientation::default()
             );
             let mut rotated = RawFile::open(oriented.path()).unwrap();
             assert_eq!(

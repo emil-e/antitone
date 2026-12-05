@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     adjustment_layers::AdjustmentLayerSnapshot,
-    dust_repair::{Repair, RepairId, RepairOrigin, SupportMask},
+    dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
     image_recipe::ImageRecipe,
     processing::{Calibration, InputPipeline},
 };
@@ -28,8 +28,8 @@ fn pixels(
         crate::photographic::stages::healing::operation::healing_image(base.image(), repair)
             .unwrap();
     let mut reader = Source::from_image(context, queue, healed).unwrap();
-    let [x, y] = repair.support.origin();
-    let [width, height] = repair.support.size();
+    let [x, y] = repair.mask.origin();
+    let [width, height] = repair.mask.size();
     let values = reader
         .read(
             SourceRegion {
@@ -44,7 +44,7 @@ fn pixels(
         .unwrap()
         .unwrap();
     repair
-        .support
+        .mask
         .selected_points()
         .map(|point| {
             (
@@ -79,10 +79,9 @@ fn corrected_repair_evaluation_uses_only_the_ungraded_positive_and_retains_signe
     };
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         // Independently include the authored Dmax and above-base patch centres.
-        support: SupportMask::new(
+        mask: RepairMask::new(
             [94, 30],
             [68, 68],
             (0..68 * 68)
@@ -155,7 +154,7 @@ fn corrected_repair_evaluation_uses_only_the_ungraded_positive_and_retains_signe
         }
     }
     let original = repair
-        .support
+        .mask
         .selected_points()
         .map(|p| {
             pipeline
@@ -196,9 +195,8 @@ fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
         .enumerate()
         .map(|(index, origin)| Repair {
             id: RepairId(index as u64 + 1),
-            enabled: true,
             origin: RepairOrigin::Manual,
-            support: SupportMask::new(origin, [3, 3], vec![true; 9]).unwrap(),
+            mask: RepairMask::new(origin, [3, 3], vec![true; 9]).unwrap(),
             offset: [30, 0],
         })
         .collect();
@@ -271,13 +269,12 @@ fn healing_feedback_distinguishes_success_failure_and_cancellation_without_poiso
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let context = evaluation::Context::new(&device, evaluation::CachePolicy { generated_bytes: 0 });
     let scan = DevelopedSource::open(&fixture(), Some([1.; 4])).unwrap();
-    let recipe = recipe(&scan, InputSettings::Digital);
+    let recipe = recipe(&scan, InputSettings::Digital {});
     let mut original = Source::from_recipe(None, &context, &queue, &scan, &recipe).unwrap();
     let repair = |id, origin| Repair {
         id: RepairId(id),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support: SupportMask::new(origin, [3, 3], vec![true; 9]).unwrap(),
+        mask: RepairMask::new(origin, [3, 3], vec![true; 9]).unwrap(),
         offset: [30, 0],
     };
     let failed = repair(1, [scan.area().x, scan.area().y]);

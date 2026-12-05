@@ -34,7 +34,7 @@ impl Grade {
             ),
             (photo.pivot, 0.01, 1., "pivot must be within 0.01..1"),
             (
-                photo.contrast_colour_mix,
+                photo.tone_colour_preservation,
                 0.,
                 1.,
                 "tone colour preservation must be within 0..1",
@@ -82,7 +82,7 @@ impl Grade {
             )?;
         }
         let preserve = if ev != 0. || self.photo.contrast != 1. {
-            self.photo.contrast_colour_mix
+            self.photo.tone_colour_preservation
         } else {
             0.
         };

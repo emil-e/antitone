@@ -21,9 +21,9 @@ developed camera RGB
 
 ## Start with the camera's measurements
 
-LibRaw interprets and develops non-DNG RAWs, using [RawSpeed for compatible unpacking](native-development.md#raw-unpacking) with its original decoder as fallback; the editor routes supported DNGs through Adobe's SDK. Both produce linear camera RGB, not sRGB or three isolated film dyes. Each saved source retains its own development identity and resolved WB baseline. Negative chooses unity WB, so the scanner's as-shot setting cannot change the inversion basis; Digital initially chooses each source's as-shot WB. Redevelopment reuses the accepted balance. The native developer still enforces its supported sensor domain.
+LibRaw interprets and develops non-DNG RAWs, using [RawSpeed for compatible unpacking](native-development.md#raw-unpacking) with its original decoder as fallback; the editor routes supported DNGs through Adobe's SDK. Both produce linear camera RGB, not sRGB or three isolated film dyes. Negative chooses unity WB, so the scanner's as-shot setting cannot change the inversion basis; Digital uses each RAW's as-shot WB at acquisition. The native developer still enforces its supported sensor domain.
 
-Negative shares RGB calibration across the roll; both stages use each photograph's own camera conversion. Input intent is accepted independently of source availability. [Captured acquisition](../src/source/input.rs) resolves the requested interpretation's development and supplies its physical pixels, camera conversion and starting exposure together. Recipes retain that captured development; consumers must use its resolved facts rather than the source's registered baseline. [Source interpretation](projects.md#source-interpretation-and-identity) owns persistence and stage switching.
+Negative shares RGB calibration across the roll; both stages use each photograph's own camera conversion. Input intent is accepted independently of source availability. [Captured acquisition](../src/source/input.rs) resolves the requested interpretation's development and supplies its physical pixels, camera conversion and starting exposure together. Recipes retain that captured development so consumers use the same decoder facts. [Source interpretation](projects.md#source-interpretation-and-identity) owns persistence and stage switching.
 
 LibRaw supplies three-channel camera RGB from both CFA and non-CFA RAWs, including reduced-size Sony YCbCr. Standard Bayer sources use DHT's ratio-based reconstruction, reducing green-texture transfer into weak channels in unbalanced scans. The editor uses the [GPU formulation](../native/dht/README.md) when admitted, with LibRaw quality 11 as CPU fallback; native-only callers retain that fallback. X-Trans retains three-pass interpolation (quality 3); other CFA layouts use LibRaw's fallback, and already-interpolated sources bypass demosaicing. Requested WB and the camera basis remain unchanged. Admission requires three camera colour channels and usable interpretation metadata, rather than a CFA pattern.
 
@@ -35,7 +35,7 @@ Negative inverts before the camera-to-working-space matrix: a matrix mixes chann
 
 The SDK backend develops compatible unsigned 8–16-bit Bayer and three-plane LinearRaw files, uncompressed or lossless JPEG. It applies the LinearRaw sample linearization table, when present, without demosaicing. Profile tone curves, profile gain tables and semantic masks are not part of the linear camera-RGB result.
 
-Header and opcode inspection establish geometry and colour basis without decoding every offscreen sensor. Unsupported required opcodes reject without a LibRaw fallback. One immutable developed camera-RGB source supplies all consumers. [Project reopening](projects.md#source-interpretation-and-identity) keeps recorded development choices; acquisition checks current decoder observations when the source is needed.
+Header and opcode inspection establish geometry and colour basis without decoding every offscreen sensor. Unsupported required opcodes reject without a LibRaw fallback. One immutable developed camera-RGB source supplies all consumers. [Project reopening](projects.md#source-interpretation-and-identity) restores the input choice and uses the current decoder when the source is needed.
 
 ### Early highlight handling
 
@@ -51,7 +51,7 @@ Sony RAW development automatically applies available embedded vignetting, distor
 
 The current binding reconstructs one conservative valid rectangle at unchanged pixel pitch from the active image geometry; distortion and red/blue CA scales combine at the radial knots before interpolation. Shading multiplies each original developed sample **before** bilinear reconstruction (`2^(0.5 - 2^(v/8192 - 1))` at the knots, interpolated then reciprocated) — this is the [darktable 5.6.2 v2](https://github.com/darktable-org/darktable/blob/release-5.6.2/src/iop/lens.cc) interpretation; [RawTherapee 5.12](https://github.com/RawTherapee/RawTherapee/blob/5.12/rtengine/lensmetadata.cc) instead interpolates reciprocal gains, agreeing at knots but not between them. Neither decoder inspection nor these public interpretations proves exact vendor output.
 
-Corrected originals retain continuous f32 camera samples (fractions and values above native white included) and release LibRaw's redundant development buffer. Without optical correction, sources retain native integer storage unless early highlight handling produces changed float pixels. [The source-storage study](diagnostics.md#sony-source-storage-precision) distinguishes rounding differences from headroom loss. All consumers use the corrected developed raster rather than applying their own lens warp: [flat references](flat-field.md) estimate residual illumination in those coordinates, and [projects](projects.md#source-interpretation-and-identity) reuse accepted WB with the current decoder.
+Corrected originals retain continuous f32 camera samples (fractions and values above native white included) and release LibRaw's redundant development buffer. Without optical correction, sources retain native integer storage unless early highlight handling produces changed float pixels. [The source-storage study](diagnostics.md#sony-source-storage-precision) distinguishes rounding differences from headroom loss. All consumers use the corrected developed raster rather than applying their own lens warp: [flat references](flat-field.md) estimate residual illumination in those coordinates.
 
 ### Embedded Panasonic distortion
 
@@ -100,7 +100,7 @@ Photographic WB instead acts on the interpreted positive. Antitone uses Bradford
 
 | Adjustment | Role |
 | --- | --- |
-| Development WB | Saved per source; initially unity for Negative or as-shot for Digital |
+| Development WB | Acquired per source: unity for Negative, as-shot for Digital |
 | Gamma balance | Changes the native-channel inversion curves |
 | Roll WB | Shared photographic colour balance after inversion |
 | Layer WB | Photographic colour balance at that layer's position after Roll WB |
@@ -113,7 +113,7 @@ Standalone WB picks estimate a replacement at their own scope. The Photo pick me
 
 **Hold midtone colour** compensates Roll WB for changes to gamma and gamma balance. It holds the selected photo's existing midtone chromaticity after Roll WB and before Photo layers, look and output. Brightness, other densities and other photos can still shift.
 
-Each gesture samples the selected photo's crop, accepted picture area, or inset active raster, in that order. From up to 4096 original samples it retains corrected camera RGB for the middle luminance half of usable ungraded positives. The evidence and camera matrix stay fixed for the gesture.
+Each gesture samples the selected photo's crop, already-detected picture bounds, or active raster inset by 5% per side, in that order. The pivot does not start detection. From up to 4096 original samples it retains corrected camera RGB for the middle luminance half of usable ungraded positives. The evidence and camera matrix stay fixed for the gesture.
 
 Each proposed gamma inverts the frozen originals through the shared GPU response before positive averaging. Camera-to-AP1 and Bradford conversion give log-cone opponents; the difference between starting and proposed chromaticity is added to Roll WB. The edit requires defined chromaticity and compensation within the Roll WB range. A continuous gesture references its starting gamma/WB pair, allowing an exact return with no net edit.
 
@@ -129,7 +129,7 @@ The provisional Dust tool heals here. RAW-development WB, gamma balance and fixe
 
 [Donor matching](../src/dust_repair/matching.rs) uses unmarked input context. Consistent structure can guide translations and gradient weighting, while full-detail colour matching remains active. The selected translation is stored separately from deterministic reconstruction.
 
-Healing and nonlinear grading do not commute, so pre-grade donor matching can differ from matching graded input. Full-resolution repair composition precedes view filtering; saved repairs identify this stage through an explicit [project repair contract](projects.md#source-owned-dust-repairs). Viewer and export consume those repairs; [navigation thumbnails](editor.md#positive-thumbnail-reuse) and measurement inputs omit them.
+Healing and nonlinear grading do not commute, so pre-grade donor matching can differ from matching graded input. Full-resolution repair composition precedes view filtering. Viewer and export consume those repairs; [navigation thumbnails](editor.md#positive-thumbnail-reuse) and measurement inputs omit them.
 
 ### Negative noise reduction
 
@@ -141,7 +141,7 @@ The stage aligns its units to the source origin so overlapping views can reuse c
 
 ### One complete image recipe
 
-[ImageRecipe](../src/image_recipe.rs) captures complete photographic intent: source/development, interpretation/correction, enabled repair instructions, denoise, ordered grading, MTF/grain, halation, composition and immutable LUT/Film & paper assets. Accepted-document and live-editor capture gather their intended values directly: accepted records, working edits, available exposure facts and unfinished repair instructions have distinct owners. Ordinary value fields become a shared snapshot through ownership, immutable borrows and `Arc`. Authoring another interpretation can clone and modify that value. Graph authoring binds the recipe to compatible camera samples. It uses a recorded starting exposure or the capture's shared [metering result](../src/photo_preparation.rs), and obtains device correction resources from the recipe's map. Preview, thumbnails and export supply raster and output choices, not a second exposure or correction. An uncalibrated negative can be captured; requesting a positive validates calibration. Navigation retains complete intent while graph quality chooses approximations. The consumer chooses the output target: scene-linear export bypasses both colour assets. Dust donor search reads the same unrepaired prefix through a [Dust source adapter](../src/dust_repair/image_source.rs).
+[ImageRecipe](../src/image_recipe.rs) captures complete photographic intent: source/development, interpretation/correction, repair instructions, denoise, ordered grading, MTF/grain, halation, composition and immutable LUT/Film & paper assets. Accepted-document and live-editor capture gather their intended values directly: accepted records, working edits, available exposure facts and unfinished repair instructions have distinct owners. Ordinary value fields become a shared snapshot through ownership, immutable borrows and `Arc`. Authoring another interpretation can clone and modify that value. Graph authoring binds the recipe to compatible camera samples. It uses a recorded starting exposure or the capture's shared [metering result](../src/photo_preparation.rs), and obtains device correction resources from the recipe's map. Preview, thumbnails and export supply raster and output choices, not a second exposure or correction. An uncalibrated negative can be captured; requesting a positive validates calibration. Navigation retains complete intent while graph quality chooses approximations. The consumer chooses the output target: scene-linear export bypasses both colour assets. Dust donor search reads the same unrepaired prefix through a [Dust source adapter](../src/dust_repair/image_source.rs).
 
 Request equality tracks complete captured intent; graph identities determine computational compatibility. Reuse also needs available pixels on the requested grid: a fused intermediate need not have stored output. Prefix requests choose an endpoint without removing captured assets. Repair bookkeeping and disabled controls remain captured values rather than additional mathematical operation arguments.
 
@@ -193,7 +193,7 @@ Size is a percentage of the accepted cropped frame's shorter side, measured in o
 
 The persistent source ID seeds the continuous grain field in original source coordinates. Amount is green log-light RMS of the continuous grain field before pixel integration. Averaging reduces its visible variance; magnification retains the original-pixel footprint. Neither the Amount reference nor the crop-relative spectrum depends on source resolution. Colour runs from shared monochrome through the fitted RGB covariance at its midpoint to stronger chroma. Mean compensation preserves expected AP1 light without tone-dependent strength compensation.
 
-The Grain toggle controls MTF/grain, independently of Halation; both disabled produce the clean plate. Amount zero retains image MTF and omits the grain effect. A previously generated field may remain cached for reuse without executing grain. Controls are visible for Digital, while stored enabled settings can process other positive interpretations. Source inspection bypasses emulation. Immutable grain fields survive Amount, Colour and photographic edits; geometry, Size or seed changes require reevaluation. Cold generation grows with footprint relative to grain Size, so very fine grain in reduced views remains expensive; the current view-sized cache does not reuse overlapping fields across pan or zoom. [Saved contracts](projects.md#save-accepted-choices-not-working-machinery) preserve the chosen interpretation.
+The Grain toggle controls MTF/grain, independently of Halation; both disabled produce the clean plate. Amount zero retains image MTF and omits the grain effect. A previously generated field may remain cached for reuse without executing grain. Controls are visible for Digital, while stored enabled settings can process other positive interpretations. Source inspection bypasses emulation. Immutable grain fields survive Amount, Colour and photographic edits; geometry, Size or seed changes require reevaluation. Cold generation grows with footprint relative to grain Size, so very fine grain in reduced views remains expensive; the current view-sized cache does not reuse overlapping fields across pan or zoom.
 
 The **35mm** preset supplies the reference texture and halo values. **Medium format** uses a nominal 6×6 frame: its spatial lengths are multiplied by 24/56, while grain Amount/Colour and halo Strength stay unchanged. This is a geometric appearance starting point, not a stock profile. Finer relative grain naturally loses more visible contrast through pixel averaging. Preset selection replaces actual values while preserving each effect's enable state; subsequent controls keep the same units and ranges, rather than percentages of the chosen preset.
 
@@ -225,7 +225,7 @@ Filtering before nonlinear grading does **not** commute with original-sample gra
 
 ## Important boundaries
 
-The current model is **8**. Negative inversion requires finite references satisfying `Dmin > Dmax > 0` per camera channel. Both stages use each source's captured development and camera matrix; Digital has no calibration.
+Negative inversion requires finite references satisfying `Dmin > Dmax > 0` per camera channel. Both stages use each source's captured development and camera matrix; Digital has no calibration.
 
 ## Working on this area
 

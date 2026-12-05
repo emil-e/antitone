@@ -43,16 +43,16 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
         let material = selection();
         with_application(editor, |app| {
             let lut = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
-            let paper = pending(app, Slot::FilmAndPaper, Source::Photochemical(material));
+            let paper = pending(app, Slot::FilmAndPaper, Source::Materials(material));
             let before = app.read(|editor| editor.document.state.project.clone());
             if lut_first {
                 finish(app, Slot::Lut, lut);
                 app.read(|editor| {
                     assert!(operation(editor, Slot::FilmAndPaper).is_some());
-                    assert_eq!(editor.document.project.output.lut, Some(chosen.clone()));
+                    assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
                     assert_eq!(
-                        editor.document.project.output.film_and_paper,
-                        before.output.film_and_paper
+                        editor.document.project.rendering.look,
+                        before.rendering.look
                     );
                 });
                 app.update(|editor| {
@@ -65,18 +65,8 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
                 finish(app, Slot::FilmAndPaper, paper);
                 app.read(|editor| {
                     assert!(operation(editor, Slot::Lut).is_some());
-                    assert_eq!(editor.document.project.output.lut, before.output.lut);
-                    assert_eq!(
-                        editor
-                            .document
-                            .project
-                            .output
-                            .film_and_paper
-                            .as_ref()
-                            .unwrap()
-                            .origin(),
-                        &material.origin()
-                    );
+                    assert_eq!(editor.document.project.rendering.lut, before.rendering.lut);
+                    assert_eq!(editor.document.project.prepared_materials(), Some(material));
                 });
                 app.update(|editor| {
                     let mut edit = editor.edit_project("Later grading").unwrap();
@@ -87,18 +77,8 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
             }
             app.read(|editor| {
                 assert_eq!(editor.document.project.roll.exposure, 0.5);
-                assert_eq!(editor.document.project.output.lut, Some(chosen.clone()));
-                assert_eq!(
-                    editor
-                        .document
-                        .project
-                        .output
-                        .film_and_paper
-                        .as_ref()
-                        .unwrap()
-                        .origin(),
-                    &material.origin()
-                );
+                assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
+                assert_eq!(editor.document.project.prepared_materials(), Some(material));
                 assert!(!editor.dialogs.is_open());
             });
         });
@@ -113,7 +93,7 @@ fn cancelling_either_stage_preserves_the_other_request_and_its_publication() {
         let chosen = tests::asset(0.7);
         with_application(editor, |app| {
             let lut = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
-            let paper = pending(app, Slot::FilmAndPaper, Source::Photochemical(selection()));
+            let paper = pending(app, Slot::FilmAndPaper, Source::Materials(selection()));
             let slot = if cancel_lut {
                 Slot::Lut
             } else {
@@ -146,9 +126,9 @@ fn cancelling_either_stage_preserves_the_other_request_and_its_publication() {
             }
             app.pump();
             app.read(|editor| {
-                assert_eq!(editor.document.project.output.lut.is_none(), cancel_lut);
+                assert_eq!(editor.document.project.rendering.lut.is_none(), cancel_lut);
                 assert_eq!(
-                    editor.document.project.output.film_and_paper.is_none(),
+                    editor.document.project.rendering.look.is_none(),
                     !cancel_lut
                 );
                 assert!(!editor.dialogs.is_open());
@@ -165,7 +145,7 @@ fn superseding_a_stage_cannot_retire_its_peer_or_publish_the_old_choice() {
         let chosen = tests::asset(0.7);
         with_application(editor, |app| {
             let lut = pending(app, Slot::Lut, Source::Loaded(tests::asset(0.3)));
-            let paper = pending(app, Slot::FilmAndPaper, Source::Photochemical(selection()));
+            let paper = pending(app, Slot::FilmAndPaper, Source::Materials(selection()));
             let slot = if replace_lut {
                 Slot::Lut
             } else {
@@ -187,9 +167,17 @@ fn superseding_a_stage_cannot_retire_its_peer_or_publish_the_old_choice() {
                 if replace_lut {
                     Source::Loaded(chosen.clone())
                 } else {
-                    Source::Photochemical(next_material)
+                    Source::Materials(next_material)
                 },
             );
+            let bake_id = |material: MaterialSelection| {
+                material
+                    .bake(DEFAULT_GRID, &AtomicBool::new(false))
+                    .unwrap()
+                    .id()
+            };
+            let (original_id, replacement_id) = (bake_id(selection()), bake_id(next_material));
+            assert_ne!(original_id, replacement_id);
             if replace_lut {
                 assert!(lut.cancelled.is_cancelled());
                 finish(app, slot, replacement);
@@ -203,7 +191,7 @@ fn superseding_a_stage_cannot_retire_its_peer_or_publish_the_old_choice() {
             }
             app.read(|editor| {
                 assert_eq!(
-                    editor.document.project.output.lut,
+                    editor.document.project.rendering.lut,
                     Some(if replace_lut {
                         chosen.clone()
                     } else {
@@ -211,20 +199,21 @@ fn superseding_a_stage_cannot_retire_its_peer_or_publish_the_old_choice() {
                     })
                 );
                 assert_eq!(
-                    editor
-                        .document
-                        .project
-                        .output
-                        .film_and_paper
-                        .as_ref()
-                        .unwrap()
-                        .origin(),
-                    &(if replace_lut {
+                    editor.document.project.prepared_materials(),
+                    Some(if replace_lut {
                         selection()
                     } else {
                         next_material
                     })
-                    .origin()
+                );
+                let prepared = editor.document.project.film_and_paper_asset().unwrap();
+                assert_eq!(
+                    prepared.id(),
+                    if replace_lut {
+                        original_id
+                    } else {
+                        replacement_id
+                    }
                 );
                 assert!(!editor.dialogs.is_open());
             });
@@ -258,7 +247,7 @@ fn a_prepared_result_rejects_a_later_live_edit_without_cancelling_it_or_retrying
         app.pump();
         app.read(|editor| {
             assert_eq!(editor.document.project.roll.exposure, 0.5);
-            assert!(editor.document.project.output.lut.is_none());
+            assert!(editor.document.project.rendering.lut.is_none());
             assert!(editor.look.loaded.is_empty());
         });
     });

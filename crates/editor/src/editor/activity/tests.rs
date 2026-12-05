@@ -200,7 +200,12 @@ fn retired_analysis_progress_and_cancel_actions_cannot_touch_the_new_task() {
         let (_regions, receive) = futures_channel::oneshot::channel();
         app.enter(|editor, cx| {
             editor.document.spatial_reply = Some(receive);
-            auto_crop::start_review(editor, editor.document.project.order.clone(), "roll", cx);
+            auto_crop::start_review(
+                editor,
+                editor.document.project.source_ids().collect::<Vec<_>>(),
+                "roll",
+                cx,
+            );
             assert!(!editor.analysis_fitting());
             assert!(cancelled.is_cancelled());
             let before = editor.activities.view().unwrap().measured;

@@ -4,8 +4,12 @@ mod identity;
 #[cfg(feature = "raw")]
 pub use identity::FileKey;
 
-#[cfg(all(feature = "raw", feature = "project"))]
+#[cfg(feature = "project")]
 mod development;
+#[cfg(feature = "project")]
+pub(crate) use development::validate_white_balance;
+#[cfg(feature = "project")]
+pub use development::{Development, DevelopmentWhiteBalance, ResolvedSource, SourceLayout};
 #[cfg(all(feature = "raw", feature = "project"))]
 mod key;
 #[cfg(all(feature = "raw", feature = "project"))]
@@ -36,8 +40,6 @@ mod metadata;
 pub(crate) use metadata::developed_record;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub use metadata::open_source;
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) use metadata::verify_development;
 
 /// Acquires an owning source lease. Dropping the future retires that request;
 /// a native call already in progress keeps its inputs until it finishes.

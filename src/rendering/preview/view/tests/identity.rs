@@ -22,7 +22,7 @@ fn source_identity_layout_capacity_and_presentation_footprint_are_distinct() {
         [6, 3],
     )
     .unwrap();
-    let base = SourceRequest::new(frame, InputSettings::Digital, DMat3::IDENTITY, None).unwrap();
+    let base = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None).unwrap();
     let small = base
         .clone()
         .with_definition({

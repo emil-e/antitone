@@ -4,9 +4,8 @@ use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::cache_observation as observation;
 use crate::crop::Crop;
 use crate::frame_raster::FrameRaster;
-use crate::geometry::PhotoOrientation;
+use crate::geometry::Orientation;
 use crate::geometry::QuarterTurns;
-use crate::geometry::RollOrientation;
 use crate::gpu_export::authored::Request;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
@@ -156,7 +155,7 @@ fn exercise(
         .into();
         let composition = Composition::with_crop(
             area,
-            RollOrientation {
+            Orientation {
                 turns: if rotated {
                     QuarterTurns::One
                 } else {
@@ -164,7 +163,7 @@ fn exercise(
                 },
                 ..Default::default()
             },
-            PhotoOrientation::default(),
+            Orientation::default(),
             rotated.then_some(Crop {
                 center: [
                     area.x as f64 + area.width as f64 / 2.,
@@ -547,11 +546,10 @@ fn write_reference(
     let correction = field.as_ref().map(|field| field.field().as_ref());
     let camera = |point| crate::flat_field::sample_camera_light(source, correction, point);
     let pipeline =
-        crate::adjustment_layers::AdjustmentLayerPipeline::new(input, roll, grade, matrix)?;
-    let neutral = crate::processing::InputPipeline::new(input, matrix)?;
+        crate::adjustment_layers::AdjustmentLayerPipeline::new(&input, roll, grade, matrix)?;
+    let neutral = crate::processing::InputPipeline::new(&input, matrix)?;
     let repairs = repairs
         .iter()
-        .filter(|repair| repair.enabled)
         .map(|repair| {
             crate::dust_repair::evaluate(repair, source.area(), |p| {
                 Ok(neutral.apply(camera(p)?)?.rgb.as_vec3().to_array())
@@ -566,11 +564,10 @@ fn write_reference(
         }
         samples += 1;
         let sample = camera([x, y])?;
-        let value = if let Some(repair) = repairs
-            .iter()
-            .find(|repair| repair.support().contains([x, y]))
+        let value = if let Some(repair) =
+            repairs.iter().find(|repair| repair.mask().contains([x, y]))
         {
-            let mut pixel = crate::processing::InputPipeline::new(input, matrix)?.apply(sample)?;
+            let mut pixel = crate::processing::InputPipeline::new(&input, matrix)?.apply(sample)?;
             pixel.rgb = glam::DVec3::from_array(repair.pixel([x, y], [0.; 3]).map(f64::from));
             pipeline.grade_neutral(pixel, [x, y])?.rgb
         } else {

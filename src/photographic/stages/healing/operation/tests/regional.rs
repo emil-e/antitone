@@ -48,9 +48,8 @@ impl Source for Plate {
 fn repair(x: u32, offset: i32) -> Repair {
     Repair {
         id: RepairId(u64::from(x)),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support: SupportMask::new(
+        mask: RepairMask::new(
             [x, 40],
             [3, 3],
             vec![false, false, false, false, true, false, false, false, false],
@@ -322,15 +321,15 @@ fn admitted_repairs_keep_partial_views_renderable() {
     let captured = repair(100, 32);
     let mut repairs = crate::dust_repair::RepairSet::default();
     let id = repairs
-        .insert(captured.support, captured.origin, [10000, 32])
+        .insert(captured.mask, captured.origin, [10000, 32])
         .unwrap();
     let active = crate::geometry::SourceRegion::try_from(Plate.domain().finite().unwrap()).unwrap();
     assert!(
-        repairs.validate(active).is_err(),
+        repairs.require_area(active).is_err(),
         "out-of-bounds donors fail image admission, not just the viewport reaching them"
     );
     repairs.set_offset(id, captured.offset).unwrap();
-    repairs.validate(active).unwrap();
+    repairs.require_area(active).unwrap();
     let root = view(repairs.repairs());
     let read = |bounds| {
         let query = context

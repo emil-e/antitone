@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    looks::{LookAsset, LookOrigin, Lut3D},
+    looks::{LookAsset, Lut3D},
     ocio::CpuRenderer,
     processing::Pipeline,
 };
@@ -96,18 +96,29 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     );
     let mut thumbnails = Thumbnails::with_provider(&device, &queue, &renderers, None, provider);
     let mut fixture = tests::fixture();
-    let id = fixture.project.order[0];
-    fixture.development_metadata = Arc::new(crate::development_metadata::Metadata {
-        entries: vec![crate::development_metadata::Entry {
-            source: id,
-            mode: crate::project::DevelopmentMode::AsShot,
-            development: fixture.project.source(id).unwrap().development.clone(),
-        }],
-    });
+    let id = fixture.project.sources[0].id;
+    let mut development = fixture
+        .image_recipe(id)
+        .unwrap()
+        .neutral
+        .source_development
+        .resolved()
+        .unwrap()
+        .clone();
+    development.mode = crate::source::DevelopmentWhiteBalance::AsShot;
+    let alternate = crate::development_metadata::Entry {
+        initial_photo: None,
+        source: id,
+        origin: fixture.exposure_origin(id).unwrap(),
+        development,
+    };
+    Arc::make_mut(&mut fixture.development_metadata)
+        .entries
+        .push(alternate);
     let mut document: crate::editor::document_scope::DocumentScope = fixture.into();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     document
         .exposure_slot(&document.initialization, id)
         .set(crate::exposure_reference::ReferenceExposure::Unavailable(
@@ -179,14 +190,13 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .collect::<Vec<_>>();
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
-        document.project.source(id).unwrap(),
+        document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([size[0], size[1]], pixels.clone(), DMat3::IDENTITY).unwrap()),
     );
     let look = Arc::new(
         LookAsset::new(
             "Proxy look".into(),
-            LookOrigin::Imported,
             Arc::new(
                 Lut3D::new(
                     2,
@@ -207,7 +217,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         )
         .unwrap(),
     );
-    let mut changed_gamma = document.project.input;
+    let mut changed_gamma = document.project.input.clone();
     let crate::processing::InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
         ..
@@ -217,15 +227,15 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     };
     *gamma = 0.79;
     for input in [
-        document.project.input,
+        document.project.input.clone(),
         changed_gamma,
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
     ] {
         document.project.input = input;
         for target in [OutputTarget::DisplayP3, OutputTarget::Srgb] {
             for selected in [None, Some(look.clone())] {
-                document.project.output.lut = selected.clone();
-                let recipe = document.project.image_recipe(id).unwrap();
+                document.project.rendering.lut = selected.clone();
+                let recipe = document.image_recipe(id).unwrap();
                 let pipeline =
                     Pipeline::new(recipe.neutral.input, recipe.roll, DMat3::IDENTITY).unwrap();
                 let layers = crate::adjustment_layers::AdjustmentLayerStack::new(

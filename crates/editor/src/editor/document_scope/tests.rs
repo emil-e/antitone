@@ -154,7 +154,9 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
         .clone();
     let view = editor.visit_lifetime();
     with_application(editor, |app| {
-        app.enter(|editor, cx| editor.request_input(crate::processing::InputSettings::Digital, cx));
+        app.enter(|editor, cx| {
+            editor.request_input(crate::processing::InputSettings::Digital {}, cx)
+        });
         app.read(|editor| {
             assert!(editor.dialogs.is_open());
             assert!(view.upgrade().is_some());

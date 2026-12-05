@@ -4,7 +4,7 @@
 //! and paper reflection are neutral approximations. Shared Hanatos reconstruction
 //! and nonspatial readout use pinned Spektrafilm code/data, not colour-stock
 //! sensitivities, dyes or DIR. See assets/papers/README.md for provenance.
-use super::{LookAsset, LookOrigin, require};
+use super::{LookAsset, require, storage::Provenance};
 use crate::{Error, color};
 use glam::{DMat3, DVec3};
 use std::sync::{OnceLock, atomic::AtomicBool};
@@ -41,14 +41,6 @@ impl Paper {
     pub fn name(self) -> &'static str {
         &data::labels().paper[self.0].name
     }
-    pub fn origin(self) -> LookOrigin {
-        Selection::from(self).origin()
-    }
-    pub fn from_origin(origin: &LookOrigin) -> Option<Self> {
-        Selection::from_origin(origin)
-            .filter(|v| v.negative.is_none())
-            .map(|v| v.paper)
-    }
 }
 impl Default for Paper {
     fn default() -> Self {
@@ -76,30 +68,29 @@ impl Selection {
             |negative| format!("{} · {}", negative.name(), self.paper.name()),
         )
     }
-    pub fn origin(self) -> LookOrigin {
+    pub(super) fn fingerprint(self) -> &'static str {
+        fingerprint()
+    }
+
+    pub fn provenance(self) -> Provenance {
         let mut citation = data::labels().paper[self.paper.0].citation.clone();
         if let Some(negative) = self.negative {
             citation.push_str("; ");
             citation.push_str(&data::labels().negative[negative.0].citation);
             citation.push_str(". Estimated scene spectra use the shared Hanatos family distributed by Spektrafilm (CC BY-SA 4.0; assets/spektrafilm/LICENSE-data.txt)");
         }
-        LookOrigin::Photochemical {
+        Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
             revision: super::spektrafilm::REVISION.into(),
-            generator: fingerprint().into(),
+            generator: self.fingerprint().into(),
             attribution: format!(
                 "Antitone reconstruction from {citation}. Neutral-silver model, not manufacturer-authored profiles. Nonspatial algorithms use spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm (GPLv3; assets/spektrafilm/LICENSE-code.txt). Own characteristic/sensitivity data; no colour-stock profile."
             ),
         }
     }
-    pub fn from_origin(origin: &LookOrigin) -> Option<Self> {
-        let LookOrigin::Photochemical {
-            negative, paper, ..
-        } = origin
-        else {
-            return None;
-        };
+
+    pub(super) fn from_ids(negative: Option<&str>, paper: &str) -> Option<Self> {
         Some(Self {
             negative: match negative {
                 Some(id) => Some(Negative::from_id(id)?),
@@ -205,13 +196,9 @@ impl Model {
         Ok(encoded)
     }
     pub fn bake(&self, size: u32, cancel: &AtomicBool) -> Result<LookAsset, Error> {
-        super::authoring::bake(
-            self.selection.name(),
-            self.selection.origin(),
-            size,
-            cancel,
-            &|rgb| self.encoded(rgb),
-        )
+        super::authoring::bake(self.selection.name(), size, cancel, &|rgb| {
+            self.encoded(rgb)
+        })
     }
 }
 #[cfg(test)]

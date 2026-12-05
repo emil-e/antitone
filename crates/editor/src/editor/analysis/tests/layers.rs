@@ -31,7 +31,7 @@ fn local_records() -> AdjustmentLayers {
             )
             .unwrap();
     }
-    layers.next_id = 50;
+    layers.layers.last_mut().unwrap().id = crate::project::AdjustmentLayerId(49);
     layers
 }
 
@@ -47,7 +47,7 @@ fn proposal(document: &Document) -> roll_analysis::Proposal {
                 exposure: 0.4,
                 ..Default::default()
             };
-            document.project.order.len()
+            document.project.sources.len()
         ],
         frames: Vec::new(),
     }
@@ -64,6 +64,7 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         .source_mut(first)
         .unwrap()
         .adjustment_layers = Some(local_records());
+    editor.document.seed_fixture_ids(first);
     for (name, ordered) in [("offscreen.ARW", true), ("retired.ARW", false)] {
         let mut source = editor.document.state.project.source(first).unwrap().clone();
         source.id = SourceId(0);
@@ -86,17 +87,16 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         ..crate::processing::Response::film()
     });
     let before = editor.document.state.project.clone();
-    let picture = rect([52, 42, 720, 540]);
     let mut analyzed = proposal(&editor.document);
     analyzed.roll.exposure = 0.5;
-    analyzed.negative.balance.warmth = 0.21;
+    analyzed.negative.gamma_balance.warmth = 0.21;
     let fitted = analyzed.negative;
-    let candidate = proposed_document(&editor.document, analyzed, Some(picture)).unwrap();
+    let candidate = proposed_document(&editor.document, analyzed).unwrap();
     assert_eq!(editor.document.state.project, before);
     assert_eq!(candidate.project.roll.exposure, 0.5);
     let negative = candidate.project.input.negative_input().unwrap();
     assert_eq!(negative.calibration, fitted.calibration);
-    assert_eq!(negative.balance, fitted.balance);
+    assert_eq!(negative.gamma_balance, fitted.gamma_balance);
     assert_eq!(negative.gamma, 0.83);
     assert_eq!(negative.response.toe, 1.4);
     assert_eq!(
@@ -105,7 +105,7 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
     );
     for prior in &before.sources {
         let mut source = candidate.project.source(prior.id).unwrap().clone();
-        if before.order.contains(&prior.id) {
+        if before.contains_source(prior.id) {
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().layers[0]
                     .adjustment
@@ -122,15 +122,7 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
                 layers.layers[0].adjustment.mask,
                 AdjustmentLayerCoverage::Global {}
             );
-            assert_eq!(layers.next_id, 51);
-            let mut next = layers.clone();
-            let id = next
-                .add(
-                    "New after Analyze".into(),
-                    local_records().layers[0].adjustment,
-                )
-                .unwrap();
-            assert_eq!(id.0, 51);
+            assert_eq!(candidate.ids.next_layer(&source), 51);
             source.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment
                 .photo = prior.adjustment_layers.as_ref().unwrap().layers[0]
@@ -140,12 +132,14 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         }
         assert_eq!(&source, prior);
     }
-    assert_eq!(candidate.project.order, before.order);
-    assert_eq!(candidate.project.analysis_area, Some(array(picture)));
+    assert_eq!(
+        candidate.project.source_ids().collect::<Vec<_>>(),
+        before.source_ids().collect::<Vec<_>>()
+    );
     serde_json::to_value(&candidate.project).unwrap();
     let mut malformed = proposal(&editor.document);
     malformed.photos.pop();
-    assert!(proposed_document(&editor.document, malformed, Some(picture)).is_err());
+    assert!(proposed_document(&editor.document, malformed).is_err());
     assert_eq!(editor.document.state.project, before);
 }
 
@@ -235,8 +229,8 @@ fn retired_local_records_and_empty_allocator_history_do_not_trigger_reset_warnin
                 .document
                 .state
                 .project
-                .order
-                .retain(|source| *source != id);
+                .remove_from_filmstrip(id)
+                .unwrap();
             let mut empty = local_records();
             empty.layers.clear();
             editor.document.state.project.sources[0].adjustment_layers = Some(empty);
@@ -260,21 +254,18 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
             .source_mut(editor.document.visit.current_source.unwrap())
             .unwrap()
             .adjustment_layers = Some(local_records());
+        editor
+            .document
+            .seed_fixture_ids(editor.document.visit.current_source.unwrap());
         let settings_before = editor.photo_settings();
         let before = editor.document.state.project.clone();
         let request = capture_request(&editor);
-        let candidate = proposed_document(
-            &editor.document,
-            proposal(&editor.document),
-            Some(rect([52, 42, 720, 540])),
-        )
-        .unwrap();
-        serde_json::to_value(&candidate.project).unwrap();
+        let grade = Grade::from_proposal(&editor.document, proposal(&editor.document)).unwrap();
         let result = if mode == 0 {
             Err("sampling failed".into())
         } else {
             Ok(Some(Box::new(Outcome {
-                document: candidate,
+                grade,
                 frames: 1,
                 wb_rejections: Vec::new(),
                 support: rect([12, 12, 800, 600]),
@@ -300,7 +291,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
                 layers.layers[0].adjustment.mask,
                 AdjustmentLayerCoverage::Global {}
             );
-            assert_eq!(layers.next_id, 51);
+            assert_eq!(editor.document.ids.next_layer(source), 51);
             assert_eq!(
                 editor.adjustment_layer_target(),
                 adjustment_layers::Target::Layer(crate::project::AdjustmentLayerId(50))

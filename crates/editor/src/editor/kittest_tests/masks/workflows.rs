@@ -67,7 +67,8 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         });
         wait_for(&mut harness, |editor| !editor.interaction_blocked());
         harness.read(|editor| assert!(!editor.document.dirty(), "{}", editor.status));
-        let saved = harness.read(|editor| editor.document.state.project.clone());
+        let saved = harness
+            .read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         assert_eq!(crate::project::Project::load(&path).unwrap(), saved);
         harness.enter(|editor, cx| editor.open_project(path, cx));
         wait_for(&mut harness, |editor| !editor.interaction_blocked());

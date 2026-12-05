@@ -1,15 +1,10 @@
 #![cfg(feature = "project")]
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline, CONTRACT,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     geometry::SourcePoint,
     processing::{Calibration, DEFAULT_GAMMA, InputSettings, Pipeline, Response, RollSettings},
-    project::{
-        AdjustmentLayerId, AdjustmentLayers, Development, Project, Save, Source, SourceDevelopment,
-        SourceId,
-    },
+    project::{AdjustmentLayerId, AdjustmentLayers, Project, Save, Source, SourceId},
 };
 use glam::{DMat3, DVec3};
 
@@ -36,20 +31,14 @@ fn fixture() -> (Project, SourceId) {
         .add_source(Source {
             id: SourceId(0),
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
             path: "one.ARW".into(),
-            development: SourceDevelopment {
-                decode: Development::new([1.; 4]),
-                dimensions: [900, 600],
-                active_area: [12, 7, 864, 576],
-                camera_model: "test-camera".into(),
-                camera_to_ap1: DMat3::IDENTITY.to_cols_array_2d(),
-            },
+
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 AdjustmentLayerSettings::default(),
             )),
             repairs: Default::default(),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
         })
         .unwrap();
@@ -91,7 +80,7 @@ fn initial_global_layer_is_serialized_as_an_ordinary_layer_and_empty_stacks_roun
     assert_eq!(json["schema"], antitone::project::SCHEMA_VERSION);
     assert!(json["sources"][0].get("photo").is_none());
     let mut malformed = json.clone();
-    malformed["sources"][0]["adjustment_layers"]["layers"][0]["adjustment"]["mask"]["center"] =
+    malformed["sources"][0]["adjustment_layers"][0]["adjustment"]["mask"]["center"] =
         serde_json::json!([0., 0.]);
     assert!(
         serde_json::from_value::<Project>(malformed).is_err(),
@@ -131,7 +120,7 @@ fn source_owned_local_records_roundtrip_exactly_without_recomputing_masks() {
     other.path = "two.ARW".into();
     other.adjustment_layers = None;
     let other_id = project.add_source(other).unwrap();
-    project.order.reverse();
+    project.sources.reverse();
     project
         .source_mut(id)
         .unwrap()
@@ -149,20 +138,28 @@ fn source_owned_local_records_roundtrip_exactly_without_recomputing_masks() {
         loaded.source(id).unwrap().grade_snapshot().unwrap(),
         project.source(id).unwrap().grade_snapshot().unwrap()
     );
-    assert!(loaded.source(other_id).unwrap().adjustment_layers.is_none());
+    assert!(
+        loaded
+            .source(other_id)
+            .unwrap()
+            .grade_snapshot()
+            .unwrap()
+            .layers()
+            .is_empty()
+    );
     let json = serde_json::to_value(&loaded).unwrap();
-    assert_eq!(
-        json["sources"][0]["adjustment_layers"]["contract"],
-        CONTRACT
-    );
-    assert_eq!(
-        json["sources"][0]["adjustment_layers"]["layers"][0]["adjustment"]["mask"]["type"],
-        "radial"
-    );
+    let source = json["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|source| source["id"] == id.0)
+        .unwrap();
+    let layers = source["adjustment_layers"].as_array().unwrap();
+    assert_eq!(layers[0]["adjustment"]["mask"]["type"], "radial");
 }
 
 #[test]
-fn adjustment_ids_survive_rename_reorder_deletion_and_empty_collection_save() {
+fn an_empty_stack_roundtrips_without_allocation_history() {
     let mut layers = AdjustmentLayers::default();
     let one = layers.add("First".into(), adjustment()).unwrap();
     let two = layers.add("Second".into(), adjustment()).unwrap();
@@ -184,10 +181,9 @@ fn adjustment_ids_survive_rename_reorder_deletion_and_empty_collection_save() {
         .as_mut()
         .unwrap();
     assert!(layers.layers.is_empty());
-    assert_eq!(layers.next_id, 3);
     assert_eq!(
-        layers.add("Third".into(), adjustment()).unwrap(),
-        AdjustmentLayerId(3)
+        layers.add("New session".into(), adjustment()).unwrap(),
+        AdjustmentLayerId(1)
     );
 }
 
@@ -210,7 +206,7 @@ fn invalid_add_remove_and_exhausted_allocator_do_not_mutate_accepted_records() {
     );
     assert!(layers.remove(AdjustmentLayerId(123)).is_err());
     assert_eq!(layers, before);
-    layers.next_id = u64::MAX;
+    layers.layers[0].id = AdjustmentLayerId(u64::MAX);
     let before = layers.clone();
     assert!(layers.add("Exhausted".into(), adjustment()).is_err());
     assert_eq!(layers, before);
@@ -224,51 +220,39 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
     let path = directory.path().join("grade.json");
     project.save(&path, Save::New).unwrap();
     let saved_bytes = std::fs::read(&path).unwrap();
+    let malformed = directory.path().join("malformed-layer.antitone");
     for (pointer, bad) in [
+        ("/sources/0/adjustment_layers/0/id", serde_json::json!(0)),
+        ("/sources/0/adjustment_layers/1/id", serde_json::json!(1)),
         (
-            "/sources/0/adjustment_layers/contract",
-            serde_json::json!("unknown-contract"),
-        ),
-        ("/sources/0/adjustment_layers/next_id", serde_json::json!(0)),
-        (
-            "/sources/0/adjustment_layers/layers/0/id",
-            serde_json::json!(0),
-        ),
-        (
-            "/sources/0/adjustment_layers/layers/1/id",
-            serde_json::json!(1),
-        ),
-        (
-            "/sources/0/adjustment_layers/layers/0/name",
+            "/sources/0/adjustment_layers/0/name",
             serde_json::json!(" "),
         ),
         (
-            "/sources/0/adjustment_layers/layers/0/adjustment/strength",
+            "/sources/0/adjustment_layers/0/adjustment/strength",
             serde_json::json!(-0.1),
         ),
         (
-            "/sources/0/adjustment_layers/layers/0/adjustment/photo/contrast",
-            serde_json::json!(2.),
+            "/sources/0/adjustment_layers/0/adjustment/photo/contrast",
+            serde_json::json!(2.1),
         ),
         (
-            "/sources/0/adjustment_layers/layers/0/adjustment/mask/end",
+            "/sources/0/adjustment_layers/0/adjustment/mask/end",
             serde_json::json!([-10.25, 20.125]),
         ),
         (
-            "/sources/0/adjustment_layers/layers/1/adjustment/mask/radii",
+            "/sources/0/adjustment_layers/1/adjustment/mask/radii",
             serde_json::json!([0., 1.]),
         ),
         (
-            "/sources/0/adjustment_layers/layers/1/adjustment/mask/feather",
+            "/sources/0/adjustment_layers/1/adjustment/mask/feather",
             serde_json::json!(2.),
         ),
     ] {
         let mut json = original.clone();
         *json.pointer_mut(pointer).unwrap() = bad;
-        assert!(
-            serde_json::from_value::<Project>(json.clone()).is_err(),
-            "accepted {pointer}"
-        );
+        std::fs::write(&malformed, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert!(Project::load(&malformed).is_err(), "accepted {pointer}");
         let mut invalid = project.clone();
         invalid.sources[0].adjustment_layers =
             Some(serde_json::from_value(json["sources"][0]["adjustment_layers"].clone()).unwrap());
@@ -276,11 +260,10 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
         assert_eq!(std::fs::read(&path).unwrap(), saved_bytes);
     }
     for pointer in [
-        "/sources/0/adjustment_layers",
-        "/sources/0/adjustment_layers/layers/0",
-        "/sources/0/adjustment_layers/layers/0/adjustment",
-        "/sources/0/adjustment_layers/layers/0/adjustment/mask",
-        "/sources/0/adjustment_layers/layers/0/adjustment/photo",
+        "/sources/0/adjustment_layers/0",
+        "/sources/0/adjustment_layers/0/adjustment",
+        "/sources/0/adjustment_layers/0/adjustment/mask",
+        "/sources/0/adjustment_layers/0/adjustment/photo",
     ] {
         let mut json = original.clone();
         json.pointer_mut(pointer)
@@ -293,14 +276,12 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
             "accepted unknown field at {pointer}"
         );
     }
-    for key in ["contract", "next_id", "layers"] {
-        let mut json = original.clone();
-        json["sources"][0]["adjustment_layers"]
-            .as_object_mut()
-            .unwrap()
-            .remove(key);
-        assert!(serde_json::from_value::<Project>(json).is_err());
-    }
+    let mut obsolete = original.clone();
+    obsolete["sources"][0]["adjustment_layers"] = serde_json::json!({
+        "next_id": 3,
+        "layers": original["sources"][0]["adjustment_layers"],
+    });
+    assert!(serde_json::from_value::<Project>(obsolete).is_err());
 }
 
 #[test]
@@ -312,7 +293,6 @@ fn processing_snapshot_owns_values_and_ignores_names_ids_and_allocator_metadata(
     let layers = source.adjustment_layers.as_mut().unwrap();
     layers.layers[0].name = "Renamed".into();
     layers.layers[0].id = AdjustmentLayerId(3);
-    layers.next_id = 4;
     assert_eq!(snapshot, source.grade_snapshot().unwrap());
     source.adjustment_layers.as_mut().unwrap().layers[0]
         .adjustment
@@ -353,13 +333,14 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
             dmax: Some(calibration.dmax),
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Default::default(),
+            gamma_balance: Default::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
     let roll = RollSettings::default();
-    let global = Pipeline::new(input, roll, DMat3::IDENTITY).unwrap();
-    let spatial = AdjustmentLayerPipeline::new(input, roll, snapshot, DMat3::IDENTITY).unwrap();
+    let global = Pipeline::new(&input, roll, DMat3::IDENTITY).unwrap();
+    let spatial = AdjustmentLayerPipeline::new(&input, roll, snapshot, DMat3::IDENTITY).unwrap();
     project.source_mut(id).unwrap().adjustment_layers = None;
     let scan = DVec3::new(0., 0.1, 0.3);
     let before = global.apply(scan).unwrap();

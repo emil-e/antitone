@@ -2,7 +2,7 @@ use super::*;
 
 fn setup(test: impl FnOnce(Harness<'_, Editor>)) {
     editor_harness(|mut h, _| {
-        h.update(|editor| editor.document.project.input = InputSettings::Digital);
+        h.update(|editor| editor.document.project.input = InputSettings::Digital {});
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
         stage(&mut h, "Photo");
@@ -181,7 +181,7 @@ fn cropping_replaces_the_working_image_while_picking() {
 fn output_target_replaces_the_working_image_while_picking() {
     changed_inputs(|editor| {
         let mut edit = editor.edit_project("Output target").unwrap();
-        edit.update(|project| project.output.display_target = OutputTarget::Srgb);
+        edit.update(|project| project.rendering.display_target = OutputTarget::Srgb);
         editor.commit_project(edit).unwrap();
     });
 }
@@ -246,7 +246,7 @@ fn native_and_keyboard_history_keep_each_real_picker_and_its_selected_region() {
                 let before = h.read(|editor| editor.document.state.project.clone());
                 h.update(|editor| {
                     let mut edit = editor.edit_project("Grain").unwrap();
-                    edit.update(|project| project.output.grain.amount += 0.01);
+                    edit.update(|project| project.rendering.grain.amount += 0.01);
                     editor.commit_project(edit).unwrap();
                 });
                 let after = h.read(|editor| editor.document.state.project.clone());

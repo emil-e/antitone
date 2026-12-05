@@ -8,7 +8,7 @@ const BUDGET: u64 = 8 << 20;
 fn document(path: &std::path::Path) -> super::document_scope::DocumentScope {
     let mut document = Document::default();
     let (source, _) = document::open_source(path, Some([1.; 4])).unwrap();
-    document.register(source).unwrap();
+    document.register_resolved(source).unwrap();
     let document: super::document_scope::DocumentScope = document.into();
     document.cache.set_budget(BUDGET);
     document
@@ -27,12 +27,8 @@ fn codes(scan: &DevelopedSource) -> Vec<[f32; 4]> {
 }
 
 fn key(document: &Document) -> SourceKey {
-    let id = document.project.order[0];
-    SourceKey::capture(
-        &document.source_path(id).unwrap(),
-        &document.project.source(id).unwrap().development,
-    )
-    .unwrap()
+    let id = document.project.sources[0].id;
+    document.source_key(id).unwrap()
 }
 
 async fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
@@ -50,7 +46,7 @@ fn prepare(
     queue: &crate::gpu::submission::Queue,
     renderers: &crate::editor::display::DisplayFixture,
 ) -> (Ready, Arc<DevelopedSource>) {
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let path = document.source_path(id).unwrap();
     let expected = document.project.source(id).unwrap();
     let wb = wb(document);
@@ -126,13 +122,8 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
         assert!(Arc::ptr_eq(&scan, &warm));
         assert_eq!(codes(&scan), codes(&warm));
         assert_eq!(
-            first.development().clone(),
-            document
-                .project
-                .source(document.project.order[0])
-                .unwrap()
-                .development
-                .decode
+            *first.white_balance(),
+            document.project.acquisition_wb().unwrap()
         );
         let before = document.cache.charges();
         let candidate = document.capture();
@@ -167,17 +158,26 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             memory::Pressure::Normal,
         ));
         thumbnails = thumbnails.with_sources(document.cache.clone());
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
         let image_key = thumbnails::ImageKey {
-            source: thumbnails::SourceKey::new(source, thumbnails::FileKey::new(&path)),
+            source: thumbnails::SourceKey::new(
+                source,
+                thumbnails::FileKey::new(&path),
+                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                &document.development_metadata,
+            ),
             target: OutputTarget::DisplayP3,
             recipe: Ok(None),
         };
         let scan = DevelopedSource::open(&path, wb(&document)).unwrap();
         let seed = Arc::new(crate::scan::CameraPixels::from_source(&scan).unwrap());
-        thumbnails.seed_at_path(source, &path, thumbnails::FileKey::new(&path), seed.clone());
+        thumbnails.seed(
+            document.source_key(id).unwrap().development(),
+            thumbnails::FileKey::new(&path),
+            seed.clone(),
+        );
         assert!(
             !thumbnails
                 .processed
@@ -234,11 +234,16 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
             memory::Pressure::Normal,
         ));
         thumbnails = thumbnails.with_sources(document.cache.clone());
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         let source = document.project.source(id).unwrap();
         let path = document.source_path(id).unwrap();
         let image_key = thumbnails::ImageKey {
-            source: thumbnails::SourceKey::new(source, thumbnails::FileKey::new(&path)),
+            source: thumbnails::SourceKey::new(
+                source,
+                thumbnails::FileKey::new(&path),
+                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                &document.development_metadata,
+            ),
             target: OutputTarget::DisplayP3,
             recipe: Ok(None),
         };
@@ -290,11 +295,16 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             memory::Pressure::Normal,
         ));
         thumbnails = thumbnails.with_sources(document.cache.clone());
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         let path = document.source_path(id).unwrap();
         let expected = document.project.source(id).unwrap();
         let key = ImageKey {
-            source: thumbnails::SourceKey::new(expected, FileKey::new(&path)),
+            source: thumbnails::SourceKey::new(
+                expected,
+                FileKey::new(&path),
+                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                &document.development_metadata,
+            ),
             target: OutputTarget::Srgb,
             recipe: Ok(None),
         };
@@ -352,10 +362,14 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         let b = raw_fixture::bayer_dng();
         let mut document = document(a.path());
         let (record, _) = document::open_source(b.path(), Some([1.; 4])).unwrap();
-        document.register(record).unwrap();
+        document.register_resolved(record).unwrap();
         document.cache.set_budget(0);
-        let path_a = document.source_path(document.project.order[0]).unwrap();
-        let path_b = document.source_path(document.project.order[1]).unwrap();
+        let path_a = document
+            .source_path(document.project.sources[0].id)
+            .unwrap();
+        let path_b = document
+            .source_path(document.project.sources[1].id)
+            .unwrap();
         let developments = source_loading::SourceLoader::new();
         let (provider, held) = ProviderFixture::holding(developments.provider(None), |_, _| true);
         let (device, queue) = gpu().await;
@@ -375,14 +389,16 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
             memory::Pressure::Normal,
         ));
         thumbnails = thumbnails.with_sources(document.cache.clone());
-        let image_key = |index| {
-            let source = document
-                .project
-                .source(document.project.order[index])
-                .unwrap();
+        let image_key = |index: usize| {
+            let source = &document.project.sources[index];
             let path = document.source_path(source.id).unwrap();
             ImageKey {
-                source: thumbnails::SourceKey::new(source, FileKey::new(&path)),
+                source: thumbnails::SourceKey::new(
+                    source,
+                    FileKey::new(&path),
+                    crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                    &document.development_metadata,
+                ),
                 target: OutputTarget::Srgb,
                 recipe: Ok(None),
             }
@@ -393,7 +409,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
             path_a.clone(),
             document
                 .project
-                .source(document.project.order[0])
+                .source(document.project.sources[0].id)
                 .unwrap()
                 .clone(),
             false,
@@ -410,7 +426,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
                 path_b.clone(),
                 document
                     .project
-                    .source(document.project.order[1])
+                    .source(document.project.sources[1].id)
                     .unwrap()
                     .clone(),
                 true,
@@ -450,11 +466,11 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
     assert_ne!(as_shot, crate::project::UNITY_WB);
     for digital in [false, true] {
         if digital {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
         }
         for request in [
             editor.reference_preview_input(fresh.clone()),
-            editor.source_input(fresh.clone()),
+            editor.reference_request(fresh.clone()),
         ] {
             assert!(request.source.development().is_none());
             let actual = pollster::block_on(
@@ -474,12 +490,12 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
         }
         for request in [
             editor.reference_preview_input(file.path().to_owned()),
-            editor.source_input(file.path().to_owned()),
+            editor.reference_request(file.path().to_owned()),
         ] {
             let development = request.source.development().expect("registered photo");
             assert_eq!(
                 development.mode(),
-                crate::project::DevelopmentMode::for_input(editor.input())
+                crate::source::DevelopmentWhiteBalance::for_input(editor.input())
             );
             if digital {
                 assert!(
@@ -488,7 +504,7 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
                 );
             } else {
                 assert_eq!(
-                    development.resolved().unwrap().decode.white_balance,
+                    development.resolved().unwrap().white_balance,
                     crate::project::UNITY_WB
                 );
             }
@@ -536,7 +552,7 @@ fn source_readiness_leaves_support_lazy_and_explicit_service_preserves_exact_sam
         let before = codes(&reference);
         let scheduler = source_loading::SourceLoader::new();
         let services = source::Services::fixture(scheduler.clone(), &device, &queue, &renderers);
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         let ready = services
             .prepare(
                 source::Request {

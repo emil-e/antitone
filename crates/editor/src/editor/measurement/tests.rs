@@ -28,16 +28,12 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
         )
         .unwrap(),
     );
-    editor
-        .document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            "measurement-reference.dng",
-            map.clone(),
-        )));
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new("measurement-reference.dng", map.clone()),
+    );
     let captured = editor.correction();
     let input = editor.capture_source_context().unwrap();
-    editor.document.project.set_flat_field(None);
+    *editor.document.project.input.flat_field_mut().unwrap() = None;
     let services = editor.source_services.clone().unwrap();
     drop(editor);
 
@@ -162,7 +158,7 @@ fn the_awaiting_calibration_feature_uses_its_captured_source_without_painting() 
         editor.document.visit.current_source = Some(
             editor
                 .document
-                .register_with_development(ready.record.clone(), ready.development().clone())
+                .register_resolved(ready.record.clone())
                 .unwrap(),
         );
         editor.set_dmin(Some(expected * 1.05));

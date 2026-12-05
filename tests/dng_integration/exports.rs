@@ -5,7 +5,6 @@ mod working_precision;
 use antitone::{
     adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
     export::{ExrPrecision, Overwrite},
-    geometry::{Composition, PhotoOrientation, RollOrientation},
     processing::{Calibration, InputSettings},
     rendering::OutputTarget,
 };
@@ -48,7 +47,8 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
         input: InputSettings::negative(calibration),
         ..Project::default()
     };
-    let id = project.add_source(record(file.path(), &scan)).unwrap();
+    let registered = record(file.path(), &scan);
+    let id = project.add_source(registered.source).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let project_path = directory.path().join("sdk.antitone");
     project.save(&project_path, Save::New).unwrap();
@@ -57,7 +57,18 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     serde_json::to_value(&loaded).unwrap();
     let source = loaded.source(id).unwrap();
     let scan = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
-    assert_eq!(record(file.path(), &scan).development, source.development);
+    let development = Development::from_developed(
+        &scan,
+        antitone::source::DevelopmentWhiteBalance::for_input(&loaded.input),
+    )
+    .unwrap();
+
+    assert_eq!(development.white_balance, [1.; 4]);
+    assert_eq!(development.layout, registered.development.layout);
+    assert_eq!(
+        development.camera_to_ap1,
+        registered.development.camera_to_ap1
+    );
     for y in scan.area().y..scan.area().y + scan.area().height {
         for x in scan.area().x..scan.area().x + scan.area().width {
             assert_eq!(
@@ -78,12 +89,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
         .collect(),
     )
     .unwrap();
-    let composition = Composition::new(
-        scan.area(),
-        RollOrientation::default(),
-        PhotoOrientation::default(),
-    )
-    .unwrap();
+    let composition = loaded.image_recipe(id, scan.area()).unwrap().composition;
     let oracle_input = InputSettings::negative(calibration);
     let oracle = AdjustmentLayerPipeline::new(
         oracle_input,

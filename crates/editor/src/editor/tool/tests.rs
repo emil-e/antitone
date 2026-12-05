@@ -351,7 +351,7 @@ fn activation_does_not_query_composition_or_require_a_projection_to_initialize_t
             "activation must not calculate a view"
         );
         let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
-        let normal = editor.normal_canvas_composition(area);
+        let normal = editor.normal_canvas_composition(area).unwrap();
         assert_eq!(editor.canvas_composition(area), normal);
         assert_eq!(
             projected.get(),
@@ -624,7 +624,7 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
     let id = editor.document.visit.current_source.unwrap();
     assert_eq!(
         editor.document.project.source(id).unwrap().orientation,
-        editor.photo_orientation()
+        Some(editor.photo_orientation())
     );
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
     let crop = Crop {

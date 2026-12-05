@@ -10,8 +10,8 @@ use crate::looks::{
 pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, prefix: &str) {
     std::fs::create_dir_all(directory).unwrap();
     stage(harness, "Rendering");
-    let input = harness.read(|e| e.document.project.input);
-    let grain = harness.read(|e| e.document.project.output.grain);
+    let input = harness.read(|e| e.document.project.input.clone());
+    let grain = harness.read(|e| e.document.project.rendering.grain);
     let mut routes = vec![
         ("bypass".to_owned(), None),
         (
@@ -53,10 +53,9 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
     for (name, selection) in routes {
         harness.enter(|e, cx| match selection {
             None => e.clear_film_and_paper(),
-            Some(selection) => e.select_look(
-                super::super::super::look::Source::Photochemical(selection),
-                cx,
-            ),
+            Some(selection) => {
+                e.select_look(super::super::super::look::Source::Materials(selection), cx)
+            }
         });
         wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
             e.document.film_and_paper.pending.is_none()
@@ -66,19 +65,14 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             e.document
                 .thumbnails
                 .ready_count(&e.document, e.document.target())
-                == e.document.project.order.len()
+                == e.document.project.sources.len()
         });
         harness.read(|e| {
             assert_eq!(e.document.project.input, input);
-            assert_eq!(e.document.project.output.grain, grain);
+            assert_eq!(e.document.project.rendering.grain, grain);
             assert_eq!(
-                e.document
-                    .project
-                    .output
-                    .film_and_paper
-                    .as_ref()
-                    .map(|asset| asset.origin().clone()),
-                selection.map(MaterialSelection::origin),
+                e.document.project.prepared_materials(),
+                selection,
                 "requested {name} material was not accepted",
             );
             assert!(!e.dialogs.is_open());
@@ -100,8 +94,8 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             e.document.state.project.clone()
         });
         assert_eq!(
-            crate::project::Project::load(&path).unwrap().output,
-            project.output
+            crate::project::Project::load(&path).unwrap().rendering,
+            project.rendering
         );
     }
 }
@@ -141,7 +135,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         harness.set_size(egui::vec2(1440., 900.));
         harness.update(host::App::native_menu_installed);
         harness.step();
-        harness.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital, cx));
+        harness.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         wait_for_with_timeout(&mut harness, Duration::from_secs(600), |e| {
             !e.interaction_blocked()
         });
@@ -157,7 +151,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         };
         harness.enter(|e, cx| {
             e.select_look(
-                super::super::super::look::Source::Photochemical(colour.into()),
+                super::super::super::look::Source::Materials(colour.into()),
                 cx,
             )
         });
@@ -167,16 +161,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         settle_view(&mut harness);
         harness.read(|e| {
             assert!(!e.dialogs.is_open());
-            assert_eq!(
-                e.document
-                    .project
-                    .output
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
-                &colour.origin()
-            );
+            assert_eq!(e.document.project.prepared_materials(), Some(colour.into()));
         });
         harness
             .get_by_role_and_label(egui::accesskit::Role::CheckBox, "Enable")
@@ -187,7 +172,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
             .click();
         harness.step();
         settle_view(&mut harness);
-        harness.read(|e| assert!(e.document.project.output.grain.enabled));
+        harness.read(|e| assert!(e.document.project.rendering.grain.enabled));
         capture(&mut harness, "digital-film-paper-texture");
     });
 }

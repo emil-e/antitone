@@ -376,7 +376,7 @@ fn proxy_view_source_accepts_a_cropped_frame_output() {
         let frame = crate::frame_raster::FrameRaster::full(composition).unwrap();
         let spec = crate::photographic::graph::view_source::SourceRequest::new(
             frame,
-            crate::processing::InputSettings::Digital,
+            crate::processing::InputSettings::Digital {},
             DMat3::IDENTITY,
             None,
         )

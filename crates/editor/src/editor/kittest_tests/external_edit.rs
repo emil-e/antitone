@@ -32,7 +32,7 @@ impl external::Input for HostInput {
     ) -> Result<external::Opened, Error> {
         let mut document = Document::default();
         document.import_with_progress(&self.paths, cancelled, progress)?;
-        let ids = document.project.order.clone();
+        let ids = document.project.source_ids().collect::<Vec<_>>();
         let session = external::Session::new(&document, ids, self.destination)?;
         Ok(external::Opened { document, session })
     }
@@ -238,7 +238,7 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
             } else {
                 let (project, returned) = published.as_ref().unwrap();
                 assert_eq!(project.roll.exposure, 0.5);
-                assert_eq!(*returned, project.order);
+                assert_eq!(*returned, project.source_ids().collect::<Vec<_>>());
             }
         });
         assert!(directory.path().join("patches.tif").is_file());
@@ -316,7 +316,7 @@ fn external_session_import_history_and_departure(
         h.enter(|editor, cx| editor.add_raws(vec![fixture("roll-0.dng")], cx));
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert_eq!(editor.document.project.order.len(), 2);
+            assert_eq!(editor.document.project.sources.len(), 2);
             assert_eq!(
                 editor
                     .document
@@ -388,16 +388,16 @@ fn external_session_import_history_and_departure(
         h.get_by_label("Discard changes").click();
         h.step();
         wait_for(&mut h, |editor| {
-            editor.document.project.order.is_empty() && !editor.document.files.pending()
+            editor.document.project.sources.is_empty() && !editor.document.files.pending()
         });
         h.read(|editor| assert!(editor.document.external_edit.session.is_none()));
         assert!(weak.upgrade().is_none());
-        assert_eq!(snapshot.project.order.len(), 2);
+        assert_eq!(snapshot.project.sources.len(), 2);
         if let Some(held) = &held {
             wait_for(&mut h, |_| held.is_retired());
             h.step();
             h.read(|editor| {
-                assert!(editor.document.project.order.is_empty());
+                assert!(editor.document.project.sources.is_empty());
                 assert!(editor.document.external_edit.session.is_none());
                 assert!(!editor.document.visit.source.pending());
                 assert!(editor.document.visit.canvas.ready.is_none());

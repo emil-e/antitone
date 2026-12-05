@@ -1,10 +1,7 @@
 use super::document_scope::SamplingInputs;
 use super::*;
 use crate::source::SourceProvider;
-use crate::{
-    background, cancellation::Cancellation, project::SourceAnalysis, scan_regions::Areas,
-    viewport::CanvasLayout,
-};
+use crate::{background, cancellation::Cancellation, scan_regions::Areas, viewport::CanvasLayout};
 use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -97,10 +94,19 @@ struct FrameMeasurements {
 }
 
 pub(super) struct Outcome {
-    document: Document,
+    grade: Grade,
     frames: usize,
     wb_rejections: Vec<(SourceId, String)>,
     support: Rect,
+}
+
+#[cfg(test)]
+impl Outcome {
+    fn project(&self, before: &crate::project::Project) -> crate::project::Project {
+        let mut project = before.clone();
+        self.grade.apply(&mut project).unwrap();
+        project
+    }
 }
 
 pub(super) fn rect([x, y, width, height]: [u32; 4]) -> Rect {
@@ -118,6 +124,7 @@ pub(super) fn sampling_inset(active: Rect) -> f64 {
     (2. * (f64::from(active.width) / 768.).max(f64::from(active.height) / 512.)).ceil()
 }
 
+#[cfg(test)]
 fn array(r: Rect) -> [u32; 4] {
     [r.x, r.y, r.width, r.height]
 }
@@ -151,45 +158,84 @@ fn require_picture_bounds(picture: Rect, active: Rect) -> Result<(), Error> {
     Ok(())
 }
 
+struct Grade {
+    calibration: crate::processing::Calibration,
+    gamma_balance: crate::color::Balance,
+    roll: crate::processing::RollSettings,
+    layers: Vec<(SourceId, crate::project::AdjustmentLayers)>,
+}
+
+impl Grade {
+    fn from_proposal(
+        document: &Document,
+        proposal: roll_analysis::Proposal,
+    ) -> Result<Self, Error> {
+        if proposal.photos.len() != document.project.sources.len() {
+            return Err(Error::UnusableSample("analysis photo count changed"));
+        }
+        let layers = document
+            .project
+            .sources
+            .iter()
+            .zip(proposal.photos)
+            .map(|(source, photo)| {
+                let id = document.ids.layer(source)?;
+                let mut layers = crate::project::AdjustmentLayers::default();
+                layers.insert_above(
+                    None,
+                    crate::project::AdjustmentLayerRecord {
+                        id,
+                        name: "Global".into(),
+                        adjustment: crate::adjustment_layers::AdjustmentLayer::global(photo),
+                    },
+                )?;
+                Ok((source.id, layers))
+            })
+            .collect::<Result<_, Error>>()?;
+        Ok(Self {
+            calibration: proposal.negative.calibration,
+            gamma_balance: proposal.negative.gamma_balance,
+            roll: proposal.roll,
+            layers,
+        })
+    }
+
+    fn apply(&self, project: &mut crate::project::Project) -> Result<(), Error> {
+        if self.layers.len() != project.sources.len() {
+            return Err(Error::UnusableSample("analysis photo count changed"));
+        }
+
+        let interpretation =
+            project
+                .input
+                .film_interpretation_mut()
+                .ok_or(Error::InvalidParameter(
+                    "roll analysis requires a film input",
+                ))?;
+        let crate::processing::FilmInterpretation::Negative {
+            dmin,
+            dmax,
+            gamma_balance,
+            ..
+        } = interpretation;
+        *dmin = Some(self.calibration.dmin);
+        *dmax = Some(self.calibration.dmax);
+        *gamma_balance = self.gamma_balance;
+        project.roll = self.roll;
+        for (id, layers) in &self.layers {
+            project.source_mut(*id)?.adjustment_layers = Some(layers.clone());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 fn proposed_document(
     document: &Document,
     proposal: roll_analysis::Proposal,
-    picture: Option<Rect>,
 ) -> Result<Document, Error> {
-    if proposal.photos.len() != document.project.order.len() {
-        return Err(Error::UnusableSample("analysis photo count changed"));
-    }
     let mut candidate = document.clone();
-    let interpretation =
-        candidate
-            .project
-            .input
-            .film_interpretation_mut()
-            .ok_or(Error::InvalidParameter(
-                "roll analysis requires a film input",
-            ))?;
-    let crate::processing::FilmInterpretation::Negative {
-        dmin,
-        dmax,
-        balance,
-        ..
-    } = interpretation;
-    *dmin = Some(proposal.negative.calibration.dmin);
-    *dmax = Some(proposal.negative.calibration.dmax);
-    *balance = proposal.negative.balance;
-    candidate.project.roll = proposal.roll;
-    for (id, photo) in document.project.order.iter().zip(proposal.photos) {
-        let source = candidate.project.source_mut(*id)?;
-        let layers = source
-            .adjustment_layers
-            .get_or_insert_with(Default::default);
-        layers.layers.clear();
-        layers.add(
-            "Global".into(),
-            crate::adjustment_layers::AdjustmentLayer::global(photo),
-        )?;
-    }
-    candidate.project.analysis_area = picture.map(array);
+    Grade::from_proposal(document, proposal)?.apply(&mut candidate.project)?;
     Ok(candidate)
 }
 
@@ -197,7 +243,8 @@ impl Editor {
     fn analysis_support(&self) -> Option<Rect> {
         self.document
             .project
-            .active_flat_field()
+            .input
+            .flat_field()
             .map(|c| rect(c.map.area()))
             .or_else(|| {
                 self.document
@@ -210,24 +257,19 @@ impl Editor {
     }
 
     pub(super) fn analysis_replaces_photos(&self) -> bool {
-        self.document.project.order.iter().any(|id| {
-            self.document.project.source(*id).is_ok_and(|source| {
-                source.grade_snapshot().is_ok_and(|snapshot| {
-                    !snapshot.layers().is_empty()
-                        && snapshot.layers()
-                            != [crate::adjustment_layers::AdjustmentLayer::global(
-                                AdjustmentLayerSettings::default(),
-                            )]
-                })
+        self.document.project.sources.iter().any(|source| {
+            source.grade_snapshot().is_ok_and(|snapshot| {
+                !snapshot.layers().is_empty()
+                    && snapshot.layers()
+                        != [crate::adjustment_layers::AdjustmentLayer::global(
+                            AdjustmentLayerSettings::default(),
+                        )]
             })
         })
     }
 
     pub(super) fn analysis_request(&mut self) -> Option<Request> {
-        if self.interaction_blocked()
-            || self.selected_area().is_none()
-            || self.document.project.order.is_empty()
-        {
+        if self.interaction_blocked() || self.document.project.sources.is_empty() {
             return None;
         }
         Some(Request {
@@ -241,7 +283,7 @@ impl Editor {
                 .ready
                 .as_ref()
                 .is_some_and(|ready| ready.analysis_support.is_none()),
-            picture: self.document.state.project.analysis_area.map(rect),
+            picture: None,
             areas: None,
         })
     }
@@ -281,18 +323,21 @@ impl Editor {
                         return;
                     }
                 };
-                if snapshot.areas.is_none()
-                    && let Some(ready) = &mut self.document.visit.canvas.ready
+                if let Err(error) = transaction
+                    .update(|project| outcome.grade.apply(project))
+                    .and_then(|()| self.commit_project(transaction))
                 {
-                    ready.analysis_support = Some(Some(outcome.support));
-                }
-                transaction.replace_snapshot(outcome.document.project.snapshot());
-                if let Err(error) = self.commit_project(transaction) {
                     self.status = format!("Analysis rejected: {error}");
                     self.end_analysis_review(cx);
                     return;
                 }
-                self.document.install(outcome.document);
+                if snapshot.areas.is_none()
+                    && self.document.visit.current_source == Some(snapshot.selected)
+                    && let Some(ready) = &mut self.document.visit.canvas.ready
+                {
+                    ready.analysis_support = Some(Some(outcome.support));
+                }
+
                 self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
                 self.document.source = false;
                 self.document.visit.working_view.clear();
@@ -379,7 +424,7 @@ impl tool::Tool for AnalyzeTool {
                 enabled: !editor.interaction_blocked()
                     && !self.fitting()
                     && self.review.is_some()
-                    && editor.selected_area().is_some(),
+                    && editor.document.visit.current_source.is_some(),
             }),
             warning,
             help: "Drag to draw or move the picture area; drag its edges or corners to resize.\nAnalyze uses the available samples and applies a shared grade to the whole roll.",
@@ -479,10 +524,14 @@ impl tool::Tool for AnalyzeTool {
             let Ok(source) = editor.document.project.source(row.source) else {
                 continue;
             };
-            preview.images.compositions.push((
-                row.source,
-                self.composition(editor.source_composition(source)),
-            ));
+            if let Ok(area) = editor.document.source_area(row.source)
+                && let Ok(composition) = editor.source_composition(source, area)
+            {
+                preview
+                    .images
+                    .compositions
+                    .push((row.source, self.composition(composition)));
+            }
             preview.images.sources.push((
                 row.source,
                 editor
@@ -541,11 +590,11 @@ impl AnalyzeTool {
         match self.operation.phase {
             Phase::Regions => {
                 editor.cancel_spatial();
-                editor.status = "Analysis cancelled; areas and grade unchanged".into();
+                editor.status = "Analysis cancelled; grade unchanged".into();
                 editor.end_tool();
             }
             Phase::Review => {
-                editor.status = "Analysis review cancelled; areas and grade unchanged".into();
+                editor.status = "Analysis review cancelled; grade unchanged".into();
                 editor.end_tool();
             }
             Phase::Preparing | Phase::Fitting => {
@@ -628,16 +677,6 @@ impl Approved {
     fn entry(&self, id: SourceId) -> Option<&ReviewedPhoto> {
         self.entries.iter().find(|entry| entry.source == id)
     }
-
-    pub(super) fn records(&self) -> impl Iterator<Item = SourceAnalysis> + '_ {
-        self.entries
-            .iter()
-            .filter(|entry| entry.areas.opening.is_some() || entry.areas.picture.is_some())
-            .map(|entry| SourceAnalysis {
-                source: entry.source,
-                areas: entry.areas.clone(),
-            })
-    }
 }
 
 pub(super) struct Review {
@@ -660,10 +699,10 @@ fn review_label(canvas: egui::Rect, q: [egui::Pos2; 4]) -> egui::Rect {
 }
 
 fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
-    if approved.entries.len() != document.project.order.len() {
+    if approved.entries.len() != document.project.sources.len() {
         return Err(Error::UnusableSample("incomplete analysis-area review"));
     }
-    for &id in &document.project.order {
+    for id in document.project.source_ids() {
         let row = approved
             .entry(id)
             .ok_or(Error::UnusableSample("missing photo in analysis review"))?;
@@ -673,8 +712,6 @@ fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
                 "source changed since analysis-area review",
             ));
         }
-        row.areas
-            .validate(document.project.source(id)?.development.active_area.into())?;
     }
     Ok(())
 }
@@ -793,7 +830,7 @@ impl AnalyzeTool {
         editor: &mut Editor,
         _cx: &UiContext<'_, Editor>,
     ) {
-        if editor.interaction_blocked() || editor.selected_area().is_none() || self.fitting() {
+        if editor.interaction_blocked() || self.fitting() {
             return;
         }
         let Some(review) = &self.review.as_ref() else {
@@ -869,38 +906,10 @@ fn review_windows(
     regions: &crate::spatial_metadata::SourceRegions,
 ) -> Result<Areas, Error> {
     let project = &request.document.project;
-    let source = regions.input.source;
-    let active = regions.input.development.active_area.into();
-    let previous = project
-        .analysis_regions
-        .iter()
-        .find(|row| row.source == source);
-    let mut areas = match previous {
-        Some(row)
-            if row.areas.ready() && (row.areas.opening_edited || row.areas.opening_shared) =>
-        {
-            row.areas.clone()
-        }
-        _ => {
-            let mut suggested = regions.sampling_areas();
-            if let Some(previous) = previous {
-                if previous.areas.opening_edited
-                    && let Some(opening) = previous.areas.opening
-                {
-                    suggested.edit_opening(Areas::coverage(opening)?);
-                    suggested.refit_picture(active);
-                }
-                if previous.areas.picture_edited
-                    && let Some(picture) = previous.areas.picture
-                {
-                    suggested.edit_picture(Areas::coverage(picture)?);
-                }
-            }
-            suggested
-        }
-    };
+    let active = regions.input.development.layout.active_area.into();
+    let mut areas = regions.sampling_areas();
     if areas.opening.is_none()
-        && let Some(field) = project.active_flat_field()
+        && let Some(field) = project.input.flat_field()
     {
         areas.opening = Some(
             Coverage::rectangle(analysis::rect(field.map.area()))
@@ -908,16 +917,7 @@ fn review_windows(
                 .map(|p| p.0),
         );
     }
-    if let Some(explicit) = project.analysis_area {
-        let picture = analysis::rect(explicit);
-        require_picture_bounds(picture, active)?;
-        areas.edit_picture(Coverage::rectangle(picture));
-        if areas.opening.is_none() {
-            areas.opening = Some(Coverage::rectangle(active).corners().map(|p| p.0));
-        }
-    } else if !areas.picture_edited
-        && let Ok(picture) = regions.picture_sampling(analysis::sampling_inset(active))
-    {
+    if let Ok(picture) = regions.picture_sampling(analysis::sampling_inset(active)) {
         areas.picture = Some(picture);
         areas.picture_geometry = None;
         areas.picture_constraints.clear();
@@ -936,11 +936,12 @@ fn assemble_review(
     if cancelled() {
         return Ok(None);
     }
-    let order = &request.document.project.order;
+    let ids = request.document.project.source_ids();
     let metadata = &request.document.spatial_metadata;
-    let mut entries = Vec::with_capacity(order.len());
-    for (index, &source) in order.iter().enumerate() {
-        progress(index, order.len());
+    let total = ids.len();
+    let mut entries = Vec::with_capacity(total);
+    for (index, source) in ids.enumerate() {
+        progress(index, total);
         if cancelled() {
             return Ok(None);
         }
@@ -958,7 +959,7 @@ fn assemble_review(
                 .file_key(&request.document.source_path(source)?),
         });
     }
-    progress(order.len(), order.len());
+    progress(total, total);
     Ok((!cancelled()).then_some(Approved { entries }))
 }
 

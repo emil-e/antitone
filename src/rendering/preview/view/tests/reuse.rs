@@ -54,13 +54,13 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
         let scan = scan();
-        let matrix = InputSettings::Digital
+        let matrix = InputSettings::Digital {}
             .positive_matrix(scan.camera_to_ap1(), None)
             .unwrap();
         let input = AuthoredPhotograph::from(Arc::new(
             AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 Default::default(),
                 AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 matrix,
@@ -87,7 +87,7 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
                 .halation
                 .is_some_and(|parameters| parameters.strength > 0.)
         );
-        let spec = SourceRequest::new(frame(&scan), InputSettings::Digital, matrix, None)
+        let spec = SourceRequest::new(frame(&scan), InputSettings::Digital {}, matrix, None)
             .unwrap()
             .with_definition(input.definition())
             .unwrap();
@@ -139,10 +139,11 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
     pollster::block_on(async {
         let (device, queue, renderer, kernels) = context().await;
         let scan = scan();
-        let matrix = InputSettings::Digital
+        let matrix = InputSettings::Digital {}
             .positive_matrix(scan.camera_to_ap1(), None)
             .unwrap();
-        let spec = SourceRequest::new(frame(&scan), InputSettings::Digital, matrix, None).unwrap();
+        let spec =
+            SourceRequest::new(frame(&scan), InputSettings::Digital {}, matrix, None).unwrap();
         let region = spec.input_region().unwrap();
         let source = |pixel: [f32; 4]| {
             Arc::new(PreparedRaster::from_neutral_samples(
@@ -166,7 +167,7 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
         assert!(a.spec == b.spec);
         let input = AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             RollSettings {
                 exposure: 1.,
                 ..Default::default()

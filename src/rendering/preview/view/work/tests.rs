@@ -6,7 +6,7 @@ use crate::{
     geometry::{Composition, FramePoint},
     photographic::stages::look::Looks,
     processing::{Calibration, NegativeInput},
-    project::{DevelopmentMode, Project, Source, SourceDevelopment, SourceId},
+    project::{Project, Source, SourceId},
     rendering::OutputTarget,
     rendering::preview::PreviewRenderer,
 };
@@ -28,10 +28,11 @@ fn photo() -> (Arc<DevelopedSource>, Project, SourceId, FrameRaster) {
         .add_source(Source {
             id: SourceId(0),
             path,
-            development: SourceDevelopment::from_developed(&developed).unwrap(),
+
             capture_time: None,
-            development_mode: DevelopmentMode::Unity,
-            orientation: Default::default(),
+            starting_ev: None,
+
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
@@ -118,7 +119,7 @@ fn ready_output(view: &PreparedView) -> Image<ImageLayout> {
 
 #[test]
 fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
-    use crate::dust_repair::{RepairOrigin, SupportMask};
+    use crate::dust_repair::{RepairMask, RepairOrigin};
 
     let (device, queue) = crate::gpu::test_device();
     let looks = Arc::new(Looks::new(&device));
@@ -133,13 +134,15 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
                 .unwrap()
                 .repairs
                 .insert(
-                    SupportMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
+                    RepairMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
                     RepairOrigin::Manual,
                     [-56, 0],
                 )
                 .unwrap();
         }
-        let capture = PhotographRequest::Recipe(Arc::new(project.image_recipe(id).unwrap()));
+        let capture = PhotographRequest::Recipe(Arc::new(
+            project.image_recipe(id, developed.area()).unwrap(),
+        ));
         let context = Context::new(
             &device,
             CachePolicy {
@@ -213,7 +216,9 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
     let store = context.materializations();
     let camera = crate::acquisition::camera::camera_source(&developed).unwrap();
     let key = camera.identity().unwrap();
-    let first = PhotographRequest::Recipe(Arc::new(project.image_recipe(id).unwrap()));
+    let first = PhotographRequest::Recipe(Arc::new(
+        project.image_recipe(id, developed.area()).unwrap(),
+    ));
     let calibration = Calibration {
         dmin: DVec3::splat(0.75),
         dmax: DVec3::splat(0.03),
@@ -223,7 +228,9 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
         ..calibration.into()
     }
     .into();
-    let edited = PhotographRequest::Recipe(Arc::new(project.image_recipe(id).unwrap()));
+    let edited = PhotographRequest::Recipe(Arc::new(
+        project.image_recipe(id, developed.area()).unwrap(),
+    ));
     let inspection = PhotographRequest::inspection(
         crate::photographic::parameters::ProcessingParameters::source(),
     )
@@ -277,7 +284,7 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, mut frame) = photo();
     frame.output = [96, 72];
-    let mut recipe = project.image_recipe(id).unwrap();
+    let mut recipe = project.image_recipe(id, developed.area()).unwrap();
     recipe.halation.enabled = true;
     let with_support = |size| {
         let mut recipe = recipe.clone();
@@ -342,7 +349,9 @@ fn painted_snapshot_keeps_its_binding_when_a_new_mapping_is_bound() {
 
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, frame) = photo();
-    let capture = PhotographRequest::Recipe(Arc::new(project.image_recipe(id).unwrap()));
+    let capture = PhotographRequest::Recipe(Arc::new(
+        project.image_recipe(id, developed.area()).unwrap(),
+    ));
     let looks = Arc::new(Looks::new(&device));
     let targets = pollster::block_on(drt::Targets::new(&device, &queue)).unwrap();
     let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
@@ -394,7 +403,9 @@ fn cancelled_view_keeps_native_lease_until_in_flight_submission_can_finish() {
     let display = (&looks, targets.get(OutputTarget::Srgb));
     let (developed, project, id, frame) = photo();
     let native = Arc::downgrade(&developed);
-    let capture = PhotographRequest::Recipe(Arc::new(project.image_recipe(id).unwrap()));
+    let capture = PhotographRequest::Recipe(Arc::new(
+        project.image_recipe(id, developed.area()).unwrap(),
+    ));
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let work = request(
         &context, &queue, &kernels, &developed, &capture, frame, display,
@@ -442,7 +453,9 @@ fn a_busy_navigation_composite_holds_its_raster_until_completion() {
 
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, initial) = photo();
-    let capture = PhotographRequest::Recipe(Arc::new(project.image_recipe(id).unwrap()));
+    let capture = PhotographRequest::Recipe(Arc::new(
+        project.image_recipe(id, developed.area()).unwrap(),
+    ));
     let looks = Arc::new(Looks::new(&device));
     let targets = pollster::block_on(drt::Targets::new(&device, &queue)).unwrap();
     let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
@@ -493,7 +506,7 @@ fn a_busy_navigation_composite_holds_its_raster_until_completion() {
 fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     use crate::rendering::preview::readback::image_pixels;
     use crate::{
-        dust_repair::{RepairOrigin, SupportMask},
+        dust_repair::{RepairMask, RepairOrigin},
         looks::LookAsset,
     };
 
@@ -507,12 +520,12 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
             RepairOrigin::Manual,
             [-56, 0],
         )
         .unwrap();
-    let original = project.image_recipe(id).unwrap();
+    let original = project.image_recipe(id, developed.area()).unwrap();
     let context = Context::new(
         &device,
         CachePolicy {
@@ -551,9 +564,9 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
         .unwrap(),
     );
     project.roll.exposure = 0.5;
-    let graded = project.image_recipe(id).unwrap();
-    project.output.lut = Some(lut);
-    let looked = project.image_recipe(id).unwrap();
+    let graded = project.image_recipe(id, developed.area()).unwrap();
+    project.rendering.lut = Some(lut);
+    let looked = project.image_recipe(id, developed.area()).unwrap();
     for (recipe, target) in [
         (graded, OutputTarget::Srgb),
         (looked.clone(), OutputTarget::Srgb),
@@ -613,23 +626,25 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     .write();
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     let id = project
         .add_source(Source {
             id: SourceId(0),
             path: file.path().into(),
-            development: SourceDevelopment::from_developed(&scan).unwrap(),
+
             capture_time: None,
-            development_mode: DevelopmentMode::AsShot,
-            orientation: Default::default(),
+            starting_ev: None,
+
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
         })
         .unwrap();
-    let recipe = Arc::new(project.image_recipe(id).unwrap());
+    let recipe = Arc::new(project.image_recipe(id, scan.area()).unwrap());
+    recipe.neutral.require_source(&scan).unwrap();
     crate::photo_preparation::native(
         None,
         recipe.neutral.source_development.reference(),

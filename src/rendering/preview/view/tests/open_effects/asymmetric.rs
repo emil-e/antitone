@@ -87,7 +87,7 @@ fn asymmetric_frame_reads_acquire_real_neighbours_and_preserve_output_addressing
     .unwrap();
     let input = AuthoredPhotograph::new(
         &device.limits(),
-        InputSettings::Digital,
+        InputSettings::Digital {},
         Default::default(),
         AdjustmentLayerSnapshot::new(vec![]).unwrap(),
         DMat3::IDENTITY,
@@ -105,7 +105,7 @@ fn asymmetric_frame_reads_acquire_real_neighbours_and_preserve_output_addressing
         })
     });
     let make = |acquire_neighbours: bool| -> Result<Vec<[f32; 4]>, crate::Error> {
-        let spec = SourceRequest::new(frame, InputSettings::Digital, DMat3::IDENTITY, None)?;
+        let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)?;
         let spec = if acquire_neighbours {
             spec.with_definition(input.definition())?
         } else {

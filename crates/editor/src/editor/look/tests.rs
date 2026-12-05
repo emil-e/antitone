@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     application::test_support::with_application,
     editor::{FailureCase, document::Document, source, source_loading, tests::fixture},
-    looks::{LookOrigin, Lut3D},
+    looks::Lut3D,
     photographic::parameters::ProcessingParameters,
     rendering::preview::PhotographRequest,
 };
@@ -12,7 +12,6 @@ pub(super) fn asset(value: f32) -> Arc<LookAsset> {
     Arc::new(
         LookAsset::new(
             format!("Constant {value}"),
-            LookOrigin::Imported,
             Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
         )
         .unwrap(),
@@ -72,7 +71,7 @@ fn captured_choice_accepts_without_paint_and_records_only_accepted_content() {
         app.run_until(Duration::from_secs(15), |e| {
             e.document.lut.pending.is_none()
         });
-        expected.output.lut = Some(selected.clone());
+        expected.rendering.lut = Some(selected.clone());
         app.read(|e| {
             assert_eq!(e.document.state.project, expected);
             assert_eq!(e.look.loaded, vec![selected]);
@@ -93,33 +92,34 @@ fn awaited_choices_keep_a_unique_session_list_and_one_undoable_accepted_selectio
     let (e, scheduler) = editor();
     let first = asset(0.2);
     let second = asset(0.7);
-    let renamed = Arc::new(
-        LookAsset::new(
-            "Renamed first".into(),
-            crate::looks::LookOrigin::Imported,
-            first.lut().clone(),
-        )
-        .unwrap(),
-    );
+    let renamed = Arc::new(LookAsset::new("Renamed first".into(), first.lut().clone()).unwrap());
     with_application(e, |app| {
         for chosen in [&first, &second, &renamed] {
             app.enter(|e, cx| e.select_look(Source::Loaded(chosen.clone()), cx));
             app.run_until(Duration::from_secs(15), |e| {
                 e.document.lut.pending.is_none()
             });
-            app.read(|e| assert_eq!(e.document.state.project.output.lut.as_ref(), Some(chosen)));
+            app.read(|e| {
+                assert_eq!(
+                    e.document.state.project.rendering.lut.as_ref(),
+                    Some(chosen)
+                )
+            });
         }
         let list = vec![renamed.clone(), second.clone()];
         app.read(|e| assert_loaded_assets(e, &list));
         app.update(Editor::clear_look);
         app.read(|e| {
-            assert!(e.document.state.project.output.lut.is_none());
+            assert!(e.document.state.project.rendering.lut.is_none());
             assert_loaded_assets(e, &list);
         });
         app.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
-            assert_eq!(e.document.state.project.output.lut, Some(renamed.clone()));
+            assert_eq!(
+                e.document.state.project.rendering.lut,
+                Some(renamed.clone())
+            );
             assert_loaded_assets(e, &list);
         });
         for (direction, accepted) in [
@@ -130,7 +130,7 @@ fn awaited_choices_keep_a_unique_session_list_and_one_undoable_accepted_selectio
         ] {
             app.enter(|e, cx| e.restore_history(direction, cx));
             app.read(|e| {
-                assert_eq!(e.document.state.project.output.lut, Some(accepted));
+                assert_eq!(e.document.state.project.rendering.lut, Some(accepted));
                 assert_loaded_assets(e, &list);
             });
         }
@@ -144,7 +144,7 @@ fn cancelling_a_prepared_value_retires_its_continuation_instead_of_accepting_it(
         let (mut e, scheduler) = editor();
         let accepted = asset(0.2);
         let selected = asset(0.7);
-        e.document.state.project.output.lut = Some(accepted.clone());
+        e.document.state.project.rendering.lut = Some(accepted.clone());
         e.remember_imported_look();
         let before = e.document.state.project.clone();
         let (prepared, ready) = std::sync::mpsc::channel();
@@ -197,7 +197,10 @@ fn cancelling_a_prepared_value_retires_its_continuation_instead_of_accepting_it(
                             .is_none()
                     );
                 } else {
-                    assert_eq!(e.document.state.project.output.lut, Some(selected.clone()));
+                    assert_eq!(
+                        e.document.state.project.rendering.lut,
+                        Some(selected.clone())
+                    );
                     assert_loaded_assets(e, &[accepted, selected]);
                     assert_eq!(
                         e.history_label(crate::editor::history::Direction::Undo),
@@ -226,13 +229,12 @@ fn device_preflight_rejects_an_unsupported_asset_without_remembering_or_recordin
         1024
     );
     let accepted = asset(0.2);
-    e.document.state.project.output.lut = Some(accepted.clone());
+    e.document.state.project.rendering.lut = Some(accepted.clone());
     e.remember_imported_look();
     let before = e.document.state.project.clone();
     let unsupported = Arc::new(
         LookAsset::new(
             "Too large for this device".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(crate::looks::Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
         )
         .unwrap(),
@@ -261,7 +263,7 @@ fn device_preflight_rejects_an_unsupported_asset_without_remembering_or_recordin
             e.document.lut.pending.is_none()
         });
         app.read(|e| {
-            assert_eq!(e.document.state.project.output.lut, Some(supported));
+            assert_eq!(e.document.state.project.rendering.lut, Some(supported));
             assert!(!e.dialogs.is_open());
         });
     });
@@ -289,7 +291,7 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
             e.document
                 .state
                 .project
-                .output
+                .rendering
                 .lut
                 .clone()
                 .expect("valid imported LUT")
@@ -324,7 +326,7 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
                 FailureCase::Look.title()
             );
             assert!(Arc::ptr_eq(
-                e.document.state.project.output.lut.as_ref().unwrap(),
+                e.document.state.project.rendering.lut.as_ref().unwrap(),
                 &accepted
             ));
         });
@@ -338,7 +340,7 @@ fn import_and_loaded_reselection_need_no_original_file_and_failures_preserve_the
         });
         app.read(|e| {
             assert_eq!(
-                e.document.state.project.output.lut.as_ref().unwrap(),
+                e.document.state.project.rendering.lut.as_ref().unwrap(),
                 &accepted
             );
             assert_eq!(e.look.loaded.len(), 1);
@@ -375,7 +377,7 @@ fn a_completed_look_rejects_overlap_without_waiting_or_changing_its_owner() {
 #[test]
 fn user_cancel_retires_queued_work_without_changing_the_accepted_look() {
     let (mut e, scheduler) = editor();
-    e.document.state.project.output.lut = Some(asset(0.2));
+    e.document.state.project.rendering.lut = Some(asset(0.2));
     let before = e.document.state.project.clone();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
@@ -425,7 +427,7 @@ fn superseded_look_drops_queued_input_but_the_current_operation_survives_photo_r
             e.document.lut.pending.is_none()
         });
         app.read(|e| {
-            assert_eq!(e.document.state.project.output.lut, Some(chosen.clone()));
+            assert_eq!(e.document.state.project.rendering.lut, Some(chosen.clone()));
             assert_eq!(e.look.loaded, vec![chosen]);
             assert!(!e.dialogs.is_open());
         });
@@ -437,7 +439,7 @@ fn superseded_look_drops_queued_input_but_the_current_operation_survives_photo_r
 fn document_transition_retires_look_but_keeps_session_comparison_assets() {
     let (mut e, scheduler) = editor();
     let previous = asset(0.2);
-    e.document.state.project.output.lut = Some(previous.clone());
+    e.document.state.project.rendering.lut = Some(previous.clone());
     e.remember_imported_look();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
@@ -448,12 +450,12 @@ fn document_transition_retires_look_but_keeps_session_comparison_assets() {
         });
         app.read(|e| {
             assert!(!e.interaction_blocked());
-            assert!(e.document.state.project.output.lut.is_none());
+            assert!(e.document.state.project.rendering.lut.is_none());
         });
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
         app.read(|e| {
-            assert!(e.document.state.project.output.lut.is_none());
+            assert!(e.document.state.project.rendering.lut.is_none());
             assert_eq!(e.look.loaded, vec![previous]);
         });
     });
@@ -480,7 +482,7 @@ fn owner_and_application_retirement_release_unpolled_and_queued_inputs() {
                     app.pump();
                 }
                 assert!(weak.upgrade().is_none());
-                app.read(|e| assert!(e.document.state.project.output.lut.is_none()));
+                app.read(|e| assert!(e.document.state.project.rendering.lut.is_none()));
                 drop(hold);
             });
             scheduler.close();
@@ -529,7 +531,7 @@ fn retired_running_preparation_keeps_its_owner_until_cleanup_without_blocking_a_
             e.document.lut.pending.is_none()
         });
         assert!(cache.upgrade().is_some() && directory.exists());
-        app.read(|e| assert_eq!(e.document.project.output.lut, Some(selected.clone())));
+        app.read(|e| assert_eq!(e.document.project.rendering.lut, Some(selected.clone())));
         release.send(()).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         while cache.upgrade().is_some() || directory.exists() {
@@ -541,7 +543,7 @@ fn retired_running_preparation_keeps_its_owner_until_cleanup_without_blocking_a_
             std::thread::sleep(Duration::from_millis(1));
         }
         app.read(|e| {
-            assert_eq!(e.document.project.output.lut, Some(selected));
+            assert_eq!(e.document.project.rendering.lut, Some(selected));
             assert!(!e.dialogs.is_open());
         });
     });
@@ -570,85 +572,105 @@ fn unavailable_look_service_restores_idle_feedback_without_changing_the_project(
 }
 
 #[test]
-fn opening_retains_colour_assets_that_exceed_the_current_device_limits() {
-    for slot in [Slot::Lut, Slot::FilmAndPaper] {
-        let (mut e, scheduler) = editor_with_limits(wgpu::Limits {
-            max_storage_buffer_binding_size: 1024,
-            ..Default::default()
-        });
-        e.document.state.project.output.lut = Some(asset(0.2));
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("candidate.antitone");
-        let make = |size| {
-            let origin = match slot {
-                Slot::Lut => LookOrigin::Imported,
-                Slot::FilmAndPaper => Selection {
-                    negative: None,
-                    paper: Default::default(),
-                }
-                .origin(),
-            };
-            Arc::new(
-                LookAsset::new(
-                    "Device admission".into(),
-                    origin,
-                    Arc::new(
-                        Lut3D::new(
-                            size,
-                            [0.; 3],
-                            [1.; 3],
-                            vec![[0.4; 3]; (size as usize).pow(3)],
-                        )
-                        .unwrap(),
-                    ),
-                )
-                .unwrap(),
-            )
-        };
-        let mut candidate = crate::project::Project::default();
-        slot.set(&mut candidate, Some(make(3)));
-        candidate.save(&path, crate::project::Save::New).unwrap();
-        let services = e.source_services.as_ref().unwrap();
-        let device = services.device.clone();
-        let small = Document::open(&path).unwrap();
-        crate::photographic::stages::look::Lut::new(
-            &device,
-            slot.asset(&small.project).unwrap().lut(),
-        )
-        .unwrap();
-        slot.set(&mut candidate, Some(make(5)));
-        candidate
-            .save(&path, crate::project::Save::Replace)
-            .unwrap();
-        let opened = Document::open(&path).unwrap();
-        assert!(
-            crate::photographic::stages::look::Lut::new(
-                &device,
-                slot.asset(&opened.project).unwrap().lut()
-            )
-            .is_err()
-        );
-        with_application(e, |app| {
-            app.enter(|e, cx| e.open_project(path, cx));
-            app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
-            app.read(|e| {
-                assert_eq!(e.document.state.project, opened.project);
-                assert_eq!(e.document.path, opened.path);
-                assert!(!e.document.dirty());
-                assert!(
-                    crate::photographic::stages::look::Lut::new(
-                        &device,
-                        slot.asset(&e.document.project).unwrap().lut()
+fn opening_retains_an_imported_lut_that_exceeds_device_limits() {
+    let (e, scheduler) = editor_with_limits(wgpu::Limits {
+        max_storage_buffer_binding_size: 1024,
+        ..Default::default()
+    });
+    let device = e.source_services.as_ref().unwrap().device.clone();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("candidate.antitone");
+    let make = |size| {
+        Arc::new(
+            LookAsset::new(
+                "Device admission".into(),
+                Arc::new(
+                    Lut3D::new(
+                        size,
+                        [0.; 3],
+                        [1.; 3],
+                        vec![[0.4; 3]; (size as usize).pow(3)],
                     )
-                    .err()
-                    .unwrap()
-                    .to_string()
-                    .contains("limits")
+                    .unwrap(),
+                ),
+            )
+            .unwrap(),
+        )
+    };
+    crate::photographic::stages::look::Lut::new(&device, make(3).lut()).unwrap();
+    let mut project = crate::project::Project::default();
+    project.rendering.lut = Some(make(5));
+    project.save(&path, crate::project::Save::New).unwrap();
+    with_application(e, |app| {
+        app.enter(|e, cx| e.open_project(path.clone(), cx));
+        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
+        app.read(|e| {
+            assert_eq!(e.document.state.project, project);
+            assert_eq!(e.document.path.as_ref(), Some(&path));
+            assert!(!e.document.dirty());
+            let lut = e.document.project.rendering.lut.as_ref().unwrap();
+            assert!(crate::photographic::stages::look::Lut::new(&device, lut.lut()).is_err());
+        });
+    });
+    scheduler.close();
+}
+
+#[test]
+fn unavailable_materials_open_without_changing_the_saved_selection_or_imported_lut() {
+    let (e, scheduler) = editor_with_limits(wgpu::Limits {
+        max_storage_buffer_binding_size: 1024,
+        ..Default::default()
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let mut project = crate::project::Project::default();
+    let imported = asset(0.35);
+    project.rendering.lut = Some(imported.clone());
+    let paper = crate::looks::monochrome::Paper::default();
+    let supported = MaterialSelection::Monochrome(paper.into()).record();
+    let unknown = crate::project::Look {
+        name: "Retired paper".into(),
+        model: crate::project::LookModel::Photochemical {
+            negative: None,
+            paper: "retired_paper".into(),
+        },
+    };
+    for (record, reason) in [(unknown, "catalogue"), (supported, "limits")] {
+        project.rendering.look = Some(record);
+        let path = directory.path().join(format!("{reason}.antitone"));
+        project.save(&path, crate::project::Save::New).unwrap();
+    }
+    with_application(e, |app| {
+        for reason in ["catalogue", "limits"] {
+            let path = directory.path().join(format!("{reason}.antitone"));
+            let expected = crate::project::Project::load(&path).unwrap();
+            app.enter(|e, cx| e.open_project(path, cx));
+            app.run_until(Duration::from_secs(30), |e| !e.document.files.opening());
+            app.read(|e| {
+                assert_eq!(e.document.project, expected);
+                assert!(!e.document.dirty());
+                assert_eq!(e.document.project.luts().lut, Some(imported.clone()));
+                assert!(e.document.project.luts().film_and_paper.is_none());
+                assert!(
+                    e.document
+                        .project
+                        .unavailable_film_and_paper()
+                        .unwrap()
+                        .contains(reason)
+                );
+                assert_eq!(
+                    e.dialogs.message().unwrap().title,
+                    "Film & paper unavailable"
+                );
+                assert!(
+                    e.history_label(crate::editor::history::Direction::Undo)
+                        .is_none()
                 );
             });
-        });
-        scheduler.close();
-    }
+            app.update(|e| e.dialogs.answer_for_test("OK"));
+            app.pump();
+        }
+    });
+    scheduler.close();
 }
 
 #[test]
@@ -687,7 +709,10 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
             editor.document.lut.pending.is_none()
         });
         app.read(|editor| {
-            assert_eq!(editor.document.project.output.lut, Some(selected.clone()));
+            assert_eq!(
+                editor.document.project.rendering.lut,
+                Some(selected.clone())
+            );
             assert!(editor.dialogs.is_open());
             assert_eq!(editor.dialogs.message().unwrap().details, message.details);
             assert_eq!(
@@ -698,7 +723,10 @@ fn completing_preparation_preserves_a_notice_reported_while_it_was_running() {
         app.update(|editor| editor.dialogs.answer_for_test("OK"));
         app.read(|editor| {
             assert!(!editor.dialogs.is_open());
-            assert_eq!(editor.document.project.output.lut, Some(selected.clone()));
+            assert_eq!(
+                editor.document.project.rendering.lut,
+                Some(selected.clone())
+            );
         });
     });
     scheduler.close();
@@ -712,35 +740,12 @@ fn exact_cached_spec_and_loaded_assets_reuse_samples_without_a_gpu_baker() {
         negative: None,
         paper: Default::default(),
     };
-    let make = |size| {
-        LookAsset::new(
-            selection.name(),
-            selection.origin(),
-            Arc::new(
-                Lut3D::new(
-                    size,
-                    [crate::looks::authoring::DOMAIN_MIN as f32; 3],
-                    [crate::looks::authoring::domain_max() as f32; 3],
-                    vec![[0.4; 3]; (size as usize).pow(3)],
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap()
-    };
-    let other = make(3);
-    cache.store_photochemical(selection, &other).unwrap();
-    assert!(
-        cache
-            .load_photochemical(selection, DEFAULT_GRID)
-            .unwrap()
-            .is_none()
-    );
-    let expected = make(DEFAULT_GRID);
-    cache.store_photochemical(selection, &expected).unwrap();
     let cancel = AtomicBool::new(false);
+    let other = cache.prepare(selection, 3, &cancel).unwrap();
+    let expected = cache.prepare(selection, DEFAULT_GRID, &cancel).unwrap();
+    assert_ne!(other.id(), expected.id());
     let cached = prepare_asset(
-        Source::Photochemical(selection.into()),
+        Source::Materials(selection.into()),
         &cancel,
         &wgpu::Limits::default(),
         Some(&cache),
@@ -748,7 +753,7 @@ fn exact_cached_spec_and_loaded_assets_reuse_samples_without_a_gpu_baker() {
     .unwrap()
     .unwrap();
     assert_eq!(*cached, expected);
-    assert_eq!(cache.load_photochemical(selection, 3).unwrap(), Some(other));
+    assert_eq!(cache.prepare(selection, 3, &cancel).unwrap(), other);
     let selected = asset(0.7);
     let loaded = prepare_asset(
         Source::Loaded(selected.clone()),
@@ -774,7 +779,6 @@ fn identity_asset() -> Arc<LookAsset> {
     Arc::new(
         LookAsset::new(
             "Embedded test look".into(),
-            LookOrigin::Imported,
             Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
         )
         .unwrap(),
@@ -789,7 +793,6 @@ fn loaded_menu_names_are_unique_without_relabelling_the_accepted_assets() {
     let second = Arc::new(
         LookAsset::new(
             first.name().into(),
-            LookOrigin::Imported,
             Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
         )
         .unwrap(),
@@ -800,16 +803,8 @@ fn loaded_menu_names_are_unique_without_relabelling_the_accepted_assets() {
     );
     assert_eq!(first.name(), "Embedded test look");
     assert_eq!(second.name(), "Embedded test look");
-    let reserved =
-        Arc::new(LookAsset::new("None".into(), LookOrigin::Imported, first.lut().clone()).unwrap());
-    let collision = Arc::new(
-        LookAsset::new(
-            "None (2)".into(),
-            LookOrigin::Imported,
-            second.lut().clone(),
-        )
-        .unwrap(),
-    );
+    let reserved = Arc::new(LookAsset::new("None".into(), first.lut().clone()).unwrap());
+    let collision = Arc::new(LookAsset::new("None (2)".into(), second.lut().clone()).unwrap());
     assert_eq!(
         loaded_lut_labels(&[reserved.clone(), collision, reserved]),
         ["None (2)", "None (2) (2)", "None (3)"]
@@ -830,7 +825,7 @@ fn positive_input_adopts_look_but_source_inspection_cannot() {
     };
     let unlooked = capture(&editor);
     let look = identity_asset();
-    editor.document.project.output.lut = Some(look.clone());
+    editor.document.project.rendering.lut = Some(look.clone());
     let looked = capture(&editor);
     assert_eq!(looked.luts.lut.as_ref(), Some(&look));
     assert_eq!(unlooked.neutral, looked.neutral);

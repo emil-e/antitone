@@ -1,9 +1,6 @@
 //! Original, uncorrected camera-code windows. This path never requests crop predictions.
 use super::*;
-use crate::{
-    project::SourceDevelopment, raw::RawFile, rendering::OutputTarget, scan::DevelopedSource,
-    source::FileKey,
-};
+use crate::{raw::RawFile, rendering::OutputTarget, scan::DevelopedSource, source::FileKey};
 use image::{Rgb, RgbImage};
 
 struct Original {
@@ -30,9 +27,8 @@ impl Original {
     }
 }
 
-fn verify_development(expected: &SourceDevelopment, scan: &DevelopedSource) -> Result<()> {
-    let actual = SourceDevelopment::from_developed(scan)?;
-    if expected != &actual {
+fn verify_development(expected: [u32; 4], scan: &DevelopedSource) -> Result<()> {
+    if SourceRegion::from(expected) != scan.area() {
         return Err("original development differs from the recorded source".into());
     }
     Ok(())
@@ -95,13 +91,7 @@ fn capture(
     for (case_index, (case, original)) in cases.iter().zip(&originals).enumerate() {
         checkpoint()?;
         original.verify()?;
-        let wb = Some(
-            case.project
-                .source(case.spec.source)?
-                .development
-                .decode
-                .white_balance,
-        );
+        let wb = case.project.acquisition_wb();
         let scan = monitor.phase("crop-quality-original", || {
             let raw =
                 RawFile::open_with_wb(&original.captured.path, wb).map_err(|e| e.to_string())?;
@@ -109,7 +99,7 @@ fn capture(
             DevelopedSource::from_raw(raw, wb).map_err(|e| e.to_string())
         })?;
         checkpoint()?;
-        verify_development(&case.project.source(case.spec.source)?.development, &scan)?;
+        verify_development(case.spec.active_area, &scan)?;
         let wb = scan.white_balance();
         let mut windows = vec![];
         for (index, &window) in case.spec.windows.iter().enumerate() {

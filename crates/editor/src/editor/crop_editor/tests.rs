@@ -1,5 +1,5 @@
 use super::*;
-use crate::geometry::Flips;
+
 use std::{
     any::Any,
     cell::{Ref, RefMut},
@@ -151,7 +151,7 @@ fn painting_uses_the_pass_frame_even_after_a_different_draft_has_been_staged() {
             layout.image.left_bottom(),
         ]
     };
-    let mut h = Harness::new(Default::default(), RollOrientation::default(), None);
+    let mut h = Harness::new(Default::default(), Orientation::default(), None);
     let pass = h.frame(vec![]);
     let next = Crop {
         center: [73., 51.],
@@ -177,11 +177,11 @@ fn painting_uses_the_pass_frame_even_after_a_different_draft_has_been_staged() {
 fn construction_seeds_the_draft_and_projection_keeps_the_draft_and_navigation_unchanged() {
     let base = Composition::with_crop(
         AREA,
-        RollOrientation {
-            horizontal: true,
+        Orientation {
+            flip_horizontal: true,
             ..Default::default()
         },
-        PhotoOrientation {
+        Orientation {
             turns: crate::geometry::QuarterTurns::One,
             ..Default::default()
         },
@@ -200,12 +200,8 @@ fn construction_seeds_the_draft_and_projection_keeps_the_draft_and_navigation_un
     };
     crop.edit.borrow_mut().draft = changed;
     crop.viewport.zoom = Some(2.5);
-    let other_view = Composition::new(
-        AREA,
-        RollOrientation::default(),
-        PhotoOrientation::default(),
-    )
-    .unwrap();
+    let other_view =
+        Composition::new(AREA, Orientation::default(), Orientation::default()).unwrap();
     assert_ne!(other_view, base);
     for _ in 0..3 {
         assert_eq!(tool::Tool::composition(&crop, other_view).crop(), changed);
@@ -247,7 +243,7 @@ fn crop_can_accept_its_draft_before_any_projection_query_or_paint() {
 
 #[test]
 fn photo_scope_drop_discards_crop_navigation_without_copying_it_into_the_next_visit() {
-    let mut h = Harness::new(Default::default(), RollOrientation::default(), None);
+    let mut h = Harness::new(Default::default(), Orientation::default(), None);
     h.editor.document.visit.canvas.viewport.zoom = Some(3.5);
     let normal = h.editor.document.visit.canvas.viewport;
     h.frame(vec![]);
@@ -277,8 +273,8 @@ fn outside_drag_straightens_about_crop_centre_through_reflections_and_turns() {
         for horizontal in [false, true] {
             let mut h = Harness::new(
                 turns,
-                RollOrientation {
-                    horizontal,
+                Orientation {
+                    flip_horizontal: horizontal,
                     ..Default::default()
                 },
                 None,
@@ -310,7 +306,7 @@ fn outside_drag_straightens_about_crop_centre_through_reflections_and_turns() {
 fn rotated_resize_stays_frame_aligned_and_move_keeps_coverage_inside_source() {
     let mut h = Harness::new(
         crate::geometry::QuarterTurns::One,
-        RollOrientation::default(),
+        Orientation::default(),
         None,
     );
     h.editor.document.crop_edit_mut().unwrap().draft =
@@ -364,7 +360,7 @@ fn resize_continuously_centers_without_zoom_feedback_or_a_release_jump() {
         crate::geometry::QuarterTurns::Two,
         crate::geometry::QuarterTurns::Three,
     ] {
-        let mut h = Harness::new(turns, RollOrientation::default(), None);
+        let mut h = Harness::new(turns, Orientation::default(), None);
         let before = h.frame(vec![]);
         assert!(before.canvas.shrink(19.).contains_rect(before.image));
         assert!(before.image.center().distance(before.canvas.center()) < 0.001);
@@ -403,7 +399,7 @@ fn resize_continuously_centers_without_zoom_feedback_or_a_release_jump() {
 fn angle_control_reframing_keeps_magnification_and_screen_pivot() {
     let mut h = Harness::new(
         crate::geometry::QuarterTurns::One,
-        RollOrientation::default(),
+        Orientation::default(),
         None,
     );
     let before = h.frame(vec![]);
@@ -439,7 +435,7 @@ fn angle_control_reframing_keeps_magnification_and_screen_pivot() {
 fn crop_brackets_and_thirds_follow_the_frame_without_changing_geometry() {
     let mut h = Harness::new(
         crate::geometry::QuarterTurns::Zero,
-        RollOrientation::default(),
+        Orientation::default(),
         None,
     );
     let layout = h.frame(vec![]);
@@ -539,7 +535,7 @@ fn assert_rotation_cursor(h: &Harness, point: egui::Pos2, pivot: egui::Pos2) {
 
 #[test]
 fn rotation_hover_follows_edges_and_corners_without_changing_geometry() {
-    let mut h = Harness::new(Default::default(), RollOrientation::default(), None);
+    let mut h = Harness::new(Default::default(), Orientation::default(), None);
     let before = h.frame(vec![]);
     let draft = h.editor.document.crop_edit().unwrap().draft;
     let cursors = [
@@ -599,8 +595,8 @@ fn rotation_drag_uses_original_pivot_inside_the_frame_and_releases_to_move_hover
         for horizontal in [false, true] {
             let mut h = Harness::new(
                 turns,
-                RollOrientation {
-                    horizontal,
+                Orientation {
+                    flip_horizontal: horizontal,
                     ..Default::default()
                 },
                 None,
@@ -644,7 +640,7 @@ fn rotation_drag_uses_original_pivot_inside_the_frame_and_releases_to_move_hover
 
 #[test]
 fn straightening_release_on_a_handle_restores_the_native_resize_cursor() {
-    let mut h = Harness::new(Default::default(), RollOrientation::default(), None);
+    let mut h = Harness::new(Default::default(), Orientation::default(), None);
     let before = h.frame(vec![]);
     let end = before.image.right_center();
     h.press(end + egui::vec2(18., 0.), true);
@@ -659,7 +655,7 @@ fn straightening_release_on_a_handle_restores_the_native_resize_cursor() {
 #[test]
 fn move_and_resize_drags_keep_their_native_cursors_when_crossing_the_frame() {
     for resizing in [false, true] {
-        let mut h = Harness::new(Default::default(), RollOrientation::default(), None);
+        let mut h = Harness::new(Default::default(), Orientation::default(), None);
         let before = h.frame(vec![]);
         let start = if resizing {
             before.image.max
@@ -693,7 +689,7 @@ fn move_and_resize_drags_keep_their_native_cursors_when_crossing_the_frame() {
 
 #[test]
 fn release_ends_the_owned_crop_drag_even_when_canvas_input_becomes_disabled() {
-    let mut h = Harness::new(Default::default(), RollOrientation::default(), None);
+    let mut h = Harness::new(Default::default(), Orientation::default(), None);
     let layout = h.frame(vec![]);
     h.press(layout.image.max, true);
     let end = layout.image.max - egui::vec2(25., 18.);
@@ -717,7 +713,7 @@ fn release_ends_the_owned_crop_drag_even_when_canvas_input_becomes_disabled() {
 #[test]
 fn rotation_cursor_respects_disabled_popup_and_canvas_exit_at_both_scales() {
     for scale in [1., 2.] {
-        let mut h = Harness::new(Default::default(), RollOrientation::default(), None);
+        let mut h = Harness::new(Default::default(), Orientation::default(), None);
         h.context.set_pixels_per_point(scale);
         // Settle egui's pending zoom before fitting the crop to the viewport.
         let mut warmup = h.context.run_ui(
@@ -784,21 +780,20 @@ struct Harness {
 }
 
 impl Harness {
-    fn new(
-        turns: crate::geometry::QuarterTurns,
-        roll: RollOrientation,
-        ratio: Option<f64>,
-    ) -> Self {
+    fn new(turns: crate::geometry::QuarterTurns, roll: Orientation, ratio: Option<f64>) -> Self {
         let mut editor = Editor::state();
         crate::editor::tests::with_registered_photo(&mut editor);
-        editor.document.visit.current_source = editor.document.project.order.first().copied();
+        editor.document.visit.current_source = editor
+            .document
+            .project
+            .sources
+            .first()
+            .map(|source| source.id);
         editor.document.project.orientation = roll;
-        *editor.photo_orientation_mut() = PhotoOrientation {
+        *editor.photo_orientation_mut() = Orientation {
             turns,
-            flips: Flips {
-                horizontal: true,
-                vertical: false,
-            },
+            flip_horizontal: true,
+            flip_vertical: false,
         };
         editor.document.set_crop_edit(Some(CropEdit {
             draft: Crop::from_region(PATCH),
@@ -912,9 +907,9 @@ fn dragging_image_moves_content_not_the_frame_through_exact_orientations() {
             for vertical in [false, true] {
                 let mut h = Harness::new(
                     turns,
-                    RollOrientation {
-                        horizontal,
-                        vertical,
+                    Orientation {
+                        flip_horizontal: horizontal,
+                        flip_vertical: vertical,
                         turns: crate::geometry::QuarterTurns::One,
                     },
                     None,
@@ -958,9 +953,9 @@ fn every_edge_and_corner_resizes_without_moving_its_opposite_anchor() {
                 for index in 0..8 {
                     let mut h = Harness::new(
                         turns,
-                        RollOrientation {
-                            horizontal,
-                            vertical,
+                        Orientation {
+                            flip_horizontal: horizontal,
+                            flip_vertical: vertical,
                             turns: crate::geometry::QuarterTurns::Three,
                         },
                         None,
@@ -1018,7 +1013,7 @@ fn aspect_locked_edges_preserve_proportions_to_integer_pixel_precision() {
     for index in 0..8 {
         let mut h = Harness::new(
             crate::geometry::QuarterTurns::Zero,
-            RollOrientation::default(),
+            Orientation::default(),
             Some(1.5),
         );
         let before = h.frame(vec![]);

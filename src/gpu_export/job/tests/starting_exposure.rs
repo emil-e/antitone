@@ -14,13 +14,13 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     let file = exposure_fixture::neutral_dng(1.3);
     let source = DevelopedSource::open(file.path(), None).unwrap();
     let (mut project, id) = fixture(&source);
-    project.input = InputSettings::Digital;
-    project.source_mut(id).unwrap().development_mode = crate::project::DevelopmentMode::AsShot;
-    project.source_mut(id).unwrap().crop = None;
-    project.output.grain.enabled = false;
-    project.output.halation.enabled = false;
+    project.input = InputSettings::Digital {};
 
-    let recipe = Arc::new(project.image_recipe(id).unwrap());
+    project.source_mut(id).unwrap().crop = None;
+    project.rendering.grain.enabled = false;
+    project.rendering.halation.enabled = false;
+
+    let recipe = Arc::new(project.image_recipe(id, source.area()).unwrap());
     assert!(recipe.neutral.starting_exposure().is_none());
     let samples = CameraPixels::from_source(&source).unwrap();
     let (device, queue, resources) = super::super::super::tests::context();
@@ -141,9 +141,8 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
         ] {
             let scan = DevelopedSource::open(path.path(), None).unwrap();
             let (mut project, id) = fixture(&scan);
-            project.input = InputSettings::Digital;
-            project.source_mut(id).unwrap().development_mode =
-                crate::project::DevelopmentMode::AsShot;
+            project.input = InputSettings::Digital {};
+
             project.source_mut(id).unwrap().crop = None;
             if repaired {
                 project
@@ -151,7 +150,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                     .unwrap()
                     .repairs
                     .insert(
-                        crate::dust_repair::SupportMask::new(
+                        crate::dust_repair::RepairMask::new(
                             [10, 10],
                             [13, 13],
                             vec![true; 13 * 13],
@@ -164,16 +163,11 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             }
             // A contrasting look must neither affect scene EXR pixels nor allocate a GPU LUT.
             if matches!(format, Format::Exr(_)) {
-                use crate::looks::{LookAsset, LookOrigin, Lut3D};
+                use crate::looks::{LookAsset, Lut3D};
 
                 let lut = Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.; 3]; 8]).unwrap();
-                project.output.lut = Some(Arc::new(
-                    LookAsset::new(
-                        "EXR bypass control".into(),
-                        LookOrigin::Imported,
-                        Arc::new(lut),
-                    )
-                    .unwrap(),
+                project.rendering.lut = Some(Arc::new(
+                    LookAsset::new("EXR bypass control".into(), Arc::new(lut)).unwrap(),
                 ));
             }
             let before = project.clone();
@@ -187,7 +181,11 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             ];
             let camera = scan.pixel(point[0], point[1]).unwrap();
             let recipe = project
-                .image_recipe_with_reference(project.source(id).unwrap(), known.clone())
+                .image_recipe_with_reference(
+                    project.source(id).unwrap(),
+                    known.clone(),
+                    scan.area(),
+                )
                 .unwrap();
             write(
                 &graph_renderer(&queue, &renderer),

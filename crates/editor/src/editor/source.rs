@@ -3,7 +3,7 @@
 use super::{
     ActivityOptions, Editor, Ready, SelectionTiming, UiContext, source_loading, thumbnails,
 };
-use crate::{Error, project::Source, scan::DevelopedSource};
+use crate::{Error, scan::DevelopedSource};
 use std::{path::PathBuf, sync::Arc};
 
 #[cfg(test)]
@@ -24,19 +24,20 @@ pub(super) struct Context {
 
 impl Editor {
     pub(super) fn selected_area(&self) -> Option<crate::raw::Rect> {
-        self.document
+        let area = self
+            .document
             .visit
-            .current_source
-            .and_then(|id| self.document.project.source(id).ok())
-            .map(|source| source.development.active_area.into())
+            .canvas
+            .ready
+            .as_ref()
+            .map(|ready| ready.area)
             .or_else(|| {
                 self.document
-                    .visit
-                    .canvas
-                    .ready
-                    .as_ref()
-                    .map(|ready| ready.area)
-            })
+                    .source_area(self.document.visit.current_source?)
+                    .ok()
+            })?;
+        self.normal_canvas_composition(area).ok()?;
+        Some(area)
     }
 
     pub(super) fn capture_source_context(
@@ -50,15 +51,15 @@ impl Editor {
                 .visit
                 .current_source
                 .ok_or("No selected photo")?;
-            let path = self
-                .document
-                .source_path(id)
-                .map_err(|error| error.to_string())?;
+
             let services = self
                 .source_services
                 .clone()
                 .ok_or("Source services unavailable")?;
-            Some((services, self.source_input(path)))
+            Some((
+                services,
+                self.photo_request(id).map_err(|error| error.to_string())?,
+            ))
         } else {
             None
         };
@@ -121,7 +122,7 @@ pub(super) struct Request {
 
 pub(super) struct Developed {
     pub context: Context,
-    pub record: Source,
+    pub record: crate::source::ResolvedSource,
     file: thumbnails::FileKey,
     path: PathBuf,
     timing: Timing,
@@ -398,7 +399,11 @@ impl State {
 }
 
 impl Editor {
-    pub(super) fn source_input(&self, path: PathBuf) -> Request {
+    fn photo_request(&self, source: crate::project::SourceId) -> Result<Request, Error> {
+        Ok(self.request(self.document.source_input(source)?))
+    }
+
+    pub(super) fn reference_request(&self, path: PathBuf) -> Request {
         let source = self
             .document
             .find_source(&path)
@@ -416,6 +421,10 @@ impl Editor {
                     Arc::default(),
                 )
             });
+        self.request(source)
+    }
+
+    fn request(&self, source: crate::source::Input) -> Request {
         Request {
             source,
             correction: self.correction(),
@@ -437,21 +446,14 @@ impl Editor {
             self.replace_photo_scope(None);
             self.document
                 .roll_selection
-                .reconcile(&self.document.state.project.order, None);
+                .reconcile(&self.document.state.project, None);
             self.document.thumbnails.release_selected();
             self.document.thumbnails.clear_visible();
             self.document.visit.canvas.viewport.fit();
             self.status = "No photos in this roll. Add scans to continue.".into();
             return;
         };
-        let path = match self.document.source_path(selected) {
-            Ok(path) => path,
-            Err(error) => {
-                self.status = error.to_string();
-                return;
-            }
-        };
-        self.load_source(Some(selected), path, cx);
+        self.load_photo(selected, cx);
     }
 
     pub(super) fn browse_photo(
@@ -470,23 +472,23 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn load(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
-        self.load_source(self.document.find_source(&path), path, cx);
+        let id = self.document.find_source(&path).unwrap_or_else(|| {
+            self.document
+                .register(crate::project::Source::new(path))
+                .unwrap()
+        });
+        self.load_photo(id, cx);
         self.document.visit.canvas.viewport.fit();
         self.document.source =
             !self.document.project.input.ready() || self.correction().error().is_some();
     }
 
-    fn load_source(
-        &mut self,
-        selected: Option<crate::project::SourceId>,
-        path: PathBuf,
-        cx: &UiContext<'_, Self>,
-    ) {
+    fn load_photo(&mut self, selected: crate::project::SourceId, cx: &UiContext<'_, Self>) {
         let started = std::time::Instant::now();
         self.seed_thumbnail();
-        self.replace_photo_scope(selected);
+        self.replace_photo_scope(Some(selected));
         self.document.roll_selection.reconcile(
-            &self.document.state.project.order,
+            &self.document.state.project,
             self.document.visit.current_source,
         );
         self.document.visit.canvas.last_layout = None;
@@ -498,32 +500,42 @@ impl Editor {
         self.document.visit.return_notice = None;
         self.document.visit.canvas.ready = None;
         self.document.visit.canvas.selection_timing =
-            Some(Arc::new(SelectionTiming::new(selected, started)));
+            Some(Arc::new(SelectionTiming::new(Some(selected), started)));
         self.status = "Developing full-resolution RAW…".into();
 
-        self.start_source_acquisition(path, cx);
-        if let Some(source) = self.document.visit.current_source {
-            match self
-                .document
-                .thumbnails
-                .selected_preview(&self.document.state, source)
-            {
-                Ok(preview) => {
-                    log::debug!(source_id = source.0, cache_hit = preview.is_some(), boundary = "admission", elapsed_ms = started.elapsed().as_secs_f64() * 1000.; "selected_switch");
-                    self.document.visit.pending_preview = preview;
-                }
-                Err(error) => {
-                    log::debug!(source_id = source.0, error = error.to_string().as_str(); "selected_preview_unavailable")
-                }
+        self.start_source_acquisition(selected, cx);
+
+        match self
+            .document
+            .thumbnails
+            .selected_preview(&self.document.state, selected)
+        {
+            Ok(preview) => {
+                log::debug!(source_id = selected.0, cache_hit = preview.is_some(), boundary = "admission", elapsed_ms = started.elapsed().as_secs_f64() * 1000.; "selected_switch");
+                self.document.visit.pending_preview = preview;
+            }
+            Err(error) => {
+                log::debug!(source_id = selected.0, error = error.to_string().as_str(); "selected_preview_unavailable")
             }
         }
     }
 
-    pub(super) fn start_source_acquisition(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
+    pub(super) fn start_source_acquisition(
+        &mut self,
+        source: crate::project::SourceId,
+        cx: &UiContext<'_, Self>,
+    ) {
+        let request = match self.photo_request(source) {
+            Ok(request) => request,
+            Err(error) => {
+                self.source_result(Err(error.to_string()));
+                return;
+            }
+        };
         let activity = self
             .activities
             .start(ActivityOptions::new("Loading photo…"));
-        let request = self.source_input(path);
+
         self.document.visit.source.input = Some(request.source.clone());
         let services = self.source_services.clone();
         let cancelled = crate::cancellation::Cancellation::default();
@@ -568,19 +580,7 @@ impl Editor {
                     height = ready.area.height;
                     "source_ready"
                 );
-                if self.document.visit.current_source.is_none() {
-                    let mut record = ready.record.clone();
-                    self.overlay_adjustment_layer_settings(&mut record, self.photo_settings());
-                    record.orientation = self.photo_orientation();
-                    record.crop = self.photo_crop();
-                    match self.document.register(record) {
-                        Ok(id) => self.document.visit.current_source = Some(id),
-                        Err(error) => {
-                            self.status = error.to_string();
-                            return;
-                        }
-                    }
-                }
+
                 self.status = format!(
                     "{} • {} × {}",
                     ready.path.file_name().unwrap_or_default().to_string_lossy(),

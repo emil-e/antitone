@@ -1,7 +1,7 @@
 use super::*;
 
-fn exposure(value: f64) -> Project {
-    let mut project = Project::default();
+fn exposure(value: f64) -> ProjectVersion {
+    let mut project = ProjectVersion::default();
     project.roll.exposure = value;
     project
 }
@@ -33,7 +33,7 @@ fn chronological_snapshots_group_gestures_and_branch_only_on_changed_acceptance(
     assert_eq!(history.undo.last().unwrap().after.roll.exposure, -1.);
 }
 
-fn round_trip(mut editor: Editor, before: &Project, after: &Project) -> Editor {
+fn round_trip(mut editor: Editor, before: &ProjectVersion, after: &ProjectVersion) -> Editor {
     for (direction, expected) in [(Direction::Undo, before), (Direction::Redo, after)] {
         editor = crate::editor::tests::complete_document_operation(
             editor,
@@ -189,7 +189,6 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
         2
     );
 
-    editor.document.state.project.analysis_area = Some([96, 96, 320, 320]);
     let before_analysis = editor.history_snapshot();
     editor = crate::editor::tests::complete_analysis_operation(
         editor,
@@ -327,7 +326,12 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
 fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_without_rewinding_navigation()
  {
     let mut editor = controller();
-    let ids = editor.document.state.project.order.clone();
+    let ids = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .collect::<Vec<_>>();
     let before = editor.history_snapshot();
     editor.photo_settings_mut().exposure = 7.123456789012345;
     editor.record_edit(before.clone(), "Photo exposure", Some(ids[0]));
@@ -370,7 +374,7 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     let original_path = old.join("original.antitone");
     imported.project.save(&original_path, Save::New).unwrap();
     let mut document = Document::open(&original_path).unwrap();
-    let removed = document.project.order[0];
+    let removed = document.project.sources[0].id;
     let identity = document.file_key(&document.source_path(removed).unwrap());
     let before = document.project.clone();
     document.project.remove_from_filmstrip(removed).unwrap();
@@ -383,12 +387,15 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
     document.project = history.undo.last().unwrap().before.clone();
     let restored = document.file_key(&document.source_path(removed).unwrap());
     assert_eq!(restored, identity);
-    assert!(
-        document
-            .spatial_inputs()
-            .iter()
-            .any(|input| input.source == removed)
+    let loader = crate::source::SourceLoader::new();
+    let physical = document.source_input(removed, &Default::default()).unwrap();
+    let acquired =
+        pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
+    assert_eq!(
+        acquired.into_parts().1.development.layout.active_area,
+        document.fixture_area(removed)
     );
+    loader.close();
 }
 
 #[test]
@@ -704,18 +711,18 @@ fn grain_controls_are_saved_dirty_and_undoable_rendering_state() {
     let before = editor.history_snapshot();
     let mut edit = editor.edit_project("Rendering settings").unwrap();
     let mut values = edit.values();
-    values.output.grain = crate::photographic::stages::grain::GrainSettings {
+    values.rendering.grain = crate::photographic::stages::grain::GrainSettings {
         enabled: true,
         size: 0.025,
         image_sigma: 0.025,
         amount: 0.040,
         ..Default::default()
     };
-    let expected_grain = values.output.grain;
+    let expected_grain = values.rendering.grain;
     edit.replace(values);
     assert!(!editor.document.dirty());
     assert_eq!(
-        editor.document.project_snapshot().output.grain,
+        editor.document.project_snapshot().rendering.grain,
         expected_grain
     );
     editor.commit_project(edit).unwrap();
@@ -723,18 +730,24 @@ fn grain_controls_are_saved_dirty_and_undoable_rendering_state() {
     let entry = &editor.document.history.undo[0];
     assert_eq!(entry.before, before);
     assert_eq!(
-        entry.after.output.grain,
-        editor.document.project.output.grain
+        entry.after.rendering.grain,
+        editor.document.project.rendering.grain
     );
     let written = serde_json::to_string(&entry.after).unwrap();
-    let reopened: Project = serde_json::from_str(&written).unwrap();
-    assert_eq!(reopened.output.grain, editor.document.project.output.grain);
+    let reopened: crate::project::Project = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        reopened.rendering.grain,
+        editor.document.project.rendering.grain
+    );
     editor = accept_history(editor, Direction::Undo);
-    assert_eq!(editor.document.project.output.grain, before.output.grain);
+    assert_eq!(
+        editor.document.project.rendering.grain,
+        before.rendering.grain
+    );
     assert!(!editor.document.dirty());
     editor = accept_history(editor, Direction::Redo);
     assert_eq!(
-        editor.document.project.output.grain,
+        editor.document.project.rendering.grain,
         crate::photographic::stages::grain::GrainSettings {
             enabled: true,
             size: 0.025,
@@ -771,9 +784,8 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
         let mut state = Document::default();
         state.import(&[raw.path().into()]).unwrap();
-        state.project.input = InputSettings::Digital;
-        state.project.flat_field = None;
-        let id = state.project.order[0];
+        state.project.input = InputSettings::Digital {};
+        let id = state.project.sources[0].id;
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();
         editor.document.visit.current_source = Some(id);
@@ -839,11 +851,11 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut state = Document::default();
     state.import(&[raw.path().into()]).unwrap();
-    state.project.input = InputSettings::Digital;
-    state.project.flat_field = None;
-    let id = state.project.order[0];
+    state.project.input = InputSettings::Digital {};
+    let id = state.project.sources[0].id;
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
+    let registered = editor.document.state.development_metadata.clone();
     let physical = editor.document.source_input(id).unwrap();
     let loader = SourceLoader::new();
     let camera = pollster::block_on(physical.camera_samples(&loader, None, &Default::default()))
@@ -852,14 +864,9 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     loader.close();
     let pixels = camera.pixels();
     editor.document.sampling_inputs.record(id, &camera);
-    assert!(
-        editor
-            .document
-            .state
-            .development_metadata
-            .entries
-            .is_empty(),
-        "facts belong to live initialization, not a captured document"
+    assert_eq!(
+        editor.document.state.development_metadata, registered,
+        "alternate development belongs to live initialization, not the document snapshot"
     );
     let before = editor.history_snapshot();
     editor.document.project.roll.exposure = 0.75;
@@ -877,14 +884,7 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                     .get(id, camera.key())
                     .unwrap()
             ));
-            assert!(
-                editor
-                    .document
-                    .state
-                    .development_metadata
-                    .entries
-                    .is_empty()
-            );
+            assert_eq!(editor.document.state.development_metadata, registered);
         });
     });
 }
@@ -901,18 +901,18 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
     let source = &state.project.sources[0];
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            source.development.active_area,
+            state.fixture_area(source.id),
             [2, 2],
             vec![DVec3::splat(2.); 4],
         )
         .unwrap(),
     );
-    let field = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-    state.project.set_flat_field(Some(field));
+    let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+    *state.project.input.flat_field_mut().unwrap() = Some(field);
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
     let before = editor.history_snapshot();
-    editor.document.project.set_flat_field(None);
+    *editor.document.project.input.flat_field_mut().unwrap() = None;
     editor.record_edit(before.clone(), "Clear correction", None);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -940,7 +940,7 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
                 ),
                 (0, 1)
             );
-            assert!(editor.document.project.active_flat_field().is_some());
+            assert!(editor.document.project.input.flat_field().is_some());
         });
     });
 }

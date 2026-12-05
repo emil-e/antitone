@@ -1,7 +1,7 @@
-//! Fit a repair support to a reviewed location in native-pixel log transmission.
+//! Fit a repair mask around a reviewed location in native-pixel log transmission.
 
 mod skirt;
-use super::{SupportMask, mask_within_budget};
+use super::{RepairMask, mask_within_budget};
 use crate::geometry::SourceRegion;
 
 const MARGIN: usize = 4;
@@ -10,11 +10,11 @@ const BACKGROUND_RADIUS: usize = 12;
 /// Start at the reviewed source pixel. Read beyond the thumbnail only in the
 /// directions where the component still needs context. The mask is returned
 /// whole, never clipped to a read window or split into independent donors.
-pub fn fit_defect_support(
+pub fn fit_defect_mask(
     source: SourceRegion,
     seed: [u32; 2],
     mut log_light: impl FnMut([u32; 2]) -> f32,
-) -> Option<SupportMask> {
+) -> Option<RepairMask> {
     source.validate().ok()?;
     let [x, y] = seed;
     if !(source.x..source.right()).contains(&x) || !(source.y..source.bottom()).contains(&y) {
@@ -28,7 +28,7 @@ pub fn fit_defect_support(
         let w = right - left;
         let h = bottom - top;
         // Bound temporary inspection, separately from the healer's tighter
-        // budget on the final, tightly cropped support and its donor context.
+        // budget on the final, tightly cropped mask and its donor context.
         if u64::from(w) * u64::from(h) > 1024 * 1024 {
             return None;
         }
@@ -72,7 +72,7 @@ pub fn fit_defect_support(
 }
 
 enum Window {
-    Closed(SupportMask),
+    Closed(RepairMask),
     Open {
         west: bool,
         north: bool,
@@ -178,7 +178,7 @@ fn fit_window(region: SourceRegion, log_light: &[f32], seed: [u32; 2]) -> Option
             bits[row * width + cx - radius..=row * width + cx + radius].fill(true);
         }
     }
-    SupportMask::new([region.x + left as u32, region.y + top as u32], size, bits)
+    RepairMask::new([region.x + left as u32, region.y + top as u32], size, bits)
         .ok()
         .map(Window::Closed)
 }
@@ -194,8 +194,8 @@ mod tests {
         height: 65,
     };
 
-    fn fit(region: SourceRegion, light: &[f32], seed: [u32; 2]) -> Option<SupportMask> {
-        fit_defect_support(region, seed, |[x, y]| {
+    fn fit(region: SourceRegion, light: &[f32], seed: [u32; 2]) -> Option<RepairMask> {
+        fit_defect_mask(region, seed, |[x, y]| {
             light[((y - region.y) * region.width + x - region.x) as usize]
         })
     }
@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn reaches_both_ends_of_a_thin_strand_beyond_the_thumbnail() {
         let source = SourceRegion::from([100, 200, 1500, 170]);
-        let mask = fit_defect_support(source, [340, 281], |[x, y]| {
+        let mask = fit_defect_mask(source, [340, 281], |[x, y]| {
             if (200..=1280).contains(&x) && y.abs_diff(280 + ((x / 60) % 2)) <= 1 {
                 0.6
             } else {
@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn includes_the_translucent_body_next_to_an_opaque_core_but_not_a_separate_spot() {
-        let mask = fit_defect_support(SourceRegion::from([0, 0, 200, 200]), [90, 95], |[x, y]| {
+        let mask = fit_defect_mask(SourceRegion::from([0, 0, 200, 200]), [90, 95], |[x, y]| {
             if x.abs_diff(90) <= 5 && y.abs_diff(95) <= 5 {
                 0.4
             } else if (x.abs_diff(101)).pow(2) + (y.abs_diff(100)).pow(2) <= 19 * 19

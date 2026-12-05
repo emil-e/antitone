@@ -1,5 +1,5 @@
 use super::*;
-use crate::geometry::{Flips, QuarterTurns};
+use crate::geometry::QuarterTurns;
 
 #[test]
 fn margin_drag_uses_source_axes_through_all_turns_reflections_and_nonzero_origins() {
@@ -31,17 +31,15 @@ fn margin_drag_uses_source_axes_through_all_turns_reflections_and_nonzero_origin
                 ] {
                     let composition = Composition::new(
                         area,
-                        RollOrientation {
+                        Orientation {
                             turns,
-                            horizontal,
-                            vertical,
+                            flip_horizontal: horizontal,
+                            flip_vertical: vertical,
                         },
-                        PhotoOrientation {
+                        Orientation {
                             turns: photo_turns,
-                            flips: Flips {
-                                horizontal: vertical,
-                                vertical: horizontal,
-                            },
+                            flip_horizontal: vertical,
+                            flip_vertical: horizontal,
                         },
                     )
                     .unwrap();
@@ -176,7 +174,10 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
 
     let project = editor.document.state.project.clone();
     let viewport = editor.document.visit.canvas.viewport;
-    editor.begin_auto_crop_review(editor.document.project.order.clone(), "Whole roll");
+    editor.begin_auto_crop_review(
+        editor.document.project.source_ids().collect::<Vec<_>>(),
+        "Whole roll",
+    );
     assert!(editor.auto_crop_context());
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
     let composition = editor.canvas_composition(area);
@@ -225,7 +226,10 @@ fn batch_view_and_margin_edits_preserve_accepted_composition_and_normal_navigati
     assert_eq!(editor.document.visit.canvas.viewport, viewport);
     assert_eq!(editor.document.state.project, project);
 
-    editor.begin_auto_crop_review(editor.document.project.order.clone(), "Whole roll");
+    editor.begin_auto_crop_review(
+        editor.document.project.source_ids().collect::<Vec<_>>(),
+        "Whole roll",
+    );
     editor.begin_crop();
     assert!(editor.document.crop_edit().is_some() && !editor.auto_crop_context());
     editor.finish_auto_crop(false);

@@ -50,10 +50,14 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         std::env::var_os("ANTITONE_UNITY_WB_PROJECT").expect("set ANTITONE_UNITY_WB_PROJECT"),
     );
     let project = Project::load(&project_path).unwrap();
+    let support_path = std::env::var_os("ANTITONE_UNITY_WB_AREAS").expect(
+        "set ANTITONE_UNITY_WB_AREAS to a JSON object mapping source IDs to sampling areas",
+    );
+    let support: std::collections::HashMap<u64, antitone::scan_regions::Areas> =
+        serde_json::from_slice(&std::fs::read(support_path).unwrap()).unwrap();
     assert!(project.input.is_negative());
-    let first = project.order.first().copied().unwrap();
-    let first_path = project.source(first).unwrap().path.clone();
-    let first_shot = DevelopedSource::open(&first_path, None).unwrap();
+    let first_path = &project.sources.first().unwrap().path;
+    let first_shot = DevelopedSource::open(first_path, None).unwrap();
     let as_shot_wb = first_shot.white_balance();
     assert_ne!(as_shot_wb, UNITY_WB);
     let matrix = first_shot.camera_to_ap1();
@@ -61,34 +65,32 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
 
     let mut unity_samples = (Vec::new(), Vec::new());
     let mut as_shot_samples = (Vec::new(), Vec::new());
-    for id in &project.order {
-        let source = project.source(*id).unwrap();
-        let entry = project
-            .analysis_regions
-            .iter()
-            .find(|entry| entry.source == *id)
-            .unwrap();
-        let area = Rect::from(source.development.active_area);
+    for source in &project.sources {
+        let areas = support
+            .get(&source.id.0)
+            .expect("sampling areas for source");
+
         for (target, wb) in [
             (&mut unity_samples, Some(UNITY_WB)),
             (&mut as_shot_samples, Some(as_shot_wb)),
         ] {
             let scan = DevelopedSource::open(&source.path, wb).unwrap();
             assert_eq!(scan.camera_to_ap1(), matrix);
-            let (film, picture) = samples(&scan, area, &entry.areas);
+            areas.validate(scan.area()).unwrap();
+            let (film, picture) = samples(&scan, scan.area(), areas);
             target.0.push(film);
             target.1.push(picture);
         }
     }
 
-    let unity_frames: Vec<_> = (0..project.order.len())
+    let unity_frames: Vec<_> = (0..project.sources.len())
         .map(|i| FrameSamples {
             camera_to_ap1: matrix,
             film: &unity_samples.0[i],
             picture: &unity_samples.1[i],
         })
         .collect();
-    let as_shot_frames: Vec<_> = (0..project.order.len())
+    let as_shot_frames: Vec<_> = (0..project.sources.len())
         .map(|i| FrameSamples {
             camera_to_ap1: matrix,
             film: &as_shot_samples.0[i],
@@ -96,7 +98,9 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         })
         .collect();
     let current = Project::default().input;
-    let unity = estimate(&unity_frames, current, || false).unwrap().unwrap();
+    let unity = estimate(&unity_frames, &current, || false)
+        .unwrap()
+        .unwrap();
     let as_shot = estimate(&as_shot_frames, current, || false)
         .unwrap()
         .unwrap();
@@ -106,7 +110,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         "unity: dmin={:?} dmax={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         un.calibration.dmin,
         un.calibration.dmax,
-        un.balance,
+        un.gamma_balance,
         unity.roll.wb,
         unity.roll.exposure,
         unity.photos.iter().map(|p| p.exposure).fold(0f64, f64::max)
@@ -115,7 +119,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         "as-shot: dmin={:?} dmax={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         an.calibration.dmin,
         an.calibration.dmax,
-        an.balance,
+        an.gamma_balance,
         as_shot.roll.wb,
         as_shot.roll.exposure,
         as_shot
@@ -132,7 +136,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
 
     let mut luminance_ratio = Vec::new();
     let mut chroma_difference = Vec::new();
-    for i in 0..project.order.len() {
+    for i in 0..project.sources.len() {
         assert_eq!(
             unity_samples.1[i].len(),
             as_shot_samples.1[i].len(),

@@ -36,15 +36,21 @@ fn editor() -> Editor {
     editor.document.source = false;
     editor.tab = 1;
     let source = editor.document.visit.current_source.unwrap();
+    let id = editor
+        .document
+        .ids
+        .repair(editor.document.project.source(source).unwrap())
+        .unwrap();
     editor
         .dust_repairs_mut(source)
-        .insert(
-            SupportMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
-            RepairOrigin::Manual,
-            [30, 0],
-        )
+        .add(crate::dust_repair::Repair {
+            id,
+            origin: RepairOrigin::Manual,
+            mask: RepairMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
+            offset: [30, 0],
+        })
         .unwrap();
-    editor.select_dust_repair(RepairId(1));
+    editor.select_dust_repair(id);
     editor.document.dust.search_worker = Some(search_testing::Search::Geometry(
         editor.document.visit.canvas.ready.as_ref().unwrap().area,
     ));
@@ -57,7 +63,14 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     let source = e.document.visit.current_source.unwrap();
     let mut other = e.document.project.source(source).unwrap().clone();
     other.path = "other-dust-photo.dng".into();
-    let other = e.document.project.add_source(other).unwrap();
+    let development = e.document.source_key(source).unwrap().development().clone();
+    let other = e
+        .document
+        .register_resolved(crate::source::ResolvedSource {
+            source: other,
+            development,
+        })
+        .unwrap();
     let before = e.document.project.clone();
     let capture = |e: &Editor| {
         e.positive_recipe(e.input(), e.document.project.roll, e.photo_settings())
@@ -120,8 +133,8 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
         .pixels
         .insert([54, 50]);
     let mask = capture(&e);
-    assert!(mask.repairs[0].support.contains([54, 50]));
-    assert!(!accepted.repairs[0].support.contains([54, 50]));
+    assert!(mask.repairs[0].mask.contains([54, 50]));
+    assert!(!accepted.repairs[0].mask.contains([54, 50]));
     assert_eq!(
         donor.repairs[0].offset,
         [64, 0],
@@ -223,7 +236,7 @@ fn held_dust_stroke_keeps_painting_past_512_source_pixels_until_primary_release(
         app.read(|e| {
             let repairs = e.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 1);
-            assert!(repairs[0].support.contains([750, 200]));
+            assert!(repairs[0].mask.contains([750, 200]));
             assert_ne!(e.document.state.project, project);
             assert!(e.document.dirty());
         });
@@ -400,7 +413,7 @@ fn dust_cursor_matches_selection_paint_and_donor_action_precedence() {
     let other = e
         .dust_repairs_mut(source)
         .insert(
-            SupportMask::new([80, 50], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([80, 50], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )
@@ -422,7 +435,7 @@ fn dust_cursor_matches_selection_paint_and_donor_action_precedence() {
 #[test]
 fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
     let mut e = editor();
-    let support = SupportMask::new(
+    let support = RepairMask::new(
         [50, 50],
         [7, 5],
         (0..35)
@@ -438,15 +451,13 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
     ] {
         let composition = Composition::with_crop(
             e.document.visit.canvas.ready.as_ref().unwrap().area,
-            RollOrientation {
+            Orientation {
                 turns,
                 ..Default::default()
             },
-            PhotoOrientation {
-                flips: crate::geometry::Flips {
-                    horizontal: true,
-                    vertical: false,
-                },
+            Orientation {
+                flip_horizontal: true,
+                flip_vertical: false,
                 ..Default::default()
             },
             Some(Crop {
@@ -463,7 +474,7 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
                 composition,
                 1.,
             );
-            let segments = support_boundary_segments(&support);
+            let segments = mask_boundary_segments(&support);
             for point in segments
                 .iter()
                 .flat_map(|segment| segment.iter())
@@ -519,9 +530,9 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
                 16.
             );
             let mut edit = e.edit_project("Rendering settings").unwrap();
-            edit.update(|project| project.output.grain = GrainPreset::ThirtyFiveMm.settings());
+            edit.update(|project| project.rendering.grain = GrainPreset::ThirtyFiveMm.settings());
             e.commit_project(edit).unwrap();
-            assert!(e.document.project.output.grain.enabled);
+            assert!(e.document.project.rendering.grain.enabled);
             assert_eq!(e.dust_repairs(source).unwrap(), &repairs);
             assert_eq!(
                 e.positive_recipe(
@@ -611,14 +622,14 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
 fn disconnected_supports_share_the_stored_translation_before_evaluation_and_after_drag() {
     let mut e = editor();
     let source = e.document.visit.current_source.unwrap();
-    let support = SupportMask::new(
+    let support = RepairMask::new(
         [50, 50],
         [31, 3],
         (0..93).map(|i| i % 31 < 3 || i % 31 >= 28).collect(),
     )
     .unwrap();
     e.dust_repairs_mut(source)
-        .set_support(RepairId(1), support.clone())
+        .set_mask(RepairId(1), support.clone())
         .unwrap();
     e.dust_repairs_mut(source)
         .set_offset(RepairId(1), [64, 0])
@@ -628,7 +639,7 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
     let regions = e.dust_donor_regions();
     let presented = regions
         .iter()
-        .flat_map(|region| region.support.selected_points())
+        .flat_map(|region| region.mask.selected_points())
         .collect::<BTreeSet<_>>();
     assert_eq!(presented, support.selected_points().collect());
     let composition = Composition::new(
@@ -648,7 +659,7 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
     }
     let point = screen_source_point(geometry, [143., 51.]);
     let hit = e.dust_donor_hit(geometry, point).unwrap();
-    assert!(hit.support.contains([78, 50]));
+    assert!(hit.mask.contains([78, 50]));
     e.begin_dust_donor_drag(geometry, point);
     assert_eq!(e.document.dust_donor_draft().unwrap().offset, [64, 0]);
     e.drag_dust_donor(geometry, screen_source_point(geometry, [145., 52.]));
@@ -682,7 +693,7 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
     assert_ne!(e.dust_signature(), Some(before));
     e.set_gamma(crate::processing::DEFAULT_GAMMA);
     assert_eq!(e.dust_signature(), Some(before));
-    let mut balance = e.balance();
+    let mut balance = e.gamma_balance();
     balance.warmth = 0.05;
     e.set_balance(balance);
     assert_ne!(e.dust_signature(), Some(before));
@@ -695,7 +706,7 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
             let source = app.read(|e| e.document.visit.current_source.unwrap());
             if switch_first {
                 app.enter(|e, cx| {
-                    e.request_input(crate::processing::InputSettings::Digital, cx);
+                    e.request_input(crate::processing::InputSettings::Digital {}, cx);
                     if e.dialogs.is_open() {
                         e.dialogs.answer_for_test("Switch stage");
                     }
@@ -706,7 +717,7 @@ fn input_keeps_repair_instructions_and_new_retires_them() {
                 app.read(|e| {
                     assert_eq!(
                         e.document.project.input,
-                        crate::processing::InputSettings::Digital
+                        crate::processing::InputSettings::Digital {}
                     );
                     assert_eq!(e.dust_repairs(source).unwrap().repairs().len(), 1);
                 });

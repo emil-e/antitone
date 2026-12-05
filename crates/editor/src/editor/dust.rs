@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     cancellation::Cancellation,
     dust_repair::{
-        Repair, RepairId, RepairOrigin, RepairSet, SearchOutcome, SupportMask, donor_target,
+        Repair, RepairId, RepairMask, RepairOrigin, RepairSet, SearchOutcome, donor_target,
         mask_within_budget, validate_offset as validate_dust_offset,
     },
     geometry::SourceRegion,
@@ -63,7 +63,7 @@ enum RepairFeedback {
 }
 
 pub(super) struct DonorRegion {
-    pub support: SupportMask,
+    pub mask: RepairMask,
     pub target: SourceRegion,
     pub donor: SourceRegion,
 }
@@ -94,7 +94,7 @@ impl MaskDraft {
         let pixels = previous
             .as_ref()
             .into_iter()
-            .flat_map(|repair| repair.support.selected_points())
+            .flat_map(|repair| repair.mask.selected_points())
             .collect();
         Self {
             previous,
@@ -108,9 +108,9 @@ impl MaskDraft {
         self.previous.as_ref().map(|repair| repair.id)
     }
 
-    fn support(&self) -> Result<SupportMask, Error> {
-        // Unchanged support keeps its declared rectangle, including saved blank margins.
-        if let Some(original) = self.previous.as_ref().map(|repair| &repair.support)
+    fn mask(&self) -> Result<RepairMask, Error> {
+        // Unchanged mask keeps its declared rectangle, including saved blank margins.
+        if let Some(original) = self.previous.as_ref().map(|repair| &repair.mask)
             && original.selected_points().count() == self.pixels.len()
             && original
                 .selected_points()
@@ -139,7 +139,7 @@ impl MaskDraft {
         for [x, y] in &self.pixels {
             bits[((y - min_y) * size[0] + x - min_x) as usize] = true;
         }
-        SupportMask::new([min_x, min_y], size, bits)
+        RepairMask::new([min_x, min_y], size, bits)
     }
 
     fn clear_stroke(&mut self) {
@@ -210,7 +210,7 @@ fn brush_dab(
     size: u32,
     erase: bool,
     active: SourceRegion,
-    blocked: &[SupportMask],
+    blocked: &[RepairMask],
 ) -> Result<(bool, bool), Error> {
     let radius = (f64::from(size) * 0.5).max(0.75);
     let x0 = (center[0] - radius).floor() as i64;
@@ -231,7 +231,7 @@ fn brush_dab(
                 continue;
             }
             let point = [x as u32, y as u32];
-            if !erase && blocked.iter().any(|support| support.contains(point)) {
+            if !erase && blocked.iter().any(|mask| mask.contains(point)) {
                 touched_blocked = true;
             } else {
                 candidates.insert(point);
@@ -296,7 +296,7 @@ fn brush_stroke(
     size: u32,
     erase: bool,
     active: SourceRegion,
-    blocked: &[SupportMask],
+    blocked: &[RepairMask],
 ) -> Result<(bool, bool), Error> {
     let start = draft.last.unwrap_or(point);
     draft.last = Some(point);
@@ -326,15 +326,15 @@ fn screen_polygon(geometry: crate::viewport::CanvasLayout, coverage: Coverage) -
         .collect()
 }
 
-fn support_boundary_segments(support: &SupportMask) -> Vec<[[f64; 2]; 2]> {
-    let origin = support.origin();
-    let size = support.size();
+fn mask_boundary_segments(mask: &RepairMask) -> Vec<[[f64; 2]; 2]> {
+    let origin = mask.origin();
+    let size = mask.size();
     let selected = |x: i64, y: i64| {
         x >= 0
             && y >= 0
             && x < i64::from(size[0])
             && y < i64::from(size[1])
-            && support.contains([origin[0] + x as u32, origin[1] + y as u32])
+            && mask.contains([origin[0] + x as u32, origin[1] + y as u32])
     };
     let mut segments = Vec::new();
     for y in 0..=size[1] {
@@ -392,15 +392,15 @@ fn screen_source_point(geometry: crate::viewport::CanvasLayout, point: [f64; 2])
     )
 }
 
-fn paint_support_outline(
+fn paint_mask_outline(
     painter: &egui::Painter,
     geometry: crate::viewport::CanvasLayout,
-    support: &SupportMask,
+    mask: &RepairMask,
     offset: [f64; 2],
     color: egui::Color32,
     width: f32,
 ) {
-    for [mut start, mut end] in support_boundary_segments(support) {
+    for [mut start, mut end] in mask_boundary_segments(mask) {
         start[0] += offset[0];
         start[1] += offset[1];
         end[0] += offset[0];
@@ -420,15 +420,14 @@ fn paint_support_outline(
     }
 }
 
-fn support_anchor(support: &SupportMask) -> [f64; 2] {
-    let origin = support.origin();
-    let size = support.size();
+fn mask_anchor(mask: &RepairMask) -> [f64; 2] {
+    let origin = mask.origin();
+    let size = mask.size();
     let center = [
         f64::from(origin[0]) + f64::from(size[0]) * 0.5,
         f64::from(origin[1]) + f64::from(size[1]) * 0.5,
     ];
-    support
-        .selected_points()
+    mask.selected_points()
         .min_by(|a, b| {
             let distance = |point: [u32; 2]| {
                 (f64::from(point[0]) + 0.5 - center[0]).powi(2)
@@ -453,11 +452,11 @@ fn distance_to_segment(point: egui::Pos2, start: egui::Pos2, end: egui::Pos2) ->
 
 fn repair_outline_hit(
     geometry: crate::viewport::CanvasLayout,
-    support: &SupportMask,
+    mask: &RepairMask,
     point: egui::Pos2,
 ) -> bool {
-    let [x, y] = support.origin();
-    let [width, height] = support.size();
+    let [x, y] = mask.origin();
+    let [width, height] = mask.size();
     // Hovering needs this test every frame; reject distant masks before tracing their edges.
     if !geometry
         .screen_region(SourceRegion {
@@ -471,15 +470,13 @@ fn repair_outline_hit(
     {
         return false;
     }
-    support_boundary_segments(support)
-        .into_iter()
-        .any(|segment| {
-            distance_to_segment(
-                point,
-                screen_source_point(geometry, segment[0]),
-                screen_source_point(geometry, segment[1]),
-            ) <= 8.
-        })
+    mask_boundary_segments(mask).into_iter().any(|segment| {
+        distance_to_segment(
+            point,
+            screen_source_point(geometry, segment[0]),
+            screen_source_point(geometry, segment[1]),
+        ) <= 8.
+    })
 }
 
 impl Editor {
@@ -604,18 +601,18 @@ impl Editor {
         }
         let session = self.dust_session()?;
         let edit = session.edit.borrow();
-        let mask = edit.mask_draft.as_ref().filter(|draft| {
+        let mask_draft = edit.mask_draft.as_ref().filter(|draft| {
             draft
                 .previous
                 .as_ref()
                 .is_none_or(|previous| source.repairs.repairs().contains(previous))
         });
-        let target = mask
+        let target = mask_draft
             .filter(|draft| !draft.rejected)
             .and_then(|draft| draft.target());
-        let support = mask
+        let mask = mask_draft
             .filter(|draft| draft.target().is_some() && !draft.rejected)
-            .and_then(|draft| draft.support().ok());
+            .and_then(|draft| draft.mask().ok());
         let donor = edit.donor_draft.as_ref();
         Some(
             source
@@ -625,7 +622,7 @@ impl Editor {
                 .filter_map(|repair| {
                     let mut repair = repair.clone();
                     if Some(repair.id) == target {
-                        repair.support = support.clone()?;
+                        repair.mask = mask.clone()?;
                     }
                     if let Some(donor) = donor.filter(|donor| donor.previous == repair) {
                         repair.offset = donor.offset;
@@ -717,7 +714,7 @@ impl tool::Tool for DustTool {
                     "Show repair outlines",
                 )
                 .on_hover_text("Hold H for a momentary unobstructed preview.");
-                let rejected = self.mask().is_some_and(|draft| draft.rejected);
+                let rejected = self.mask_draft().is_some_and(|draft| draft.rejected);
                 let guidance = egui::RichText::new(if rejected {
                     "Stroke too large · release to discard it and use smaller repairs."
                 } else if editor.selected_dust_repair().is_some() {
@@ -838,13 +835,13 @@ impl DustTool {
         }
     }
 
-    fn mask(&self) -> Option<Ref<'_, MaskDraft>> {
+    fn mask_draft(&self) -> Option<Ref<'_, MaskDraft>> {
         Ref::filter_map(self.interaction.edit.borrow(), |edit| {
             edit.mask_draft.as_ref()
         })
         .ok()
     }
-    fn mask_mut(&mut self) -> Option<RefMut<'_, MaskDraft>> {
+    fn mask_draft_mut(&mut self) -> Option<RefMut<'_, MaskDraft>> {
         RefMut::filter_map(self.interaction.edit.borrow_mut(), |edit| {
             edit.mask_draft.as_mut()
         })
@@ -906,7 +903,7 @@ impl DustTool {
                 .flatten()
                 .or_else(|| response.interact_pointer_pos());
             if (started || clicked)
-                && self.mask().is_none()
+                && self.mask_draft().is_none()
                 && !self.dust_donor_dragging()
                 && let Some(point) = start.filter(|p| geometry.image.contains(*p))
             {
@@ -924,7 +921,7 @@ impl DustTool {
                 } else {
                     self.begin_dust_mask(editor, None);
                 }
-                if self.mask().is_some() {
+                if self.mask_draft().is_some() {
                     self.begin_dust_stroke();
                     self.paint_dust_stroke(editor, geometry, point, modifies.alt);
                 }
@@ -934,7 +931,7 @@ impl DustTool {
             {
                 if self.dust_donor_dragging() {
                     self.drag_dust_donor(editor, geometry, point);
-                } else if self.mask().is_some() {
+                } else if self.mask_draft().is_some() {
                     self.paint_dust_stroke(editor, geometry, point, modifies.alt);
                 }
             }
@@ -983,7 +980,7 @@ impl DustTool {
 
     fn commit_dust_mask(&mut self, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         let Some((previous, empty)) = self
-            .mask()
+            .mask_draft()
             .map(|draft| (draft.previous.clone(), draft.pixels.is_empty()))
         else {
             return;
@@ -1070,20 +1067,20 @@ impl DustTool {
             self.cancel_dust_mask();
             return;
         };
-        if self.mask().is_some_and(|draft| draft.rejected) {
+        if self.mask_draft().is_some_and(|draft| draft.rejected) {
             self.cancel_dust_mask();
             editor.status =
                 "Dust stroke rejected: repair budget exceeded; no changes applied".into();
             return;
         }
-        let Some((previous, support)) = self
-            .mask()
-            .map(|draft| (draft.previous.clone(), draft.support()))
+        let Some((previous, mask)) = self
+            .mask_draft()
+            .map(|draft| (draft.previous.clone(), draft.mask()))
         else {
             return;
         };
-        let support = match support {
-            Ok(support) => support,
+        let mask = match mask {
+            Ok(mask) => mask,
             Err(error) => {
                 editor.status = format!("Dust mask rejected: {error}");
                 self.cancel_dust_mask();
@@ -1091,14 +1088,14 @@ impl DustTool {
             }
         };
         if let Some(previous) = &previous
-            && previous.support == support
+            && previous.mask == mask
         {
             self.cancel_dust_mask();
             return;
         }
         self.cancel_dust_mask();
         editor.status = "Finding a donor…".into();
-        self.find_dust_donor(editor, source, previous, support, cx);
+        self.find_dust_donor(editor, source, previous, mask, cx);
     }
 
     fn dust_source_position(
@@ -1123,7 +1120,7 @@ impl DustTool {
     }
 
     fn begin_dust_stroke(&mut self) {
-        if let Some(mut draft) = self.mask_mut() {
+        if let Some(mut draft) = self.mask_draft_mut() {
             draft.clear_stroke();
         }
     }
@@ -1142,10 +1139,10 @@ impl DustTool {
         let Some(source) = editor.document.visit.current_source else {
             return;
         };
-        if self.mask().is_some_and(|draft| draft.rejected) {
+        if self.mask_draft().is_some_and(|draft| draft.rejected) {
             return;
         }
-        let Some(target) = self.mask().map(|draft| draft.target()) else {
+        let Some(target) = self.mask_draft().map(|draft| draft.target()) else {
             return;
         };
         let blocked = editor
@@ -1153,14 +1150,14 @@ impl DustTool {
             .into_iter()
             .flat_map(RepairSet::repairs)
             .filter(|repair| Some(repair.id) != target)
-            .map(|repair| repair.support.clone())
-            .chain(editor.dust_pending_supports(source))
+            .map(|repair| repair.mask.clone())
+            .chain(editor.dust_pending_masks(source))
             .collect::<Vec<_>>();
         let active = editor.selected_area().expect("selected photo geometry");
         let erase = temporary_erase;
         let brush_size = editor.document.visit.dust.brush_size;
         let result = brush_stroke(
-            &mut self.mask_mut().unwrap(),
+            &mut self.mask_draft_mut().unwrap(),
             position,
             brush_size,
             erase,
@@ -1171,14 +1168,14 @@ impl DustTool {
             Ok((_, true)) => editor.status = "Dust masks cannot overlap another repair".into(),
             Ok(_) => {}
             Err(_) => {
-                self.mask_mut().unwrap().rejected = true;
+                self.mask_draft_mut().unwrap().rejected = true;
                 editor.status = "Dust stroke too large; release to discard it".into();
             }
         }
     }
 
     fn end_dust_stroke(&mut self) {
-        if let Some(mut draft) = self.mask_mut() {
+        if let Some(mut draft) = self.mask_draft_mut() {
             draft.clear_stroke();
         }
     }
@@ -1192,7 +1189,7 @@ impl DustTool {
     ) -> egui::CursorIcon {
         if self.dust_donor_dragging() {
             egui::CursorIcon::Grabbing
-        } else if modifying || self.mask().is_some() {
+        } else if modifying || self.mask_draft().is_some() {
             egui::CursorIcon::Crosshair
         } else if point.is_some_and(|p| self.dust_repair_at(editor, geometry, p).is_some()) {
             egui::CursorIcon::PointingHand
@@ -1236,8 +1233,7 @@ impl DustTool {
                     .filter(|repair| Some(repair.id) != selected),
             )
             .find(|repair| {
-                repair.support.contains(pixel)
-                    || repair_outline_hit(geometry, &repair.support, point)
+                repair.mask.contains(pixel) || repair_outline_hit(geometry, &repair.mask, point)
             })
             .map(|repair| repair.id)
     }
@@ -1291,9 +1287,9 @@ impl DustTool {
         let repair_id = self
             .donor()
             .map(|draft| draft.previous.id)
-            .or_else(|| self.mask().and_then(|draft| draft.target()))
+            .or_else(|| self.mask_draft().and_then(|draft| draft.target()))
             .or_else(|| {
-                self.mask()
+                self.mask_draft()
                     .is_none()
                     .then(|| editor.selected_dust_repair())
                     .flatten()
@@ -1303,7 +1299,7 @@ impl DustTool {
         }
         let effective = editor.effective_dust_repair(source, repair_id)?;
         let active = editor.selected_area()?;
-        let target = donor_target(&effective.support, active).ok()?;
+        let target = donor_target(&effective.mask, active).ok()?;
         let donor = SourceRegion {
             x: u32::try_from(i64::from(target.x) + i64::from(effective.offset[0])).ok()?,
             y: u32::try_from(i64::from(target.y) + i64::from(effective.offset[1])).ok()?,
@@ -1311,7 +1307,7 @@ impl DustTool {
             height: target.height,
         };
         Some(vec![DonorRegion {
-            support: effective.support,
+            mask: effective.mask,
             target,
             donor,
         }])
@@ -1345,9 +1341,9 @@ impl DustTool {
             let inside = target[0] >= 0.
                 && target[1] >= 0.
                 && region
-                    .support
+                    .mask
                     .contains([target[0].floor() as u32, target[1].floor() as u32]);
-            let anchor = support_anchor(&region.support);
+            let anchor = mask_anchor(&region.mask);
             inside
                 || screen_source_point(geometry, [anchor[0] + offset[0], anchor[1] + offset[1]])
                     .distance(point)
@@ -1424,7 +1420,7 @@ impl DustTool {
         {
             return;
         }
-        let Ok(target) = donor_target(&draft.previous.support, active) else {
+        let Ok(target) = donor_target(&draft.previous.mask, active) else {
             return;
         };
         let Some(mut draft) = self.donor_mut() else {
@@ -1472,7 +1468,7 @@ impl DustTool {
             editor.status = "Dust donor discarded: repair changed during gesture".into();
             return;
         }
-        let support = &draft.previous.support;
+        let mask = &draft.previous.mask;
         if draft.offset == draft.previous.offset {
             return;
         }
@@ -1486,7 +1482,7 @@ impl DustTool {
         let result = editor
             .selected_area()
             .ok_or(Error::InvalidParameter("manual donor unavailable"))
-            .and_then(|active| validate_dust_offset(draft.offset, support, active))
+            .and_then(|active| validate_dust_offset(draft.offset, mask, active))
             .and_then(|()| {
                 transaction.update(|project| {
                     project
@@ -1556,7 +1552,7 @@ impl DustTool {
                 editor.photo_settings(),
             )
             .ok();
-        let mask_target = self.mask().and_then(|draft| draft.target());
+        let mask_target = self.mask_draft().and_then(|draft| draft.target());
         for repair in set.into_iter().flat_map(RepairSet::repairs) {
             if mask_target == Some(repair.id) || editor.dust_target_pending(source, repair.id) {
                 continue;
@@ -1567,8 +1563,6 @@ impl DustTool {
             let active = selected == Some(repair.id);
             let color = if mask_target.is_some() {
                 egui::Color32::from_white_alpha(45)
-            } else if !repair.enabled {
-                egui::Color32::from_white_alpha(65)
             } else if feedback == RepairFeedback::Failed {
                 ui.visuals().error_fg_color.linear_multiply(0.7)
             } else if feedback == RepairFeedback::Pending {
@@ -1578,20 +1572,20 @@ impl DustTool {
             } else {
                 egui::Color32::from_white_alpha(85)
             };
-            paint_support_outline(
+            paint_mask_outline(
                 painter,
                 geometry,
-                &repair.support,
+                &repair.mask,
                 [0., 0.],
                 color,
                 if active { 1.5 } else { 1. },
             );
         }
-        for support in editor.dust_pending_supports(source) {
-            paint_support_outline(
+        for mask in editor.dust_pending_masks(source) {
+            paint_mask_outline(
                 painter,
                 geometry,
-                &support,
+                &mask,
                 [0., 0.],
                 ui.visuals().weak_text_color(),
                 1.5,
@@ -1605,13 +1599,13 @@ impl DustTool {
         geometry: crate::viewport::CanvasLayout,
         painter: &egui::Painter,
     ) {
-        if let Some(mask) = self.mask().and_then(|draft| draft.support().ok()) {
-            paint_support_outline(
+        if let Some(mask) = self.mask_draft().and_then(|draft| draft.mask().ok()) {
+            paint_mask_outline(
                 painter,
                 geometry,
                 &mask,
                 [0., 0.],
-                if self.mask().is_some_and(|draft| draft.rejected) {
+                if self.mask_draft().is_some_and(|draft| draft.rejected) {
                     ui.visuals().error_fg_color
                 } else {
                     egui::Color32::from_rgb(100, 220, 240)
@@ -1657,7 +1651,7 @@ impl DustTool {
                 radius,
                 egui::Stroke::new(
                     1.5,
-                    if self.mask().is_some_and(|draft| draft.rejected) {
+                    if self.mask_draft().is_some_and(|draft| draft.rejected) {
                         ui.visuals().error_fg_color
                     } else if erase {
                         egui::Color32::from_rgb(240, 120, 100)
@@ -1705,14 +1699,14 @@ impl DustTool {
             egui::Color32::from_rgb(100, 220, 240)
         };
         for region in self.dust_donor_regions(editor) {
-            let (target, donor, support) = (region.target, region.donor, region.support);
+            let (target, donor, mask) = (region.target, region.donor, region.mask);
             let offset = [
                 f64::from(donor.x) - f64::from(target.x),
                 f64::from(donor.y) - f64::from(target.y),
             ];
-            paint_support_outline(painter, geometry, &support, [0., 0.], target_color, 2.);
-            paint_support_outline(painter, geometry, &support, offset, donor_color, 2.);
-            let target_anchor = support_anchor(&support);
+            paint_mask_outline(painter, geometry, &mask, [0., 0.], target_color, 2.);
+            paint_mask_outline(painter, geometry, &mask, offset, donor_color, 2.);
+            let target_anchor = mask_anchor(&mask);
             let donor_anchor = [target_anchor[0] + offset[0], target_anchor[1] + offset[1]];
             painter.line_segment(
                 [
@@ -1725,11 +1719,11 @@ impl DustTool {
     }
 }
 
-/// Released support remains visible and blocks overlapping edits while its task runs.
+/// Released mask remains visible and blocks overlapping edits while its task runs.
 #[derive(Clone)]
 pub(super) struct PendingStroke {
     pub source: SourceId,
-    pub support: SupportMask,
+    pub mask: RepairMask,
     previous: Option<Repair>,
     neutral: crate::image_recipe::SourceRecipe,
     released: std::time::Instant,
@@ -1770,10 +1764,10 @@ impl SearchState {
         self.tasks.retain(|pending| !pending.task.is_finished());
     }
 
-    fn supports(&self, source: SourceId) -> impl Iterator<Item = &SupportMask> {
+    fn masks(&self, source: SourceId) -> impl Iterator<Item = &RepairMask> {
         self.pending()
             .filter(move |pending| pending.stroke.source == source)
-            .map(|pending| &pending.stroke.support)
+            .map(|pending| &pending.stroke.mask)
     }
 
     fn has_target(&self, source: SourceId, repair: RepairId) -> bool {
@@ -1810,7 +1804,7 @@ async fn apply_stroke(
     cx.update(|editor| {
         let result = match choice {
             Ok(SearchOutcome::Candidate(offset)) => {
-                validate_dust_offset(offset, &stroke.support, active)
+                validate_dust_offset(offset, &stroke.mask, active)
                     .map_err(|error| error.to_string())
                     .and_then(|()| editor.accept_donor(&stroke, offset, select))
                     .map(Some)
@@ -1855,15 +1849,10 @@ impl Editor {
             .is_some_and(|session| session.searches.borrow().has_target(source, repair))
     }
 
-    fn dust_pending_supports(&self, source: SourceId) -> impl Iterator<Item = SupportMask> {
+    fn dust_pending_masks(&self, source: SourceId) -> impl Iterator<Item = RepairMask> {
         self.dust_session()
             .map_or_else(Vec::new, |session| {
-                session
-                    .searches
-                    .borrow()
-                    .supports(source)
-                    .cloned()
-                    .collect()
+                session.searches.borrow().masks(source).cloned().collect()
             })
             .into_iter()
     }
@@ -1875,10 +1864,10 @@ impl DustTool {
         editor: &mut Editor,
         source: SourceId,
         previous: Option<Repair>,
-        support: SupportMask,
+        mask: RepairMask,
         cx: &UiContext<'_, Editor>,
     ) {
-        log::info!(pixels = support.selected_points().count(), width = support.size()[0], height = support.size()[1]; "dust_stroke_released");
+        log::info!(pixels = mask.selected_points().count(), width = mask.size()[0], height = mask.size()[1]; "dust_stroke_released");
         let source_context = match editor.capture_source_context() {
             Ok(input) => input,
             Err(error) => {
@@ -1902,7 +1891,7 @@ impl DustTool {
             source,
             previous: previous.clone(),
             neutral: recipe.neutral.clone(),
-            support: support.clone(),
+            mask: mask.clone(),
             select: Cell::new(true),
         });
         let services = editor.source_services.clone();
@@ -1933,7 +1922,7 @@ impl DustTool {
             };
             log::info!(seconds = stroke.released.elapsed().as_secs_f64(); "dust_source_context_ready");
             let input = SearchInput {
-                support,
+                mask,
                 previous_offset: previous.as_ref().map(|repair| repair.offset),
                 recipe,
                 context,
@@ -1982,14 +1971,20 @@ impl Editor {
             .map_err(|error| error.to_string())?;
         let repair = transaction
             .update(|project| -> Result<RepairId, Error> {
-                let repairs = &mut project.source_mut(source)?.repairs;
-                match stroke.target() {
-                    Some(target) => {
-                        repairs.set_support(target, stroke.support.clone())?;
-                        repairs.set_offset(target, offset)?;
-                        Ok(target)
-                    }
-                    None => repairs.insert(stroke.support.clone(), RepairOrigin::Manual, offset),
+                let photo = project.source_mut(source)?;
+                if let Some(target) = stroke.target() {
+                    photo.repairs.set_mask(target, stroke.mask.clone())?;
+                    photo.repairs.set_offset(target, offset)?;
+                    Ok(target)
+                } else {
+                    let id = self.document.ids.repair(photo)?;
+                    photo.repairs.add(crate::dust_repair::Repair {
+                        id,
+                        origin: RepairOrigin::Manual,
+                        mask: stroke.mask.clone(),
+                        offset,
+                    })?;
+                    Ok(id)
                 }
             })
             .map_err(|error| error.to_string())?;
@@ -2035,17 +2030,17 @@ mod tests {
                 .unwrap()
                 .0
         );
-        let support = draft.support().unwrap();
-        assert_eq!(support.origin(), [107, 205]);
-        assert_eq!(support.size(), [6, 6]);
-        assert!(support.contains([110, 208]));
-        assert!(!support.contains([107, 205]));
+        let mask = draft.mask().unwrap();
+        assert_eq!(mask.origin(), [107, 205]);
+        assert_eq!(mask.size(), [6, 6]);
+        assert!(mask.contains([110, 208]));
+        assert!(!mask.contains([107, 205]));
     }
 
     #[test]
-    fn support_boundary_follows_the_mask_instead_of_its_bounding_box() {
-        let support = SupportMask::new([10, 20], [2, 2], vec![true, true, true, false]).unwrap();
-        let segments = support_boundary_segments(&support);
+    fn mask_outline_follows_marked_pixels_instead_of_the_bounding_box() {
+        let mask = RepairMask::new([10, 20], [2, 2], vec![true, true, true, false]).unwrap();
+        let segments = mask_boundary_segments(&mask);
         assert!(segments.contains(&[[11., 21.], [12., 21.]]));
         assert!(segments.contains(&[[11., 21.], [11., 22.]]));
         assert!(!segments.contains(&[[10., 22.], [12., 22.]]));
@@ -2069,7 +2064,7 @@ mod tests {
         brush_stroke(&mut draft, [20.5, 10.5], 4, true, active, &[]).unwrap();
         assert!(!draft.pixels.contains(&[20, 10]));
 
-        let blocked = SupportMask::new([40, 10], [1, 1], vec![true]).unwrap();
+        let blocked = RepairMask::new([40, 10], [1, 1], vec![true]).unwrap();
         draft.clear_stroke();
         let (_, touched_blocked) =
             brush_stroke(&mut draft, [40.5, 10.5], 1, false, active, &[blocked]).unwrap();
@@ -2095,7 +2090,7 @@ mod tests {
             .project
             .add_source(second_record)
             .unwrap();
-        let mask = || SupportMask::new([20, 20], [3, 3], vec![true; 9]).unwrap();
+        let mask = || RepairMask::new([20, 20], [3, 3], vec![true; 9]).unwrap();
         let first = editor
             .dust_repairs_mut(first_source)
             .insert(mask(), RepairOrigin::Manual, [4, 0])
@@ -2106,12 +2101,12 @@ mod tests {
             .unwrap();
         assert_eq!(first, RepairId(1));
         assert_eq!(second, RepairId(1));
-        editor
-            .dust_repairs_mut(first_source)
-            .set_enabled(first, false)
-            .unwrap();
-        assert!(!editor.dust_repairs(first_source).unwrap().repairs()[0].enabled);
-        assert!(editor.dust_repairs(second_source).unwrap().repairs()[0].enabled);
+        editor.dust_repairs_mut(first_source).remove(first).unwrap();
+        assert!(editor.dust_repairs(first_source).is_none());
+        let surviving = editor.dust_repairs(second_source).unwrap().repairs();
+        assert_eq!(surviving.len(), 1);
+        assert_eq!(surviving[0].id, second);
+        assert_eq!(surviving[0].offset, [4, -2]);
     }
 
     #[test]

@@ -127,7 +127,10 @@ fn spectral_negatives_remain_scalar_exposures_and_supported_pairings_are_structu
                 negative: Some(negative),
                 paper,
             };
-            assert_eq!(Selection::from_origin(&selection.origin()), Some(selection));
+            assert_eq!(
+                selection.provenance().recorded_selection(),
+                Some(selection.into())
+            );
             let facade =
                 crate::looks::material::Selection::new(Some(negative.into()), paper.into())
                     .unwrap();

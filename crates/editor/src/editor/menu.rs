@@ -144,7 +144,7 @@ impl Editor {
             state
                 .enabled
                 .extend([New, Open, AddScans, Close, Quit, Save, SaveAs]);
-            if self.document.project.input.ready() && self.selected_area().is_some() {
+            if self.document.project.input.ready() && !self.document.project.sources.is_empty() {
                 state.enabled.insert(Export);
             }
         }

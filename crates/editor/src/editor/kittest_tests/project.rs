@@ -6,7 +6,7 @@ fn lossless_linear_dng_import_paints_a_developed_photo() {
     let file = crate::dng_fixture::Fixture::lossless_linear_rgb().write();
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital
+            editor.document.project.input = crate::processing::InputSettings::Digital {}
         });
         harness.enter(|editor, cx| editor.add_raws(vec![file.path().to_path_buf()], cx));
         wait_opened_photo(&mut harness);
@@ -107,7 +107,7 @@ fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
         (
             document.source_path(id).unwrap(),
             document.project.acquisition_wb(),
-            document.project.input,
+            document.project.input.clone(),
             document.project.roll,
             document
                 .project
@@ -161,7 +161,7 @@ fn individual_roll_white_balance_resets_work_in_both_input_stages() {
         tools::calibrated_harness(|mut harness| {
             if digital {
                 harness.enter(|editor, cx| {
-                    editor.request_input(crate::processing::InputSettings::Digital, cx);
+                    editor.request_input(crate::processing::InputSettings::Digital {}, cx);
                     if editor.document.input_change.is_some() {
                         editor.dialogs.answer_for_test("Switch stage");
                     }
@@ -174,7 +174,7 @@ fn individual_roll_white_balance_resets_work_in_both_input_stages() {
                     tint: -0.15,
                 };
             });
-            let input = harness.read(|editor| editor.document.project.input);
+            let input = harness.read(|editor| editor.document.project.input.clone());
             set_layout(&mut harness, egui::vec2(800., 600.), 270.);
             stage(&mut harness, "Roll");
             harness.get_by_label("White balance wheel").scroll_to_me();
@@ -324,7 +324,14 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             ));
             e.document.source = false;
         });
-        let ids = harness.read(|editor| editor.document.state.project.order.clone());
+        let ids = harness.read(|editor| {
+            editor
+                .document
+                .state
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+        });
         harness.step();
         harness.get_by_label("working.dng").click();
         harness.step();
@@ -355,7 +362,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         });
         // Supply a reordered roll to exercise source-owned Save/Open behavior.
         harness.update(|e| {
-            e.document.state.project.order.swap(0, 1);
+            e.document.state.project.sources.swap(0, 1);
             let path = directory.path().join("film.antitone");
             *e.document = e.document.save(&path, crate::project::Save::New).unwrap();
         });
@@ -378,12 +385,14 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         stage(&mut harness, "Photo");
         enter_numeric(&mut harness, "Warmth", "0.1");
         harness.read(|editor| assert!(editor.document.dirty()));
-        let expected = harness.read(|editor| editor.document.state.project.clone());
+        harness.update(crate::editor::tests::inspect_fixture_headers);
+        let expected = harness
+            .read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         let pixel = working_pixel(&harness);
         save_existing_project(&mut harness);
         native_file_action(&mut harness, crate::platform::menu::Action::New);
         wait_for(&mut harness, |e| !e.interaction_blocked());
-        harness.read(|editor| assert!(editor.document.state.project.development().is_none()));
+        harness.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
         harness.read(|editor| assert!(editor.document.visit.canvas.ready.is_none()));
         harness.enter(|editor, cx| editor.add_raws(vec![paths[0].clone()], cx));
         wait_opened_photo(&mut harness);
@@ -532,7 +541,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             e.document
                 .thumbnails
                 .ready_count(&e.document, e.document.target())
-                >= e.document.state.project.order.len().min(16)
+                >= e.document.state.project.sources.len().min(16)
         });
         harness.read(|editor| assert_eq!(editor.document.state.project, adjusted));
         stage(&mut harness, "Photo");
@@ -661,7 +670,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
         harness.read(|editor| {
             assert_eq!(
                 editor.document.project.input,
-                crate::processing::InputSettings::Digital
+                crate::processing::InputSettings::Digital {}
             )
         });
         harness.step();
@@ -714,7 +723,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
                 .is_disabled(),
             "stage option unavailable: {:?}",
             harness.read(|e| (
-                e.document.project.input,
+                e.document.project.input.clone(),
                 e.editing(),
                 e.interaction_blocked(),
                 e.tool_interacting(),

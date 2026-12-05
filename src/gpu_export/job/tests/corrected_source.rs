@@ -56,7 +56,7 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
         size: [a.width - 16, a.height - 16],
         angle: 0.13,
     });
-    let mut recipe = project.image_recipe(id).unwrap();
+    let mut recipe = project.image_recipe(id, scan.area()).unwrap();
     recipe.neutral.correction = Some(field);
     let input = recipe.neutral.input;
     let scalar = AdjustmentLayerPipeline::new(

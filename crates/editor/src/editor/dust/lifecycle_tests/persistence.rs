@@ -70,13 +70,6 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
                     crate::project::Save::Replace,
                 )
                 .unwrap();
-            e.dust_repairs_mut(source)
-                .set_enabled(RepairId(1), false)
-                .unwrap();
-            assert!(e.document.dirty());
-            e.dust_repairs_mut(source)
-                .set_enabled(RepairId(1), true)
-                .unwrap();
             assert!(!e.document.dirty());
 
             e.select_dust_repair(RepairId(1));
@@ -85,7 +78,7 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
             assert!(e.dust_repairs(source).is_none());
             assert_ne!(e.document.state.project, changed);
             let set = &e.document.state.project.source(source).unwrap().repairs;
-            assert_eq!(serde_json::to_value(set).unwrap()["last_id"], 1);
+            assert_eq!(serde_json::to_value(set).unwrap(), serde_json::json!([]));
         });
     });
 }
@@ -102,9 +95,9 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
                     bits[y * 7 + x] = true;
                 }
             }
-            let support = SupportMask::new([48, 48], [7, 7], bits).unwrap();
+            let support = RepairMask::new([48, 48], [7, 7], bits).unwrap();
             e.dust_repairs_mut(source)
-                .set_support(RepairId(1), support.clone())
+                .set_mask(RepairId(1), support.clone())
                 .unwrap();
             let path = directory.path().join("margins.antitone");
             *e.document = e.document.save(&path, crate::project::Save::New).unwrap();
@@ -130,10 +123,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
                 e.document.visit.canvas.original.continuation(),
                 reference_revision
             );
-            assert_eq!(
-                e.dust_repairs(source).unwrap().repairs()[0].support,
-                support
-            );
+            assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].mask, support);
             assert_eq!(
                 e.positive_recipe(
                     e.input(),
@@ -154,7 +144,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
     let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
     e.dust_repairs_mut(source)
         .insert(
-            SupportMask::new([active.x, active.y], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([active.x, active.y], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [30, 0],
         )
@@ -201,8 +191,20 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             e.document.accept_save(saved);
             assert_eq!(e.dust_render_state(), "Repairs");
             let reopened = Document::open(&path).unwrap();
-            assert_eq!(reopened.project, e.document.state.project);
-            assert!(reopened.project.source(source).unwrap().repairs.repairs()[0].enabled);
+            assert_eq!(
+                reopened.project,
+                crate::editor::tests::project_for_save(&e.document.state)
+            );
+            assert_eq!(
+                reopened
+                    .project
+                    .source(source)
+                    .unwrap()
+                    .repairs
+                    .repairs()
+                    .len(),
+                1
+            );
         });
     });
 }
@@ -224,7 +226,7 @@ fn save_as_baselines_only_its_snapshot_and_failures_preserve_later_edits_and_exi
             ));
             assert!(e.interaction_blocked() && e.document.write.pending());
             e.dust_repairs_mut(source)
-                .set_enabled(RepairId(1), false)
+                .set_offset(RepairId(1), [32, 0])
                 .unwrap();
             source
         });
@@ -233,9 +235,9 @@ fn save_as_baselines_only_its_snapshot_and_failures_preserve_later_edits_and_exi
         let before = app.enter(|e, cx| {
             assert!(e.document.dirty());
             assert_eq!(e.document.path.as_deref(), Some(path.as_path()));
-            assert!(!e.dust_repairs(source).unwrap().repairs()[0].enabled);
+            assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].offset, [32, 0]);
             e.dust_repairs_mut(source)
-                .set_enabled(RepairId(1), true)
+                .set_offset(RepairId(1), [30, 0])
                 .unwrap();
             assert!(!e.document.dirty());
             e.reset_dust_repairs(source);

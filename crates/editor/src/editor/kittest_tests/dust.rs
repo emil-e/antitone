@@ -57,7 +57,7 @@ fn pixels(e: &Editor, source: SourceId, id: RepairId) -> usize {
         .iter()
         .find(|r| r.id == id)
         .unwrap()
-        .support
+        .mask
         .selected_points()
         .count()
 }
@@ -361,7 +361,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         ];
         let point = h.read(|editor| {
             editor.dust_repairs(source).unwrap().repairs()[0]
-                .support
+                .mask
                 .selected_points()
                 .next()
                 .unwrap()
@@ -391,7 +391,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         });
         ready(&mut h, 1);
         let region = h.read(|editor| editor.dust_donor_regions().remove(0));
-        let selected = region.support.selected_points().next().unwrap();
+        let selected = region.mask.selected_points().next().unwrap();
         let donor = h.read(|editor| {
             editor
                 .document
@@ -507,7 +507,7 @@ fn accepted_repairs_remain_in_the_painted_image_after_crop_replaces_dust() {
                 let view = e.document.visit.working_view.displayed.as_ref().unwrap();
                 let repairs = &view.capture().recipe().unwrap().repairs;
                 assert_eq!(repairs.len(), 1);
-                assert_eq!(&repairs[0].support, evaluated.support());
+                assert_eq!(&repairs[0].mask, evaluated.mask());
                 assert!(view.matches_camera(&e.active_canvas().ready.as_ref().unwrap().developed));
                 assert!(Arc::ptr_eq(
                     e.canvas_frame.displayed.as_ref().unwrap().view(),

@@ -114,7 +114,7 @@ fn gamma_calculation_preserves_a_newer_noise_reduction_edit() {
         solve.run();
         wait_gamma(&mut h);
         h.read(|editor| {
-            let input = editor.document.state.project.input;
+            let input = editor.document.state.project.input.clone();
             assert_eq!(input.gamma(), 0.9);
             assert_eq!(input.noise_reduction().unwrap().chroma, 0.55);
         });
@@ -159,7 +159,7 @@ fn extended_roll_wb_edit_changes_the_measured_roll_prefix() {
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.balance(), Balance::default());
+            assert_eq!(editor.gamma_balance(), Balance::default());
         });
         let after = roll_colour(&h, patch);
         assert!((after.x / before.x - (-1.25_f64 / 2_f64.sqrt()).exp()).abs() < 1e-5);
@@ -281,7 +281,12 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
             editor.source_services.as_mut().unwrap().sources = provider;
             editor.document.gamma_pivot.edit_gate = Some(gamma.clone());
         });
-        let before = h.read(|editor| (editor.document.project.input, editor.document.project.roll));
+        let before = h.read(|editor| {
+            (
+                editor.document.project.input.clone(),
+                editor.document.project.roll,
+            )
+        });
         enter_numeric(&mut h, "Gamma", "0.9");
         let solve = gamma.next(&mut h.application);
         native_file_action(&mut h, crate::platform::menu::Action::Save);
@@ -322,7 +327,10 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
             assert_eq!(editor.document.project.input.gamma(), 0.9);
             assert_ne!(editor.document.project.roll.wb, Balance::default());
 
-            (editor.document.project.input, editor.document.project.roll)
+            (
+                editor.document.project.input.clone(),
+                editor.document.project.roll,
+            )
         });
         native_file_action(&mut h, crate::platform::menu::Action::Save);
         wait_for(&mut h, |editor| {
@@ -371,7 +379,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
                 .is_some_and(|ready| ready.path.file_name().unwrap() == "patches.dng")
         });
         h.update(|editor| {
-            let id = editor.document.project.order[1];
+            let id = editor.document.project.sources[1].id;
             let source = editor.document.project.source_mut(id).unwrap();
             source.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment
@@ -536,7 +544,7 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
         let frozen = crate::project::Project::load(&path).unwrap();
         assert_eq!(
             (frozen.input, frozen.roll),
-            (before.input, before.roll),
+            (before.input.clone(), before.roll),
             "Save captures the accepted pair, not the pending proposal"
         );
         solve.run();
@@ -618,7 +626,7 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
                 editor.document.project.input.gamma(),
                 crate::processing::DEFAULT_GAMMA
             );
-            assert_eq!(editor.balance(), Balance::default());
+            assert_eq!(editor.gamma_balance(), Balance::default());
             assert_ne!(editor.document.project.roll.wb, wheel.roll.wb);
             editor.document.state.project.clone()
         });
@@ -712,7 +720,7 @@ fn hiding_gamma_controls_preserves_their_independent_calculation() {
             assert!(editor.document.gamma_pivot.calculating());
             assert_ne!(
                 editor.document.gamma_pivot.requested_gamma().unwrap(),
-                (before.input.gamma(), before.input.balance())
+                (before.input.gamma(), before.input.gamma_balance())
             );
             assert_eq!(editor.document.project_snapshot().input, before.input);
             assert_eq!(editor.document.project_snapshot().roll, before.roll);

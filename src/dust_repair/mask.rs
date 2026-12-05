@@ -18,19 +18,19 @@ pub fn mask_within_budget(size: [u32; 2], marked: usize) -> bool {
             .is_some_and(|cells| cells <= MAX_MASK_WORK_PIXELS)
 }
 
-/// Exact binary support, retained as maximal row-major `[start, length]` runs.
+/// Pixels to heal, stored as maximal row-major `[start, length]` runs.
 /// Immutable runs are shared by recipes and history; decoding is reserved for
 /// bounded solver/grouping work, not project ownership.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
-pub struct SupportMask {
+pub struct RepairMask {
     pub(super) origin: [u32; 2],
     pub(super) size: [u32; 2],
     runs: Arc<[[u32; 2]]>,
 }
 
-impl std::hash::Hash for SupportMask {
+impl std::hash::Hash for RepairMask {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         // Runs can be large. Exact equality still checks their contents.
         self.origin.hash(state);
@@ -39,11 +39,11 @@ impl std::hash::Hash for SupportMask {
     }
 }
 
-impl SupportMask {
+impl RepairMask {
     pub fn new(origin: [u32; 2], size: [u32; 2], bits: Vec<bool>) -> Result<Self, Error> {
         let count = Self::checked_count(origin, size)?;
         if bits.len() != count as usize {
-            return Err(Error::InvalidParameter("invalid repair support bits"));
+            return Err(Error::InvalidParameter("invalid repair mask bits"));
         }
 
         let mut runs = Vec::new();
@@ -60,26 +60,24 @@ impl SupportMask {
             runs.push([start as u32, (index - start) as u32]);
         }
 
-        let support = Self {
+        let mask = Self {
             origin,
             size,
             runs: runs.into(),
         };
-        support.validate()?;
-        Ok(support)
+        mask.validate()?;
+        Ok(mask)
     }
 
     fn checked_count(origin: [u32; 2], size: [u32; 2]) -> Result<u32, Error> {
         origin[0]
             .checked_add(size[0])
             .and_then(|_| origin[1].checked_add(size[1]))
-            .ok_or(Error::InvalidParameter(
-                "repair support coordinates overflow",
-            ))?;
+            .ok_or(Error::InvalidParameter("repair mask coordinates overflow"))?;
         size[0]
             .checked_mul(size[1])
             .filter(|count| *count > 0)
-            .ok_or(Error::InvalidParameter("invalid repair support dimensions"))
+            .ok_or(Error::InvalidParameter("invalid repair mask dimensions"))
     }
 
     pub(crate) fn validate(&self) -> Result<(), Error> {
@@ -90,11 +88,11 @@ impl SupportMask {
         for &[start, length] in self.runs.iter() {
             let end = start.checked_add(length).filter(|end| *end <= count);
             if length == 0 || end.is_none() || previous_end.is_some_and(|end| start <= end) {
-                return Err(Error::InvalidParameter("invalid repair support runs"));
+                return Err(Error::InvalidParameter("invalid repair mask runs"));
             }
             marked = marked
                 .checked_add(length as usize)
-                .ok_or(Error::InvalidParameter("repair support is too large"))?;
+                .ok_or(Error::InvalidParameter("repair mask is too large"))?;
             previous_end = end;
         }
 
@@ -146,8 +144,8 @@ impl SupportMask {
         })
     }
 
-    /// Exact support groups in the healer's donor order, for donor geometry presentation.
-    pub fn grouped_supports(&self) -> Vec<Self> {
+    /// Groups of marked pixels in the healer's donor order, for donor geometry presentation.
+    pub fn grouped_masks(&self) -> Vec<Self> {
         let width = self.size[0] as usize;
         grouped_components(&self.bits(), width, self.size[1] as usize)
             .into_iter()
@@ -197,8 +195,8 @@ impl SupportMask {
     }
 }
 
-pub fn donor_target(support: &SupportMask, active: SourceRegion) -> Result<SourceRegion, Error> {
-    let mut points = support.selected_points();
+pub fn donor_target(mask: &RepairMask, active: SourceRegion) -> Result<SourceRegion, Error> {
+    let mut points = mask.selected_points();
     let first = points
         .next()
         .ok_or(Error::InvalidParameter("empty repair mask"))?;
@@ -224,11 +222,11 @@ pub fn donor_target(support: &SupportMask, active: SourceRegion) -> Result<Sourc
 }
 
 pub fn offset_target(
-    support: &SupportMask,
+    mask: &RepairMask,
     active: SourceRegion,
     offset: [i32; 2],
 ) -> Result<SourceRegion, Error> {
-    let target = donor_target(support, active)?;
+    let target = donor_target(mask, active)?;
     let source_x = i64::from(target.x) + i64::from(offset[0]);
     let source_y = i64::from(target.y) + i64::from(offset[1]);
     let source_right = source_x + i64::from(target.width);
@@ -255,15 +253,15 @@ pub(super) struct RequiredFootprint {
 }
 
 impl RequiredFootprint {
-    pub(super) fn new(support: &SupportMask) -> Self {
-        let width = support.size[0] as usize;
-        let height = support.size[1] as usize;
+    pub(super) fn new(mask: &RepairMask) -> Self {
+        let width = mask.size[0] as usize;
+        let height = mask.size[1] as usize;
         let canvas_width = width + 4;
         let canvas_height = height + 4;
         let mut bits = vec![false; canvas_width * canvas_height];
-        for [x, y] in support.selected_points() {
-            let local_x = (x - support.origin[0]) as usize + 2;
-            let local_y = (y - support.origin[1]) as usize + 2;
+        for [x, y] in mask.selected_points() {
+            let local_x = (x - mask.origin[0]) as usize + 2;
+            let local_y = (y - mask.origin[1]) as usize + 2;
             bits[local_y * canvas_width + local_x] = true;
         }
         let required = dilate(&bits, canvas_width, canvas_height, 2);
@@ -272,40 +270,40 @@ impl RequiredFootprint {
             for x in 0..canvas_width {
                 if required[y * canvas_width + x] {
                     points.push([
-                        support.origin[0] as i32 + x as i32 - 2,
-                        support.origin[1] as i32 + y as i32 - 2,
+                        mask.origin[0] as i32 + x as i32 - 2,
+                        mask.origin[1] as i32 + y as i32 - 2,
                     ]);
                 }
             }
         }
         Self {
-            origin: [support.origin[0] as i32 - 2, support.origin[1] as i32 - 2],
+            origin: [mask.origin[0] as i32 - 2, mask.origin[1] as i32 - 2],
             size: [canvas_width as u32, canvas_height as u32],
             points,
         }
     }
 
-    pub(super) fn clear(&self, support: &SupportMask, offset: [i32; 2]) -> bool {
+    pub(super) fn clear(&self, mask: &RepairMask, offset: [i32; 2]) -> bool {
         let x0 = self.origin[0] + offset[0];
         let y0 = self.origin[1] + offset[1];
-        let support_x0 = support.origin[0] as i32;
-        let support_y0 = support.origin[1] as i32;
-        let support_x1 = support_x0 + support.size[0] as i32;
-        let support_y1 = support_y0 + support.size[1] as i32;
-        if x0 + self.size[0] as i32 <= support_x0
-            || y0 + self.size[1] as i32 <= support_y0
-            || x0 >= support_x1
-            || y0 >= support_y1
+        let mask_x0 = mask.origin[0] as i32;
+        let mask_y0 = mask.origin[1] as i32;
+        let mask_x1 = mask_x0 + mask.size[0] as i32;
+        let mask_y1 = mask_y0 + mask.size[1] as i32;
+        if x0 + self.size[0] as i32 <= mask_x0
+            || y0 + self.size[1] as i32 <= mask_y0
+            || x0 >= mask_x1
+            || y0 >= mask_y1
         {
             return true;
         }
         for [x, y] in &self.points {
             let point = [x + offset[0], y + offset[1]];
-            if point[0] >= support_x0
-                && point[0] < support_x1
-                && point[1] >= support_y0
-                && point[1] < support_y1
-                && support.contains([point[0] as u32, point[1] as u32])
+            if point[0] >= mask_x0
+                && point[0] < mask_x1
+                && point[1] >= mask_y0
+                && point[1] < mask_y1
+                && mask.contains([point[0] as u32, point[1] as u32])
             {
                 return false;
             }
@@ -316,24 +314,24 @@ impl RequiredFootprint {
 
 pub fn validate_offset(
     offset: [i32; 2],
-    support: &SupportMask,
+    mask: &RepairMask,
     active: SourceRegion,
 ) -> Result<(), Error> {
-    offset_target(support, active, offset)?;
-    let footprint = RequiredFootprint::new(support);
-    if !footprint.clear(support, offset) {
-        return Err(Error::InvalidParameter("donor intersects support"));
+    offset_target(mask, active, offset)?;
+    let footprint = RequiredFootprint::new(mask);
+    if !footprint.clear(mask, offset) {
+        return Err(Error::InvalidParameter("donor intersects repair mask"));
     }
     Ok(())
 }
 
 pub(crate) fn visit_offsets(
-    support: &SupportMask,
+    mask: &RepairMask,
     active: SourceRegion,
     stopped: &dyn Fn() -> bool,
     mut visit: impl FnMut([i32; 2]) -> bool,
 ) {
-    let Ok(target) = donor_target(support, active) else {
+    let Ok(target) = donor_target(mask, active) else {
         return;
     };
     let dx_min = i64::from(active.x) - i64::from(target.x);
@@ -343,7 +341,7 @@ pub(crate) fn visit_offsets(
     if dx_min > dx_max || dy_min > dy_max {
         return;
     }
-    let footprint = RequiredFootprint::new(support);
+    let footprint = RequiredFootprint::new(mask);
     let max_radius = dx_min
         .unsigned_abs()
         .max(dx_max.unsigned_abs())
@@ -361,7 +359,7 @@ pub(crate) fn visit_offsets(
                 continue;
             }
             let offset = [dx as i32, dy as i32];
-            if footprint.clear(support, offset) && !visit(offset) {
+            if footprint.clear(mask, offset) && !visit(offset) {
                 return;
             }
         }
@@ -372,8 +370,8 @@ pub(crate) fn visit_offsets(
 /// Disjoint bounding boxes usually supply an immediate witness. For cramped
 /// sources, row-run differences describe exactly the forbidden translations.
 /// Successor links mark each forbidden x at most once per translated row.
-pub fn initial_offset(support: &SupportMask, active: SourceRegion) -> Option<[i32; 2]> {
-    let target = donor_target(support, active).ok()?;
+pub fn initial_offset(mask: &RepairMask, active: SourceRegion) -> Option<[i32; 2]> {
+    let target = donor_target(mask, active).ok()?;
     let minimum = [
         active.x as i32 - target.x as i32,
         active.y as i32 - target.y as i32,
@@ -382,17 +380,17 @@ pub fn initial_offset(support: &SupportMask, active: SourceRegion) -> Option<[i3
         (active.x + active.width - target.x - target.width) as i32,
         (active.y + active.height - target.y - target.height) as i32,
     ];
-    let footprint = RequiredFootprint::new(support);
+    let footprint = RequiredFootprint::new(mask);
     let mut witnesses = [
-        [-(support.size[0] as i32 + 2), 0],
-        [support.size[0] as i32 + 2, 0],
-        [0, -(support.size[1] as i32 + 2)],
-        [0, support.size[1] as i32 + 2],
+        [-(mask.size[0] as i32 + 2), 0],
+        [mask.size[0] as i32 + 2, 0],
+        [0, -(mask.size[1] as i32 + 2)],
+        [0, mask.size[1] as i32 + 2],
     ];
     witnesses.sort_by_key(|[x, y]| i64::from(*x).pow(2) + i64::from(*y).pow(2));
     for offset in witnesses {
         if (0..2).all(|axis| offset[axis] >= minimum[axis] && offset[axis] <= maximum[axis])
-            && footprint.clear(support, offset)
+            && footprint.clear(mask, offset)
         {
             return Some(offset);
         }
@@ -412,13 +410,12 @@ pub fn initial_offset(support: &SupportMask, active: SourceRegion) -> Option<[i3
         }
         rows
     };
-    let support_rows = rows(
-        support
-            .selected_points()
+    let mask_rows = rows(
+        mask.selected_points()
             .map(|p| p.map(|v| v as i32))
             .collect(),
-        support.origin.map(|v| v as i32),
-        support.size[1],
+        mask.origin.map(|v| v as i32),
+        mask.size[1],
     );
     let required_rows = rows(footprint.points, footprint.origin, footprint.size[1]);
     let width = (maximum[0] - minimum[0] + 1) as usize;
@@ -429,8 +426,8 @@ pub fn initial_offset(support: &SupportMask, active: SourceRegion) -> Option<[i3
         }
         let mut next = (0..=width).collect::<Vec<_>>();
         'rows: for (y, required) in required_rows.iter().enumerate() {
-            let sy = footprint.origin[1] + y as i32 + dy - support.origin[1] as i32;
-            let Some(row) = usize::try_from(sy).ok().and_then(|y| support_rows.get(y)) else {
+            let sy = footprint.origin[1] + y as i32 + dy - mask.origin[1] as i32;
+            let Some(row) = usize::try_from(sy).ok().and_then(|y| mask_rows.get(y)) else {
                 continue;
             };
             for &[r0, r1] in required {
@@ -470,9 +467,9 @@ fn successor(next: &mut [usize], mut index: usize) -> usize {
     index
 }
 
-pub fn nearest_offset(support: &SupportMask, active: SourceRegion) -> Option<[i32; 2]> {
+pub fn nearest_offset(mask: &RepairMask, active: SourceRegion) -> Option<[i32; 2]> {
     let mut nearest = None;
-    visit_offsets(support, active, &|| false, |offset| {
+    visit_offsets(mask, active, &|| false, |offset| {
         nearest = Some(offset);
         false
     });

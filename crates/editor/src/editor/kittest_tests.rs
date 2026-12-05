@@ -1047,7 +1047,7 @@ fn select_target(harness: &mut Harness<'_, Editor>, target: OutputTarget) {
 fn rendering_target_controls_preserve_the_project_when_preview_falls_back() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
             editor.add_raws(vec![fixture("patches.dng")], cx);
         });
         wait_opened_photo(&mut harness);
@@ -1158,7 +1158,12 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
             .clone()
             .expect("fixture save destination")
     });
-    let project = harness.read(|editor| editor.document.state.project.clone());
+    let (project, persisted) = harness.read(|editor| {
+        let captured = editor.document.capture();
+        let mut persisted = captured.project.clone();
+        captured.apply_acquired_facts(&mut persisted);
+        (captured.project, persisted)
+    });
     let publications = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let observed = publications.clone();
     let previous = harness.update(|editor| editor.document.write_observer.take());
@@ -1185,7 +1190,7 @@ fn save_existing_project(harness: &mut Harness<'_, Editor>) {
     harness.update(|editor| editor.document.write_observer = previous);
     harness.read(|editor| assert!(!editor.document.dirty(), "{}", editor.status));
     harness.read(|editor| assert_eq!(editor.document.state.project, project));
-    assert_eq!(crate::project::Project::load(&path).unwrap(), project);
+    assert_eq!(crate::project::Project::load(&path).unwrap(), persisted);
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(json.get("spatial_metadata").is_none());
 }

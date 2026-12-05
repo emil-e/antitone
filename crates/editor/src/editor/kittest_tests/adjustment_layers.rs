@@ -81,6 +81,7 @@ pub(super) fn install_layers(editor: &mut Editor) -> [AdjustmentLayerId; 2] {
         .source_mut(source)
         .unwrap()
         .adjustment_layers = Some(layers);
+    editor.document.seed_fixture_ids(source);
 
     editor.select_adjustment_layer(super::super::adjustment_layers::Target::Layer(sky));
     validate_positive(editor).unwrap();
@@ -153,7 +154,9 @@ fn photographic_rows_keep_their_ranges_and_reset_only_the_edited_value() {
         ("Pivot", [0.01, 1.], 0.18, |p, v| p.pivot = v),
         ("Shadows", [-3., 3.], 0., |p, v| p.shadows = v),
         ("Highlights", [-3., 3.], 0., |p, v| p.highlights = v),
-        ("Preserve", [0., 1.], 0., |p, v| p.contrast_colour_mix = v),
+        ("Preserve", [0., 1.], 0., |p, v| {
+            p.tone_colour_preservation = v
+        }),
         ("Saturation", [0., 2.], 1., |p, v| p.saturation = v),
         ("Vibrance", [-1., 1.], 0., |p, v| p.vibrance = v),
     ];
@@ -804,9 +807,7 @@ fn source_switch_keeps_completed_edits_on_the_outgoing_layer_and_retires_private
                 let other = editor
                     .document
                     .project
-                    .order
-                    .iter()
-                    .copied()
+                    .source_ids()
                     .find(|id| {
                         editor
                             .document

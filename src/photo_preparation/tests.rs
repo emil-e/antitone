@@ -99,21 +99,22 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
     let developed = Arc::new(DevelopedSource::from_raw(raw, wb).unwrap());
     let available = reference(-2.);
     let mut project = Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
     let metadata = developed.metadata();
     let source = crate::project::Source {
         capture_time: None,
-        development_mode: crate::project::DevelopmentMode::AsShot,
+        starting_ev: None,
+
         id: crate::project::SourceId(0),
         path: file.path().to_owned(),
-        development: SourceDevelopment::from_developed(&developed).unwrap(),
+
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
         repairs: Default::default(),
-        orientation: metadata.photo_orientation().unwrap(),
+        orientation: Some(metadata.photo_orientation().unwrap()),
         crop: None,
     };
     let id = project.add_source(source).unwrap();
@@ -126,7 +127,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
             0.,
         ),
     ] {
-        let mut authored = project.image_recipe(id).unwrap();
+        let mut authored = project.image_recipe(id, developed.area()).unwrap();
         authored.neutral.reference = recorded.clone();
         let memo = Arc::new(OnceLock::from(reference(-2.)));
         authored.neutral.source_development = authored

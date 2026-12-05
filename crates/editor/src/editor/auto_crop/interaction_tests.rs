@@ -19,7 +19,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                     let (reply, metadata) = hold_preparation(editor);
                     start_review(
                         editor,
-                        editor.document.project.order.clone(),
+                        editor.document.project.source_ids().collect::<Vec<_>>(),
                         "Whole roll",
                         cx,
                     );
@@ -72,7 +72,7 @@ fn retiring_batch_preparation_releases_its_owner_without_retiring_shared_work_or
                     let held = hold_preparation(editor);
                     start_review(
                         editor,
-                        editor.document.project.order.clone(),
+                        editor.document.project.source_ids().collect::<Vec<_>>(),
                         "Whole roll",
                         cx,
                     );
@@ -115,7 +115,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
                 editor.document.spatial_reply = Some(receive);
                 start_review(
                     editor,
-                    editor.document.project.order.clone(),
+                    editor.document.project.source_ids().collect::<Vec<_>>(),
                     "Whole roll",
                     cx,
                 );
@@ -133,7 +133,7 @@ fn replacing_the_document_retires_a_preparing_batch_and_its_publication_rights()
             app.read(|editor| {
                 assert!(!editor.document.auto_crop.active());
                 assert!(editor.document.spatial_preparing.is_none());
-                assert!(editor.document.project.order.is_empty());
+                assert!(editor.document.project.sources.is_empty());
                 assert_eq!(editor.history_label(history::Direction::Undo), None);
             });
         });

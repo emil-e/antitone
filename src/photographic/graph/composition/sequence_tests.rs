@@ -20,7 +20,7 @@ fn native_and_working_identity_use_captured_values_not_uniform_packing() {
             dmax: Some(DVec3::splat(0.02)),
             response: Response::film(),
             gamma: 0.75,
-            balance: Default::default(),
+            gamma_balance: Default::default(),
         },
     );
     let capture =
@@ -57,7 +57,7 @@ fn native_and_working_identity_use_captured_values_not_uniform_packing() {
 
 #[test]
 fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpretations() {
-    use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+    use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
     use crate::{evaluation as e, photographic::stages::healing::operation as definition};
     struct Unread;
     impl e::Source for Unread {
@@ -78,14 +78,13 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
         interpret_camera(camera, Interpretation::Program(program), program.matrix()).unwrap()
     };
     let base = neutral(program);
-    let support = SupportMask::new([30, 30], [3, 3], vec![true; 9]).unwrap();
+    let support = RepairMask::new([30, 30], [3, 3], vec![true; 9]).unwrap();
     let repaired = definition::compose(
         base.clone(),
         &[Repair {
             id: RepairId(1),
-            enabled: true,
             origin: RepairOrigin::Manual,
-            support: support.clone(),
+            mask: support.clone(),
             offset: [32, 0],
         }],
     )
@@ -102,9 +101,8 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
         &neutral(changed),
         &Repair {
             id: RepairId(2),
-            enabled: true,
             origin: RepairOrigin::Manual,
-            support: support.clone(),
+            mask: support.clone(),
             offset: [32, 0],
         },
     )
@@ -269,7 +267,7 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
             dmax: DVec3::new(0.1, 0.08, 0.06),
         },
         gamma: 1.,
-        balance: Balance::default(),
+        gamma_balance: Balance::default(),
         response: Response {
             toe: 1.,
             shoulder: 0.,

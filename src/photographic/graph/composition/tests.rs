@@ -8,7 +8,7 @@ use crate::photographic::stages::interpretation::InspectionView;
     feature = "render"
 ))]
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::project::{Development, Project, Source, SourceDevelopment, SourceId};
+use crate::project::{Project, Source, SourceId};
 use glam::{DMat3, DVec3};
 
 #[cfg(all(
@@ -56,17 +56,12 @@ fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
     let id = project
         .add_source(Source {
             capture_time: None,
-            development_mode: crate::project::DevelopmentMode::Unity,
+            starting_ev: None,
+
             id: SourceId(0),
             path: "graph-input.dng".into(),
-            development: SourceDevelopment {
-                decode: Development::new([1.; 4]),
-                dimensions: [3, 1],
-                active_area: [0, 0, 3, 1],
-                camera_model: "fixture".into(),
-                camera_to_ap1: DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4)).to_cols_array_2d(),
-            },
-            orientation: Default::default(),
+
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
@@ -88,11 +83,12 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
                 shoulder: 0.,
             },
             gamma: 1.,
-            balance: Default::default(),
+            gamma_balance: Default::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
-    let captured = Arc::new(project.image_recipe(id).unwrap());
+    let captured = Arc::new(fixture_recipe(&project, id));
     let mut question = (*captured).clone();
     if let crate::processing::InputInterpretation::Film(
         crate::processing::FilmInterpretation::Negative { gamma, .. },
@@ -131,9 +127,9 @@ fn a_roll_prefix_does_not_admit_or_author_later_layers() {
         AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     project.roll.exposure = 1.;
-    let mut recipe = project.image_recipe(id).unwrap();
+    let mut recipe = fixture_recipe(&project, id);
     recipe.grade =
         AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
             exposure: 2.,
@@ -160,9 +156,26 @@ fn a_roll_prefix_does_not_admit_or_author_later_layers() {
     near(&read(&renderer, &queue, graded), DVec3::new(2.4, 3.2, 2.4));
 }
 
+fn fixture_recipe(project: &Project, id: SourceId) -> ImageRecipe {
+    fixture_recipe_in(project, id, [0, 0, 3, 1])
+}
+
+fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRecipe {
+    let mut recipe = project.image_recipe(id, area.into()).unwrap();
+    let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
+    let development = crate::source::Development::synthetic(
+        crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+        [1.; 4],
+        area,
+        matrix.to_cols_array_2d(),
+    );
+    recipe.neutral.source_development = development.into();
+    recipe
+}
+
 fn recipe() -> ImageRecipe {
     let (project, id) = project(Default::default());
-    project.image_recipe(id).unwrap()
+    fixture_recipe(&project, id)
 }
 
 fn read(
@@ -238,7 +251,7 @@ fn near(pixels: &[[f32; 4]], expected: DVec3) {
 #[test]
 fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (project, id) = project(crate::processing::InputSettings::Digital);
+    let (project, id) = project(crate::processing::InputSettings::Digital {});
     let correction = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [0, 0, 3, 1],
@@ -247,7 +260,7 @@ fn camera_codes_do_not_require_resources_for_a_later_corrected_prefix() {
         )
         .unwrap(),
     );
-    let mut recipe = project.image_recipe(id).unwrap();
+    let mut recipe = fixture_recipe(&project, id);
     recipe.neutral.correction = Some(correction.clone());
     let codes = evaluation::source(Arc::new(CameraCodes));
     assert_eq!(
@@ -268,10 +281,7 @@ fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction
     let (device, _, _) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::default());
     let codes = evaluation::source(Arc::new(CameraCodes));
-    let matrix = |project: &mut Project, gain: f64| {
-        project.source_mut(id).unwrap().development.camera_to_ap1 =
-            (DMat3::IDENTITY * gain).to_cols_array_2d();
-    };
+
     let correction = |project: &mut Project, gain| {
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
@@ -282,29 +292,34 @@ fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction
             .unwrap(),
         );
         let field = Arc::new(GpuFlatField::new(&device, map.clone()).unwrap());
-        project.set_flat_field(Some(crate::project::FlatFieldSettings::new(
+        *project.input.flat_field_mut().unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
             "reference.dng",
             map,
-        )));
+        ));
         Some(field)
     };
 
-    matrix(&mut project, 1e15);
+    let recipe = |project: &Project, gain: f64| {
+        let mut recipe = project.image_recipe(id, [0, 0, 3, 1].into()).unwrap();
+        recipe.neutral.source_development = crate::source::Development::synthetic(
+            crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+            [1.; 4],
+            [0, 0, 3, 1],
+            (DMat3::IDENTITY * gain).to_cols_array_2d(),
+        )
+        .into();
+        recipe
+    };
     let small = correction(&mut project, 1.);
-    assert!(original_camera(codes.clone(), small, &project.image_recipe(id).unwrap()).is_ok());
+    assert!(original_camera(codes.clone(), small, &recipe(&project, 1e15)).is_ok());
 
     let large = correction(&mut project, 1e30);
     assert!(matches!(
-        original_camera(
-            codes.clone(),
-            large.clone(),
-            &project.image_recipe(id).unwrap()
-        ),
+        original_camera(codes.clone(), large.clone(), &recipe(&project, 1e15)),
         Err(Error::Gpu(_))
     ));
 
-    matrix(&mut project, 1.);
-    assert!(original_camera(codes, large, &project.image_recipe(id).unwrap()).is_ok());
+    assert!(original_camera(codes, large, &recipe(&project, 1.)).is_ok());
 }
 
 #[test]
@@ -343,7 +358,7 @@ fn an_uncalibrated_negative_has_camera_and_inspection_endpoints_but_no_positive(
 #[test]
 fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposure_is_not() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (project, id) = project(crate::processing::InputSettings::Digital);
+    let (project, id) = project(crate::processing::InputSettings::Digital {});
     let correction = Arc::new(
         crate::flat_field::FlatField::from_nodes(
             [0, 0, 3, 1],
@@ -352,7 +367,7 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
         )
         .unwrap(),
     );
-    let mut recipe = project.image_recipe(id).unwrap();
+    let mut recipe = fixture_recipe(&project, id);
     recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
         crate::exposure_reference::StartingExposure {
             ev: 1.,
@@ -428,10 +443,9 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
 fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_physical_views() {
     use crate::adjustment_layers::AdjustmentLayerSettings;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let source = project.source_mut(id).unwrap();
-    source.development.dimensions = [1000, 800];
-    source.development.active_area = [0, 0, 1000, 800];
+
     source.adjustment_layers = Some(crate::project::AdjustmentLayers::with_global(
         AdjustmentLayerSettings {
             exposure: -0.2,
@@ -441,15 +455,15 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         },
     ));
     project.roll.exposure = 0.3;
-    project.output.grain = crate::photographic::stages::grain::GrainSettings {
+    project.rendering.grain = crate::photographic::stages::grain::GrainSettings {
         enabled: true,
         size: 0.1,
         image_sigma: 0.1,
         amount: 0.13,
         colour: 0.65,
     };
-    project.output.halation.enabled = true;
-    let recipe = project.image_recipe(id).unwrap();
+    project.rendering.halation.enabled = true;
+    let recipe = fixture_recipe_in(&project, id, [0, 0, 1000, 800]);
     assert!(
         recipe
             .grain
@@ -489,9 +503,9 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         )
     );
     let mut clean = project.clone();
-    clean.output.grain.enabled = false;
-    clean.output.halation.enabled = false;
-    let clean = clean.image_recipe(id).unwrap();
+    clean.rendering.grain.enabled = false;
+    clean.rendering.halation.enabled = false;
+    let clean = fixture_recipe_in(&clean, id, [0, 0, 1000, 800]);
     let clean = processed_originals(&device.limits(), codes.clone(), None, &clean).unwrap();
     let clean_pixels = read(&renderer, &queue, window(clean, probe).unwrap());
     assert!(
@@ -545,22 +559,21 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     use crate::{
         acquisition::camera::SourceGeometry,
-        dust_repair::{RepairOrigin, SupportMask},
+        dust_repair::{RepairMask, RepairOrigin},
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let source = project.source_mut(id).unwrap();
-    source.development.dimensions = [64, 48];
-    source.development.active_area = [0, 0, 64, 48];
+
     source
         .repairs
         .insert(
-            SupportMask::new([16, 16], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([16, 16], [2, 2], vec![true; 4]).unwrap(),
             RepairOrigin::Manual,
             [24, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = fixture_recipe_in(&project, id, [0, 0, 64, 48]);
     let area = recipe.composition.area();
     assert_eq!(recipe.repairs.len(), 1);
     struct DefectiveCodes(crate::geometry::SourceRegion);
@@ -650,7 +663,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         assert!((actual - DVec3::new(0.3, 0.4, 0.3)).abs().max_element() < 2e-6);
     }
     project.source_mut(id).unwrap().repairs.clear();
-    let clean = project.image_recipe(id).unwrap();
+    let clean = fixture_recipe_in(&project, id, [0, 0, 64, 48]);
     assert_ne!(recipe, clean);
     let clean_request = super::super::request::PhotographRequest::Recipe(Arc::new(clean));
     let (clean, clean_spec) = clean_request
@@ -708,7 +721,7 @@ fn filtered_recipe_keeps_the_photographs_mask_extent_instead_of_redefining_it_fr
     use crate::photographic::graph::view_source::SourceRequest;
 
     let (device, _queue, _renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let mut layer = AdjustmentLayer::global(AdjustmentLayerSettings {
         exposure: 1.,
         ..Default::default()
@@ -722,7 +735,7 @@ fn filtered_recipe_keeps_the_photographs_mask_extent_instead_of_redefining_it_fr
     let mut layers = crate::project::AdjustmentLayers::default();
     layers.add("Radial".into(), layer).unwrap();
     project.source_mut(id).unwrap().adjustment_layers = Some(layers);
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = fixture_recipe(&project, id);
     let codes = evaluation::source(Arc::new(CameraCodes));
     let neutral = original_unrepaired(codes, None, &recipe).unwrap();
     let full =

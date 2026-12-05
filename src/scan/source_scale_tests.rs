@@ -59,7 +59,7 @@ fn digital_neutral_reference_reaches_ap1_middle_gray_at_zero_user_exposure() {
         "{pixel:?}"
     );
     let pipeline = Pipeline::new(
-        InputSettings::Digital,
+        InputSettings::Digital {},
         Default::default(),
         scan.camera_to_ap1(),
     )
@@ -123,11 +123,12 @@ fn sdk_developed_samples_are_not_rescaled_by_the_libraw_gain() {
         view.pixel_samples(32, 32).unwrap(),
         native.pixel_samples(32, 32).unwrap()
     );
-    let ap1 = crate::processing::InputPipeline::new(InputSettings::Digital, scan.camera_to_ap1())
-        .unwrap()
-        .apply(scan.pixel(32, 32).unwrap())
-        .unwrap()
-        .rgb;
+    let ap1 =
+        crate::processing::InputPipeline::new(InputSettings::Digital {}, scan.camera_to_ap1())
+            .unwrap()
+            .apply(scan.pixel(32, 32).unwrap())
+            .unwrap()
+            .rgb;
     assert!(
         (ap1 - DVec3::splat(0.18)).abs().max_element() < 5e-5,
         "{ap1:?}"

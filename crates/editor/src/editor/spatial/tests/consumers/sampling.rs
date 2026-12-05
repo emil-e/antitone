@@ -1,6 +1,6 @@
 use super::*;
+use crate::coverage::Coverage;
 use crate::project_fixtures::ProjectFixture;
-use crate::{coverage::Coverage, project::SourceAnalysis, scan_regions::Areas};
 
 #[test]
 fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accepted_grade() {
@@ -32,18 +32,6 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
             .publish(pending, metadata.clone(), &scope.state.project, &inputs)
             .unwrap()
     );
-    editor.document.state.project.analysis_regions = editor
-        .document
-        .project
-        .order
-        .iter()
-        .map(|&source| {
-            let mut areas = Areas::default();
-            areas.edit_opening(Coverage::rectangle(analysis::rect([8, 8, 496, 496])));
-            areas.edit_picture(Coverage::rectangle(analysis::rect([96, 96, 320, 320])));
-            SourceAnalysis { source, areas }
-        })
-        .collect();
     let accepted = editor.document.state.project.clone();
     let dirty = editor.document.dirty();
     let undo = editor.history_label(history::Direction::Undo);
@@ -52,18 +40,16 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
         app.run_until(LIMIT, |editor| {
             editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
         });
-        app.read(|editor| {
-            let review = editor
-                .document
-                .analysis_review()
-                .expect("interactive sampling review");
-            assert_eq!(
-                review.approved.records().collect::<Vec<_>>(),
-                accepted.analysis_regions,
-                "physical exclusion must not overwrite authored areas"
-            );
+        app.enter(|editor, cx| {
+            let review = editor.document.analysis_review_mut().unwrap();
+            let opening = Coverage::rectangle(analysis::rect([8, 8, 496, 496]));
+            let picture = Coverage::rectangle(analysis::rect([96, 96, 320, 320]));
+            for entry in &mut review.approved.entries {
+                entry.areas.edit_opening(opening);
+                entry.areas.edit_picture(picture);
+            }
+            editor.confirm_analysis_review(cx);
         });
-        app.enter(|editor, cx| editor.confirm_analysis_review(cx));
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
             assert!(
@@ -115,26 +101,14 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
             .publish(pending, metadata.clone(), &scope.state.project, &inputs)
             .unwrap()
     );
-    editor.document.state.project.analysis_regions = editor
-        .document
-        .project
-        .order
-        .iter()
-        .map(|&source| {
-            let mut areas = Areas::default();
-            areas.edit_opening(Coverage::rectangle(analysis::rect([8, 8, 496, 496])));
-            areas.edit_picture(Coverage::rectangle(analysis::rect([8, 8, 496, 496])));
-            SourceAnalysis { source, areas }
-        })
-        .collect();
     editor.auto_crop_margin = 0.;
     let before = editor.document.state.project.clone();
-    let target = before.order[0];
+    let target = before.sources[0].id;
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -162,7 +136,15 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
         app.run_until(LIMIT, |editor| {
             editor.document.spatial_preparing.is_none() && !editor.analysis_preparing()
         });
-        app.enter(|editor, cx| editor.confirm_analysis_review(cx));
+        app.enter(|editor, cx| {
+            let review = editor.document.analysis_review_mut().unwrap();
+            let whole_scan = Coverage::rectangle(analysis::rect([8, 8, 496, 496]));
+            for entry in &mut review.approved.entries {
+                entry.areas.edit_opening(whole_scan);
+                entry.areas.edit_picture(whole_scan);
+            }
+            editor.confirm_analysis_review(cx);
+        });
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
             assert!(editor.status.contains("Analyzed"), "{}", editor.status);
@@ -179,12 +161,12 @@ fn nominal_crop_applies_across_missing_film_and_analyze_keeps_that_framing() {
 }
 
 #[test]
-fn analyze_uses_an_independent_shared_picture_inset_and_preserves_authored_sampling() {
+fn analyze_uses_an_independent_shared_picture_inset() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let mut metadata = supplied(&mut editor);
     for row in &mut metadata.groups[0].sources {
-        assert_eq!(row.input.development.active_area, [8, 8, 496, 496]);
+        assert_eq!(row.input.development.layout.active_area, [8, 8, 496, 496]);
         let picture = Region {
             angle: 0.,
             skew: 0.,
@@ -209,25 +191,6 @@ fn analyze_uses_an_independent_shared_picture_inset_and_preserves_authored_sampl
             .publish(request, metadata.clone(), &scope.state.project, &inputs)
             .unwrap()
     );
-    let old = [[160., 160.], [340., 160.], [340., 340.], [160., 340.]];
-    let authored = [[170., 180.], [310., 180.], [310., 310.], [170., 310.]];
-    editor.document.state.project.analysis_regions = editor
-        .document
-        .project
-        .order
-        .iter()
-        .enumerate()
-        .map(|(i, &source)| SourceAnalysis {
-            source,
-            areas: Areas {
-                opening: Some([[8., 8.], [504., 8.], [504., 504.], [8., 504.]]),
-                opening_shared: true,
-                picture: Some(if i == 0 { old } else { authored }),
-                picture_edited: i != 0,
-                ..Default::default()
-            },
-        })
-        .collect();
     let accepted = editor.document.state.project.clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_analysis(cx));
@@ -239,15 +202,13 @@ fn analyze_uses_an_independent_shared_picture_inset_and_preserves_authored_sampl
                 .document
                 .analysis_review()
                 .expect("shared-prepared sampling review");
-            // The declared source bounds are120..392 /128..384. Two evidence pixels
-            // map to1.9375source pixels here, rounded conservatively to two per side.
-            // No production geometry/inset function computes this expected quadrilateral.
-            assert_eq!(
-                review.approved.entries[0].areas.picture,
-                Some([[122., 130.], [390., 130.], [390., 382.], [122., 382.]])
-            );
-            assert_eq!(review.approved.entries[1].areas.picture, Some(authored));
-            assert!(review.approved.entries[1].areas.picture_edited);
+            // The measured bounds are x=120..392, y=128..384. The sampling margin
+            // rounds to two source pixels per side on this fixture.
+            let expected = [[122., 130.], [390., 130.], [390., 382.], [122., 382.]];
+            for entry in &review.approved.entries {
+                assert_eq!(entry.areas.picture, Some(expected));
+                assert!(!entry.areas.picture_edited);
+            }
             assert_eq!(*editor.document.spatial.ready(), metadata);
             assert_eq!(editor.document.state.project, accepted);
         });

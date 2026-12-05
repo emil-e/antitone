@@ -24,7 +24,7 @@ fn wire_image(size: u32, slope: f64, contrast: f32) -> Vec<Ap1> {
         .collect()
 }
 
-fn circle(center: u32, radius: u32) -> SupportMask {
+fn circle(center: u32, radius: u32) -> RepairMask {
     let side = 2 * radius + 1;
     let bits = (0..side * side)
         .map(|index| {
@@ -33,7 +33,7 @@ fn circle(center: u32, radius: u32) -> SupportMask {
             x * x + y * y <= i64::from(radius).pow(2)
         })
         .collect();
-    SupportMask::new([center - radius; 2], [side; 2], bits).unwrap()
+    RepairMask::new([center - radius; 2], [side; 2], bits).unwrap()
 }
 
 fn area(size: u32) -> SourceRegion {
@@ -45,9 +45,9 @@ fn area(size: u32) -> SourceRegion {
     }
 }
 
-fn targets(support: &SupportMask, size: u32, image: &[Ap1]) -> Vec<SearchTarget> {
+fn targets(support: &RepairMask, size: u32, image: &[Ap1]) -> Vec<SearchTarget> {
     support
-        .grouped_supports()
+        .grouped_masks()
         .iter()
         .map(|group| {
             build_search_target(
@@ -70,7 +70,7 @@ fn coherent_wire_alignment_outranks_a_grain_match_to_plain_sky() {
     let support = circle(size / 2, 40);
     let targets = targets(&support, size, &image);
     let matcher = matching::Matcher::new(&targets, &|| false).unwrap();
-    let near = NearSupport::new(&support);
+    let near = MaskProximity::new(&support);
     // The first translation runs exactly along the analytic wire. The other
     // supplies clean sky; its grain happened to win under raw context matching.
     let aligned = [99, 27];
@@ -137,7 +137,7 @@ fn fine_texture_is_not_accepted_as_matching_blurred_background() {
             image[(y * size + x + 64) as usize] = value;
         }
     }
-    let support = SupportMask::new(
+    let support = RepairMask::new(
         [59, 91],
         [11; 2],
         (0..121)
@@ -167,9 +167,8 @@ fn fine_texture_is_not_accepted_as_matching_blurred_background() {
     };
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support,
+        mask: support,
         offset,
     };
     let healed = evaluate(&repair, area(size), |[x, y]| {
@@ -193,7 +192,7 @@ fn matching_cannot_read_marked_values_through_the_smoothing_footprint() {
     let support = circle(size / 2, 12);
     let targets = targets(&support, size, &image);
     let matcher = matching::Matcher::new(&targets, &|| false).unwrap();
-    let near = NearSupport::new(&support);
+    let near = MaskProximity::new(&support);
     let offset = [27, 0];
     validate_offset(offset, &support, area(size)).unwrap();
     let score = matcher

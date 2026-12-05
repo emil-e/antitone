@@ -98,7 +98,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
         wait_for(&mut h, |editor| !editor.document.visit.source.pending());
         h.read(|editor| {
             let orientation = editor.photo_orientation();
-            assert!(orientation.flips.horizontal && orientation.flips.vertical);
+            assert!(orientation.flip_horizontal && orientation.flip_vertical);
             assert_eq!(
                 editor
                     .document
@@ -106,7 +106,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
                     .source(editor.document.visit.current_source.unwrap())
                     .unwrap()
                     .orientation,
-                orientation
+                Some(orientation)
             );
         });
     });

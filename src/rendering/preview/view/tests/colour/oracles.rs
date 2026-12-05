@@ -140,7 +140,7 @@ fn physical_view_original_footprints_match_scalar_correction_and_signed_hdr() {
             calibration: cal,
             gamma: 0.65,
             response: crate::processing::Response::film(),
-            balance: Default::default(),
+            gamma_balance: Default::default(),
         };
         let roll = RollSettings::default();
         let region = SourceRegion {

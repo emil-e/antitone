@@ -1,12 +1,13 @@
 use super::*;
-use antitone::project::{Project, Save, Source, SourceDevelopment, SourceId};
+use antitone::project::{Project, Save, Source, SourceId};
+
 use antitone_editor::editor::Editor;
 use std::path::{Path, PathBuf};
 
 pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
     let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    let (_, development) = SourceDevelopment::read_header(&path, Some([1.; 4]))?;
+
     let mut project = Project {
         input: antitone::processing::InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
@@ -14,23 +15,25 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
                 dmax: Some(glam::DVec3::splat(128. / 4031.)),
                 response: antitone::processing::Response::film(),
                 gamma: antitone::processing::DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
     project.add_source(Source {
         id: SourceId(0),
         capture_time: None,
-        development_mode: antitone::project::DevelopmentMode::Unity,
+        starting_ev: None,
+
         path,
-        development,
+
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
         repairs: Default::default(),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     })?;
     let path = directory.join("native-editor.antitone.json");

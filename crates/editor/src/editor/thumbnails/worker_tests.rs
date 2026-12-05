@@ -12,9 +12,9 @@ use std::{
 fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph() {
     let file = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();
-    document.project.input = crate::processing::InputSettings::Digital;
+    document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let source = document.project.source(id).unwrap().clone();
     let (device, queue) = super::recipe_tests::gpu();
     let loader = source_loading::SourceLoader::new();
@@ -68,7 +68,12 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
         assert_eq!(recipe.neutral.reference.as_ref(), Some(&reference));
         assert_eq!(
             recipe.neutral.processing_transform().unwrap().1,
-            glam::DMat3::from_cols_array_2d(&source.development.camera_to_ap1) * ev.exp2(),
+            crate::raw::RawFile::open(&source.path)
+                .unwrap()
+                .metadata()
+                .camera_to_ap1()
+                .unwrap()
+                * ev.exp2(),
         );
         crate::preview_readback::image_pixels(&device, &queue, view.texture())
     };
@@ -85,7 +90,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
     let mut document = Document::default();
     document.import(&[file.path().to_owned()]).unwrap();
     let document: super::super::document_scope::DocumentScope = document.into();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let source = document.project.source(id).unwrap().clone();
     let scan = DevelopedSource::open(file.path(), document.project.acquisition_wb()).unwrap();
     let proxy = Arc::new(Proxy::from_source(&scan).unwrap());
@@ -109,7 +114,11 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         loader.clone(),
     );
     thumbnails = thumbnails.with_sources(document.cache.clone());
-    thumbnails.seed(&source, document.file_key(file.path()), proxy);
+    thumbnails.seed(
+        document.source_key(source.id).unwrap().development(),
+        document.file_key(file.path()),
+        proxy,
+    );
     let (entered, starts) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let resume = Mutex::new(resume);
@@ -167,7 +176,7 @@ fn retiring_the_document_releases_retention_while_its_physical_thumbnail_job_fin
         app.pump();
         app.read(|editor| {
             assert!(
-                editor.document.state.project.order.is_empty()
+                editor.document.state.project.sources.is_empty()
                     && editor
                         .document
                         .thumbnails
@@ -194,7 +203,7 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
         )
         .unwrap();
     let document: super::super::document_scope::DocumentScope = document.into();
-    let ids = document.project.order.clone();
+    let ids = document.project.source_ids().collect::<Vec<_>>();
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
             .request_adapter(&Default::default())
@@ -215,11 +224,10 @@ fn ready_thumbnail_processing_is_serial_and_visible_work_precedes_queued_eager_w
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.sources.set_budget(64 << 20);
     for id in &ids {
-        let source = document.project.source(*id).unwrap();
         let path = document.source_path(*id).unwrap();
         let scan = DevelopedSource::open(&path, document.project.acquisition_wb()).unwrap();
         thumbnails.seed(
-            source,
+            document.source_key(*id).unwrap().development(),
             document.file_key(&path),
             Arc::new(Proxy::from_source(&scan).unwrap()),
         );

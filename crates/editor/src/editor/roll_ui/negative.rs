@@ -29,7 +29,7 @@ impl Editor {
         let input = self.input().interpretation();
         let InputInterpretation::Film(FilmInterpretation::Negative {
             gamma,
-            balance,
+            gamma_balance: balance,
             dmin,
             dmax,
             ..
@@ -122,8 +122,11 @@ impl Editor {
         };
         let accepted = self.document.project.input.interpretation();
         let updated = edit.update(|project| {
-            if let Some(FilmInterpretation::Negative { gamma, balance, .. }) =
-                project.input.film_interpretation_mut()
+            if let Some(FilmInterpretation::Negative {
+                gamma,
+                gamma_balance: balance,
+                ..
+            }) = project.input.film_interpretation_mut()
             {
                 write(gamma, balance);
                 true

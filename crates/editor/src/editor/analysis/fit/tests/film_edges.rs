@@ -2,7 +2,7 @@ use super::*;
 use crate::spatial_metadata::{Boundary, CommonSize, Group, Metadata, Region, SourceRegions};
 
 fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
-    let id = request.document.project.order[index];
+    let id = request.document.project.sources[index].id;
     let sources: Vec<_> = request
         .document
         .spatial_inputs()
@@ -23,10 +23,7 @@ fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
         .collect();
     let metadata = Metadata {
         groups: vec![Group {
-            development: request.document.project.sources[0]
-                .development
-                .decode
-                .clone(),
+            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }],
@@ -175,28 +172,24 @@ fn measured_film_edge_filters_both_populations_without_rephasing_or_dropping_the
         );
         assert!(
             outcome
-                .document
-                .project
-                .dmin()
-                .unwrap()
+                .grade
+                .calibration
+                .dmin
+                .to_array()
                 .iter()
                 .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.),
             "useful clean film base must survive the additional exclusion"
         );
         assert_eq!(
             outcome
-                .document
-                .project
+                .project(&before)
                 .sources
                 .iter()
                 .map(|s| s.crop)
                 .collect::<Vec<_>>(),
             before.sources.iter().map(|s| s.crop).collect::<Vec<_>>()
         );
-        assert_eq!(
-            *outcome.document.spatial_metadata, *physical,
-            "sampling policy must not move descriptive boundaries/common dimensions"
-        );
+
         assert_eq!(request.document.project, before);
         assert_eq!(*request.document.spatial_metadata, *physical);
 
@@ -318,15 +311,15 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
     assert_eq!(outcome.frames, 2);
     assert!(
         outcome
-            .document
-            .project
-            .dmin()
-            .unwrap()
+            .grade
+            .calibration
+            .dmin
+            .to_array()
             .iter()
             .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.),
         "valid film base outside the picture still supplies Dmin"
     );
-    assert_eq!(*outcome.document.spatial_metadata, *physical);
+    assert_eq!(*request.document.spatial_metadata, *physical);
     assert_eq!(request.document.project, before);
     scheduler.close();
 }

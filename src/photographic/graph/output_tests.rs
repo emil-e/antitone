@@ -2,7 +2,7 @@ use crate::{
     Error, evaluation::*, photographic::graph::display_output, photographic::stages::look,
 };
 use crate::{
-    looks::{LookAsset, LookOrigin, Lut3D},
+    looks::{LookAsset, Lut3D},
     rendering::OutputTarget,
 };
 use std::sync::Arc;
@@ -191,13 +191,6 @@ fn asset() -> Arc<LookAsset> {
     Arc::new(
         LookAsset::new(
             "Tetrahedral hinges".into(),
-            LookOrigin::Renderer {
-                renderer: "unregistered_provider".into(),
-                negative: None,
-                revision: "a".repeat(64),
-                generator: "authored-hinges".into(),
-                attribution: "Synthetic nonseparable corner products".into(),
-            },
             Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], nodes).unwrap()),
         )
         .unwrap(),
@@ -632,7 +625,6 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
     let different = Arc::new(
         LookAsset::new(
             "Different numeric look".into(),
-            LookOrigin::Imported,
             Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], vec![[0.3; 3]; 8]).unwrap()),
         )
         .unwrap(),
@@ -661,14 +653,8 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
                 .unwrap();
         let selected = chain(&look);
         let display = renderer.drt.get(OutputTarget::Srgb);
-        let renamed = Arc::new(
-            LookAsset::new(
-                "Different label".into(),
-                LookOrigin::Imported,
-                look.lut().clone(),
-            )
-            .unwrap(),
-        );
+        let renamed =
+            Arc::new(LookAsset::new("Different label".into(), look.lut().clone()).unwrap());
         let looked = renderer.looks.apply(input.clone(), &selected).unwrap();
         let independent = other.looks.apply(input.clone(), &chain(&renamed)).unwrap();
         let resources = look::applied_luts(&looked);
@@ -872,7 +858,6 @@ fn two_lut_operations_apply_in_declared_order_with_independent_bypass_and_shared
         Arc::new(
             LookAsset::new(
                 if swap { "Swap" } else { "Half red" }.into(),
-                LookOrigin::Imported,
                 Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], nodes).unwrap()),
             )
             .unwrap(),

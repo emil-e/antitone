@@ -19,7 +19,13 @@ fn fixture_editor(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir)) {
                 angle: 0.,
             });
 
-            for id in editor.document.state.project.order.clone() {
+            for id in editor
+                .document
+                .state
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+            {
                 editor.document.state.project.source_mut(id).unwrap().crop = editor.photo_crop();
             }
             let (store, _) =

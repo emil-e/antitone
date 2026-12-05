@@ -21,13 +21,9 @@ pub(super) fn pending_correction(
         )
         .unwrap(),
     );
-    editor
-        .document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            "reference.dng",
-            map,
-        )));
+    *editor.document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new("reference.dng", map),
+    );
     let resources = editor.correction();
     assert!(resources.pending());
     pixels.correction = resources.clone();
@@ -138,17 +134,17 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
         editor.document.spatial_reply = Some(receive);
         let first = editor
             .document
-            .source_path(editor.document.state.project.order[0])
+            .source_path(editor.document.state.project.sources[0].id)
             .unwrap();
         let second = editor
             .document
-            .source_path(editor.document.state.project.order[1])
+            .source_path(editor.document.state.project.sources[1].id)
             .unwrap();
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 auto_crop::start_review(
                     editor,
-                    editor.document.project.order.clone(),
+                    editor.document.project.source_ids().collect::<Vec<_>>(),
                     "Whole roll",
                     cx,
                 )
@@ -219,22 +215,24 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         let source = editor.document.state.project.source(id).unwrap().clone();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.development.active_area,
+                editor.document.state.fixture_area(source.id),
                 [2, 2],
                 vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
             )
             .unwrap(),
         );
-        editor
+        *editor
             .document
             .state
             .project
-            .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-                source.path.clone(),
-                map,
-            )));
+            .input
+            .flat_field_mut()
+            .unwrap() = Some(crate::flat_field::FlatFieldSettings::new(
+            source.path.clone(),
+            map,
+        ));
         editor.document.correction =
-            Correction::prepare(&device, editor.document.project.active_flat_field(), None)
+            Correction::prepare(&device, editor.document.project.input.flat_field(), None)
                 .unwrap()
                 .into();
         let corrected_capture = capture
@@ -267,7 +265,13 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             editor.active_canvas().preview.rendered().unwrap()
         ));
 
-        editor.document.state.project.set_flat_field(None);
+        *editor
+            .document
+            .state
+            .project
+            .input
+            .flat_field_mut()
+            .unwrap() = None;
         editor.document.correction = None.into();
         editor
             .preview_paint(&proxy, layout, &capture, false, &context, &cx)

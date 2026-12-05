@@ -101,7 +101,7 @@ fn physical_view_underlay_paired_acquisition_keeps_each_original_footprint_and_c
             let composition = Composition::new(
                 scan.area(),
                 Default::default(),
-                crate::geometry::PhotoOrientation {
+                crate::geometry::Orientation {
                     turns: crate::geometry::QuarterTurns::One,
                     ..Default::default()
                 },
@@ -175,7 +175,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
             calibration: cal,
             response: Response::film(),
             gamma: 0.75,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         };
         let roll = RollSettings::default();
         let mut full = frame(&scan);
@@ -273,7 +273,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                     Composition::new(
                         scan.area(),
                         Default::default(),
-                        crate::geometry::PhotoOrientation {
+                        crate::geometry::Orientation {
                             turns: crate::geometry::QuarterTurns::One,
                             ..Default::default()
                         },
@@ -454,7 +454,7 @@ fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam
             calibration: cal,
             response: Response::film(),
             gamma: 0.75,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         };
         let roll = RollSettings::default();
         let mut full = frame(&scan);

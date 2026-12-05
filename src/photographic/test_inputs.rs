@@ -216,7 +216,13 @@ impl AuthoredPhotograph {
             recipe.roll,
             recipe.grade.clone(),
             matrix,
-            recipe.neutral.source_development.active_area().into(),
+            recipe
+                .neutral
+                .source_development
+                .resolved()?
+                .layout
+                .active_area
+                .into(),
         )?
         .with_luts(recipe.luts.clone())
         .with_definition({
@@ -418,26 +424,20 @@ mod tests {
     ))]
     #[test]
     fn one_recipe_captures_interpretation_roll_layers_crop_seed_and_look() {
-        use crate::project::{Development, Project, Source, SourceDevelopment, SourceId};
+        use crate::project::{Project, Source, SourceId};
         let mut project = Project {
-            input: crate::processing::InputSettings::Digital,
+            input: crate::processing::InputSettings::Digital {},
             ..Default::default()
         };
         let id = project
             .add_source(Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+
                 id: SourceId(0),
                 path: "authored.dng".into(),
-                development: SourceDevelopment {
-                    decode: Development::new([1.; 4]),
-                    dimensions: [624, 424],
-                    active_area: [12, 12, 600, 400],
-                    camera_model: "test".into(),
-                    camera_to_ap1: DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2))
-                        .to_cols_array_2d(),
-                },
-                orientation: Default::default(),
+
+                orientation: Some(Default::default()),
                 crop: Some(crate::crop::Crop {
                     center: [312., 212.],
                     size: [300, 200],
@@ -454,21 +454,29 @@ mod tests {
             })
             .unwrap();
         project.roll.exposure = 0.35;
-        project.output.grain = crate::photographic::stages::grain::GrainSettings {
+        project.rendering.grain = crate::photographic::stages::grain::GrainSettings {
             enabled: true,
             size: 0.04,
             image_sigma: 0.04,
             ..Default::default()
         };
-        project.output.lut = Some(Arc::new(
+        project.rendering.lut = Some(Arc::new(
             crate::looks::LookAsset::new(
                 "Captured".into(),
-                crate::looks::LookOrigin::Imported,
                 Arc::new(crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8]).unwrap()),
             )
             .unwrap(),
         ));
-        let mut recipe = project.image_recipe(id).unwrap();
+        let source = project.source(id).unwrap();
+        let development = crate::source::Development::synthetic(
+            crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+            [1.; 4],
+            [12, 12, 600, 400],
+            DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),
+        );
+        let mut recipe = project
+            .image_recipe_with_source(source, development.clone().into(), None)
+            .unwrap();
         recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
             crate::exposure_reference::StartingExposure {
                 ev: 1.,
@@ -503,14 +511,16 @@ mod tests {
                 .unwrap()
         );
         assert_ne!(override_view.clone(), captured.clone());
-        project.output.grain.enabled = false;
-        project.output.lut = None;
+        project.rendering.grain.enabled = false;
+        project.rendering.lut = None;
         project.source_mut(id).unwrap().crop = None;
         assert!(captured.definition().same_authored(&pipeline));
         assert!(
             AuthoredPhotograph::from_recipe(
                 &wgpu::Limits::default(),
-                &project.image_recipe(id).unwrap(),
+                &project
+                    .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
+                    .unwrap(),
             )
             .unwrap()
             .definition()
@@ -600,7 +610,7 @@ mod tests {
     fn base() -> AuthoredPhotograph {
         AuthoredPhotograph::from(
             ProcessingParameters::interpret(
-                crate::processing::InputSettings::Digital,
+                crate::processing::InputSettings::Digital {},
                 Default::default(),
                 glam::DMat3::IDENTITY,
             )

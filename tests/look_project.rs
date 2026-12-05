@@ -1,50 +1,75 @@
 #![cfg(feature = "project")]
 use antitone::{
-    looks::{LookAsset, LookOrigin, Lut3D},
-    project::{Project, Save},
+    color::OutputTarget,
+    looks::{
+        LookAsset, Lut3D,
+        frontier::{self, Variant},
+        material::Selection,
+        spektrafilm::{self, Negative, Paper},
+        storage::StandaloneLook,
+    },
+    photographic::stages::{grain::GrainPreset, halation::HalationSettings},
+    project::{Look, LookModel, Project, Save},
 };
+use serde_json::json;
 use std::sync::Arc;
 
-fn lut(origin: LookOrigin) -> Arc<LookAsset> {
+fn imported() -> Arc<LookAsset> {
     Arc::new(
         LookAsset::new(
             "Embedded treatment".into(),
-            origin,
             Arc::new(Lut3D::new(3, [-0.5; 3], [1.; 3], vec![[0.4; 3]; 27]).unwrap()),
         )
         .unwrap(),
     )
 }
-fn material() -> Arc<LookAsset> {
-    lut(LookOrigin::Photochemical {
-        negative: Some("historic_stock".into()),
-        paper: "historic_paper".into(),
-        revision: "a".repeat(40),
-        generator: "retired-generator".into(),
-        attribution: "Retained source attribution".into(),
-    })
-}
 
 #[test]
-fn independent_embedded_slots_survive_save_as_without_catalogue_or_source_files() {
+fn rendering_choices_and_imported_samples_survive_save_as_without_the_cube() {
     let mut project = Project::default();
     let default = serde_json::to_value(&project).unwrap();
-    for name in ["lut", "film_and_paper", "film_preset", "film_emulation"] {
-        assert!(default["output"].get(name).is_none());
+    for name in ["lut", "look", "film_preset", "film_emulation"] {
+        assert!(default["rendering"].get(name).is_none());
     }
-    assert_eq!(serde_json::from_value::<Project>(default).unwrap(), project);
-    project.output.lut = Some(lut(LookOrigin::Imported));
-    project.output.film_and_paper = Some(material());
-    project.output.grain =
-        antitone::photographic::stages::grain::GrainPreset::MediumFormat.settings();
     let directory = tempfile::tempdir().unwrap();
+    let cube = directory.path().join("creative.cube");
+    std::fs::write(
+        &cube,
+        "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n",
+    )
+    .unwrap();
+    let asset =
+        LookAsset::import_cube(&std::fs::read_to_string(&cube).unwrap(), "creative").unwrap();
+    project.rendering.lut = Some(Arc::new(asset));
+    project.rendering.display_target = OutputTarget::Rec2020_1000;
+    project.rendering.grain = GrainPreset::MediumFormat.settings();
+    project.rendering.halation = HalationSettings {
+        enabled: true,
+        strength: 0.4,
+        ..Default::default()
+    };
     let original = directory.path().join("original.antitone");
     project.save(&original, Save::New).unwrap();
+    std::fs::remove_file(cube).unwrap();
     let restored = Project::load(&original).unwrap();
     assert_eq!(restored, project);
-    let value = serde_json::to_value(&restored).unwrap();
-    assert!(value["output"].get("film_preset").is_none());
-    assert!(value["output"]["grain"].get("image_sigma").is_some());
+    let value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&original).unwrap()).unwrap();
+    let lut = &value["rendering"]["lut"];
+    for field in ["name", "size", "domain_min", "domain_max", "samples"] {
+        assert!(lut.get(field).is_some(), "{field}");
+    }
+    for field in [
+        "origin",
+        "contract",
+        "encoding",
+        "input_range",
+        "content_id",
+    ] {
+        assert!(lut.get(field).is_none(), "{field}");
+    }
+    assert!(value["rendering"]["grain"].get("image_sigma").is_some());
+
     let moved = directory.path().join("elsewhere.antitone");
     restored.save(&moved, Save::New).unwrap();
     std::fs::remove_file(original).unwrap();
@@ -52,175 +77,156 @@ fn independent_embedded_slots_survive_save_as_without_catalogue_or_source_files(
 }
 
 #[test]
-fn current_material_labels_do_not_rebake_a_saved_129_cube_with_a_retired_generator() {
-    use antitone::looks::{authoring, monochrome};
-    use std::sync::atomic::AtomicBool;
-
-    // Deliberately authored numeric data, not a golden result of the current
-    // generator: the embedded payload is authoritative even for known labels.
-    let mut nodes = Vec::with_capacity(129_usize.pow(3));
-    for b in 0..129 {
-        for g in 0..129 {
-            for r in 0..129 {
-                nodes.push([r, g, b].map(|v| 0.125 + v as f32 / 256.));
-            }
-        }
-    }
-    let paper = monochrome::Paper::default();
-    let negative = monochrome::Negative::from_id("ilford_hp5_plus_ilfotec_hc_6m30s").unwrap();
-    let selection = monochrome::Selection {
-        negative: Some(negative),
-        paper,
-    };
-    let mut origin = selection.origin();
-    let LookOrigin::Photochemical { generator, .. } = &mut origin else {
-        unreachable!()
-    };
-    *generator = "retired-generator".into();
-    let saved = Arc::new(
-        LookAsset::new(
-            selection.name(),
-            origin,
-            Arc::new(Lut3D::new(129, [-0.5; 3], [1.0386752; 3], nodes).unwrap()),
-        )
-        .unwrap(),
-    );
-    let fresh = monochrome::Model::new(selection)
-        .bake(authoring::DEFAULT_GRID, &AtomicBool::new(false))
-        .unwrap();
-    assert_eq!(fresh.lut().size(), 65);
-    assert_ne!(fresh.id(), saved.id());
-    let mut project = Project::default();
-    project.output.film_and_paper = Some(saved.clone());
+fn film_and_paper_saves_only_a_label_and_the_selected_material_ids() {
+    let stock = Negative::from_id("kodak_portra_400");
+    let paper = Paper::from_id("kodak_supra_endura").unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("accepted.antitone");
-    project.save(&path, Save::New).unwrap();
-    let restored = Project::load(&path).unwrap().output.film_and_paper.unwrap();
-    assert_eq!(restored, saved);
-    assert_eq!(restored.lut().size(), 129);
-    assert_eq!(restored.lut().nodes(), saved.lut().nodes());
-    assert_eq!(restored.lut().domain(), saved.lut().domain());
-}
-
-#[test]
-fn saved_supra_samples_remain_authoritative_when_the_current_paper_generator_changes() {
-    use antitone::looks::{authoring, spektrafilm};
-    use std::sync::atomic::AtomicBool;
-    let saved: Arc<LookAsset> = Arc::new(
-        serde_json::from_str(include_str!("fixtures/spektrafilm/supra-original.json")).unwrap(),
-    );
-    let selection = spektrafilm::Selection {
-        negative: None,
-        paper: spektrafilm::Paper::from_id("kodak_supra_endura").unwrap(),
-    };
-    assert_eq!(
-        spektrafilm::Selection::from_origin(saved.origin()),
-        Some(selection)
-    );
-    let fresh = spektrafilm::Model::new(selection, &AtomicBool::new(false))
-        .unwrap()
-        .bake(authoring::DEFAULT_GRID, &AtomicBool::new(false))
-        .unwrap();
-    assert_ne!(fresh.origin(), saved.origin());
-    assert_ne!(fresh.id(), saved.id());
-    let mut project = Project::default();
-    project.output.film_and_paper = Some(saved.clone());
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("accepted-supra.antitone");
-    project.save(&path, Save::New).unwrap();
-    let reopened = Project::load(&path).unwrap().output.film_and_paper.unwrap();
-    assert_eq!(reopened.origin(), saved.origin());
-    assert_eq!(reopened.id(), saved.id());
-    assert_eq!(reopened.lut().nodes(), saved.lut().nodes());
-    assert_eq!(reopened.lut().domain(), saved.lut().domain());
-}
-
-#[test]
-fn saved_frontier_samples_survive_catalogue_recalibration() {
-    use antitone::looks::frontier::{Selection, Variant};
-    use std::sync::atomic::AtomicBool;
-    let portra = antitone::looks::spektrafilm::Negative::from_id("kodak_portra_400");
-    for (negative, variant, text) in [
-        (
-            None,
-            Variant::A,
-            include_str!("fixtures/frontier/legacy-none-a.json"),
-        ),
-        (
-            None,
-            Variant::B,
-            include_str!("fixtures/frontier/legacy-none-b.json"),
-        ),
-        (
-            portra,
-            Variant::A,
-            include_str!("fixtures/frontier/legacy-portra-a.json"),
-        ),
-        (
-            portra,
-            Variant::B,
-            include_str!("fixtures/frontier/legacy-portra-b.json"),
-        ),
-    ] {
-        let saved: Arc<LookAsset> = Arc::new(serde_json::from_str(text).unwrap());
-        let selection = Selection { negative, variant };
-        assert_eq!(Selection::from_origin(saved.origin()), Some(selection));
-        let fresh = antitone::looks::material::Selection::Frontier(selection)
-            .bake(3, &AtomicBool::new(false))
-            .unwrap();
-        assert_ne!(fresh.id(), saved.id());
-        assert_ne!(fresh.origin(), saved.origin());
+    for (index, (selection, expected)) in [
+        (Selection::Colour(spektrafilm::Selection { negative: stock, paper }), json!({
+            "name": "Kodak Portra 400 · Kodak Professional Supra Endura",
+            "model": {"kind": "photochemical", "negative": "kodak_portra_400", "paper": "kodak_supra_endura"}
+        })),
+        (Selection::Colour(spektrafilm::Selection { negative: None, paper }), json!({
+            "name": "Kodak Professional Supra Endura",
+            "model": {"kind": "photochemical", "paper": "kodak_supra_endura"}
+        })),
+        (Selection::Monochrome(antitone::looks::monochrome::Paper::default().into()), json!({
+            "name": antitone::looks::monochrome::Paper::default().name(),
+            "model": {"kind": "photochemical", "paper": "ilford_multigrade_rc_deluxe_filter_2"}
+        })),
+        (Selection::Frontier(frontier::Selection { negative: stock, variant: Variant::B }), json!({
+            "name": "Kodak Portra 400 · Frontier B",
+            "model": {"kind": "frontier", "negative": "kodak_portra_400", "variant": "frontier_b"}
+        })),
+        (Selection::Frontier(frontier::Selection { negative: None, variant: Variant::A }), json!({
+            "name": "Frontier A",
+            "model": {"kind": "frontier", "variant": "frontier_a"}
+        })),
+    ].into_iter().enumerate() {
         let mut project = Project::default();
-        project.output.film_and_paper = Some(saved.clone());
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("accepted-frontier.antitone");
+        project.rendering.lut = Some(imported());
+        project.rendering.look = Some(selection.record());
+        let path = directory.path().join(format!("{index}.antitone"));
         project.save(&path, Save::New).unwrap();
-        let reopened = Project::load(&path).unwrap().output.film_and_paper.unwrap();
-        assert_eq!(reopened, saved);
-        for input in [
-            glam::DVec3::ZERO,
-            glam::DVec3::splat(0.18),
-            glam::DVec3::new(0.7, 0.2, -0.01),
-        ] {
-            assert_eq!(
-                reopened.lut().apply(input).unwrap(),
-                saved.lut().apply(input).unwrap()
-            );
-        }
+        let bytes = std::fs::read(&path).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["rendering"]["look"], expected);
+        let reopened = Project::load(&path).unwrap();
+        assert_eq!(reopened, project);
+        assert_eq!(reopened.rendering.look.unwrap().resolve().unwrap(), selection);
     }
 }
 
 #[test]
-fn malformed_embedded_assets_in_either_slot_are_rejected_at_their_actual_fields() {
+fn imported_samples_stay_embedded_alongside_the_corresponding_material_selection() {
+    let directory = tempfile::tempdir().unwrap();
+    for (index, archived) in [
+        include_str!("fixtures/spektrafilm/supra-original.json"),
+        include_str!("fixtures/frontier/legacy-none-a.json"),
+        include_str!("fixtures/frontier/legacy-none-b.json"),
+        include_str!("fixtures/frontier/legacy-portra-a.json"),
+        include_str!("fixtures/frontier/legacy-portra-b.json"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let historic: StandaloneLook = serde_json::from_str(archived).unwrap();
+        let selection = historic.provenance().recorded_selection().unwrap();
+        let mut project = Project::default();
+        project.rendering.look = Some(selection.record());
+        project.rendering.lut = Some(Arc::new(historic.look().clone()));
+        let path = directory.path().join(format!("{index}.antitone"));
+        project.save(&path, Save::New).unwrap();
+        let restored = Project::load(&path).unwrap();
+        assert_eq!(
+            restored.rendering.look.unwrap().resolve().unwrap(),
+            selection
+        );
+        let lut = restored.rendering.lut.unwrap();
+        assert_eq!(lut.lut().nodes(), historic.look().lut().nodes());
+    }
+}
+
+#[test]
+fn retired_material_identity_opens_and_saves_without_catalogue_resolution() {
+    let directory = tempfile::tempdir().unwrap();
+    for model in [
+        LookModel::Photochemical {
+            negative: Some("retired_stock".into()),
+            paper: "retired_paper".into(),
+        },
+        LookModel::Frontier {
+            negative: None,
+            variant: "retired_variant".into(),
+        },
+    ] {
+        let mut project = Project::default();
+        project.rendering.look = Some(Look {
+            name: "Historical treatment".into(),
+            model,
+        });
+        let original = directory.path().join("original.antitone");
+        project.save(&original, Save::Replace).unwrap();
+        let reopened = Project::load(&original).unwrap();
+        assert_eq!(reopened, project);
+        let record = reopened.rendering.look.as_ref().unwrap();
+        let error = record.resolve().unwrap_err().to_string();
+        assert!(error.contains("Historical treatment"), "{error}");
+        let saved = directory.path().join("saved.antitone");
+        reopened.save(&saved, Save::Replace).unwrap();
+        assert_eq!(Project::load(&saved).unwrap(), project);
+    }
+}
+
+#[test]
+fn malformed_imports_and_obsolete_fields_are_rejected() {
     let mut project = Project::default();
-    project.output.lut = Some(lut(LookOrigin::Imported));
-    project.output.film_and_paper = Some(material());
+    project.rendering.lut = Some(imported());
+    project.rendering.look = Some(
+        Selection::Frontier(frontier::Selection {
+            negative: None,
+            variant: Variant::A,
+        })
+        .record(),
+    );
     let value = serde_json::to_value(project).unwrap();
-    assert!(serde_json::from_value::<Project>(value.clone()).is_ok());
-    for slot in ["lut", "film_and_paper"] {
-        for (field, new) in [
-            ("contract", serde_json::json!("rec709-drt")),
-            ("content_id", serde_json::json!("bad")),
-            ("size", serde_json::json!(257)),
-        ] {
-            let mut bad = value.clone();
-            bad["output"][slot][field] = new;
-            assert!(
-                serde_json::from_value::<Project>(bad).is_err(),
-                "{slot}/{field}"
-            );
-        }
+    for (field, invalid) in [
+        ("contract", json!("acescct-ap1-d60-tetrahedral-v1")),
+        ("encoding", json!("zlib-rgb32le-base64-v1")),
+        ("input_range", json!("clip")),
+        ("content_id", json!("0".repeat(64))),
+        ("size", json!(257)),
+        ("samples", json!("not valid base64")),
+    ] {
+        let mut bad = value.clone();
+        bad["rendering"]["lut"][field] = invalid;
+        assert!(serde_json::from_value::<Project>(bad).is_err(), "{field}");
     }
-}
+    let mut bad = value.clone();
+    bad["rendering"]["look"] = value["rendering"]["lut"].clone();
+    assert!(serde_json::from_value::<Project>(bad).is_err());
 
-#[test]
-fn material_and_imported_asset_roles_cannot_be_silently_swapped() {
-    let mut project = Project::default();
-    project.output.lut = Some(material());
-    assert!(serde_json::to_value(&project).is_err());
-    project.output.lut = None;
-    project.output.film_and_paper = Some(lut(LookOrigin::Imported));
-    assert!(serde_json::to_value(&project).is_err());
-    project.output.film_and_paper = Some(material());
-    assert!(serde_json::to_value(&project).is_ok());
+    let mut bad = value.clone();
+    let rendering = bad["rendering"].as_object_mut().unwrap();
+    let look = rendering.remove("look").unwrap();
+    rendering.insert("film_and_paper".into(), look);
+    assert!(serde_json::from_value::<Project>(bad).is_err());
+
+    for old_shape in [
+        json!({"name": "Frontier A", "selection": {"kind": "frontier", "variant": "frontier_a"}}),
+        json!({"name": "Frontier A", "model": {"kind": "renderer", "renderer": "frontier_a"}}),
+    ] {
+        let mut bad = value.clone();
+        bad["rendering"]["look"] = old_shape;
+        assert!(serde_json::from_value::<Project>(bad).is_err());
+    }
+
+    let mut bad = value;
+    bad["rendering"]["look"]["model"]["variant"] = "invalid/path".into();
+    let bad: Project = serde_json::from_value(bad).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("bad.antitone");
+    assert!(bad.save(&path, Save::New).is_err());
+    std::fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
 }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{RepairOrigin, SupportMask};
+use crate::dust_repair::{RepairMask, RepairOrigin};
 use crate::working_precision;
 
 fn exr_pixels(path: &std::path::Path, precision: ExrPrecision) -> Vec<[f64; 3]> {
@@ -33,11 +33,11 @@ fn exr_pixels(path: &std::path::Path, precision: ExrPrecision) -> Vec<[f64; 3]> 
     pixels
 }
 
-fn edge_border(area: Rect) -> SupportMask {
+fn edge_border(area: Rect) -> RepairMask {
     // A source-edge block cannot satisfy the biharmonic exterior. It is inside
     // the active area, so the repair instruction validates, but a crop inside
     // the source has no coverage of it.
-    SupportMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap()
+    RepairMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap()
 }
 
 #[test]
@@ -46,13 +46,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     editor.set_dmin(Some(DVec3::splat(0.8)));
     editor.set_dmax(Some(DVec3::splat(0.02)));
     let id = editor.document.visit.current_source.unwrap();
-    let area = editor
-        .document
-        .project
-        .source(id)
-        .unwrap()
-        .development
-        .active_area;
+    let area = editor.document.state.fixture_area(id);
     let area = Rect {
         x: area[0],
         y: area[1],
@@ -72,7 +66,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
         size: [32, 32],
         angle: 0.,
     });
-    let clean = editor.document.state.project.image_recipe(id).unwrap();
+    let clean = editor.document.image_recipe(id).unwrap();
     let scan = DevelopedSource::open(
         &editor.document.source_path(id).unwrap(),
         editor.document.project.acquisition_wb(),
@@ -96,7 +90,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     assert!(editor.dialogs.message().is_none(), "{}", editor.status);
     acknowledge_export_summary(&mut editor);
     assert_eq!(tiff_pixels(&path).len(), 32 * 32 * 3);
-    editor.document.project.output.grain = GrainSettings {
+    editor.document.project.rendering.grain = GrainSettings {
         enabled: true,
         amount: 0.,
         size: crate::photographic::stages::grain::MAX_SIZE,
@@ -172,12 +166,11 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         let look = Arc::new(
             crate::looks::LookAsset::new(
                 "Captured export look".into(),
-                crate::looks::LookOrigin::Imported,
                 Arc::new(crate::looks::Lut3D::new(2, [-2.; 3], [2.; 3], nodes).unwrap()),
             )
             .unwrap(),
         );
-        editor.document.state.project.output.lut = Some(look.clone());
+        editor.document.state.project.rendering.lut = Some(look.clone());
         let id = editor.document.visit.current_source.unwrap();
         editor
             .document
@@ -186,7 +179,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .unwrap()
             .repairs
             .insert(
-                SupportMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
+                RepairMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
                 RepairOrigin::Manual,
                 [-64, 0],
             )
@@ -210,7 +203,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         );
         let id = editor.document.visit.current_source.unwrap();
         let dirty = editor.document.dirty();
-        let recipe = editor.document.state.project.image_recipe(id).unwrap();
+        let recipe = editor.document.image_recipe(id).unwrap();
         let scan = DevelopedSource::open(
             &editor.document.source_path(id).unwrap(),
             editor.document.project.acquisition_wb(),
@@ -265,9 +258,9 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             let path = directory.path().join(name);
             editor = wait(editor, |editor, cx| {
                 editor.export(path.clone(), format, Overwrite::Refuse, cx);
-                editor.document.state.project.output.lut = None;
+                editor.document.state.project.rendering.lut = None;
             });
-            editor.document.state.project.output.lut = Some(look.clone());
+            editor.document.state.project.rendering.lut = Some(look.clone());
             assert!(editor.dialogs.message().is_none(), "{}", editor.status);
             acknowledge_export_summary(&mut editor);
             assert!(path.exists());
@@ -315,7 +308,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             size: [32, 32],
             angle: 0.2,
         });
-        let recipe = editor.document.state.project.image_recipe(id).unwrap();
+        let recipe = editor.document.image_recipe(id).unwrap();
         let scan = DevelopedSource::open(
             &editor.document.source_path(id).unwrap(),
             editor.document.project.acquisition_wb(),
@@ -358,7 +351,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .source_mut(id)
             .unwrap()
             .repairs
-            .set_enabled(crate::dust_repair::RepairId(1), false)
+            .remove(crate::dust_repair::RepairId(1))
             .unwrap();
         let plain = directory.path().join("plain.tif");
         editor = wait(editor, |editor, cx| {

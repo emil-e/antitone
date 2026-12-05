@@ -14,7 +14,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked()
                 && editor.document.visit.canvas.ready.is_some()
-                && editor.document.project.order.len() == 2
+                && editor.document.project.sources.len() == 2
         });
         h.enter(|editor, cx| {
             editor.apply_input(
@@ -29,10 +29,9 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             assert!(e.document.project.input.is_negative());
             let project = &e.document.state.project;
             let first = e.document.visit.current_source.unwrap();
-            let second = *project
-                .order
-                .iter()
-                .find(|&&source| source != first)
+            let second = project
+                .source_ids()
+                .find(|&source| source != first)
                 .unwrap();
             let label = project.source(second).unwrap().path.file_name().unwrap();
             (first, second, label.to_string_lossy().into_owned())
@@ -62,7 +61,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             );
             for source in [first, second] {
                 assert_eq!(
-                    e.document.project.image_recipe(source).unwrap().denoise,
+                    e.document.image_recipe(source).unwrap().denoise,
                     Some(settings)
                 );
             }
@@ -86,7 +85,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         h.get_by_label("Switch stage").click();
         h.step();
         wait_for(&mut h, |e| {
-            e.document.project.input == InputSettings::Digital
+            e.document.project.input == InputSettings::Digital {}
         });
         wait_for(&mut h, |e| shows_settings(e, second, None));
         assert!(h.query_by_role_and_label(Role::Button, LABEL).is_none());

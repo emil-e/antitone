@@ -12,7 +12,7 @@ fn option_and_shift_resize_all_handles_through_orientation_and_straightening() {
             for alt in [false, true] {
                 for shift in [false, true] {
                     for index in 0..8 {
-                        let mut h = Harness::new(turns, RollOrientation::default(), None);
+                        let mut h = Harness::new(turns, Orientation::default(), None);
                         h.editor.document.crop_edit_mut().unwrap().draft =
                             Crop::from_region(PATCH).straightened(AREA, angle).unwrap();
                         h.modifiers = egui::Modifiers {

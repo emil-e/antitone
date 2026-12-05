@@ -8,7 +8,7 @@ use antitone::{
     crop::Crop,
     evaluation::{self, CellRegion, Domain, Grid, Source},
     export::{FileFormat, FloatPrecision, JpegQuality, Overwrite, Plan, RenderTarget},
-    geometry::{Composition, Flips, PhotoOrientation, QuarterTurns, RollOrientation},
+    geometry::{Composition, Orientation, QuarterTurns},
     gpu_export::Request,
     rendering::OutputTarget,
 };
@@ -131,12 +131,10 @@ fn gpu_export_permutes_original_cells_by_roll_then_photo_orientation() {
     let source = evaluation::source(Arc::new(Indexed));
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("oriented.tif");
-    let photo = PhotoOrientation {
+    let photo = Orientation {
         turns: QuarterTurns::One,
-        flips: Flips {
-            horizontal: false,
-            vertical: true,
-        },
+        flip_horizontal: false,
+        flip_vertical: true,
     };
     for (turns, cropped, size, indices) in [
         (QuarterTurns::Zero, true, [2, 3], &[5, 0, 6, 1, 7, 2][..]),
@@ -168,10 +166,10 @@ fn gpu_export_permutes_original_cells_by_roll_then_photo_orientation() {
             &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
         ),
     ] {
-        let roll = RollOrientation {
+        let roll = Orientation {
             turns,
-            horizontal: true,
-            vertical: false,
+            flip_horizontal: true,
+            flip_vertical: false,
         };
         let crop = cropped.then(|| Crop::from_region([12, 7, 3, 2].into()));
         let composition = Composition::with_crop(area, roll, photo, crop).unwrap();

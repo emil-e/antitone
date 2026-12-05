@@ -33,7 +33,7 @@ pub(in crate::editor) fn request() -> (
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let selected = document.project.order[0];
+    let selected = document.project.sources[0].id;
     (
         analysis::Request {
             document,
@@ -96,7 +96,7 @@ fn detect(
 
 #[test]
 fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let (mut request, _directory, _, _) = request();
     let instance = crate::gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
@@ -111,10 +111,9 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
         },
     ))
     .unwrap();
-    request.document.project.output.lut = Some(Arc::new(
+    request.document.project.rendering.lut = Some(Arc::new(
         LookAsset::new(
             "Valid look beyond this device's capacity".into(),
-            LookOrigin::Imported,
             Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
         )
         .unwrap(),
@@ -123,7 +122,14 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     assert!(
         crate::photographic::stages::look::Lut::require_limits(
             &device.limits(),
-            request.document.project.output.lut.as_ref().unwrap().lut()
+            request
+                .document
+                .project
+                .rendering
+                .lut
+                .as_ref()
+                .unwrap()
+                .lut()
         )
         .is_err(),
         "the look must actually fail the unrelated GPU admission check"
@@ -144,17 +150,17 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     assert!(prepared.sampling_inputs.retained_bytes() > 0);
     assert_eq!(count.load(Ordering::Relaxed), 2);
     loader.close();
-    for id in &request.document.project.order {
+    for id in request.document.project.source_ids() {
         let physical = request
             .document
-            .source_input(*id, &Default::default())
+            .source_input(id, &Default::default())
             .unwrap();
         let cached = prepared
             .sampling_inputs
-            .get(*id, &physical.cached_key().unwrap())
+            .get(id, &physical.cached_key().unwrap())
             .unwrap();
         let camera = pollster::block_on(prepared.sampling_inputs.acquire(
-            *id,
+            id,
             &physical,
             loader.provider().as_ref(),
             &Cancellation::default(),
@@ -224,97 +230,6 @@ fn cancelling_review_assembly_does_not_return_partial_areas_or_discard_detection
     )
     .unwrap();
     assert!(result.is_none());
-    assert_eq!(count.load(Ordering::Relaxed), 2);
-    assert_eq!(request.document.project, before);
-    assert_eq!(request.document.spatial_metadata, ready);
-    scheduler.close();
-}
-
-#[test]
-fn review_checks_a_saved_shared_picture_prior_only_when_it_is_consumed() {
-    let (mut request, directory, device, queue) = request();
-    let (scheduler, _) = observed();
-    detect(&mut request, &scheduler, &device, &queue);
-    request.document.project.analysis_area = Some([96, 96, 320, 320]);
-    assert!(
-        assemble_review(&request, || false, |_, _| {})
-            .unwrap()
-            .is_some()
-    );
-    request.document.project.analysis_area = Some([96, 96, 640, 640]);
-    let before = request.document.project.clone();
-    let saved = request
-        .document
-        .save(
-            &directory.path().join("retained-prior.antitone"),
-            crate::project::Save::New,
-        )
-        .unwrap();
-    assert_eq!(
-        Document::open(saved.path.as_deref().unwrap())
-            .unwrap()
-            .project,
-        before
-    );
-    let error = match assemble_review(&request, || false, |_, _| {}) {
-        Err(error) => error,
-        Ok(_) => panic!("out-of-source shared picture prior must not be sampled"),
-    };
-    assert!(
-        error.to_string().contains("analysis area is outside"),
-        "{error}"
-    );
-    assert_eq!(request.document.project, before);
-    scheduler.close();
-}
-
-#[test]
-fn authored_windows_override_suggestions_without_changing_shared_results() {
-    let (mut request, _directory, device, queue) = request();
-    let (scheduler, count) = observed();
-    detect(&mut request, &scheduler, &device, &queue);
-    let opening = Coverage::rectangle(analysis::rect([16, 16, 480, 480]));
-    let picture = Coverage::rectangle(analysis::rect([96, 96, 320, 320]));
-    let mut first = Areas::default();
-    first.edit_opening(opening);
-    first.edit_picture(picture);
-    let mut second = Areas {
-        opening: Some(
-            Coverage::rectangle(analysis::rect([8, 8, 496, 496]))
-                .corners()
-                .map(|p| p.0),
-        ),
-        ..Default::default()
-    };
-    second.edit_picture(picture);
-    request.document.project.analysis_regions = vec![
-        SourceAnalysis {
-            source: request.document.project.order[0],
-            areas: first.clone(),
-        },
-        SourceAnalysis {
-            source: request.document.project.order[1],
-            areas: second.clone(),
-        },
-    ];
-    let before = request.document.project.clone();
-    let ready = request.document.spatial_metadata.clone();
-    let approved = assemble_review(&request, || false, |_, _| {})
-        .unwrap()
-        .unwrap();
-    assert_eq!(approved.entries[0].areas, first);
-    assert_eq!(approved.entries[1].areas.picture, second.picture);
-    assert!(approved.entries[1].areas.picture_edited);
-    let detected = ready.groups[0]
-        .sources
-        .iter()
-        .find(|s| s.input.source == approved.entries[1].source)
-        .unwrap();
-    assert_eq!(
-        approved.entries[1].areas.opening,
-        detected.sampling_areas().opening
-    );
-    assert!(approved.entries[1].areas.opening.is_some());
     assert_eq!(count.load(Ordering::Relaxed), 2);
     assert_eq!(request.document.project, before);
     assert_eq!(request.document.spatial_metadata, ready);

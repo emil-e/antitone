@@ -56,7 +56,7 @@ fn canonical(
 
 #[test]
 fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_processing() {
-    use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+    use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::dng_fixture::Fixture {
         side: 512,
@@ -117,15 +117,14 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
     .unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([a.x + 64, a.y + 100], [40, 40], vec![true; 1600]).unwrap(),
+        mask: RepairMask::new([a.x + 64, a.y + 100], [40, 40], vec![true; 1600]).unwrap(),
         offset: [48, -32],
     };
     let pipeline = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            settings,
+            &settings,
             roll,
             grade.clone(),
             settings
@@ -154,7 +153,6 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
     let look = Arc::new(
         crate::looks::LookAsset::new(
             "production layered look".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(
                     2,

@@ -14,7 +14,7 @@ use std::{sync::mpsc, time::Duration};
 fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_them() {
     let (provider, control) = held_provider();
     let mut editor = editor(provider);
-    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital);
+    editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
     with_application(editor, |app| {
         start(app);
         let held = wait_selected(&control, app);
@@ -70,7 +70,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             assert_eq!(editor.photo_crop(), Some(crop));
             assert_eq!(editor.photo_settings().exposure, 0.75);
             let source = editor.document.project.source(selected).unwrap();
-            assert_eq!(source.orientation, orientation);
+            assert_eq!(source.orientation.unwrap_or_default(), orientation);
             assert_eq!(source.crop, Some(crop));
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().layers[0]
@@ -198,20 +198,16 @@ fn unregistered_source_requests_defer_file_identity_until_preparation() {
     let editor = Editor::state();
     let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    for request in [
-        editor.source_input(path.clone()),
-        editor.reference_preview_input(path.clone()),
-    ] {
-        assert!(request.source.development().is_none());
-        assert!(
-            request.source.cached_key().is_none(),
-            "capture does not read an unregistered file"
-        );
-        let loader = source_loading::SourceLoader::new();
-        let acquired = request.load(&loader, &|| false).unwrap();
-        assert_eq!(acquired.file, crate::source::FileKey::new(&path));
-        loader.close();
-    }
+    let request = editor.reference_preview_input(path.clone());
+    assert!(request.source.development().is_none());
+    assert!(
+        request.source.cached_key().is_none(),
+        "capture does not read an unregistered file"
+    );
+    let loader = source_loading::SourceLoader::new();
+    let acquired = request.load(&loader, &|| false).unwrap();
+    assert_eq!(acquired.file, crate::source::FileKey::new(&path));
+    loader.close();
 }
 
 fn path() -> PathBuf {
@@ -451,7 +447,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
                 app.read(|editor| assert!(editor.document.visit.canvas.ready.is_some()));
             }
             app.enter(|editor, cx| {
-                editor.request_input(crate::processing::InputSettings::Digital, cx);
+                editor.request_input(crate::processing::InputSettings::Digital {}, cx);
                 if editor.dialogs.is_open() {
                     editor.dialogs.answer_for_test("Switch stage");
                 }
@@ -464,7 +460,7 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
             let (view, status, current) = app.read(|editor| {
                 assert_eq!(
                     editor.document.project.input,
-                    crate::processing::InputSettings::Digital
+                    crate::processing::InputSettings::Digital {}
                 );
                 assert!(old_view.upgrade().is_none());
                 (
@@ -522,7 +518,9 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
             let (view, captured) = app.enter(|e, cx| {
                 e.load(source_path, cx);
                 let view = e.visit_lifetime();
-                let captured = e.document.project.clone();
+                let expected = e.document.capture();
+                let mut captured = expected.project.clone();
+                expected.apply_acquired_facts(&mut captured);
                 e.save_project(path.clone(), crate::project::Save::New, None, cx);
                 assert!(e.document.write.pending());
                 e.document.project.roll.exposure = 0.5;
@@ -572,14 +570,14 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
             let source = candidate.project.source(selected).unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    source.development.active_area,
+                    candidate.fixture_area(source.id),
                     [2, 2],
                     vec![glam::DVec3::splat(2.); 4],
                 )
                 .unwrap(),
             );
-            let field = crate::project::FlatFieldSettings::new(source.path.clone(), map);
-            candidate.project.set_flat_field(Some(field));
+            let field = crate::flat_field::FlatFieldSettings::new(source.path.clone(), map);
+            *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             e.start_correction(candidate, cx);
         });
         let deadline = std::time::Instant::now() + Duration::from_secs(5);

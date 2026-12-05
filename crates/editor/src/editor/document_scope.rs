@@ -112,6 +112,7 @@ pub(super) struct DocumentScope {
     pub importing: Option<async_executor::Task<()>>,
     pub input_change: Option<async_executor::Task<()>>,
     pub correction: super::correction::State,
+    pub flat_preview_bypass: std::sync::Weak<crate::flat_field::FlatField>,
     pub flat_correction: Option<async_executor::Task<()>>,
     pub hosted_tool: super::tool::Slot,
     pub state: Document,
@@ -144,13 +145,44 @@ pub(super) struct DocumentScope {
 }
 
 impl DocumentScope {
-    pub(super) fn displayed_order(&self) -> std::borrow::Cow<'_, [SourceId]> {
-        self.roll_order.sort.ids(&self.state.project)
+    pub(super) fn displayed_order(&self) -> Vec<SourceId> {
+        self.roll_order
+            .sort
+            .ids_by(&self.state.project, |source| self.capture_time(source))
+    }
+
+    fn initial_photo(
+        &self,
+        source: &crate::project::Source,
+    ) -> Option<crate::development_metadata::InitialPhoto> {
+        let origin = self.state.exposure_origin(source.id)?;
+        self.initialization
+            .developments
+            .initial_photo(source.id, &origin)
+    }
+
+    pub(super) fn capture_time(
+        &self,
+        source: &crate::project::Source,
+    ) -> Option<crate::project::CaptureTime> {
+        source
+            .capture_time
+            .or_else(|| self.initial_photo(source)?.capture_time)
+    }
+
+    pub(super) fn photo_orientation_for(
+        &self,
+        source: &crate::project::Source,
+    ) -> crate::geometry::Orientation {
+        source
+            .orientation
+            .or_else(|| self.initial_photo(source).map(|header| header.orientation))
+            .unwrap_or_default()
     }
 
     pub(super) fn active_index(&self) -> Option<usize> {
         let active = self.visit.current_source?;
-        self.state.project.order.iter().position(|id| *id == active)
+        self.state.project.source_ids().position(|id| id == active)
     }
 
     pub fn replacement(&self, state: Document) -> Self {
@@ -165,7 +197,7 @@ impl DocumentScope {
             .project_preview
             .snapshot()
             .or_else(|| self.project_preview.snapshot())
-            .map(Into::into)
+            .map(|project| self.state.project.with_edits(project))
             .or_else(|| {
                 self.document_preview
                     .snapshot()
@@ -175,12 +207,12 @@ impl DocumentScope {
     }
 
     pub(super) fn target(&self) -> super::OutputTarget {
-        self.project_snapshot().output.display_target
+        self.project_snapshot().rendering.display_target
     }
 
     #[cfg(test)]
     pub(super) fn set_target(&mut self, target: super::OutputTarget) {
-        self.state.project.output.display_target = target;
+        self.state.project.rendering.display_target = target;
     }
 
     pub(super) fn effective_document(&self) -> Document {
@@ -196,6 +228,11 @@ impl DocumentScope {
         document
     }
 
+    #[cfg(test)]
+    pub fn source_key(&self, id: SourceId) -> Result<crate::source::SourceKey, crate::Error> {
+        self.state.source_key_with(id, &self.initialization)
+    }
+
     pub fn source_input(&self, id: SourceId) -> Result<crate::source::Input, crate::Error> {
         self.state.source_input(id, &self.initialization)
     }
@@ -203,8 +240,8 @@ impl DocumentScope {
     pub fn development_for(
         &self,
         source: &crate::project::Source,
-        input: crate::processing::InputSettings,
-    ) -> crate::development_metadata::Development {
+        input: crate::processing::InputInterpretation,
+    ) -> crate::development_metadata::Capture {
         let origin = self
             .state
             .exposure_origin(source.id)
@@ -213,15 +250,28 @@ impl DocumentScope {
             .development(source, &origin, input, &self.state.development_metadata)
     }
 
+    pub(super) fn source_area(
+        &self,
+        id: crate::project::SourceId,
+    ) -> Result<crate::raw::Rect, crate::Error> {
+        let source = self.state.project.source(id)?;
+        let capture = self.development_for(source, self.state.project.input.interpretation());
+        Ok(capture.resolved()?.layout.active_area.into())
+    }
+
     pub fn image_recipe(
         &self,
         id: SourceId,
     ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
         let source = self.state.project.source(id)?;
-        self.state.project.image_recipe_with_source(
+        let development = self.development_for(source, self.state.project.input.interpretation());
+        let area = development.resolved()?.layout.active_area.into();
+        self.state.project.image_recipe_in(
             source,
-            self.development_for(source, self.state.project.input),
+            development,
             self.exposure_value(source),
+            self.state.project.film_and_paper_asset(),
+            area,
         )
     }
 
@@ -239,6 +289,11 @@ impl DocumentScope {
 
     pub fn install(&mut self, document: Document) {
         self.retire_edits();
+        self.initialization.developments.restore(
+            &document.development_metadata,
+            &document.project,
+            |id| document.exposure_origin(id),
+        );
         self.sampling_inputs.retain(&document, &self.initialization);
         self.initialization
             .exposures
@@ -262,12 +317,12 @@ impl DocumentScope {
         let Ok(path) = self.state.source_path(source.id) else {
             return Default::default();
         };
-        let development = self.development_for(source, self.state.project.input);
-        let Ok(development) = development.resolved() else {
+        let capture = self.development_for(source, self.state.project.input.interpretation());
+        let Ok(development) = capture.resolved() else {
             return Default::default();
         };
         let key = SourceKey::for_load(&path, self.state.file_key(&path), development);
-        self.development_for(source, self.state.project.input)
+        capture
             .source_preview()
             .unwrap_or_else(|| self.source_previews.get(&key))
     }
@@ -280,14 +335,17 @@ impl DocumentScope {
                 .exposure_slot(&self.initialization, id)
                 .set(reference.clone());
         }
-        if let Ok(source) = self.state.project.source(ready.record.id) {
-            self.development_for(source, self.state.project.input)
-                .observe_preview(
-                    ready
-                        .developed
-                        .metadata()
-                        .source_preview(ready.developed.white_balance()),
-                );
+        let preview = ready
+            .developed
+            .metadata()
+            .source_preview(ready.developed.white_balance());
+        if let Ok(source) = self.state.project.source(ready.record.source.id) {
+            let capture = self.development_for(source, self.state.project.input.interpretation());
+            if capture.mode() == ready.record.development.mode
+                && capture.observe_native(&ready.developed).is_ok()
+            {
+                capture.observe_preview(preview);
+            }
         }
         self.state.capture_initialization(&self.initialization);
         let key = crate::source::SourceKey::for_load(
@@ -295,13 +353,7 @@ impl DocumentScope {
             ready.file.clone(),
             &ready.record.development,
         );
-        self.source_previews.insert(
-            key.clone(),
-            ready
-                .developed
-                .metadata()
-                .source_preview(ready.developed.white_balance()),
-        );
+        self.source_previews.insert(key.clone(), preview);
         if let Err(error) = self
             .cache
             .publish_source(key.clone(), ready.developed.clone())
@@ -335,6 +387,7 @@ impl From<Document> for DocumentScope {
             project_preview: Default::default(),
 
             correction: Default::default(),
+            flat_preview_bypass: Default::default(),
             flat_correction: None,
             hosted_tool: Default::default(),
             roll_selection: super::RollSelection::default(),

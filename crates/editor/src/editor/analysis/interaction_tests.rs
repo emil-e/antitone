@@ -78,7 +78,7 @@ fn changing_input_from_review_retires_its_projection_even_without_source_service
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
             let before = app.read(|editor| editor.document.project.clone());
             app.enter(|editor, cx| {
-                editor.request_input(InputSettings::Digital, cx);
+                editor.request_input(InputSettings::Digital {}, cx);
                 assert!(editor.dialogs.is_open());
                 if fail {
                     editor.source_services = None;
@@ -95,7 +95,7 @@ fn changing_input_from_review_retires_its_projection_even_without_source_service
             app.read(|editor| {
                 assert!(editor.test_pick().is_none());
                 assert!(editor.scopes.visible && editor.preferences.scopes_visible);
-                assert_eq!(editor.document.project.input, InputSettings::Digital);
+                assert_eq!(editor.document.project.input, InputSettings::Digital {});
                 assert_eq!(editor.document.project.sources, before.sources);
                 if fail {
                     assert!(editor.document.visit.canvas.ready.is_none());
@@ -137,7 +137,7 @@ fn held_work<T: Send + 'static>(
             // cleanup, not to model production review assembly's metadata-only input.
             let physical = request
                 .document
-                .source_input(request.document.project.order[1], &initialization)
+                .source_input(request.document.project.sources[1].id, &initialization)
                 .map_err(|error| error.to_string())?;
             let scan = futures_lite::future::or(
                 async {
@@ -183,25 +183,17 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                 let (returned, returns) = mpsc::channel();
                 let probe = ContinuationProbe::default();
                 let (before, proposed) = app.enter(|editor, cx| {
-                    let reviewed = editor.document.analysis_review().unwrap().approved.clone();
                     let sources = editor.source_provider().unwrap();
                     let initialization = editor.document.initialization.clone();
                     let before = editor.document.project.clone();
                     if fitting {
-                        let mut document = editor.document.capture();
-                        document.project.roll.exposure += 0.75;
-                        document.project.analysis_regions = reviewed.records().collect();
-                        serde_json::to_value(&document.project).unwrap();
-                        let proposed = document.project.clone();
+                        let request = editor.analysis_request().unwrap();
+                        let outcome = super::tests::outcome(&request);
+                        let proposed = outcome.project(&before);
                         editor.document.analysis_fit_work = Some(held_work(
                             sources,
                             initialization,
-                            Box::new(analysis::Outcome {
-                                document,
-                                frames: 2,
-                                wb_rejections: Vec::new(),
-                                support: editor.document.visit.canvas.ready.as_ref().unwrap().area,
-                            }),
+                            Box::new(outcome),
                             entered,
                             resume,
                             returned,
@@ -210,6 +202,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         editor.confirm_analysis_review(cx);
                         (before, Some(proposed))
                     } else {
+                        let reviewed = editor.document.analysis_review().unwrap().approved.clone();
                         editor.finish_pick(cx);
                         editor.document.analysis_preparation_work = Some(held_work(
                             sources,
@@ -330,13 +323,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
             app.update(|editor| {
                 let id = editor.document.visit.current_source.unwrap();
-                let active = editor
-                    .document
-                    .project
-                    .source(id)
-                    .unwrap()
-                    .development
-                    .active_area;
+                let active = editor.document.state.fixture_area(id);
                 let region = Coverage::rectangle(Rect {
                     x: active[0] + 8,
                     y: active[1] + 8,
@@ -362,7 +349,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                         height: 480,
                     },
                 ] {
-                    let mut roll = RollOrientation::default();
+                    let mut roll = Orientation::default();
                     roll.turn_clockwise();
                     let crop = crate::crop::Crop::from_region(Rect {
                         x: area.x + 4,
@@ -371,15 +358,14 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                         height: area.height - 8,
                     });
                     let photograph =
-                        Composition::with_crop(area, roll, PhotoOrientation::default(), Some(crop))
+                        Composition::with_crop(area, roll, Orientation::default(), Some(crop))
                             .unwrap();
                     editor
                         .with_current_tool(|tool, _| {
                             for _ in 0..2 {
                                 assert_eq!(
                                     tool.composition(photograph),
-                                    Composition::new(area, roll, PhotoOrientation::default())
-                                        .unwrap()
+                                    Composition::new(area, roll, Orientation::default()).unwrap()
                                 );
                             }
                         })

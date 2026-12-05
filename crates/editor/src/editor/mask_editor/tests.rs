@@ -9,11 +9,11 @@ fn linear_gestures_inverse_map_composition_and_allow_off_image_geometry() {
         height: 1900,
     };
     for rotated in [false, true] {
-        let mut roll = RollOrientation::default();
-        let mut photo = PhotoOrientation::default();
+        let mut roll = Orientation::default();
+        let mut photo = Orientation::default();
         if rotated {
             roll.turn_clockwise();
-            photo.flips.horizontal = true;
+            photo.flip_horizontal = true;
         }
         let crop = Crop::from_region(area).straightened(area, 0.13).unwrap();
         let composition = Composition::with_crop(area, roll, photo, Some(crop)).unwrap();
@@ -127,7 +127,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
         }
         let input = editor
             .validated_positive_recipe(
-                editor.document.project.input,
+                &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
             )
@@ -145,7 +145,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
             input.clone(),
             editor
                 .validated_positive_recipe(
-                    editor.document.project.input,
+                    &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings()
                 )
@@ -175,7 +175,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         let before = editor.document.state.project.clone();
         let input = editor
             .validated_positive_recipe(
-                editor.document.project.input,
+                &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
             )
@@ -201,7 +201,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
             input.as_ref(),
             &editor
                 .view_recipe(
-                    editor.document.project.input,
+                    &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )
@@ -225,12 +225,8 @@ fn inverse_mapping_keeps_subpixel_precision_at_large_source_origins() {
         width: 128,
         height: 96,
     };
-    let composition = Composition::new(
-        area,
-        RollOrientation::default(),
-        PhotoOrientation::default(),
-    )
-    .unwrap();
+    let composition =
+        Composition::new(area, Orientation::default(), Orientation::default()).unwrap();
     let layout = Viewport::default().layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
         composition,
@@ -284,9 +280,13 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .unwrap()
             .clone();
         let id = records.layers[0].id;
+        let next_id = editor
+            .document
+            .ids
+            .next_layer(editor.document.project.source(source).unwrap());
         let input = editor
             .validated_positive_recipe(
-                editor.document.project.input,
+                &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
             )
@@ -309,7 +309,13 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .adjustment_layers
             .as_ref()
             .unwrap();
-        assert_eq!(accepted.next_id, records.next_id);
+        assert_eq!(
+            editor
+                .document
+                .ids
+                .next_layer(editor.document.project.source(source).unwrap()),
+            next_id
+        );
         assert_eq!(accepted.layers[0].id, id);
         assert_eq!(
             accepted.layers[0].adjustment.photo,

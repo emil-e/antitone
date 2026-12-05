@@ -14,11 +14,11 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
     let file = crate::exposure_fixture::neutral_dng(1.3);
     editor_harness_with_thumbnails(true, |mut h, capture| {
         h.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
             editor.document.set_target(OutputTarget::Srgb);
             // Zero grain amplitude keeps the constant-patch oracle; MTF still needs padding.
-            editor.document.project.output.grain.enabled = film_enabled;
-            editor.document.project.output.grain.amount = 0.;
+            editor.document.project.rendering.grain.enabled = film_enabled;
+            editor.document.project.rendering.grain.amount = 0.;
         });
         h.enter(|editor, cx| editor.add_raws(vec![file.path().to_owned()], cx));
         wait_for(&mut h, |editor| {
@@ -171,13 +171,20 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
         h.read(|editor| {
             assert_eq!(
                 editor.document.project.input,
-                crate::processing::InputSettings::Digital
+                crate::processing::InputSettings::Digital {}
             );
             assert_eq!(editor.document.visit.current_source, selected);
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            use crate::{source::DevelopmentWhiteBalance, source::SourceKey};
+            assert_eq!(development.mode, DevelopmentWhiteBalance::Unity);
             assert_eq!(
-                ready.record.development, development,
-                "recorded development stays unchanged when both modes resolve the same WB"
+                ready.record.development.mode,
+                DevelopmentWhiteBalance::AsShot
+            );
+            assert_eq!(
+                SourceKey::new(first.path(), &ready.record.development),
+                SourceKey::new(first.path(), &development),
+                "identical physical development remains reusable across the two policies"
             );
             assert!(
                 Arc::ptr_eq(&native, &ready.developed),
@@ -198,7 +205,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
 #[test]
 fn opening_same_source_with_different_normalization_replaces_navigation_pixels_and_regrades() {
     use crate::{
-        exposure_reference::{ReferenceExposure, UnavailableReference as Unavailable},
+        exposure_reference::ReferenceExposure,
         project::{Project, Save},
     };
     let file = crate::exposure_fixture::neutral_dng(1.3);
@@ -206,23 +213,23 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     let first = directory.path().join("matched.antitone");
     let second = directory.path().join("unavailable.antitone");
     let mut document = Document::default();
-    document.project.input = crate::processing::InputSettings::Digital;
+    document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let native = DevelopedSource::open(file.path(), document.project.acquisition_wb()).unwrap();
     let document: crate::editor::document_scope::DocumentScope = document.into();
     crate::photo_preparation::native(
         None,
         &document.exposure_slot(&document.initialization, id),
-        document.project.input,
+        document.project.input.clone(),
         &native,
     )
     .unwrap();
     document.capture().save(&first, Save::New).unwrap();
     let mut saved = Project::load(&first).unwrap();
-    let entry = &mut saved.exposure_metadata.as_mut().unwrap().entries[0];
-    assert!((entry.reference.ev() - 1.3).abs() < 0.03);
-    entry.reference = ReferenceExposure::Unavailable(Unavailable::NoUsablePreview);
+    let source = saved.source_mut(id).unwrap();
+    assert!((source.starting_ev.unwrap() - 1.3).abs() < 0.03);
+    source.starting_ev = Some(0.);
     saved.save(&second, Save::New).unwrap();
 
     editor_harness_with_thumbnails(true, |mut h, capture| {
@@ -270,9 +277,7 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
                             .unwrap()
                             .reference
                             .as_ref(),
-                        Some(&ReferenceExposure::Unavailable(
-                            Unavailable::NoUsablePreview
-                        ))
+                        Some(&ReferenceExposure::Recorded(0.))
                     );
                 }
                 editor
@@ -326,10 +331,10 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     std::fs::copy(other.path(), &second).unwrap();
     let path = directory.path().join("unprepared.antitone");
     let mut document = Document::default();
-    document.project.input = crate::processing::InputSettings::Digital;
+    document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[first, second]).unwrap();
-    let id = document.project.order[0];
-    let other_id = document.project.order[1];
+    let id = document.project.sources[0].id;
+    let other_id = document.project.sources[1].id;
     document.project.roll.exposure = 16.;
     let mut layers = AdjustmentLayers::default();
     for exposure in [16., 16., 16., 16., 16., 16., 5.5] {
@@ -346,16 +351,19 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
     super::super::processing::validate_source(
         None,
-        document.project.input,
+        document.project.input.clone(),
         document.project.roll,
         document.project.source(id).unwrap(),
+        document.fixture_area(id),
     )
     .expect("the authored controls are valid before source preparation");
     document.save(&path, Save::New).unwrap();
     assert!(
         crate::project::Project::load(&path)
             .unwrap()
-            .exposure_metadata
+            .source(id)
+            .unwrap()
+            .starting_ev
             .is_none()
     );
     let accepted =

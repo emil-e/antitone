@@ -89,8 +89,8 @@ impl Search {
             } else {
                 input
                     .previous_offset
-                    .filter(|offset| validate_dust_offset(*offset, &input.support, *active).is_ok())
-                    .or_else(|| crate::dust_repair::initial_offset(&input.support, *active))
+                    .filter(|offset| validate_dust_offset(*offset, &input.mask, *active).is_ok())
+                    .or_else(|| crate::dust_repair::initial_offset(&input.mask, *active))
                     .map_or(SearchOutcome::Impossible, SearchOutcome::Candidate)
             }),
         }

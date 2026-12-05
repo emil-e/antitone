@@ -204,7 +204,7 @@ fn new_document_retires_areas_and_rejects_late_source_delivery() {
         assert!(!held.resume());
         app.run_until(LIMIT, |e| !e.document.write.pending());
         app.read(|e| {
-            assert!(e.document.state.project.order.is_empty());
+            assert!(e.document.state.project.sources.is_empty());
             assert!(e.document.analysis_review().is_none());
             assert!(!e.analysis_preparing());
             assert!(!e.interaction_blocked());

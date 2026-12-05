@@ -74,9 +74,11 @@ impl Viewer<'_> {
                 .size()
                 .max(egui::vec2(1., 1.));
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-            let selected = editor.selected_view().map(|(area, proxy, pending)| {
-                (editor.normal_canvas_composition(area), proxy, pending)
-            });
+            let selected = editor.composed_view();
+            let (selected, composition_error) = match selected {
+                Ok(selected) => (selected, None),
+                Err(error) => (None, Some(error)),
+            };
             let enabled = editor.canvas_input_allowed(ui, rect);
             editor.canvas_frame.input_id = enabled.then_some(response.id);
             let layout = ui
@@ -96,6 +98,8 @@ impl Viewer<'_> {
                 .inner;
             if let Some(layout) = layout {
                 editor.canvas_frame.layout = Some((layout, ui.ctx().pixels_per_point()));
+            } else if let Some(error) = composition_error {
+                canvas_message(ui, rect, error.to_string());
             } else if let Some(task) = editor.activities.view() {
                 task.viewer(ui, rect);
             }
@@ -304,8 +308,8 @@ fn preview_frame(
         // Crop artwork supplies the affine mapping; retain the source outside the draft frame.
         Composition::new(
             composition.area(),
-            RollOrientation::default(),
-            PhotoOrientation::default(),
+            Orientation::default(),
+            Orientation::default(),
         )?
     } else {
         composition
@@ -318,6 +322,16 @@ fn preview_frame(
         .size()
         .map(|v| (f64::from(v) * scale).round().max(1.) as u32);
     Ok(frame)
+}
+
+fn canvas_message(ui: &egui::Ui, rect: egui::Rect, message: impl ToString) {
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        message,
+        egui::FontId::proportional(14.),
+        ui.visuals().text_color(),
+    );
 }
 
 fn preview_mapping(image: egui::Rect, draw: egui::Rect) -> crate::geometry::TextureMapping {
@@ -453,11 +467,15 @@ impl Editor {
     }
 
     /// The accepted source framing before any active crop draft, picker or review override.
-    pub(super) fn source_composition(&self, source: &Source) -> Composition {
+    pub(super) fn source_composition(
+        &self,
+        source: &Source,
+        area: crate::geometry::SourceRegion,
+    ) -> Result<Composition, Error> {
         let photo_orientation = if self.document.visit.current_source == Some(source.id) {
             self.photo_orientation()
         } else {
-            source.orientation
+            self.document.photo_orientation_for(source)
         };
         let crop = if self.document.visit.current_source == Some(source.id) {
             self.photo_crop()
@@ -465,27 +483,35 @@ impl Editor {
             source.crop
         };
         Composition::with_crop(
-            source.development.active_area.into(),
+            area,
             self.document.project.orientation,
             photo_orientation,
             crop,
         )
-        .expect("accepted source composition")
     }
 
-    pub(super) fn normal_canvas_composition(&self, area: Rect) -> Composition {
+    pub(super) fn normal_canvas_composition(&self, area: Rect) -> Result<Composition, Error> {
         Composition::with_crop(
             area,
             self.document.project.orientation,
             self.photo_orientation(),
             self.photo_crop(),
         )
-        .expect("accepted crop belongs to the loaded source")
+    }
+
+    fn composed_view(
+        &self,
+    ) -> Result<Option<(Composition, crate::rendering::preview::GpuProxy, bool)>, Error> {
+        self.selected_view()
+            .map(|(area, proxy, pending)| {
+                Ok((self.normal_canvas_composition(area)?, proxy, pending))
+            })
+            .transpose()
     }
 
     #[cfg(test)]
     pub(super) fn canvas_composition(&mut self, area: Rect) -> Composition {
-        let normal = self.normal_canvas_composition(area);
+        let normal = self.normal_canvas_composition(area).unwrap();
         if self.current_tool().is_none() {
             normal
         } else {
@@ -525,26 +551,33 @@ impl Editor {
     }
 
     fn canvas_calculation(&mut self, image: ImageMode) -> Result<PhotographRequest, Error> {
+        let bypass = image == ImageMode::Photograph && self.preview_bypasses_flat_field();
         if image.inspection(self.canvas_inspection()) {
             return self
                 .source_parameters(self.source_exposure)
                 .and_then(PhotographRequest::inspection)
                 .map(|capture| {
-                    let correction = self.correction();
-                    let map = if correction.error().is_none() {
-                        correction.map().cloned()
-                    } else {
+                    let map = if bypass {
                         None
+                    } else {
+                        let correction = self.correction();
+                        correction
+                            .map()
+                            .filter(|_| correction.error().is_none())
+                            .cloned()
                     };
                     capture.with_inspection_correction(map)
                 });
         }
-        let recipe = Arc::new(self.view_recipe(
+        let mut recipe = self.view_recipe(
             self.input(),
             self.document.project_snapshot().roll,
             self.photo_settings(),
-        )?);
-        let capture = PhotographRequest::Recipe(recipe);
+        )?;
+        if bypass {
+            recipe.neutral.correction = None;
+        }
+        let capture = PhotographRequest::Recipe(Arc::new(recipe));
         let limits = self
             .document
             .visit
@@ -654,11 +687,13 @@ impl Editor {
             rect
         };
         let rendered = rendered.filter(|rendered| {
-            !source_outside_frame
-                || (rendered.frame().composition == physical_frame.composition
-                    && rendered.frame().min == physical_frame.min
-                    && rendered.frame().max == physical_frame.max
-                    && rendered.matches_photograph(&capture))
+            // Do not show the comparison frame behind a picker using the accepted map.
+            rendered.capture().correction_map().is_some() == capture.correction_map().is_some()
+                && (!source_outside_frame
+                    || (rendered.frame().composition == physical_frame.composition
+                        && rendered.frame().min == physical_frame.min
+                        && rendered.frame().max == physical_frame.max
+                        && rendered.matches_photograph(&capture)))
         });
         let tool = if precision {
             match self.original_rendered() {
@@ -756,8 +791,7 @@ impl Editor {
         context: &egui::Context,
         cx: &UiContext<'_, Self>,
     ) -> Option<ImagePaint> {
-        let correction = self.correction();
-        if correction.pending() {
+        if capture.correction_map().is_some() && self.correction().pending() {
             self.active_canvas_mut().preview.clear();
             return None;
         }
@@ -813,21 +847,21 @@ impl Editor {
             .size()
             .max(egui::vec2(1., 1.));
         let (canvas, response) = ui.allocate_exact_size(available, egui::Sense::click_and_drag());
-        let selected = self.selected_view();
+
         let pixels_per_point = ui.ctx().pixels_per_point();
         let canvas_input = self.canvas_input_allowed(ui, canvas);
         self.canvas_frame.input_id = canvas_input.then_some(response.id);
-        let composition = selected
-            .as_ref()
-            .map(|(area, _, _)| self.normal_canvas_composition(*area));
-        let Some((_, proxy, pending)) = selected else {
-            if let Some(view) = self.activities.view() {
-                view.viewer(ui, canvas);
-            } else {
-                ui.painter().text(
-                    canvas.center(),
-                    egui::Align2::CENTER_CENTER,
-                    if self.interaction_blocked() {
+        let (composition, proxy, pending) = match self.composed_view() {
+            Ok(Some(view)) => view,
+            Err(error) => {
+                canvas_message(ui, canvas, error);
+                return;
+            }
+            Ok(None) => {
+                if let Some(view) = self.activities.view() {
+                    view.viewer(ui, canvas);
+                } else {
+                    let message = if self.interaction_blocked() {
                         "Working…"
                     } else if self.document.visit.source.pending() {
                         "Loading photo…"
@@ -835,14 +869,12 @@ impl Editor {
                         "Photo unavailable"
                     } else {
                         "Add scans to begin"
-                    },
-                    egui::FontId::proportional(14.),
-                    ui.visuals().text_color(),
-                );
+                    };
+                    canvas_message(ui, canvas, message);
+                }
+                return;
             }
-            return;
         };
-        let composition = composition.expect("selected image composition");
         let geometry = self.canvas_layout(canvas, composition, pixels_per_point, zoom_action);
         let (geometry, _) = self.canvas_navigation(ui, &response, geometry, canvas_input);
         self.canvas_frame.layout = Some((geometry, pixels_per_point));

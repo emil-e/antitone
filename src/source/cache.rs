@@ -483,14 +483,14 @@ mod retention_tests {
     use crate::{
         exposure_reference::{ReferenceExposure, StartingExposure},
         processing::InputSettings,
-        project::SourceDevelopment,
         raw::{RawFile, fixture},
         scan::DevelopedSource,
+        source::Development,
     };
     use std::sync::OnceLock;
 
     fn prepared_matrix(prepared: &crate::photo_preparation::PreparedSource) -> glam::DMat3 {
-        InputSettings::Digital
+        InputSettings::Digital {}
             .positive_matrix(
                 prepared.source.camera_to_ap1(),
                 prepared.reference.as_ref().map(|reference| reference.ev()),
@@ -518,7 +518,9 @@ mod retention_tests {
         );
         let original = scan.clone();
         let pixels = Arc::new(CameraPixels::from_source(&scan).unwrap());
-        let development = SourceDevelopment::from_developed(&original).unwrap();
+        let development =
+            Development::from_developed(&original, crate::source::DevelopmentWhiteBalance::AsShot)
+                .unwrap();
         let key = SourceKey::capture(file.path(), &development).unwrap();
         let cache = Arc::new(SourceCache::new(64 << 20));
         cache.publish_source(key.clone(), original.clone()).unwrap();
@@ -528,14 +530,14 @@ mod retention_tests {
         let first = crate::photo_preparation::native(
             None,
             &OnceLock::from(first_value.clone()),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             &original,
         )
         .unwrap();
         let second = crate::photo_preparation::native(
             None,
             &OnceLock::from(second_value.clone()),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             &original,
         )
         .unwrap();
@@ -548,7 +550,7 @@ mod retention_tests {
             assert_eq!(prepared_matrix(prepared), scan.camera_to_ap1() * gain);
             crate::photo_preparation::meter_proxy(
                 proxy,
-                InputSettings::Digital.interpretation(),
+                InputSettings::Digital {}.interpretation(),
                 &pixels,
                 Ok(None),
             );
@@ -586,7 +588,7 @@ mod retention_tests {
         assert!(weak.upgrade().is_none());
 
         let prepared =
-            crate::photo_preparation::native(None, &reference, InputSettings::Digital, &scan)
+            crate::photo_preparation::native(None, &reference, InputSettings::Digital {}, &scan)
                 .unwrap();
         assert_eq!(
             prepared_matrix(&prepared),

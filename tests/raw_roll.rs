@@ -110,7 +110,7 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
         },
         response: Response::film(),
         gamma: DEFAULT_GAMMA,
-        balance: Default::default(),
+        gamma_balance: Default::default(),
     };
     let proposal = roll_analysis::estimate(&frames, negative, || false)
         .unwrap()

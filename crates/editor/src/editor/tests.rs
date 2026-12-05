@@ -103,7 +103,6 @@ impl Editor {
 }
 
 use crate::photographic::parameters::ProcessingParameters;
-use crate::project::Development;
 mod viewer;
 mod workspace;
 
@@ -137,32 +136,24 @@ pub(super) fn dng_with_red_as_shot(bytes: &[u8]) -> Vec<u8> {
 }
 
 pub(super) fn with_registered_photo(editor: &mut Editor) {
-    let development = Development::new([1.; 4]);
+    let development = [1.; 4];
     editor
         .document
         .register_with_development(
             crate::project::Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
-                development: crate::project::SourceDevelopment {
-                    decode: Development {
-                        white_balance: [1.; 4],
-                        ..development.clone()
-                    },
-                    dimensions: [900, 600],
-                    active_area: [0, 0, 900, 600],
-                    camera_model: "test-camera".into(),
-                    camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
-                },
+
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             },
+            [0, 0, 900, 600],
             development,
         )
         .unwrap();
@@ -206,14 +197,31 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
             "{}",
             editor.status
         );
+        inspect_fixture_headers(&mut editor);
     }
     editor
+}
+
+pub(super) fn inspect_fixture_headers(editor: &mut Editor) {
+    for id in editor.document.project.source_ids() {
+        let physical = editor.document.source_input(id).unwrap();
+        pollster::block_on(physical.development().unwrap().acquire()).unwrap();
+    }
+    let scope = &mut editor.document;
+    scope.state.capture_initialization(&scope.initialization);
+}
+
+/// The comparison baseline for file assertions, including facts known before Save.
+pub(super) fn project_for_save(document: &Document) -> super::editing::ProjectVersion {
+    let mut project = document.project.clone();
+    document.apply_acquired_facts(&mut project);
+    project
 }
 
 pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
     let selected = editor.document.visit.current_source;
     let editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
-        editor.request_input(input, cx);
+        editor.request_input(input.clone(), cx);
         if editor.document.input_change.is_some() {
             editor.dialogs.answer_for_test("Switch stage");
         }
@@ -422,8 +430,13 @@ fn original_view_worker_renders_the_captured_source() {
 fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.project.order.first().copied();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.visit.current_source = editor
+        .document
+        .project
+        .sources
+        .first()
+        .map(|source| source.id);
+    editor.document.project.orientation.flip_horizontal = true;
     editor.photo_orientation_mut().turn_clockwise();
     let area = Rect {
         x: 12,
@@ -618,48 +631,41 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .renderer(&queue)
         .camera_proxy(&pixels, [12, 7, 864, 576])
         .unwrap();
-    let development = editor
-        .document
-        .project
-        .sources
-        .first()
-        .map(|source| source.development.decode.clone())
-        .unwrap_or_else(|| Development::new([1.; 4]));
-    let record = Source {
-        capture_time: None,
-        development_mode: crate::project::DevelopmentMode::Unity,
-        id: SourceId(0),
-        path: "current.ARW".into(),
-        development: crate::project::SourceDevelopment {
-            decode: Development {
-                white_balance: [1.; 4],
-                ..development.clone()
-            },
+    let development = crate::source::Development {
+        mode: crate::source::DevelopmentWhiteBalance::Unity,
+        white_balance: [1.; 4],
+        layout: crate::source::SourceLayout {
             dimensions: [900, 600],
             active_area: [12, 7, 864, 576],
-            camera_model: "test-camera".into(),
-            camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         },
+        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+    };
+    let registration = Source {
+        capture_time: None,
+        starting_ev: None,
+        id: SourceId(0),
+        path: "current.ARW".into(),
+
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
         )),
         repairs: Default::default(),
-        orientation: editor.photo_orientation(),
+        orientation: Some(editor.photo_orientation()),
         crop: editor.photo_crop(),
     };
-    editor.document.visit.current_source = Some(
-        editor
-            .document
-            .register_with_development(record.clone(), development.clone())
-            .unwrap(),
-    );
+    let record = crate::source::ResolvedSource {
+        source: registration,
+        development,
+    };
+    editor.document.visit.current_source =
+        Some(editor.document.register_resolved(record.clone()).unwrap());
     editor.document.visit.canvas.ready = Some(Ready {
         reference: None,
         developed: developed_fixture(),
-        file: thumbnails::FileKey::new(&record.path),
+        file: thumbnails::FileKey::new(&record.source.path),
         thumbnail: None,
-        path: record.path.clone(),
-        area: record.development.active_area.into(),
+        path: record.source.path.clone(),
+        area: record.development.layout.active_area.into(),
         analysis_support: None,
         proxy,
         record,
@@ -873,7 +879,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
         height: 79,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
     editor.document.visit.canvas.viewport.zoom = Some(2.);
     let context = egui::Context::default();
     for editing in [false, true] {
@@ -1305,7 +1311,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     };
     *editor.photo_crop_mut() = Some(crop);
     editor.document.project.orientation.turn_clockwise();
-    editor.photo_orientation_mut().flips.horizontal = true;
+    editor.photo_orientation_mut().flip_horizontal = true;
 
     let grade = (
         editor.document.project.roll,
@@ -1397,7 +1403,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         height: 90,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
 
     editor.document.source = false;
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
@@ -1468,7 +1474,7 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
         height: 79,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
 
     let recipe = editor
         .capture_output_photo(
@@ -1477,6 +1483,7 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
         )
         .unwrap()
         .recipe
+        .test_recipe()
         .unwrap();
     let (roll, photo, composition) = (recipe.roll, recipe.grade, recipe.composition);
     assert_eq!(composition.size(), [79, 127]);
@@ -1486,7 +1493,7 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
         (editor.document.project.roll, editor.photo_settings())
     );
     *editor.photo_crop_mut() = None;
-    *editor.photo_orientation_mut() = PhotoOrientation::default();
+    *editor.photo_orientation_mut() = Orientation::default();
     assert_eq!(composition.size(), [79, 127]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [326, 218]);
 }
@@ -1498,7 +1505,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
         app.enter(|editor, cx| {
             add_ready_fixture(editor);
             editor.photo_orientation_mut().turn_clockwise();
-            editor.document.project.orientation.horizontal = true;
+            editor.document.project.orientation.flip_horizontal = true;
             editor.document.project.orientation.turn_clockwise();
             let roll_orientation = editor.document.project.orientation;
             let composition = Composition::new(
@@ -1566,6 +1573,7 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
         )
         .unwrap()
         .recipe
+        .test_recipe()
         .unwrap();
     let grade = recipe.grade;
     editor.photo_settings_mut().exposure = 7.;
@@ -1627,6 +1635,7 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
         )
         .unwrap()
         .recipe
+        .test_recipe()
         .unwrap();
     assert_eq!(
         captured.grade,
@@ -1654,7 +1663,7 @@ fn export_holds_the_accepted_orientation_snapshot() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
 
     let recipe = editor
         .capture_output_photo(
@@ -1663,6 +1672,7 @@ fn export_holds_the_accepted_orientation_snapshot() {
         )
         .unwrap()
         .recipe
+        .test_recipe()
         .unwrap();
     let (roll, photo, composition) = (recipe.roll, recipe.grade, recipe.composition);
     assert_eq!(composition.size(), [576, 864]);
@@ -1671,8 +1681,8 @@ fn export_holds_the_accepted_orientation_snapshot() {
         (roll, photo.layers()[0].photo),
         (editor.document.project.roll, editor.photo_settings())
     );
-    *editor.photo_orientation_mut() = PhotoOrientation::default();
-    editor.document.project.orientation = RollOrientation::default();
+    *editor.photo_orientation_mut() = Orientation::default();
+    editor.document.project.orientation = Orientation::default();
     assert_eq!(composition.size(), [576, 864]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [875, 582]);
 }
@@ -1759,7 +1769,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
                 .source(editor.document.visit.current_source.unwrap())
                 .unwrap()
                 .orientation,
-            editor.photo_orientation()
+            Some(editor.photo_orientation())
         );
     }
     assert!(editor.photo_orientation().is_identity());
@@ -1793,10 +1803,10 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
             click_section_button(&mut editor, &context, section, label);
             let mut expected = before;
             match (section, label) {
-                ("Composition", "Flip horizontal") => expected.1.flips.horizontal ^= true,
-                ("Composition", _) => expected.1.flips.vertical ^= true,
-                (_, "Flip horizontal") => expected.0.horizontal ^= true,
-                _ => expected.0.vertical ^= true,
+                ("Composition", "Flip horizontal") => expected.1.flip_horizontal ^= true,
+                ("Composition", _) => expected.1.flip_vertical ^= true,
+                (_, "Flip horizontal") => expected.0.flip_horizontal ^= true,
+                _ => expected.0.flip_vertical ^= true,
             }
             assert_eq!(
                 (
@@ -1869,7 +1879,7 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
     use crate::geometry::QuarterTurns;
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
     editor.photo_orientation_mut().turn_counterclockwise();
     *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
         x: 200,
@@ -1913,10 +1923,10 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
             ],
         );
     }
-    let turned = RollOrientation {
+    let turned = Orientation {
         turns: QuarterTurns::One,
-        horizontal: false,
-        vertical: true,
+        flip_horizontal: false,
+        flip_vertical: true,
     };
     assert_eq!(editor.document.project.orientation, turned);
     assert_eq!(editor.document.state.project.orientation, turned);
@@ -1987,52 +1997,50 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
 
 #[test]
 fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
-    let editor = fixture();
+    let mut editor = authored_fixture(&["patches.dng"]);
+    editor.document.project.orientation.turn_clockwise();
+    let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .join("tests/fixtures/raw/bare-light.dng");
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| {
-            editor.document.project.orientation.turn_clockwise();
-            add_ready_fixture(editor);
-            let ready = editor.document.visit.canvas.ready.take().unwrap();
-            editor.load("new.ARW".into(), cx);
-            assert!(editor.document.visit.source.pending());
-            let mut record = ready.record;
-            record.id = SourceId(0);
-            record.path = "new.ARW".into();
-            crate::editor::source::testing::complete(
-                editor,
-                Ok(Box::new(Ready {
-                    reference: None,
-                    developed: ready.developed,
-                    file: thumbnails::FileKey::new(&record.path),
-                    thumbnail: None,
-                    path: record.path.clone(),
-                    area: ready.area,
-                    analysis_support: None,
-                    proxy: ready.proxy,
-                    record,
-                })),
-            );
-            assert_eq!(editor.document.state.project.sources.len(), 2);
+        app.enter(|editor, cx| editor.load(path, cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            !e.document.visit.source.pending()
+        });
+        app.update(|editor| {
+            assert_eq!(editor.document.project.sources.len(), 2);
             assert!(editor.photo_orientation().is_identity());
-            assert_eq!(
-                editor.document.project.orientation.turns,
-                crate::geometry::QuarterTurns::One
-            );
-
+            let id = editor.document.visit.current_source.unwrap();
+            let ready = editor
+                .document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .expect(&editor.status);
+            let area = ready.area;
+            assert_ne!(area.width, area.height);
             let recipe = editor
-                .capture_output_photo(
-                    editor.document.visit.current_source.unwrap(),
-                    "turned.tif".into(),
-                )
+                .capture_output_photo(id, "turned.tif".into())
                 .unwrap()
                 .recipe
+                .test_recipe()
                 .unwrap();
             let composition = recipe.composition;
-            assert_eq!(composition.size(), [576, 864]);
-            assert_eq!(composition.source_pixel([0, 0]).unwrap(), [12, 582]);
+            assert_eq!(composition.size(), [area.height, area.width]);
+            assert_eq!(
+                composition.source_pixel([0, 0]).unwrap(),
+                [area.x, area.y + area.height - 1]
+            );
+
             editor.document.project.orientation.turn_counterclockwise();
-            assert_eq!(composition.size(), [576, 864]);
-            assert_eq!(composition.source_pixel([0, 0]).unwrap(), [12, 582]);
+            let updated = editor
+                .capture_output_photo(id, "unturned.tif".into())
+                .unwrap()
+                .recipe
+                .test_recipe()
+                .unwrap();
+            assert_eq!(updated.composition.size(), [area.width, area.height]);
+            assert_eq!(composition.size(), [area.height, area.width]);
         });
     });
 }
@@ -2048,7 +2056,7 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
         height: 203,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
 
     editor.tab = 1;
     let grade = (
@@ -2067,7 +2075,7 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
     editor.hosted_action(tool::Action::Primary);
     assert_eq!(editor.photo_orientation(), orientation);
     assert!(editor.photo_crop().is_none());
-    assert!(editor.document.project.orientation.horizontal);
+    assert!(editor.document.project.orientation.flip_horizontal);
     assert_eq!(
         (
             editor.document.project.roll,
@@ -2105,6 +2113,7 @@ fn patch() -> Coverage {
 }
 
 #[test]
+
 fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     let mut editor = fixture();
     for path in ["previous.arw", "current.arw"] {
@@ -2113,28 +2122,24 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
             .register_with_development(
                 Source {
                     capture_time: None,
-                    development_mode: crate::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+
                     id: SourceId(0),
                     path: path.into(),
-                    development: crate::project::SourceDevelopment {
-                        decode: Development::new([1.; 4]),
-                        dimensions: [900, 600],
-                        active_area: [0, 0, 900, 600],
-                        camera_model: "test-camera".into(),
-                        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                    },
+
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Default::default(),
+                    orientation: Some(Default::default()),
                     crop: None,
                 },
-                Development::new([1.; 4]),
+                [0, 0, 900, 600],
+                [1.; 4],
             )
             .unwrap();
     }
-    editor.document.visit.current_source = Some(editor.document.state.project.order[1]);
+    editor.document.visit.current_source = Some(editor.document.state.project.sources[1].id);
     editor.set_test_pick_region(Some(patch()));
     editor.preview_picker(PickerCase::Dmin);
     assert_eq!(editor.document.active_index(), Some(1));
@@ -2144,7 +2149,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     (calibration::set_dmin(&mut editor, value)).unwrap();
     editor.finish_pick(&crate::application::UiContext::render_only());
     assert_eq!(editor.dmin(), Some(value));
-    editor.document.state.project.order.clear();
+    editor.document.state.project.sources.clear();
     assert!(editor.calibration().is_some());
     editor.preview_picker(PickerCase::Dmax);
     assert!(editor.test_pick_region().is_none());
@@ -2362,7 +2367,7 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     let context = egui::Context::default();
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.state.project.order.first().copied();
+    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     editor.document.project.roll.exposure = 1.23456789;
     editor.photo_settings_mut().exposure = -2.3456789;
     let before = editor.document.state.project.clone();
@@ -2465,7 +2470,7 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
     let context = egui::Context::default();
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.state.project.order.first().copied();
+    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     editor.set_gamma(1.1);
     editor.set_balance(Balance {
         warmth: 0.3,
@@ -2490,7 +2495,7 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
     click_section_reset(&mut editor, &context, "Gamma & balance");
     assert_eq!(editor.response(), shape);
     assert_eq!(editor.gamma(), crate::processing::DEFAULT_GAMMA);
-    assert_eq!(editor.balance(), Balance::default());
+    assert_eq!(editor.gamma_balance(), Balance::default());
     assert_eq!(editor.document.project.roll.exposure, 2.);
     assert_eq!(editor.photo_settings(), photo);
 
@@ -2503,11 +2508,11 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
     // balance-only gesture, exercised by the control tests.
     click_section_reset(&mut editor, &context, "Gamma & balance");
     assert_eq!(editor.gamma(), crate::processing::DEFAULT_GAMMA);
-    assert_eq!(editor.balance(), Balance::default());
+    assert_eq!(editor.gamma_balance(), Balance::default());
 
     click_section_reset(&mut editor, &context, "Toe & shoulder");
     assert_eq!(editor.response(), crate::processing::Response::film());
-    assert_eq!(editor.balance(), Balance::default());
+    assert_eq!(editor.gamma_balance(), Balance::default());
     assert_eq!(editor.document.project.roll.exposure, 2.);
     assert_eq!(editor.photo_settings(), photo);
 
@@ -2533,7 +2538,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     let context = egui::Context::default();
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    editor.document.visit.current_source = editor.document.state.project.order.first().copied();
+    editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     editor.tab = 1;
     for section in ["photo-composition", "photo-white-balance", "photo-exposure"] {
         editor.preferences.sections.insert(section.into(), false);
@@ -2546,7 +2551,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         },
         contrast: 1.2,
         pivot: 0.25,
-        contrast_colour_mix: 1.,
+        tone_colour_preservation: 1.,
         shadows: 1.,
         highlights: -0.5,
         saturation: 1.3,
@@ -2566,7 +2571,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         AdjustmentLayerSettings {
             contrast: defaults.contrast,
             pivot: defaults.pivot,
-            contrast_colour_mix: defaults.contrast_colour_mix,
+            tone_colour_preservation: defaults.tone_colour_preservation,
             shadows: defaults.shadows,
             highlights: defaults.highlights,
             ..photo
@@ -2589,11 +2594,11 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
 fn input_stage_switch_requires_confirmation_before_discarding_negative_settings() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
-    let negative = editor.document.project.input;
+    let negative = editor.document.project.input.clone();
     assert!(negative.is_negative() && negative.ready());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.request_input(crate::processing::InputSettings::Digital, cx);
+            editor.request_input(crate::processing::InputSettings::Digital {}, cx);
             assert_eq!(editor.document.project.input, negative);
             assert!(editor.dialogs.is_open());
             editor.dialogs.answer_for_test("Cancel");
@@ -2615,18 +2620,22 @@ fn digital_can_be_selected_after_an_empty_negative_import_failure() {
             dmax: None,
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
-    editor.document.state.project.input = negative;
+    editor.document.state.project.input = negative.clone();
     editor.load_input(negative);
     assert!(editor.document.state.project.sources.is_empty());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.request_input(InputSettings::Digital, cx);
-            assert_eq!(editor.document.project.input, InputSettings::Digital);
-            assert_eq!(editor.document.state.project.input, InputSettings::Digital);
+            editor.request_input(InputSettings::Digital {}, cx);
+            assert_eq!(editor.document.project.input, InputSettings::Digital {});
+            assert_eq!(
+                editor.document.state.project.input,
+                InputSettings::Digital {}
+            );
         });
     });
 }

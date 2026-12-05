@@ -1,38 +1,55 @@
+//! Saved project records and their file boundary.
 use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::{
-    Error, PROCESSING_MODEL_VERSION,
+    Error,
     crop::Crop,
-    geometry::{PhotoOrientation, RollOrientation, SourceRegion},
-    processing::{Calibration, RollSettings},
+    geometry::Orientation,
+    photographic::stages::{grain::GrainSettings, halation::HalationSettings},
+    processing::{
+        Calibration, FilmInterpretation, InputSettings, RollSettings, exposure_multiplier,
+    },
 };
-use glam::DMat3;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{BufReader, BufWriter, Write},
     path::{Path, PathBuf},
 };
 
 mod json;
-mod stored;
+pub use json::Save;
+mod lut;
 
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 26;
+pub const SCHEMA_VERSION: u32 = 47;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
-pub const OUTPUT_CONTRACT: &str = "ocio-2.6.0-aces2-100nit-antitone-srgb-displayp3-v2";
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct ProcessingModel;
+impl Serialize for SchemaVersion {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_u32(SCHEMA_VERSION)
+    }
+}
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct OutputContract;
+impl<'de> Deserialize<'de> for SchemaVersion {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        if u32::deserialize(deserializer)? != SCHEMA_VERSION {
+            return Err(serde::de::Error::custom("unsupported project schema"));
+        }
+        Ok(Self)
+    }
+}
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -52,150 +69,52 @@ fn require(condition: bool, message: &str) -> Result<()> {
 #[serde(transparent)]
 pub struct SourceId(pub u64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DevelopmentMode {
-    Unity,
-    AsShot,
-}
-
-impl DevelopmentMode {
-    pub fn for_input(input: impl Into<crate::processing::InputInterpretation>) -> Self {
-        if input.into().is_negative() {
-            Self::Unity
-        } else {
-            Self::AsShot
-        }
-    }
-
-    pub fn white_balance(self) -> Option<[f64; 4]> {
-        match self {
-            Self::Unity => Some(UNITY_WB),
-            Self::AsShot => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Development {
-    pub white_balance: [f64; 4],
-    pub backend: Developer,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Developer {
-    LibRaw,
-    DngSdk,
-}
-
-impl Development {
-    pub fn new(white_balance: [f64; 4]) -> Self {
-        Self {
-            white_balance,
-            backend: Developer::LibRaw,
-        }
-    }
-
-    pub fn uses_sdk(&self) -> bool {
-        matches!(self.backend, Developer::DngSdk)
-    }
-
-    pub(crate) fn validate(&self) -> Result<()> {
-        require(
-            self.white_balance
-                .iter()
-                .all(|gain| (*gain as f32).is_finite() && *gain as f32 > 0.),
-            "development white balance must be positive finite f32",
-        )
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CameraBasis {
-    pub camera_model: String,
-    pub camera_to_ap1: [[f64; 3]; 3],
-}
-
-impl CameraBasis {
-    fn validate(&self) -> Result<()> {
-        require(
-            !self.camera_model.trim().is_empty(),
-            "missing native-camera model identity",
-        )?;
-        crate::processing::validate_camera_matrix(DMat3::from_cols_array_2d(&self.camera_to_ap1))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SourceDevelopment {
-    /// Which developer produced this source and how; acquisition is per source.
-    pub decode: Development,
-    pub dimensions: [u32; 2],
-    pub active_area: [u32; 4],
-    pub camera_model: String,
-    pub camera_to_ap1: [[f64; 3]; 3],
-}
-
-impl SourceDevelopment {
-    pub fn camera_basis(&self) -> CameraBasis {
-        CameraBasis {
-            camera_model: self.camera_model.clone(),
-            camera_to_ap1: self.camera_to_ap1,
-        }
-    }
-
-    pub(crate) fn validate(&self) -> Result<()> {
-        self.decode.validate()?;
-        self.camera_basis().validate()?;
-        require(
-            self.dimensions.iter().all(|v| *v > 0)
-                && contains(
-                    [0, 0, self.dimensions[0], self.dimensions[1]],
-                    self.active_area,
-                ),
-            "invalid source dimensions/active area",
-        )?;
-        Ok(())
-    }
-}
-
-fn contains(area: [u32; 4], region: [u32; 4]) -> bool {
-    SourceRegion::from(area).contains_region(SourceRegion::from(region))
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct Source {
     pub id: SourceId,
     pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_time: Option<CaptureTime>,
-    pub development: SourceDevelopment,
-    /// Interpretation for which the registered development baseline was recorded.
-    pub development_mode: DevelopmentMode,
+    /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starting_ev: Option<f64>,
 
     pub repairs: crate::dust_repair::RepairSet,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjustment_layers: Option<AdjustmentLayers>,
-    pub orientation: PhotoOrientation,
+    /// An uninspected photo has no orientation yet. An explicit identity is a known orientation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<Orientation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<Crop>,
 }
 
 impl Source {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            id: SourceId(0),
+            path,
+            capture_time: None,
+            starting_ev: None,
+            repairs: Default::default(),
+            adjustment_layers: Some(AdjustmentLayers::with_global(Default::default())),
+            orientation: None,
+            crop: None,
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         require(!self.path.as_os_str().is_empty(), "empty source path")?;
-        self.development.validate()?;
-        require(
-            self.development_mode != DevelopmentMode::Unity
-                || self.development.decode.white_balance == UNITY_WB,
-            "registered scan development requires unity WB",
-        )?;
+
+        if let Some(ev) = self.starting_ev {
+            exposure_multiplier(ev)?;
+        }
         if let Some(crop) = self.crop {
-            crop.region(self.development.active_area.into())?;
+            crop.validate()?;
         }
 
-        self.repairs.validate(self.development.active_area.into())?;
+        self.repairs.validate_records()?;
         if let Some(layers) = &self.adjustment_layers {
             layers.validate()?;
         }
@@ -203,114 +122,135 @@ impl Source {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Output {
-    pub contract: OutputContract,
-    pub display_target: crate::color::OutputTarget,
-    pub grain: crate::photographic::stages::grain::GrainSettings,
-    pub halation: crate::photographic::stages::halation::HalationSettings,
-    pub lut: Option<std::sync::Arc<crate::looks::LookAsset>>,
-    pub film_and_paper: Option<std::sync::Arc<crate::looks::LookAsset>>,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    /// Display name retained for a treatment that the current catalogue cannot resolve.
+    pub name: String,
+    pub model: LookModel,
 }
 
-impl Output {
-    pub fn luts(&self) -> crate::looks::LutChain {
-        crate::looks::LutChain {
-            lut: self.lut.clone(),
-            film_and_paper: self.film_and_paper.clone(),
-        }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LookModel {
+    /// Without a negative, expose the paper directly from the positive image.
+    Photochemical {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        negative: Option<String>,
+        paper: String,
+    },
+    /// Without a negative, use the scanner model's positive-input path.
+    Frontier {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        negative: Option<String>,
+        variant: String,
+    },
+}
+
+impl Look {
+    fn validate(&self) -> Result<()> {
+        crate::looks::validate_name(&self.name)?;
+        let (negative, medium) = match &self.model {
+            LookModel::Photochemical { negative, paper } => (negative, paper),
+            LookModel::Frontier { negative, variant } => (negative, variant),
+        };
+        use crate::looks::valid_material_id;
+        require(
+            valid_material_id(medium) && negative.as_deref().is_none_or(valid_material_id),
+            "invalid Film & paper material ID",
+        )
     }
 }
 
-impl Default for Output {
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rendering {
+    pub display_target: crate::color::OutputTarget,
+    #[serde(default, skip_serializing_if = "GrainSettings::is_default")]
+    pub grain: GrainSettings,
+    #[serde(default, skip_serializing_if = "HalationSettings::is_default")]
+    pub halation: HalationSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "lut")]
+    pub lut: Option<std::sync::Arc<crate::looks::LookAsset>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
+}
+
+impl Rendering {
+    pub fn luts(
+        &self,
+        prepared_look: Option<std::sync::Arc<crate::looks::LookAsset>>,
+    ) -> crate::looks::LutChain {
+        crate::looks::LutChain {
+            lut: self.lut.clone(),
+            film_and_paper: prepared_look,
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        self.grain.validate()?;
+        self.halation.validate()?;
+        if let Some(look) = &self.look {
+            look.validate()?;
+        }
+        Ok(())
+    }
+}
+
+impl Default for Rendering {
     fn default() -> Self {
         Self {
-            contract: OutputContract,
             display_target: crate::color::OutputTarget::DisplayP3,
             grain: Default::default(),
             halation: Default::default(),
             lut: None,
-            film_and_paper: None,
+            look: None,
         }
     }
 }
-mod flat;
-pub use flat::FlatFieldSettings;
 mod adjustment_layers;
 pub use adjustment_layers::{AdjustmentLayerId, AdjustmentLayerRecord, AdjustmentLayers};
 
+/// Saved project data. [`Project::load`] and [`Project::save`] validate the assembled document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SourceAnalysis {
-    pub source: SourceId,
-    pub areas: crate::scan_regions::Areas,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct Project {
     pub schema: SchemaVersion,
-    pub processing_model: ProcessingModel,
-    pub next_source_id: u64,
+    /// Registered sources in custom filmstrip order.
     pub sources: Vec<Source>,
-    // Custom filmstrip order, containing every registered photo exactly once.
-    pub order: Vec<SourceId>,
     pub roll: RollSettings,
     /// Input mode and its accepted interpretation and scan settings.
-    pub input: crate::processing::InputSettings,
-    pub orientation: RollOrientation,
-    pub output: Output,
-    pub flat_field: Option<FlatFieldSettings>,
-    pub analysis_area: Option<[u32; 4]>,
-    pub analysis_regions: Vec<SourceAnalysis>,
-    /// Resolved source initialization accompanies a write without becoming an accepted edit.
-    pub exposure_metadata: Option<crate::exposure_metadata::Metadata>,
-    pub development_metadata: Option<crate::development_metadata::Metadata>,
+    pub input: InputSettings,
+    #[serde(default, skip_serializing_if = "Orientation::is_identity")]
+    pub orientation: Orientation,
+    pub rendering: Rendering,
 }
 
 impl Default for Project {
     fn default() -> Self {
         Self {
             schema: SchemaVersion,
-            processing_model: ProcessingModel,
-            next_source_id: 1,
             sources: Vec::new(),
-            order: Vec::new(),
-            input: crate::processing::InputSettings::default(),
+            input: InputSettings::default(),
             roll: RollSettings::default(),
-            orientation: RollOrientation::default(),
-            output: Output::default(),
-            flat_field: None,
-            analysis_area: None,
-            analysis_regions: Vec::new(),
-            exposure_metadata: None,
-            development_metadata: None,
+            orientation: Orientation::default(),
+            rendering: Rendering::default(),
         }
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum Save {
-    New,
-    Replace,
-}
-
 impl Project {
     /// Negative uses unity WB; Digital resolves the source's as-shot WB at acquisition.
-    /// Balance policy for a new source or stage change; existing sources retain their resolved WB.
     pub fn acquisition_wb(&self) -> Option<[f64; 4]> {
         self.input.development_wb()
     }
 
-    pub fn flat_field(&self) -> Option<&FlatFieldSettings> {
-        self.flat_field.as_ref()
+    pub fn source_ids(&self) -> impl ExactSizeIterator<Item = SourceId> + DoubleEndedIterator + '_ {
+        self.sources.iter().map(|source| source.id)
     }
 
-    pub fn flat_field_mut(&mut self) -> Option<&mut FlatFieldSettings> {
-        self.flat_field.as_mut()
-    }
-
-    pub fn set_flat_field(&mut self, flat_field: Option<FlatFieldSettings>) {
-        self.flat_field = flat_field;
+    pub fn contains_source(&self, id: SourceId) -> bool {
+        self.source_ids().any(|candidate| candidate == id)
     }
 
     pub fn source(&self, id: SourceId) -> Result<&Source> {
@@ -327,39 +267,52 @@ impl Project {
             .ok_or_else(|| failure("unknown source ID"))
     }
 
-    pub fn add_source(&mut self, mut source: Source) -> Result<SourceId> {
-        source.development_mode = DevelopmentMode::for_input(self.input);
-        source.validate()?;
-        let id = SourceId(self.next_source_id);
-        let next = self
-            .next_source_id
-            .checked_add(1)
-            .ok_or_else(|| failure("source ID space exhausted"))?;
-        source.id = id;
-        self.sources.push(source);
-        self.order.push(id);
-        self.next_source_id = next;
+    /// Add to a standalone project. The editor supplies IDs from its live document instead.
+    pub fn add_source(&mut self, source: Source) -> Result<SourceId> {
+        let id = SourceId(
+            self.source_ids()
+                .map(|id| id.0)
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| failure("source ID space exhausted"))?,
+        );
+        self.add_source_with_id(id, source)?;
         Ok(id)
     }
 
-    pub fn reorder_photos(&mut self, order: Vec<SourceId>) -> Result<()> {
-        let ids: std::collections::HashSet<_> = order.iter().copied().collect();
+    pub fn add_source_with_id(&mut self, id: SourceId, mut source: Source) -> Result<()> {
         require(
-            order.len() == self.order.len()
-                && ids.len() == order.len()
-                && self.order.iter().all(|id| ids.contains(id)),
-            "photo order must contain every photo exactly once",
+            id.0 > 0 && !self.contains_source(id),
+            "duplicate or invalid source ID",
         )?;
-        self.order = order;
+        source.validate()?;
+        source.id = id;
+        self.sources.push(source);
         Ok(())
     }
 
-    /// Delete the photo and its analysis support; correction provenance is independent.
+    pub fn reorder_photos(&mut self, order: &[SourceId]) -> Result<()> {
+        let positions: HashMap<_, _> = order
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (*id, index))
+            .collect();
+        require(
+            order.len() == self.sources.len()
+                && positions.len() == order.len()
+                && self.source_ids().all(|id| positions.contains_key(&id)),
+            "photo order must contain every photo exactly once",
+        )?;
+        self.sources
+            .sort_unstable_by_key(|source| positions[&source.id]);
+        Ok(())
+    }
+
+    /// Delete the photo; correction provenance is independent.
     pub fn remove_from_filmstrip(&mut self, id: SourceId) -> Result<()> {
         self.source(id)?;
-        self.order.retain(|candidate| *candidate != id);
         self.sources.retain(|source| source.id != id);
-        self.analysis_regions.retain(|entry| entry.source != id);
         Ok(())
     }
 
@@ -379,14 +332,41 @@ impl Project {
             .transpose()
     }
 
-    pub fn active_flat_field(&self) -> Option<&FlatFieldSettings> {
-        self.flat_field()
-            .filter(|field| self.input.capabilities().flat_field && field.enabled)
+    fn validate_file(&self) -> Result<()> {
+        self.input.validate_controls()?;
+        if let InputSettings::Film {
+            interpretation: FilmInterpretation::Negative { dmin, dmax, .. },
+            ..
+        } = self.input
+        {
+            for reference in [dmin, dmax].into_iter().flatten() {
+                require(
+                    reference
+                        .to_array()
+                        .iter()
+                        .all(|value| value.is_finite() && *value > 0.),
+                    "invalid stored reference RGB",
+                )?;
+            }
+        }
+        self.roll.wb.validate_roll_wb()?;
+        exposure_multiplier(self.roll.exposure)?;
+        self.rendering.validate()?;
+
+        let mut ids = HashSet::with_capacity(self.sources.len());
+        for source in &self.sources {
+            let id = source.id;
+            require(id.0 > 0 && ids.insert(id), "duplicate or invalid source ID")?;
+            source.validate()?;
+        }
+        Ok(())
     }
 
     pub fn load(path: &Path) -> Result<Self> {
         let input = BufReader::new(json::bounded_strings(File::open(path).map_err(failure)?));
-        serde_json::from_reader(input).map_err(failure)
+        let project: Self = serde_json::from_reader(input).map_err(failure)?;
+        project.validate_file()?;
+        Ok(project)
     }
 
     pub fn save(&self, path: &Path, policy: Save) -> Result<()> {
@@ -414,6 +394,8 @@ impl Project {
         policy: Save,
         #[cfg(test)] observer: Option<&WriteObserver>,
     ) -> Result<()> {
+        self.validate_file()?;
+
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())

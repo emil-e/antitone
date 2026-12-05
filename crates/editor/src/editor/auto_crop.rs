@@ -37,8 +37,8 @@ fn review_inputs(editor: &Editor) -> Inputs<'_> {
 
 pub(super) fn review_available(editor: &Editor) -> bool {
     editor.tool_start_available()
-        && editor.selected_area().is_some()
-        && !editor.document.project.order.is_empty()
+        && editor.document.visit.current_source.is_some()
+        && !editor.document.project.sources.is_empty()
 }
 
 fn capture_review(
@@ -178,10 +178,12 @@ impl tool::Tool for AutoCropTool {
                     if entry.current(&inputs)
                         && let Ok(source) = project.source(entry.source)
                     {
-                        let composition = editor
-                            .source_composition(source)
-                            .cropped(entry.crop())
-                            .expect("validated proposal");
+                        let Ok(composition) = editor
+                            .source_composition(source, entry.development.layout.active_area.into())
+                            .and_then(|composition| composition.cropped(entry.crop()))
+                        else {
+                            continue;
+                        };
                         preview
                             .images
                             .compositions
@@ -190,7 +192,7 @@ impl tool::Tool for AutoCropTool {
                 }
             }
             let check_loaded = !editor.interaction_blocked();
-            for id in project.order.iter().copied() {
+            for id in project.source_ids() {
                 if let Some(problem) = draft.problem(&inputs, id, check_loaded) {
                     preview.warnings.push((id, problem));
                 }
@@ -393,7 +395,7 @@ impl Draft {
                         "source changed; Cancel and start Auto-crop again",
                     ));
                 }
-                let active = entry.development.active_area.into();
+                let active = entry.development.layout.active_area.into();
                 framing::inward_margin(entry.proposal, active, percent)
                     .map(|crop| accepted(crop, active))
             })

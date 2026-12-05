@@ -7,8 +7,8 @@ use crate::{
     embedded_preview::{self, Preview},
     exposure_reference::{self, ReferenceExposure, UnavailableReference as Unavailable},
     processing::{InputInterpretation, exposure_multiplier},
-    project::SourceDevelopment,
     scan::{CameraPixels, DevelopedSource},
+    source::Development,
     source::PreviewResult,
 };
 use std::sync::{Arc, OnceLock};
@@ -80,7 +80,10 @@ pub(crate) fn native_with_preview(
             proxy: None,
         });
     }
-    let development = SourceDevelopment::from_developed(source)?;
+    let development = Development::from_developed(
+        source,
+        crate::source::DevelopmentWhiteBalance::for_input(input),
+    )?;
     let mut sampled = None;
     let value = reference.get_or_init(|| {
         resolve(

@@ -23,7 +23,7 @@ fn current(gamma: f64, response: Response) -> NegativeInput {
         },
         response,
         gamma,
-        balance: Balance::default(),
+        gamma_balance: Balance::default(),
     }
 }
 
@@ -84,8 +84,13 @@ fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
 
     close(calibration(&scaled).dmin, calibration(&unity).dmin * scale);
     close(calibration(&scaled).dmax, calibration(&unity).dmax * scale);
-    assert!((negative(&scaled).balance.warmth - negative(&unity).balance.warmth).abs() < 1e-9);
-    assert!((negative(&scaled).balance.tint - negative(&unity).balance.tint).abs() < 1e-9);
+    assert!(
+        (negative(&scaled).gamma_balance.warmth - negative(&unity).gamma_balance.warmth).abs()
+            < 1e-9
+    );
+    assert!(
+        (negative(&scaled).gamma_balance.tint - negative(&unity).gamma_balance.tint).abs() < 1e-9
+    );
     assert!((scaled.roll.wb.warmth - unity.roll.wb.warmth).abs() < 1e-9);
     assert!((scaled.roll.wb.tint - unity.roll.wb.tint).abs() < 1e-9);
     assert!((scaled.roll.exposure - unity.roll.exposure).abs() < 1e-9);
@@ -152,7 +157,10 @@ fn usable_film_is_pooled_without_requiring_every_frame_to_supply_base() {
             .iter()
             .all(|s| s.balance_samples == 512 && s.exposure_samples == 512)
     );
-    assert!(negative(&p).balance.warmth.abs() < 1e-9 && negative(&p).balance.tint.abs() < 1e-9);
+    assert!(
+        negative(&p).gamma_balance.warmth.abs() < 1e-9
+            && negative(&p).gamma_balance.tint.abs() < 1e-9
+    );
     assert_ne!(p.roll.exposure, 0.);
     assert_eq!(p.photos, vec![AdjustmentLayerSettings::default(); 2]);
 }
@@ -323,9 +331,14 @@ fn repeated_samples_do_not_increase_a_frames_endpoint_or_curve_influence() {
     let duplicated = fit(&repeated);
     close(calibration(&original).dmax, calibration(&duplicated).dmax);
     assert!(
-        (negative(&original).balance.warmth - negative(&duplicated).balance.warmth).abs() < 1e-11
+        (negative(&original).gamma_balance.warmth - negative(&duplicated).gamma_balance.warmth)
+            .abs()
+            < 1e-11
     );
-    assert!((negative(&original).balance.tint - negative(&duplicated).balance.tint).abs() < 1e-11);
+    assert!(
+        (negative(&original).gamma_balance.tint - negative(&duplicated).gamma_balance.tint).abs()
+            < 1e-11
+    );
     assert!((original.roll.wb.warmth - duplicated.roll.wb.warmth).abs() < 1e-11);
     assert!((original.roll.wb.tint - duplicated.roll.wb.tint).abs() < 1e-11);
     assert!(duplicated.frames.iter().all(|s| s.balance_samples == 512));
@@ -351,7 +364,7 @@ fn shared_wb_neutralizes_the_roll_mean_without_fitting_channel_curves_to_gray() 
         .collect();
     let m = antitone::sampling::mean(&positives).unwrap();
     assert!((m / m.y - DVec3::ONE).abs().max_element() < 1e-8);
-    assert!(negative(&p).balance.warmth.abs() + negative(&p).balance.tint.abs() < 1e-6);
+    assert!(negative(&p).gamma_balance.warmth.abs() + negative(&p).gamma_balance.tint.abs() < 1e-6);
     assert!(p.roll.wb.warmth.abs() + p.roll.wb.tint.abs() > 0.01);
 }
 
@@ -542,7 +555,7 @@ fn cooperative_cancellation_at_start_during_fitting_and_before_completion_change
         },
         response: Response::film(),
         gamma: DEFAULT_GAMMA,
-        balance: Balance {
+        gamma_balance: Balance {
             warmth: 0.1,
             tint: -0.05,
         },

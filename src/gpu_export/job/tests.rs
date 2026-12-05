@@ -19,10 +19,11 @@ fn fixture_render(format: Format, renderer: &crate::render_fixture::RenderFixtur
     .unwrap()
 }
 use crate::{
-    dust_repair::{RepairOrigin, SupportMask},
+    dust_repair::{RepairMask, RepairOrigin},
     photographic::test_inputs::AuthoredPhotograph,
-    project::{Project, Source, SourceDevelopment, SourceId},
+    project::{Project, Source, SourceId},
     scan::DevelopedSource,
+    source::Development,
 };
 mod cancellation;
 #[cfg(feature = "ocio-reference")]
@@ -32,7 +33,7 @@ mod starting_exposure;
 
 fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
     let a = scan.area();
-    let source_development = SourceDevelopment::from_developed(scan).unwrap();
+
     let mut project = Project {
         input: crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
@@ -40,9 +41,10 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
                 dmax: Some(DVec3::splat(0.02)),
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         roll: RollSettings::default(),
         ..Default::default()
@@ -50,12 +52,11 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
     let id = project
         .add_source(Source {
             capture_time: None,
-            development_mode: crate::project::DevelopmentMode::Unity,
+            starting_ev: None,
             id: SourceId(0),
             path: scan.path().to_owned(),
-            development: source_development,
 
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: Some(crate::crop::Crop {
                 center: [
                     f64::from(a.x) + f64::from(a.width) / 2.,
@@ -98,7 +99,7 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
     let file = crate::raw::fixture::bayer_dng();
     let source = DevelopedSource::open(file.path(), None).unwrap();
     let (project, id) = fixture(&source);
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = project.image_recipe(id, source.area()).unwrap();
     let plan = Format::Exr(ExrPrecision::Full).plan();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("scene.exr");
@@ -136,7 +137,7 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
         *gamma = 0.1;
     }
     project.roll.exposure = 0.5;
-    let mut recipe = project.image_recipe(id).unwrap();
+    let mut recipe = project.image_recipe(id, scan.area()).unwrap();
     recipe.neutral.correction = scan_field.clone();
     let input = recipe.neutral.input;
     let matrix = input.positive_matrix(scan.camera_to_ap1(), None).unwrap();
@@ -192,6 +193,7 @@ fn repair_demand(
     index: usize,
 ) -> Vec<crate::evaluation::CellRegion> {
     use crate::evaluation::{CellRegion, Domain, Grid, Tiling};
+    recipe.neutral.require_source(scan).unwrap();
     let photo = crate::photographic::graph::authoring::PhotographTaps::from_recipe(
         &device.limits(),
         crate::acquisition::camera::camera_source(scan).unwrap(),
@@ -232,7 +234,7 @@ fn film_mtf_requests_a_failed_repair_outside_the_crop() {
     source
         .repairs
         .insert(
-            SupportMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap(),
+            RepairMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap(),
             RepairOrigin::Manual,
             [30, 0],
         )
@@ -242,7 +244,7 @@ fn film_mtf_requests_a_failed_repair_outside_the_crop() {
         size: [32, 32],
         angle: 0.,
     });
-    let mut recipe = project.image_recipe(id).unwrap();
+    let mut recipe = project.image_recipe(id, scan.area()).unwrap();
     assert!(repair_demand(&scan, &recipe, &device, 0).is_empty());
     use crate::photographic::stages::grain::{GrainSettings, MAX_SIZE};
     recipe.grain = GrainSettings {
@@ -270,7 +272,7 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new(
+            RepairMask::new(
                 [a.x + a.width / 2, a.y + a.height / 2],
                 [3, 3],
                 vec![true; 9],
@@ -286,12 +288,12 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([a.x, a.y], [16, 16], bits).unwrap(),
+            RepairMask::new([a.x, a.y], [16, 16], bits).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = project.image_recipe(id, scan.area()).unwrap();
     assert_eq!(recipe.repairs.len(), 2);
     assert!(
         crate::repair_source::evaluate(
@@ -352,14 +354,11 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing output");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
-    let mut stale_project = project.clone();
-    stale_project
-        .source_mut(id)
-        .unwrap()
-        .development
-        .decode
-        .white_balance[0] *= 2.;
-    let stale = stale_project.image_recipe(id).unwrap();
+    let mut wrong =
+        Development::from_developed(&scan, crate::source::DevelopmentWhiteBalance::Unity).unwrap();
+    wrong.white_balance[0] *= 2.;
+    let mut stale = project.image_recipe(id, scan.area()).unwrap();
+    stale.neutral.source_development = wrong.into();
     assert!(
         write(
             &graph_renderer(&queue, &renderer),
@@ -383,7 +382,7 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
     )
     .unwrap();
     let (mut project, id) = fixture(&scan);
-    let composition = project.image_recipe(id).unwrap().composition;
+    let composition = project.image_recipe(id, scan.area()).unwrap().composition;
     let p = composition
         .frame_to_source(crate::geometry::FramePoint([
             0.,
@@ -396,12 +395,12 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new(p, [1, 1], vec![true]).unwrap(),
+            RepairMask::new(p, [1, 1], vec![true]).unwrap(),
             RepairOrigin::Manual,
             [32, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = project.image_recipe(id, scan.area()).unwrap();
     let (device, queue, renderer) = super::super::tests::context();
     assert!(
         !repair_demand(&scan, &recipe, &device, 0).is_empty(),
@@ -455,19 +454,20 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         );
         assert_eq!(scan.dimensions().unwrap(), (64, 64));
         let mut project = Project {
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             ..Default::default()
         };
         let id = project
             .add_source(Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+
                 id: SourceId(0),
                 path: file.path().into(),
-                development: SourceDevelopment::from_developed(&scan).unwrap(),
+
                 adjustment_layers: None,
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             })
             .unwrap();
@@ -476,7 +476,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
             .unwrap()
             .repairs
             .insert(
-                SupportMask::new([31, 31], [3, 3], vec![true; 9]).unwrap(),
+                RepairMask::new([31, 31], [3, 3], vec![true; 9]).unwrap(),
                 RepairOrigin::Manual,
                 [-16, 0],
             )
@@ -495,15 +495,19 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         let prepared = crate::photo_preparation::native(
             None,
             &std::sync::OnceLock::new(),
-            project.input,
+            &project.input,
             &scan,
         )
         .unwrap();
         let recipe = project
-            .image_recipe_with_reference(project.source(id).unwrap(), prepared.reference)
+            .image_recipe_with_reference(
+                project.source(id).unwrap(),
+                prepared.reference,
+                scan.area(),
+            )
             .unwrap();
         let healed = crate::repair_source::evaluate(
-            &crate::scan::ImageSource::new(&scan, InputSettings::Digital, None, None).unwrap(),
+            &crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap(),
             &recipe.repairs[0],
         )
         .unwrap();
@@ -558,12 +562,12 @@ fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
     source
         .repairs
         .insert(
-            SupportMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [32, 0],
         )
         .unwrap();
-    let repaired = project.image_recipe(id).unwrap();
+    let repaired = project.image_recipe(id, scan.area()).unwrap();
     let mut original = repaired.clone();
     original.repairs.clear();
     let (device, queue, _) = crate::gpu_export::tests::context();
@@ -649,6 +653,9 @@ fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
         Some(false),
         "the export fixture must actually fail healing"
     );
-    assert!(project.source(id).unwrap().repairs.repairs()[0].enabled);
+    assert_eq!(
+        project.source(id).unwrap().repairs.repairs(),
+        repaired.repairs.as_slice()
+    );
     assert_eq!(renderer.evaluation().retained_bytes(), 0);
 }

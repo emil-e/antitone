@@ -290,7 +290,11 @@ pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
 fn apply_roll_balance(editor: &mut Editor, fit: query::RollBalancePick) -> Result<(), String> {
     let mut input = editor.input();
     let InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+        interpretation:
+            crate::processing::FilmInterpretation::Negative {
+                gamma_balance: balance,
+                ..
+            },
         ..
     } = &mut input
     else {
@@ -357,7 +361,7 @@ fn change_input(
         .edit_project("Calibration pick")
         .map_err(|error| error.to_string())?;
     let was_calibrated = editor.calibration().is_some();
-    let mut candidate = editor.document.project.input;
+    let mut candidate = editor.document.project.input.clone();
     change(&mut candidate)?;
     draft.update(|project| project.input = candidate);
     editor

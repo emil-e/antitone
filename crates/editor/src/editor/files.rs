@@ -62,7 +62,7 @@ fn project_save_directory(document: &Document) -> Option<PathBuf> {
     if let Some(path) = &document.path {
         return path.parent().map(PathBuf::from);
     }
-    let first = *document.project.order.first()?;
+    let first = document.project.source_ids().next()?;
     document
         .source_path(first)
         .ok()?
@@ -125,11 +125,10 @@ impl Editor {
         let progress = activity.reporter();
         self.document.importing = cx.spawn(move |cx| async move {
             let result = crate::background::run(move |cancelled| {
-                let previews =
-                    document.import_with_progress(&paths, &cancelled, |done, total| {
-                        progress.progress(done, total)
-                    })?;
-                Ok((document, previews))
+                document.import_with_progress(&paths, &cancelled, |done, total| {
+                    progress.progress(done, total)
+                })?;
+                Ok(document)
             })
             .await
             .map_err(|_| "Import worker panicked".to_owned())
@@ -140,7 +139,7 @@ impl Editor {
                 if !editor.owns_document_edit(&edit) {
                     return;
                 }
-                let (mut document, previews) = match result {
+                let mut document = match result {
                     Ok(result) => result,
                     Err(error) => {
                         editor.status = error;
@@ -154,14 +153,13 @@ impl Editor {
                 let mut edit = edit;
                 edit.replace_snapshot(Arc::new(document));
                 editor.commit_document(edit).expect("current import edit");
-                editor.document.source_previews.extend(previews);
                 editor.document.roll_selection.reconcile(
-                    &editor.document.state.project.order,
+                    &editor.document.state.project,
                     editor.document.visit.current_source,
                 );
                 editor.status = "Photos added".into();
                 let load = if editor.document.visit.current_source.is_none() {
-                    editor.document.project.order.first().copied()
+                    editor.document.project.source_ids().next()
                 } else {
                     None
                 };
@@ -185,17 +183,19 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Opening project…").modal());
         let block = self.workspace_input.block();
+        let looks = self.look.services.clone();
         self.document.files.open = cx.spawn(move |cx| async move {
             let _workspace = block;
-            let result = crate::background::run(move |_| Document::open(&path))
+            let mut result = crate::background::run(move |_| Document::open(&path))
                 .await
                 .map_err(|_| "Project reader panicked".to_owned())
                 .and_then(|result| result.map_err(|error| error.to_string()));
+            if let Ok(document) = &mut result {
+                look::restore_materials(&mut document.project, looks).await;
+            }
             drop(activity);
             cx.update(|editor| match result {
-                Ok(document) => {
-                    editor.activate_project(document, None, &cx);
-                }
+                Ok(document) => editor.activate_project(document, None, &cx),
                 Err(error) => editor.status = error,
             });
         });

@@ -28,10 +28,7 @@ pub const GRAIN_SCALE: f64 = 1.375;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(
-    feature = "project",
-    serde(try_from = "SavedSettings", into = "SavedSettings")
-)]
+#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct GrainSettings {
     pub enabled: bool,
     /// Green log-light RMS before pixel integration; averaging reduces visible variance.
@@ -42,57 +39,6 @@ pub struct GrainSettings {
     pub image_sigma: f64,
     /// Monochrome at zero, fitted scan colour at 0.5, and stronger chroma above it.
     pub colour: f64,
-}
-
-/// Identifies the crop-relative filter, RGB spectrum and pre-integration RMS interpretation.
-pub const CONTRACT: &str = "frame-mtf-grain-gaussian-rgb-v4";
-
-#[cfg(feature = "project")]
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SavedSettings {
-    contract: String,
-    enabled: bool,
-    amount: f64,
-    size: f64,
-    image_sigma: f64,
-    colour: f64,
-}
-
-#[cfg(feature = "project")]
-impl From<GrainSettings> for SavedSettings {
-    fn from(settings: GrainSettings) -> Self {
-        Self {
-            contract: CONTRACT.into(),
-            enabled: settings.enabled,
-            amount: settings.amount,
-            size: settings.size,
-            image_sigma: settings.image_sigma,
-            colour: settings.colour,
-        }
-    }
-}
-
-#[cfg(feature = "project")]
-impl TryFrom<SavedSettings> for GrainSettings {
-    type Error = Error;
-
-    fn try_from(saved: SavedSettings) -> Result<Self, Error> {
-        if saved.contract != CONTRACT {
-            return Err(Error::InvalidParameter(
-                "unsupported film emulation contract",
-            ));
-        }
-        let settings = Self {
-            enabled: saved.enabled,
-            amount: saved.amount,
-            size: saved.size,
-            image_sigma: saved.image_sigma,
-            colour: saved.colour,
-        };
-        settings.validate()?;
-        Ok(settings)
-    }
 }
 
 impl Default for GrainSettings {
@@ -523,7 +469,7 @@ mod tests {
         use crate::color::Balance;
         use crate::processing::{DEFAULT_GAMMA, InputSettings, Response};
 
-        let digital = InputSettings::Digital.capabilities();
+        let digital = InputSettings::Digital {}.capabilities();
         assert!(digital.grain);
 
         let negative = InputSettings::Film {
@@ -532,9 +478,10 @@ mod tests {
                 dmax: None,
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         }
         .capabilities();
         assert!(!negative.grain);

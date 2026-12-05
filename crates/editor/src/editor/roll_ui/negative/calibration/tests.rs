@@ -229,13 +229,17 @@ fn roll_balance_picker_uses_one_patch_and_commits_both_balances_together() {
             );
             let mut expected = before.as_ref().clone();
             let InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+                interpretation:
+                    crate::processing::FilmInterpretation::Negative {
+                        gamma_balance: balance,
+                        ..
+                    },
                 ..
             } = &mut expected.input
             else {
                 unreachable!();
             };
-            *balance = negative.balance;
+            *balance = negative.gamma_balance;
             let pipeline =
                 crate::processing::InputPipeline::new(negative, scan.camera_to_ap1()).unwrap();
             let positive = crate::sampling::weighted_mean_iter(

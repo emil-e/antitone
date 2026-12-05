@@ -41,6 +41,7 @@ pub(super) struct Resources {
 struct Camera {
     pixels: Arc<crate::scan::AnalysisInput>,
     camera_to_ap1: glam::DMat3,
+    orientation: crate::geometry::Orientation,
 }
 
 pub(super) struct Fit {
@@ -89,10 +90,10 @@ impl Fit {
             return Ok(None);
         };
         let project = &request.document.project;
-        if project.order.is_empty() || !project.order.contains(&request.selected) {
+        if project.sources.is_empty() || !project.contains_source(request.selected) {
             return Err(Error::UnusableSample("no selected roll photo"));
         }
-        if project.active_flat_field().map(|settings| &settings.map)
+        if project.input.flat_field().map(|settings| &settings.map)
             != correction.as_ref().map(|correction| correction.gpu.field())
         {
             return Err(Error::UnusableSample(
@@ -101,7 +102,7 @@ impl Fit {
         }
         let mut support = request.film;
         if request.areas.is_none() && request.local_support && support.is_none() {
-            for &source in &project.order {
+            for source in project.source_ids() {
                 let physical = request.document.source_input(source, &initialization)?;
                 let acquired = futures_lite::future::or(
                     async {
@@ -137,8 +138,8 @@ impl Fit {
                 }
             }
         }
-        let mut cameras = Vec::with_capacity(project.order.len());
-        for &source in &project.order {
+        let mut cameras = Vec::with_capacity(project.sources.len());
+        for source in project.source_ids() {
             let physical = request.document.source_input(source, &initialization)?;
             let Some(camera) = sampling_inputs
                 .acquire(source, &physical, sources.as_ref(), cancelled)
@@ -149,10 +150,14 @@ impl Fit {
             cameras.push(Camera {
                 camera_to_ap1: glam::DMat3::from_cols_array_2d(&camera.development().camera_to_ap1),
                 pixels: camera.pixels(),
+                orientation: physical
+                    .development()
+                    .expect("photograph request")
+                    .orientation(project.source(source)?)?,
             });
         }
 
-        let owned = Vec::with_capacity(project.order.len());
+        let owned = Vec::with_capacity(project.sources.len());
         request.document.capture_initialization(&initialization);
         analysis::verify(&request)?;
         Ok(Some(Self {
@@ -177,15 +182,14 @@ impl Fit {
         // Explicit picture geometry can still be used without a local illumination hint.
         // Never invent whole-camera geometry for dense-tail/balance/exposure statistics.
         self.film = Some(self.support.unwrap_or_else(|| {
-            rect(
-                self.request
-                    .document
-                    .project
-                    .source(self.request.selected)
-                    .expect("selected roll source")
-                    .development
-                    .active_area,
-            )
+            let index = self
+                .request
+                .document
+                .project
+                .source_ids()
+                .position(|id| id == self.request.selected)
+                .expect("selected roll source");
+            self.cameras[index].pixels.area()
         }));
         Ok(())
     }
@@ -200,16 +204,7 @@ impl Fit {
             return Ok(false);
         }
         let active = input.area();
-        if active
-            != self
-                .request
-                .document
-                .project
-                .source(self.request.document.project.order[index])?
-                .development
-                .active_area
-                .into()
-        {
+        if active != self.cameras[index].pixels.area() {
             return Err(Error::InvalidParameter(
                 "captured camera grid differs from source",
             ));
@@ -235,13 +230,16 @@ impl Fit {
         if let Some(picture) = self.picture {
             require_picture_bounds(picture, active)?;
         }
-        let source = self.request.document.project.order[index];
+        let source = self.request.document.project.sources[index].id;
         let frame_areas = self.request.areas.as_ref().map(|approved| {
             &approved
                 .entry(source)
                 .expect("verified reviewed photo")
                 .areas
         });
+        if let Some(areas) = frame_areas {
+            areas.validate(active)?;
+        }
         let regions = self
             .request
             .document
@@ -389,7 +387,7 @@ impl Fit {
         if cancelled() {
             return Ok(None);
         }
-        for (source, stats) in project.order.iter().zip(&proposal.frames) {
+        for (source, stats) in project.source_ids().zip(&proposal.frames) {
             log::debug!(source = source.0, film = stats.film_samples, picture = stats.picture_samples;
                 "analysis_sample_contribution");
         }
@@ -444,7 +442,7 @@ impl Fit {
         classifier: &mut semantic::Classifier,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<Option<Vec<bool>>, Error> {
-        use crate::geometry::{Orientation, SourcePoint};
+        use crate::geometry::{SourceOrientation, SourcePoint};
         if ids.len() < 256 {
             return Ok(Some(vec![true; ids.len()]));
         }
@@ -464,7 +462,7 @@ impl Fit {
             height: hi[1] - lo[1] + 1,
         };
         let project = &self.request.document.project;
-        let photo = project.source(project.order[index])?;
+
         let sampler = CameraSampler::captured(
             &self.evaluation,
             &self.queue,
@@ -485,7 +483,7 @@ impl Fit {
             return Ok(None);
         };
         let [width, height] = size;
-        let orientation = Orientation::new(
+        let orientation = SourceOrientation::new(
             Rect {
                 x: 0,
                 y: 0,
@@ -493,7 +491,7 @@ impl Fit {
                 height,
             },
             project.orientation,
-            photo.orientation,
+            self.cameras[index].orientation,
         )?;
         let [w, h] = orientation.size();
         let mut image = image::RgbImage::new(w, h);
@@ -528,49 +526,41 @@ impl Fit {
     ) -> Result<Option<Outcome>, Error> {
         let request = &self.request;
         let project = &request.document.project;
-        if proposal.frames.len() != project.order.len() {
+        if proposal.frames.len() != project.sources.len() {
             return Err(Error::UnusableSample("analysis statistics count changed"));
         }
         require_exposure(&proposal.frames)?;
         let wb_rejections: Vec<_> = proposal
             .frames
             .iter()
-            .zip(&project.order)
+            .zip(project.source_ids())
             .filter_map(|(frame, id)| {
                 frame
                     .grayness
                     .as_ref()
                     .and_then(|gi| gi.wb_rejection.as_ref())
-                    .map(|reason| (*id, reason.clone()))
+                    .map(|reason| (id, reason.clone()))
             })
             .collect();
         for (source, reason) in &wb_rejections {
             log::debug!(source = source.0, reason = reason.as_str(); "analysis_wb_abstained");
         }
-        let mut candidate = proposed_document(&request.document, proposal, self.picture)?;
-        if let Some(approved) = &request.areas {
-            candidate
-                .project
-                .analysis_regions
-                .retain(|e| !project.order.contains(&e.source));
-            candidate
-                .project
-                .analysis_regions
-                .extend(approved.records());
-        }
+        let grade = Grade::from_proposal(&request.document, proposal)?;
+        let mut candidate = request.document.project.snapshot();
+        grade.apply(Arc::make_mut(&mut candidate))?;
         analysis::verify(request)?;
-        for (index, id) in project.order.iter().enumerate() {
+        for (index, record) in candidate.sources.iter().enumerate() {
             if cancelled() {
                 return Ok(None);
             }
-            let record = candidate.project.source(*id)?;
+            let area = self.cameras[index].pixels.area();
             crate::photographic::graph::validate_controls(
                 &self.evaluation.device().limits(),
-                candidate.project.input,
-                candidate.project.roll,
+                &candidate.input,
+                candidate.roll,
                 &record.grade_snapshot()?,
                 self.cameras[index].camera_to_ap1,
-                record.development.active_area.into(),
+                area,
             )?;
             if let Some(correction) = &self.correction {
                 correction.gpu.validate_matrix(
@@ -578,7 +568,7 @@ impl Fit {
                     crate::processing::MAX_SOURCE_GAIN,
                 )?;
                 crate::acquisition::camera::SourceGeometry::new(
-                    record.development.active_area,
+                    [area.x, area.y, area.width, area.height],
                     [1, 1],
                 )?;
             }
@@ -587,7 +577,7 @@ impl Fit {
             return Ok(None);
         }
         Ok(Some(Outcome {
-            document: candidate,
+            grade,
             frames: self.owned.len(),
             wb_rejections,
             support: self.film.expect("film geometry"),

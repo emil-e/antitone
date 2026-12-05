@@ -68,7 +68,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             h.run_steps(3);
         }
         assert!(tile_rect(&h, "Frame 01.dng").width() < width);
-        let order = h.read(|e| e.document.project.order.clone());
+        let order = h.read(|e| e.document.project.source_ids().collect::<Vec<_>>());
         h.get_all_by_role_and_label(Role::Button, "Frame 01.dng")
             .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
             .unwrap()
@@ -118,7 +118,7 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         let (order, project) = h.read(|e| {
             assert!(e.canvas_frame.displayed.is_some());
             (
-                e.document.project.order.clone(),
+                e.document.project.source_ids().collect::<Vec<_>>(),
                 e.document.state.project.clone(),
             )
         });
@@ -305,7 +305,7 @@ fn thumbnails_ready(editor: &Editor) -> bool {
         .document
         .thumbnails
         .ready_count(&editor.document, editor.document.target())
-        == editor.document.project.order.len()
+        == editor.document.project.sources.len()
 }
 
 fn tile_rect(h: &Harness<'_, Editor>, name: &str) -> egui::Rect {

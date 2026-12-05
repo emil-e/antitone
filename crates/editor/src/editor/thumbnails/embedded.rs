@@ -166,7 +166,6 @@ impl EmbeddedPreviews {
         let [width, height] = texture.size();
         std::mem::size_of::<SourceKey>()
             + key.file.retained_path_bytes()
-            + key.development.registered().camera_model.capacity()
             + 1024
             + width * height * 4
     }
@@ -265,7 +264,7 @@ impl EmbeddedPreviews {
             return None;
         }
         self.entries.retain(|(key, _)| current(key, document));
-        let mut candidates = document.project.order.clone();
+        let mut candidates = document.project.source_ids().collect::<Vec<_>>();
         candidates.sort_by_key(|id| !self.visible.iter().any(|key| key.id == *id));
         let retained = self.byte_len();
         let key = candidates.into_iter().find_map(|id| {

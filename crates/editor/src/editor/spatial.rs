@@ -64,11 +64,7 @@ impl Editor {
         let ready = document.ready_spatial_metadata();
         let inputs = document.spatial_inputs();
         let complete = ready.groups.iter().map(|g| g.sources.len()).sum::<usize>() == inputs.len()
-            && document
-                .project
-                .order
-                .iter()
-                .all(|id| inputs.iter().any(|input| input.source == *id));
+            && inputs.len() == document.project.sources.len();
         let pixels_ready = !sampling
             || inputs.iter().all(|input| {
                 document

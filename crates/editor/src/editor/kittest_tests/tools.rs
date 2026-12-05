@@ -161,7 +161,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 // Cancel the documented +1 EV source-display baseline for the patch expectation.
                 e.source_exposure = -1.;
                 e.photo_orientation_mut().turn_clockwise();
-                e.document.project.orientation.horizontal = true;
+                e.document.project.orientation.flip_horizontal = true;
                 *e.photo_crop_mut() = Some(Crop {
                     center: [128., 96.],
                     size: [220, 140],
@@ -222,7 +222,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                         )
                         .and_then(|layers| {
                             crate::adjustment_layers::AdjustmentLayerPipeline::new(
-                                e.document.project.input,
+                                e.document.project.input.clone(),
                                 e.document.project.roll,
                                 layers,
                                 matrix,
@@ -453,7 +453,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 if oriented {
                     harness.update(|editor| {
                         editor.document.project.orientation.turn_clockwise();
-                        editor.photo_orientation_mut().flips.horizontal = true;
+                        editor.photo_orientation_mut().flip_horizontal = true;
                     });
                     harness.step();
                 }
@@ -571,7 +571,17 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
         });
         harness.read(|editor| assert!(editor.document.flat_edit().is_none()));
         harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
-        harness.read(|editor| assert_eq!(editor.document.state.project.order, before.order));
+        harness.read(|editor| {
+            assert_eq!(
+                editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>(),
+                before.source_ids().collect::<Vec<_>>()
+            )
+        });
         harness.read(|editor| assert_eq!(editor.document.state.project.dmin(), before.dmin()));
         harness.read(|editor| assert_eq!(editor.document.state.project.dmax(), before.dmax()));
         harness.read(|editor| assert!(editor.preference_store.is_none()));

@@ -50,7 +50,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
             assert_eq!(editor.document.state.project, saved.project);
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(saved.project.order[0])
+                Some(saved.project.sources[0].id)
             );
             assert!(editor.document.visit.canvas.ready.is_none());
             assert!(!editor.document.dirty() && !editor.dialogs.is_open());
@@ -64,7 +64,7 @@ fn opened_missing_photo_keeps_its_card_error_and_another_card_can_be_selected() 
         harness.read(|editor| {
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(saved.project.order[1])
+                Some(saved.project.sources[1].id)
             );
             assert_eq!(editor.document.state.project, saved.project);
             assert!(!editor.document.dirty());
@@ -78,7 +78,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
     let directory = tempfile::tempdir().unwrap();
     editor_harness_with_thumbnails(true, |mut h, _| {
         h.update(|editor| {
-            editor.document.project.input = crate::processing::InputSettings::Digital;
+            editor.document.project.input = crate::processing::InputSettings::Digital {};
         });
         h.enter(|editor, cx| editor.add_raws(vec![file.path().into()], cx));
         wait_for(&mut h, |e| {
@@ -96,7 +96,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
             assert_eq!(editor.photo_settings().exposure, 0.);
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
             assert_eq!(ready.developed.white_balance(), [4., 1., 2., 1.]);
-            assert!(!ready.record.development.decode.uses_sdk());
+            assert!(!ready.developed.metadata().uses_sdk());
             editor.document.state.project.clone()
         });
         h.get_by_label("View source").click();
@@ -118,11 +118,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 bytemuck::bytes_of(&editor.source_parameters(0.).unwrap()),
                 bytemuck::bytes_of(&ProcessingParameters::source_inspection(1.).unwrap())
             );
-            let record = editor
-                .document
-                .project
-                .source(editor.document.visit.current_source.unwrap())
-                .unwrap();
+
             assert_eq!(editor.document.state.project, accepted);
             let saved = editor
                 .document
@@ -142,7 +138,6 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                     .iter()
                     .all(|layer| layer.photo.exposure == 0.)
             );
-            assert_eq!(opened.project.sources[0].development, record.development);
         });
     });
 }
@@ -305,13 +300,13 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         wait_opened_photo(&mut harness);
         if film {
             harness.enter(|editor, cx| {
-                editor.apply_input(crate::processing::InputSettings::Digital, cx)
+                editor.apply_input(crate::processing::InputSettings::Digital {}, cx)
             });
             wait_for(&mut harness, |e| !e.interaction_blocked());
         }
         harness.update(|editor| {
             if film {
-                editor.document.project.output.grain = GrainPreset::ThirtyFiveMm.settings();
+                editor.document.project.rendering.grain = GrainPreset::ThirtyFiveMm.settings();
                 editor.scopes.visible = true;
             } else {
                 editor.set_dmin(Some(DVec3::splat(0.7)));
@@ -334,9 +329,9 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             if film {
                 assert_eq!(
                     editor.document.project.input,
-                    crate::processing::InputSettings::Digital
+                    crate::processing::InputSettings::Digital {}
                 );
-                assert!(editor.document.project.output.grain.enabled);
+                assert!(editor.document.project.rendering.grain.enabled);
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
                 assert!(
                     ready.proxy.size()[0] < ready.area.width,
@@ -583,7 +578,7 @@ fn uncalibrated_source_keeps_coherent_detail_and_inspection_through_zero_retenti
             harness.step();
             if index == 1 {
                 select_target(&mut harness, OutputTarget::Srgb);
-                project.output.display_target = OutputTarget::Srgb;
+                project.rendering.display_target = OutputTarget::Srgb;
             }
             wait_for(&mut harness, |e| {
                 e.document.visit.working_view.support_ready()

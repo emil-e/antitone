@@ -1,6 +1,9 @@
 //! Supported negative/media combinations and their numeric treatment preparation.
-use super::{LookAsset, LookOrigin, frontier, monochrome, spektrafilm};
-use crate::Error;
+use super::{LookAsset, frontier, monochrome, spektrafilm};
+use crate::{
+    Error,
+    project::{Look, LookModel},
+};
 use std::sync::atomic::AtomicBool;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,19 +132,46 @@ impl Selection {
             _ => None,
         }
     }
-    pub fn from_origin(origin: &LookOrigin) -> Option<Self> {
-        spektrafilm::Selection::from_origin(origin)
-            .map(Self::Colour)
-            .or_else(|| monochrome::Selection::from_origin(origin).map(Self::Monochrome))
-            .or_else(|| frontier::Selection::from_origin(origin).map(Self::Frontier))
-    }
-    pub fn origin(self) -> LookOrigin {
-        match self {
-            Self::Colour(v) => v.origin(),
-            Self::Monochrome(v) => v.origin(),
-            Self::Frontier(v) => v.origin(),
+    pub fn record(self) -> Look {
+        Look {
+            name: self.name(),
+            model: self.model(),
         }
     }
+
+    pub(super) fn model(self) -> LookModel {
+        match self {
+            Self::Colour(s) => LookModel::Photochemical {
+                negative: s.negative.map(|stock| stock.id().into()),
+                paper: s.paper.id().into(),
+            },
+            Self::Monochrome(s) => LookModel::Photochemical {
+                negative: s.negative.map(|stock| stock.id().into()),
+                paper: s.paper.id().into(),
+            },
+            Self::Frontier(s) => LookModel::Frontier {
+                negative: s.negative.map(|stock| stock.id().into()),
+                variant: s.variant.id().into(),
+            },
+        }
+    }
+
+    pub(super) fn from_model(model: &LookModel) -> Option<Self> {
+        match model {
+            LookModel::Photochemical { negative, paper } => {
+                let negative = negative.as_deref();
+                spektrafilm::Selection::from_ids(negative, paper)
+                    .map(Self::Colour)
+                    .or_else(|| {
+                        monochrome::Selection::from_ids(negative, paper).map(Self::Monochrome)
+                    })
+            }
+            LookModel::Frontier { negative, variant } => {
+                frontier::Selection::from_ids(negative.as_deref(), variant).map(Self::Frontier)
+            }
+        }
+    }
+
     pub fn name(self) -> String {
         match self {
             Self::Colour(v) => v.name(),
@@ -172,6 +202,17 @@ impl Selection {
     }
 }
 
+impl Look {
+    pub fn resolve(&self) -> Result<Selection, Error> {
+        Selection::from_model(&self.model).ok_or_else(|| {
+            super::failure(format!(
+                "Film & paper is not in this version’s catalogue: {}",
+                self.name
+            ))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,7 +230,7 @@ mod tests {
                 assert!(paper.supports_negative(negative));
                 assert_eq!(selection.negative(), Some(negative));
                 assert_eq!(selection.paper(), paper);
-                assert_eq!(Selection::from_origin(&selection.origin()), Some(selection));
+                assert_eq!(selection.record().resolve().unwrap(), selection);
             }
             for stock in monochrome::Negative::all() {
                 assert!(!paper.supports_negative(Negative::Monochrome(stock)));

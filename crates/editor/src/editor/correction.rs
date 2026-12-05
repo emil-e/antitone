@@ -1,7 +1,7 @@
 //! Correction-owned GPU preparation and immutable inputs retained by its consumers.
 use super::{Editor, UiContext};
+use crate::flat_field::FlatFieldSettings;
 pub(super) use crate::photographic::stages::flat_field::resources::{Correction, Resources};
-use crate::project::FlatFieldSettings;
 use std::{cell::RefCell, sync::Arc};
 
 #[cfg(test)]
@@ -84,7 +84,7 @@ impl Editor {
                     .as_ref()
                     .map(|services| services.device.clone())
             });
-        let settings = self.document.project.active_flat_field();
+        let settings = self.document.project.input.flat_field();
         self.document
             .correction
             .get(settings, || match &self.source_services {
@@ -113,13 +113,13 @@ mod tests {
     use glam::DVec3;
 
     fn set_map(document: &mut Document, gain: f64) -> FlatFieldSettings {
-        let area = document.project.sources[0].development.active_area;
+        let area = document.fixture_area(document.project.sources[0].id);
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(gain); 4])
                 .unwrap(),
         );
         let settings = FlatFieldSettings::new("reference.dng", map);
-        document.project.set_flat_field(Some(settings.clone()));
+        *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
         settings
     }
 
@@ -155,7 +155,10 @@ mod tests {
         editor
             .document
             .project
+            .input
             .flat_field_mut()
+            .unwrap()
+            .as_mut()
             .unwrap()
             .reference_name = "renamed.dng".into();
         assert!(Arc::ptr_eq(
@@ -164,7 +167,7 @@ mod tests {
                 .unwrap()
                 .unwrap(),
         ));
-        editor.document.project.flat_field_mut().unwrap().enabled = false;
+        *editor.document.project.input.flat_field_mut().unwrap() = None;
         assert!(
             pollster::block_on(editor.correction().acquire())
                 .unwrap()

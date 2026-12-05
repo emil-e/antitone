@@ -22,7 +22,7 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
     let (editor, held) = held_second_photo();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
-            let second = editor.document.project.order[1];
+            let second = editor.document.project.sources[1].id;
             editor.load(editor.document.source_path(second).unwrap(), cx);
             let before = editor.history_snapshot();
             editor.document.project.roll.exposure = 0.75;
@@ -74,7 +74,7 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
 fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders() {
     for complete_first in [false, true] {
         let (mut editor, held) = held_second_photo();
-        let ids = editor.document.project.order.clone();
+        let ids = editor.document.project.source_ids().collect::<Vec<_>>();
         let original = editor.history_snapshot();
         for (id, value) in [(ids[0], 0.5), (ids[1], 0.75)] {
             let before = editor.history_snapshot();
@@ -84,6 +84,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                 .source_mut(id)
                 .unwrap()
                 .orientation
+                .get_or_insert_default()
                 .turn_clockwise();
             editor.document.project.roll.exposure = value;
             editor.record_edit(before, "Photo orientation", Some(id));

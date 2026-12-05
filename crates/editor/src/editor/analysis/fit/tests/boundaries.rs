@@ -90,7 +90,7 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
     for case in 0..6 {
         let mut proposal = proposal(&fit);
         match case {
-            0 => proposal.negative.balance.warmth = f64::NAN,
+            0 => proposal.negative.gamma_balance.warmth = f64::NAN,
             1 => proposal.negative.calibration.dmax = proposal.negative.calibration.dmin,
             2 => {
                 proposal.photos.pop();
@@ -126,15 +126,15 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     let mut proposed = proposal(&fit);
     proposed.roll.exposure = 16.;
     proposed.photos.last_mut().unwrap().exposure = 16.;
-    let candidate =
-        proposed_document(&fit.request.document, proposed.clone(), fit.picture).unwrap();
+    let candidate = proposed_document(&fit.request.document, proposed.clone()).unwrap();
     serde_json::to_value(&candidate.project).unwrap();
-    let last = *candidate.project.order.last().unwrap();
+    let last = candidate.project.source_ids().next_back().unwrap();
     super::super::super::super::processing::validate_source_with_matrix(
         Some(fit.evaluation.device()),
-        candidate.project.input,
+        candidate.project.input.clone(),
         candidate.project.roll,
         candidate.project.source(last).unwrap(),
+        candidate.fixture_area(last),
         glam::DMat3::IDENTITY,
     )
     .expect("the unrelated registered/identity matrix would admit this proposal");
@@ -148,18 +148,17 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
 
 #[test]
 fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grades_cold_or_warm() {
-    let (request, _directory, _, _) = request();
+    let (request, directory, _, _) = request();
     let paths: Vec<_> = request
         .document
         .project
-        .order
-        .iter()
-        .map(|id| request.document.source_path(*id).unwrap())
+        .source_ids()
+        .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
-    document.project.input = request.document.project.input;
+    document.project.input = request.document.project.input.clone();
     let instance = crate::gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
@@ -176,7 +175,6 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
     let look = Arc::new(
         crate::looks::LookAsset::new(
             "Valid look too large for the analysis device".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(81, [0.; 3], [1.; 3], vec![[0.5; 3]; 81usize.pow(3)])
                     .unwrap(),
@@ -188,7 +186,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         crate::photographic::stages::look::Lut::require_limits(&device.limits(), look.lut())
             .is_err()
     );
-    document.project.output.lut = Some(look.clone());
+    document.project.rendering.lut = Some(look.clone());
     for source in document.project.sources.iter_mut() {
         let mut layers = crate::project::AdjustmentLayers::default();
         for _ in 0..10 {
@@ -204,13 +202,14 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         }
         source.adjustment_layers = Some(layers);
     }
-    serde_json::to_value(&document.project).unwrap();
+    let path = directory.path().join("roll.antitone");
+    document.save(&path, crate::project::Save::New).unwrap();
     let mut previous = None;
     for warm in [false, true] {
         let (loader, developments) = observed();
         let mut editor = Editor::new(&device, &queue);
-        editor.document = document.clone().into();
-        editor.document.visit.current_source = Some(editor.document.project.order[0]);
+        editor.document = Document::open(&path).unwrap().into();
+        editor.document.visit.current_source = Some(editor.document.project.sources[0].id);
         editor.document.visit.working_view =
             crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
         editor.source_services = Some(source::Services::fixture_with_provider(
@@ -220,7 +219,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
             &crate::editor::display::DisplayFixture::for_device(&device),
         ));
         if warm {
-            for id in editor.document.project.order.clone() {
+            for id in editor.document.project.source_ids().collect::<Vec<_>>() {
                 let physical = editor.document.source_input(id).unwrap();
                 let camera = pollster::block_on(editor.document.sampling_inputs.acquire(
                     id,
@@ -253,7 +252,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                     editor.history_label(crate::editor::history::Direction::Undo),
                     Some("Analyze roll")
                 );
-                assert_eq!(editor.document.project.output.lut, Some(look.clone()));
+                assert_eq!(editor.document.project.rendering.lut, Some(look.clone()));
                 assert!(
                     editor
                         .document

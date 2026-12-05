@@ -60,7 +60,7 @@ fn successful_new_or_open_retires_pending_publication_while_physical_inputs_surv
             });
             app.read(|editor| {
                 assert!(editor.document.lut.pending.is_none());
-                assert!(editor.document.project.output.lut.is_none());
+                assert!(editor.document.project.rendering.lut.is_none());
                 assert_eq!(
                     editor.document.project.roll.exposure,
                     if open { 0.3 } else { 0. }
@@ -73,7 +73,7 @@ fn successful_new_or_open_retires_pending_publication_while_physical_inputs_surv
             );
             call.finish();
             wait_for_input_release(app, &pixels);
-            app.read(|editor| assert!(editor.document.project.output.lut.is_none()));
+            app.read(|editor| assert!(editor.document.project.rendering.lut.is_none()));
         });
         scheduler.close();
     }
@@ -124,7 +124,7 @@ fn failed_open_preserves_the_pending_request_and_its_original_document() {
         });
         app.read(|editor| {
             assert_eq!(editor.document.path.as_ref(), Some(&old));
-            assert_eq!(editor.document.project.output.lut, Some(chosen.clone()));
+            assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
             assert!(editor.document.dirty());
         });
     });
@@ -173,7 +173,7 @@ fn cancelling_a_dirty_transition_preserves_pending_or_newly_accepted_choice_unde
             app.read(|editor| {
                 assert_eq!(editor.document.path.as_ref(), Some(&old));
                 assert_eq!(editor.document.project.roll.exposure, 0.5);
-                assert_eq!(editor.document.project.output.lut, Some(chosen.clone()));
+                assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
                 assert!(!editor.dialogs.is_open());
                 assert!(editor.document.dirty());
             });
@@ -208,7 +208,7 @@ fn normal_close_is_admitted_and_application_retirement_withdraws_pending_publica
         assert!(call.cancelled.is_cancelled());
         call.finish();
         wait_for_input_release(app, &pixels);
-        app.read(|editor| assert!(editor.document.project.output.lut.is_none()));
+        app.read(|editor| assert!(editor.document.project.rendering.lut.is_none()));
     });
     scheduler.close();
 }

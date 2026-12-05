@@ -100,21 +100,26 @@ fn paper_only_identity_and_baking_preserve_numeric_assets_without_catalogue_or_c
     let m = model();
     let paper = Paper::default();
     assert_eq!(paper.id(), "ilford_multigrade_rc_deluxe_filter_2");
-    assert_eq!(Paper::from_origin(&paper.origin()), Some(paper));
-    let mut invalid_pair = paper.origin();
-    let LookOrigin::Photochemical { negative, .. } = &mut invalid_pair else {
+    let selection = Selection::from(paper);
+    let mut invalid_pair = selection.provenance();
+    let Provenance::Photochemical { negative, .. } = &mut invalid_pair else {
         unreachable!()
     };
     *negative = Some("kodak_portra_400".into());
-    assert_eq!(Paper::from_origin(&invalid_pair), None);
+    assert_eq!(invalid_pair.recorded_selection(), None);
     let cancel = AtomicBool::new(false);
     let asset = m.bake(3, &cancel).unwrap();
+    let asset = crate::looks::storage::StandaloneLook::new(asset, selection.provenance()).unwrap();
     let encoded = serde_json::to_vec(&asset).unwrap();
-    let restored: LookAsset = serde_json::from_slice(&encoded).unwrap();
+    let restored: crate::looks::storage::StandaloneLook = serde_json::from_slice(&encoded).unwrap();
     assert_eq!(restored, asset);
+    assert_eq!(
+        restored.provenance().recorded_selection(),
+        Some(selection.into())
+    );
     assert!(matches!(
-        restored.origin(),
-        LookOrigin::Photochemical { negative: None, .. }
+        restored.provenance(),
+        Provenance::Photochemical { negative: None, .. }
     ));
     assert!(m.bake(1, &cancel).is_err());
     assert!(m.bake(super::super::MAX_GRID_SIZE + 1, &cancel).is_err());

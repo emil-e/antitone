@@ -34,7 +34,7 @@ pub(crate) fn estimate_anchor_spans(
     let InputInterpretation::Film(FilmInterpretation::Negative {
         response,
         gamma,
-        balance,
+        gamma_balance: balance,
         ..
     }) = input
     else {
@@ -49,7 +49,7 @@ pub(crate) fn estimate_anchor_spans(
         calibration,
         response,
         gamma,
-        balance: balance_from_anchors(calibration).unwrap_or(balance),
+        gamma_balance: balance_from_anchors(calibration).unwrap_or(balance),
     };
     negative.channel_gammas()?;
     let picture = SampleBatch::new(frames.iter().map(|frame| frame.picture));

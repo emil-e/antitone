@@ -207,7 +207,8 @@ fn local_reference(mut rgb: DVec3, layers: &[AdjustmentLayer], point: [f64; 2]) 
             rgb = (cones.inverse() * DMat3::from_diagonal(gains) * cones) * rgb;
         }
         let c = 1. + w * (a.photo.contrast - 1.);
-        rgb = reference::contrast_mix(rgb, c, a.photo.pivot, a.photo.contrast_colour_mix).unwrap();
+        rgb = reference::contrast_mix(rgb, c, a.photo.pivot, a.photo.tone_colour_preservation)
+            .unwrap();
         let s = 1. + w * (a.photo.saturation - 1.);
         rgb = reference::saturation(rgb, s, w * a.photo.vibrance).unwrap();
     }
@@ -299,7 +300,7 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
                 },
                 contrast: [0.4, 0.71234567, 1.6][case / 2 % 3],
                 pivot: [0.01, 0.18, 1.][case / 6 % 3],
-                contrast_colour_mix: [0., 0.432156, 1.][case % 3],
+                tone_colour_preservation: [0., 0.432156, 1.][case % 3],
                 saturation: [0., 0.71234567, 2.][case % 3],
                 vibrance: [-1., 0.21345678, 1.][case / 3 % 3],
                 ..Default::default()
@@ -465,9 +466,10 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                 dmax: Some(calibration().dmax),
                 response: Response::film(),
                 gamma,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         let roll = RollSettings::default();
         let layers: Vec<_> = (0..count)
@@ -492,7 +494,7 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                         tint: -0.003,
                     },
                     contrast: 1.01,
-                    contrast_colour_mix: 0.25,
+                    tone_colour_preservation: 0.25,
                     saturation: 1.02,
                     vibrance: 0.4,
                     ..Default::default()
@@ -511,7 +513,7 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
         for matrix in [DMat3::IDENTITY, matrix()] {
             let grade = AuthoredPhotograph::new(
                 &device.limits(),
-                input,
+                &input,
                 roll,
                 snapshot.clone(),
                 matrix,
@@ -535,7 +537,7 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                 &pixels,
                 SourceRaster::new(area, size).unwrap(),
                 &snapshot,
-                Pipeline::new(input, roll, matrix).unwrap(),
+                Pipeline::new(&input, roll, matrix).unwrap(),
                 None,
             );
         }
@@ -753,7 +755,7 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
             2 => {
                 a.photo = AdjustmentLayerSettings {
                     pivot: 1.,
-                    contrast_colour_mix: 1.,
+                    tone_colour_preservation: 1.,
                     ..Default::default()
                 }
             }
@@ -976,9 +978,10 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
             dmax: Some(calibration().dmax),
             response: Response::film(),
             gamma: 0.65,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
     let roll = RollSettings::default();
     let camera_matrix = matrix();
@@ -986,7 +989,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
     let empty = AdjustmentLayerSnapshot::new(vec![]).unwrap();
     let upstream = AuthoredPhotograph::new(
         &device.limits(),
-        input,
+        &input,
         roll,
         empty.clone(),
         camera_matrix,
@@ -1008,7 +1011,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
         &pixels,
         raster,
         &empty,
-        Pipeline::new(input, roll, camera_matrix).unwrap(),
+        Pipeline::new(&input, roll, camera_matrix).unwrap(),
         None,
     );
     for exposure in [-2., 0., 2.] {
@@ -1017,7 +1020,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
                 exposure,
                 contrast,
                 pivot: 0.03,
-                contrast_colour_mix: 1.,
+                tone_colour_preservation: 1.,
                 saturation: 1.73,
                 vibrance: 0.43,
                 ..Default::default()
@@ -1031,7 +1034,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
             .unwrap();
             let prepared = AuthoredPhotograph::new(
                 &device.limits(),
-                input,
+                &input,
                 roll,
                 snapshot.clone(),
                 camera_matrix,
@@ -1164,7 +1167,7 @@ fn extreme_stacks_render_while_unrepresentable_masks_and_mismatched_camera_basis
     for preserve in [0., 0.5, 1.] {
         let layer = AdjustmentLayer {
             photo: AdjustmentLayerSettings {
-                contrast_colour_mix: preserve,
+                tone_colour_preservation: preserve,
                 ..active.photo
             },
             ..active

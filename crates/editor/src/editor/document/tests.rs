@@ -2,8 +2,7 @@ use super::*;
 use crate::{
     adjustment_layers::AdjustmentLayerSettings,
     color::Balance,
-    dust_repair::{RepairId, RepairOrigin, SupportMask},
-    project::{Development, SourceDevelopment},
+    dust_repair::{RepairId, RepairMask, RepairOrigin},
     scan::DevelopedSource,
 };
 
@@ -70,7 +69,7 @@ fn uncalibrated_adjustment_stacks_are_durable_and_malformed_coverage_cannot_repl
     assert!(!document.project.input.ready());
     let path = directory.path().join("layers.json");
     let mut document = document.save(&path, Save::New).unwrap();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     document.project.source_mut(id).unwrap().adjustment_layers = Some(AdjustmentLayers::default());
     let mut document = document.save(&path, Save::Replace).unwrap();
     assert!(!document.dirty());
@@ -130,24 +129,20 @@ fn fixture(directory: &Path) -> Document {
             .register_with_development(
                 Source {
                     capture_time: None,
-                    development_mode: crate::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+
                     id: SourceId(0),
                     path,
-                    development: SourceDevelopment {
-                        decode: Development::new([1.; 4]),
-                        dimensions: [900, 600],
-                        active_area: [0, 0, 900, 600],
-                        camera_model: "test-camera".into(),
-                        camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                    },
+
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Default::default(),
+                    orientation: Some(Default::default()),
                     crop: None,
                 },
-                Development::new([1.; 4]),
+                [0, 0, 900, 600],
+                [1.; 4],
             )
             .unwrap();
     }
@@ -169,7 +164,10 @@ fn stage_wb_policy_selects_unity_for_negative_and_as_shot_for_digital() {
             crate::processing::InputSettings::default(),
             crate::project::UNITY_WB,
         ),
-        (crate::processing::InputSettings::Digital, [2., 1., 1., 1.]),
+        (
+            crate::processing::InputSettings::Digital {},
+            [2., 1., 1., 1.],
+        ),
     ] {
         let mut document = Document {
             project: Project {
@@ -181,7 +179,7 @@ fn stage_wb_policy_selects_unity_for_negative_and_as_shot_for_digital() {
         };
         document.import(std::slice::from_ref(&path)).unwrap();
         assert_eq!(
-            acquired_source(&document, document.project.order[0]).white_balance(),
+            acquired_source(&document, document.project.sources[0].id).white_balance(),
             expected
         );
     }
@@ -203,12 +201,14 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     )
     .unwrap();
     let mut document = Document::default();
-    let previews = document
+    document
         .import_with_progress(&[raw_path], &Default::default(), |_, _| {})
         .unwrap();
-    let mut document: crate::editor::document_scope::DocumentScope = document.into();
-    document.source_previews.extend(previews);
-    let id = document.project.order[0];
+    let document: crate::editor::document_scope::DocumentScope = document.into();
+    let id = document.project.sources[0].id;
+    let header = document.source_input(id).unwrap().development().unwrap();
+    assert!(header.resolved().is_err());
+    pollster::block_on(header.acquire()).unwrap();
     let preview = document.source_preview(document.project.source(id).unwrap());
     assert_ne!(
         preview.transform(SourceWhiteBalance::AsShot),
@@ -217,7 +217,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     let project_directory = directory.path().join("projects");
     std::fs::create_dir(&project_directory).unwrap();
     let path = project_directory.join("first.antitone");
-    let mut saved = document.save(&path, Save::New).unwrap();
+    let mut saved = document.capture().save(&path, Save::New).unwrap();
     // Exercise a loaded project's relative locator, not just imported absolute paths.
     saved.project.source_mut(id).unwrap().path = PathBuf::from("../red.dng");
     saved.save(&path, Save::Replace).unwrap();
@@ -229,7 +229,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         .unwrap();
     let reopened = Document::open(other.path.as_ref().unwrap()).unwrap();
     for document in [opened, other, reopened] {
-        let mut document: crate::editor::document_scope::DocumentScope = document.into();
+        let document: crate::editor::document_scope::DocumentScope = document.into();
         let accepted = document.project.clone();
         assert_eq!(
             document
@@ -237,11 +237,10 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
                 .transform(SourceWhiteBalance::AsShot),
             glam::DMat3::IDENTITY
         );
-        let scan = acquired_source(&document, id);
-        document.source_previews.insert(
-            document.source_key(id).unwrap(),
-            scan.metadata().source_preview(scan.white_balance()),
-        );
+        let loader = crate::source::SourceLoader::new();
+        let physical = document.source_input(id).unwrap();
+        pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
+        loader.close();
         let actual = document.source_preview(document.project.source(id).unwrap());
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
             assert_eq!(actual.transform(white), preview.transform(white));
@@ -305,15 +304,17 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     std::fs::remove_file(&missing).unwrap();
     assert!(document.project.source(missing_id).is_err());
     assert!(document.project.source(removed_id).is_err());
-    assert_eq!(document.project.order.len(), 1);
+    assert_eq!(document.project.sources.len(), 1);
 
     let mut editor = crate::editor::Editor::state();
     editor.document = document.into();
     let mut document = crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| editor.request_input(crate::processing::InputSettings::Digital, cx));
+        app.enter(|editor, cx| {
+            editor.request_input(crate::processing::InputSettings::Digital {}, cx)
+        });
         app.read(|editor| editor.document.capture())
     });
-    let active = document.project.order[0];
+    let active = document.project.sources[0].id;
     assert_eq!(
         acquired_source(&document, active).white_balance(),
         DevelopedSource::open(&first, None).unwrap().white_balance()
@@ -322,10 +323,15 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     document.import(std::slice::from_ref(&removed)).unwrap();
     let readded = document.find_source(&removed).unwrap();
     assert_ne!(readded, removed_id);
-    assert!(document.project.order.contains(&readded));
+    assert!(document.project.contains_source(readded));
     assert_eq!(
-        document.project.source(readded).unwrap().development,
-        read_source(&removed, None).unwrap().development
+        document.fixture_area(readded),
+        crate::source::open_source(&removed, None)
+            .unwrap()
+            .0
+            .development
+            .layout
+            .active_area
     );
 }
 
@@ -347,28 +353,28 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
     .unwrap();
     let mut document = Document::default();
     document.import(&[photo, reference.clone()]).unwrap();
-    let ids = document.project.order.clone();
+    let ids = document.project.source_ids().collect::<Vec<_>>();
     let record = document.project.source(ids[1]).unwrap();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            record.development.active_area,
+            document.fixture_area(record.id),
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )
         .unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(reference, map);
-    document.project.set_flat_field(Some(settings.clone()));
+    let settings = crate::flat_field::FlatFieldSettings::new(reference, map);
+    *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     let photos = document.project.sources.clone();
     let mut editor = crate::editor::Editor::state();
     editor.document = document.into();
     crate::application::test_support::with_application(editor, |app| {
         for target in [
-            crate::processing::InputSettings::Digital,
+            crate::processing::InputSettings::Digital {},
             crate::processing::InputSettings::default(),
         ] {
             app.enter(|editor, cx| {
-                editor.request_input(target, cx);
+                editor.request_input(target.clone(), cx);
                 if editor.dialogs.is_open() {
                     editor.dialogs.answer_for_test("Switch stage");
                 }
@@ -378,8 +384,11 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
             });
             app.read(|editor| {
                 assert_eq!(editor.document.project.input, target);
-                assert!(editor.document.project.flat_field().is_none());
-                assert_eq!(editor.document.project.order, ids);
+                assert!(editor.document.project.input.flat_field().is_none());
+                assert_eq!(
+                    editor.document.project.source_ids().collect::<Vec<_>>(),
+                    ids
+                );
                 assert_eq!(editor.document.project.sources, photos);
             });
         }
@@ -387,7 +396,7 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
 }
 
 #[test]
-fn save_open_restores_accepted_development_wb_without_capture_metadata() {
+fn cold_reopen_acquires_wb_for_the_saved_input() {
     let original = std::fs::read(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
@@ -405,54 +414,33 @@ fn save_open_restores_accepted_development_wb_without_capture_metadata() {
             crate::processing::InputSettings::default(),
             crate::project::UNITY_WB,
         ),
-        (crate::processing::InputSettings::Digital, [2., 1., 1., 1.]),
+        (
+            crate::processing::InputSettings::Digital {},
+            [2., 1., 1., 1.],
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         let mut document = Document::default();
-        document.project.input = input;
+        document.project.input = input.clone();
         document.import(std::slice::from_ref(&raw_path)).unwrap();
         let path = directory.path().join(format!("{index}.antitone"));
         let saved = document.save(&path, Save::New).unwrap();
         let json = std::fs::read_to_string(&path).unwrap();
         assert!(!json.contains("pre_applied_wb"));
         let payload: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(
-            payload["sources"][0]["development"]["decode"]["white_balance"],
-            serde_json::json!(expected)
-        );
+        assert!(payload["sources"][0].get("white_balance").is_none());
         let opened = Document::open(&path).unwrap();
         assert_eq!(opened.project, saved.project);
         assert_eq!(opened.project.input, input);
-        let scan = acquired_source(&opened, opened.project.order[0]);
+        let scan = acquired_source(&opened, opened.project.sources[0].id);
         assert_eq!(scan.white_balance(), expected);
-        // Observations are accepted as metadata; source compatibility is checked on acquisition.
-        let mut bad = opened;
-        bad.project.sources[0].development.dimensions[0] += 1;
-        bad.project.sources[0].development.camera_to_ap1[0][0] *= 1.01;
-        serde_json::to_value(&bad.project).unwrap();
-        let bad_path = directory.path().join(format!("{index}-bad.antitone"));
-        bad.project.save(&bad_path, Save::New).unwrap();
-        let reopened = Document::open(&bad_path).unwrap();
-        assert_eq!(reopened.project, bad.project);
-        assert!(!reopened.dirty());
-        let loader = crate::source::SourceLoader::new();
-        assert!(
-            pollster::block_on(
-                reopened
-                    .source_input(reopened.project.order[0], &Default::default())
-                    .unwrap()
-                    .source(&loader, crate::source::Priority::Foreground)
-            )
-            .is_err()
-        );
-        loader.close();
     }
 }
 
 #[test]
-fn import_progress_counts_completed_requests_and_skips_duplicate_reads() {
+fn import_progress_counts_locator_requests_including_missing_and_duplicate_paths() {
     let raw = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
     let directory = tempfile::tempdir().unwrap();
@@ -470,33 +458,38 @@ fn import_progress_counts_completed_requests_and_skips_duplicate_reads() {
         )
         .unwrap();
     assert_eq!(progress, [(0, 3), (1, 3), (2, 3), (3, 3)]);
-    assert_eq!(document.project.order.len(), 2);
+    assert_eq!(document.project.sources.len(), 2);
     let project = directory.path().join("project.json");
     let saved = document.save(&project, Save::New).unwrap();
     assert_eq!(Document::open(&project).unwrap().project, saved.project);
     std::fs::remove_file(&two).unwrap();
     assert_eq!(Document::open(&project).unwrap().project, saved.project);
     progress.clear();
+    let mut missing = Document::default();
+    missing
+        .import_with_progress(&[one, two], &Default::default(), |done, total| {
+            progress.push((done, total))
+        })
+        .unwrap();
+    assert_eq!(progress, [(0, 2), (1, 2), (2, 2)]);
+    assert_eq!(missing.project.sources.len(), 2);
     assert!(
-        Document::default()
-            .import_with_progress(
-                &[one, two],
-                &crate::cancellation::Cancellation::default(),
-                |done, total| progress.push((done, total))
-            )
-            .is_err()
+        missing
+            .project
+            .sources
+            .iter()
+            .all(|source| source.orientation.is_none())
     );
-    assert_eq!(progress, [(0, 2), (1, 2)]);
 }
 
 #[test]
 fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = fixture(directory.path());
-    let [one, two] = document.project.order.as_slice() else {
+    let [one, two] = document.project.sources.as_slice() else {
         panic!()
     };
-    let (one, two) = (*one, *two);
+    let (one, two) = (one.id, two.id);
     let photo = AdjustmentLayerSettings {
         exposure: 7.123456789012345,
         wb: Balance {
@@ -515,7 +508,7 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
         .layers[0]
         .adjustment
         .photo = photo;
-    document.project.order.reverse();
+    document.project.sources.reverse();
     let moved = directory.path().join("renamed.ARW");
     std::fs::rename(directory.path().join("one.ARW"), &moved).unwrap();
     document.project.source_mut(one).unwrap().path = moved.clone();
@@ -546,14 +539,17 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
             .photo,
         AdjustmentLayerSettings::default()
     );
-    assert_eq!(document.project.order, [two, one]);
+    assert_eq!(
+        document.project.source_ids().collect::<Vec<_>>(),
+        [two, one]
+    );
 }
 
 #[test]
 fn saved_snapshot_and_save_as_preserve_exact_settings_and_relative_locators() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = fixture(directory.path());
-    let one = document.project.order[0];
+    let one = document.project.sources[0].id;
     document
         .project
         .source_mut(one)
@@ -621,7 +617,7 @@ fn saved_snapshot_and_save_as_preserve_exact_settings_and_relative_locators() {
 fn input_source_collision_guard_rejects_even_an_antitone_named_raw() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = fixture(directory.path());
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let path = directory.path().join("source.antitone");
     std::fs::rename(directory.path().join("one.ARW"), &path).unwrap();
     document.project.source_mut(id).unwrap().path = path.clone();
@@ -636,7 +632,7 @@ fn input_source_collision_guard_rejects_even_an_antitone_named_raw() {
 fn relative_save_as_uses_physical_directory_bases_without_requiring_sources_to_exist() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = fixture(directory.path());
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     std::fs::create_dir(directory.path().join("other")).unwrap();
     std::os::unix::fs::symlink(
         directory.path().join("other"),
@@ -666,28 +662,25 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
     let reference = document.project.sources[1].clone();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            reference.development.active_area,
+            document.fixture_area(reference.id),
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )
         .unwrap(),
     );
-    document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            reference.path.clone(),
-            map,
-        )));
-    let ordered = document.project.order[0];
+    *document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+    );
+    let ordered = document.project.sources[0].id;
     document.project.remove_from_filmstrip(ordered).unwrap();
     document
         .project
         .remove_from_filmstrip(reference.id)
         .unwrap();
-    assert!(document.project.order.is_empty());
+    assert!(document.project.sources.is_empty());
     assert!(document.project.sources.is_empty());
     assert_eq!(
-        document.project.flat_field().unwrap().reference_name,
+        document.project.input.flat_field().unwrap().reference_name,
         "two.ARW"
     );
     let path = directory.path().join("references.antitone.json");
@@ -696,12 +689,8 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
     std::fs::remove_file(directory.path().join("two.ARW")).unwrap();
     let opened = Document::open(&path).unwrap();
     assert_eq!(opened.project, saved.project);
-    assert!(opened.project.flat_field().is_some());
+    assert!(opened.project.input.flat_field().is_some());
     assert!(!opened.dirty());
-    let mut incompatible = serde_json::to_value(&saved.project).unwrap();
-    incompatible["output"]["contract"] = "different output".into();
-    std::fs::write(&path, serde_json::to_vec(&incompatible).unwrap()).unwrap();
-    assert!(Document::open(&path).is_err());
 }
 
 #[test]
@@ -714,12 +703,12 @@ fn correction_provenance_can_be_imported_and_removed_as_an_independent_photo() {
     std::fs::copy(&fixture, &photo).unwrap();
     let mut document = Document::default();
     document.import(std::slice::from_ref(&photo)).unwrap();
-    let area = document.project.sources[0].development.active_area;
+    let area = document.fixture_area(document.project.sources[0].id);
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(reference.clone(), map);
-    document.project.set_flat_field(Some(settings.clone()));
+    let settings = crate::flat_field::FlatFieldSettings::new(reference.clone(), map);
+    *document.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     let destination = directory.path().join("reference.antitone");
     document.save(&destination, Save::New).unwrap();
     let mut reopened = Document::open(&destination).unwrap();
@@ -739,37 +728,35 @@ fn correction_provenance_can_be_imported_and_removed_as_an_independent_photo() {
             .iter()
             .any(|input| input.source == id)
     );
-    assert_eq!(reopened.project.flat_field(), Some(&settings));
+    assert_eq!(reopened.project.input.flat_field(), Some(&settings));
     reopened.project.remove_from_filmstrip(id).unwrap();
     assert!(reopened.project.source(id).is_err());
-    assert_eq!(reopened.project.flat_field(), Some(&settings));
+    assert_eq!(reopened.project.input.flat_field(), Some(&settings));
     reopened.import(std::slice::from_ref(&reference)).unwrap();
     let reimported = reopened.find_source(&reference).unwrap();
     assert_ne!(reimported, id);
-    reopened.project.set_flat_field(None);
+    *reopened.project.input.flat_field_mut().unwrap() = None;
     assert!(reopened.project.source(reimported).is_ok());
 }
 
 #[test]
 fn oriented_imports_seed_the_photo_composition_setting() {
-    use crate::geometry::{Flips, PhotoOrientation, QuarterTurns};
+    use crate::geometry::{Orientation, QuarterTurns};
     use crate::sony_fixture::{self, Order};
     for (tag, seed) in [
         (
             6u16,
-            PhotoOrientation {
+            Orientation {
                 turns: QuarterTurns::One,
-                flips: Flips::default(),
+                ..Default::default()
             },
         ),
         (
             5,
-            PhotoOrientation {
+            Orientation {
                 turns: QuarterTurns::One,
-                flips: Flips {
-                    horizontal: true,
-                    vertical: false,
-                },
+                flip_horizontal: true,
+                flip_vertical: false,
             },
         ),
     ] {
@@ -777,9 +764,14 @@ fn oriented_imports_seed_the_photo_composition_setting() {
         let mut document = Document::default();
         let path = file.path().to_path_buf();
         document.import(std::slice::from_ref(&path)).unwrap();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
         assert_eq!(
-            document.project.source(id).unwrap().orientation,
+            document
+                .project
+                .source(id)
+                .unwrap()
+                .orientation
+                .unwrap_or_default(),
             seed,
             "orientation tag {tag}"
         );
@@ -823,11 +815,14 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
         DevelopedSource::open(&first, None).unwrap().white_balance()
     );
     assert_ne!(
-        read_source(&first, None).unwrap().development.camera_model,
-        read_source(&other_camera, None)
+        crate::raw::RawFile::open(&first)
             .unwrap()
-            .development
-            .camera_model
+            .metadata()
+            .camera_model(),
+        crate::raw::RawFile::open(&other_camera)
+            .unwrap()
+            .metadata()
+            .camera_model()
     );
 
     for paths in [
@@ -837,7 +832,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
         let mut document = Document::default();
         document.import(&paths).unwrap();
         assert!(document.project.input.is_negative());
-        assert_eq!(document.project.order.len(), 3);
+        assert_eq!(document.project.sources.len(), 3);
         let second_id = document.find_source(&second).unwrap();
         assert_eq!(
             acquired_source(&document, second_id).white_balance(),
@@ -849,7 +844,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     existing.import(std::slice::from_ref(&first)).unwrap();
     assert!(existing.project.input.is_negative());
     assert_eq!(
-        acquired_source(&existing, existing.project.order[0]).white_balance(),
+        acquired_source(&existing, existing.project.sources[0].id).white_balance(),
         crate::project::UNITY_WB
     );
     existing
@@ -858,10 +853,13 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     assert!(existing.project.input.is_negative());
     for source in &existing.project.sources {
         assert_eq!(
-            source.development,
-            read_source(&source.path, Some(crate::project::UNITY_WB))
+            existing.fixture_area(source.id),
+            crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
-                .development,
+                .0
+                .development
+                .layout
+                .active_area,
             "{}",
             source.path.display()
         );
@@ -870,7 +868,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     // Re-importing a removed source registers a fresh record.
     let mut readded = Document::default();
     readded.import(std::slice::from_ref(&first)).unwrap();
-    let first_id = readded.project.order[0];
+    let first_id = readded.project.sources[0].id;
     readded.project.remove_from_filmstrip(first_id).unwrap();
     assert!(readded.project.source(first_id).is_err());
     readded
@@ -881,10 +879,13 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     assert!(readded.project.input.is_negative());
     for source in &readded.project.sources {
         assert_eq!(
-            source.development,
-            read_source(&source.path, Some(crate::project::UNITY_WB))
+            readded.fixture_area(source.id),
+            crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
-                .development,
+                .0
+                .development
+                .layout
+                .active_area,
             "{}",
             source.path.display()
         );
@@ -914,7 +915,7 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                         dmin,
                         dmax,
                         gamma,
-                        balance,
+                        gamma_balance: balance,
                         response,
                         ..
                     },
@@ -943,17 +944,13 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                         )
                         .unwrap(),
                     );
-                    document
-                        .project
-                        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-                            "light.dng",
-                            map,
-                        )));
+                    *document.project.input.flat_field_mut().unwrap() =
+                        Some(crate::flat_field::FlatFieldSettings::new("light.dng", map));
                 }
                 _ => unreachable!(),
             }
-            let input = document.project.input;
-            let correction = document.project.flat_field.clone();
+            let input = document.project.input.clone();
+            let correction = document.project.input.flat_field().cloned();
             if split {
                 document.import(&[b.path().into()]).unwrap();
                 document.import(&[a.path().into()]).unwrap();
@@ -963,17 +960,34 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     .unwrap();
             }
             assert_eq!(document.project.input, input);
-            assert_eq!(document.project.flat_field, correction);
+            assert_eq!(document.project.input.flat_field().cloned(), correction);
             assert_ne!(
-                document.project.sources[0].development.camera_to_ap1,
-                document.project.sources[1].development.camera_to_ap1
+                document
+                    .image_recipe(document.project.sources[0].id)
+                    .unwrap()
+                    .neutral
+                    .source_development
+                    .resolved()
+                    .unwrap()
+                    .camera_to_ap1,
+                document
+                    .image_recipe(document.project.sources[1].id)
+                    .unwrap()
+                    .neutral
+                    .source_development
+                    .resolved()
+                    .unwrap()
+                    .camera_to_ap1
             );
             for source in &document.project.sources {
                 assert_eq!(
-                    source.development,
-                    read_source(&source.path, Some(crate::project::UNITY_WB))
+                    document.fixture_area(source.id),
+                    crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
                         .unwrap()
+                        .0
                         .development
+                        .layout
+                        .active_area
                 );
             }
         }
@@ -987,26 +1001,23 @@ fn save_as_keeps_the_reference_filename_and_adopts_the_written_baseline() {
     let reference = document.project.sources[0].clone();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            reference.development.active_area,
+            document.fixture_area(reference.id),
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )
         .unwrap(),
     );
     let mut document = document;
-    document
-        .project
-        .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-            reference.path.clone(),
-            map,
-        )));
-    let other = document.project.order[1];
+    *document.project.input.flat_field_mut().unwrap() = Some(
+        crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
+    );
+    let other = document.project.sources[1].id;
     document.project.remove_from_filmstrip(other).unwrap();
     document
         .project
         .remove_from_filmstrip(reference.id)
         .unwrap();
-    assert!(document.project.order.is_empty());
+    assert!(document.project.sources.is_empty());
     assert!(document.project.sources.is_empty());
     let original = directory.path().join("project.antitone");
     let mut document = document.save(&original, Save::New).unwrap();
@@ -1022,7 +1033,7 @@ fn save_as_keeps_the_reference_filename_and_adopts_the_written_baseline() {
     document.accept_save(saved);
     assert!(!document.dirty());
     assert_eq!(
-        document.project.flat_field().unwrap().reference_name,
+        document.project.input.flat_field().unwrap().reference_name,
         "one.ARW"
     );
     assert_eq!(
@@ -1046,21 +1057,21 @@ fn authored_repairs_are_deleted_with_their_photo_and_reimport_starts_clean() {
 
     let mut document = Document::default();
     document.import(&[first.clone(), second.clone()]).unwrap();
-    let one = document.project.order[0];
-    let two = document.project.order[1];
+    let one = document.project.sources[0].id;
+    let two = document.project.sources[1].id;
     let untouched = document.project.source(two).unwrap().repairs.clone();
 
     let set = &mut document.project.source_mut(one).unwrap().repairs;
     let id = set
         .insert(
-            SupportMask::new([90, 30], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([90, 30], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )
         .unwrap();
     let deleted = set
         .insert(
-            SupportMask::new([30, 90], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([30, 90], [2, 2], vec![true; 4]).unwrap(),
             RepairOrigin::Manual,
             [50, 0],
         )
@@ -1078,11 +1089,11 @@ fn authored_repairs_are_deleted_with_their_photo_and_reimport_starts_clean() {
     let document = document.save(&original, Save::New).unwrap();
     assert!(!document.dirty());
     let mut reopened = Document::open(&original).unwrap();
-    assert!(reopened.project.order.is_empty());
+    assert!(reopened.project.sources.is_empty());
     assert!(reopened.project.sources.is_empty());
 
     reopened.import(&[second.clone(), first.clone()]).unwrap();
-    assert_eq!(reopened.project.order.len(), 2);
+    assert_eq!(reopened.project.sources.len(), 2);
     let new_one = reopened.find_source(&first).unwrap();
     let new_two = reopened.find_source(&second).unwrap();
     assert_ne!(new_one, one);
@@ -1111,7 +1122,7 @@ fn authored_repairs_are_deleted_with_their_photo_and_reimport_starts_clean() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([30, 90], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([30, 90], [2, 2], vec![true; 4]).unwrap(),
             RepairOrigin::Manual,
             [50, 0],
         )

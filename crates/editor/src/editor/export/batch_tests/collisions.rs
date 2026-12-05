@@ -55,7 +55,7 @@ fn a_photo_specific_numerical_rejection_does_not_abort_later_exports() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let mut request = editor.capture_export(&draft(directory.path())).unwrap();
-    request.photos[0].recipe.as_mut().unwrap().roll.exposure = f64::MAX;
+    request.photos[0].recipe.set_test_roll_exposure(f64::MAX);
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let summary =
@@ -144,7 +144,12 @@ fn protected_destinations_are_never_replaced_or_followed_through_symlinks() {
 fn filesystem_equivalent_unicode_names_never_replace_an_earlier_batch_output() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
-    let ids = editor.document.state.project.order.clone();
+    let ids = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .collect::<Vec<_>>();
     for (index, stem) in ["Café", "Cafe\u{301}"].into_iter().enumerate() {
         let folder = directory.path().join(format!("source-{index}"));
         std::fs::create_dir(&folder).unwrap();
@@ -186,7 +191,12 @@ fn filesystem_equivalent_unicode_names_never_replace_an_earlier_batch_output() {
 fn duplicate_basenames_are_disambiguated_even_when_replace_is_confirmed() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
-    let ids = editor.document.state.project.order.clone();
+    let ids = editor
+        .document
+        .state
+        .project
+        .source_ids()
+        .collect::<Vec<_>>();
     // Distinct sources retain their interpretation/grades but have equal basenames.
     for (index, id) in ids.iter().enumerate() {
         let folder = directory.path().join(format!("input-{index}"));

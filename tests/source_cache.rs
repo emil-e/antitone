@@ -1,7 +1,8 @@
 #![cfg(all(feature = "raw", feature = "project"))]
 use antitone::{
-    project::{Development, Source, SourceDevelopment, SourceId},
+    project::{Source, SourceId},
     scan::{CameraPixels, DevelopedSource},
+    source::Development,
     source::{Charges, SourceCache, SourceKey},
 };
 use std::sync::Arc;
@@ -14,19 +15,24 @@ const WB: [f64; 4] = [1.0; 4];
 
 struct Input {
     file: crate::fixture::FixturePath,
-    record: Source,
-    development: Development,
+    record: antitone::source::ResolvedSource,
     key: SourceKey,
 }
 
 impl Input {
     fn new() -> Self {
         let file = fixture::bayer_dng();
-        let (raw, development) = SourceDevelopment::read_header(file.path(), Some(WB)).unwrap();
+        let (raw, development) = Development::read_header(
+            file.path(),
+            antitone::source::DevelopmentWhiteBalance::Unity,
+            Some(WB),
+        )
+        .unwrap();
         assert_eq!(raw.metadata().width, fixture::SIDE);
         let record = Source {
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
+
             id: SourceId(1),
             path: file.path().into(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
@@ -34,17 +40,14 @@ impl Input {
             )),
             repairs: Default::default(),
             crop: None,
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
+        };
+        let record = antitone::source::ResolvedSource {
+            source: record,
             development,
         };
-        let development = record.development.decode.clone();
         let key = SourceKey::capture(file.path(), &record.development).unwrap();
-        Self {
-            file,
-            record,
-            development,
-            key,
-        }
+        Self { file, record, key }
     }
 
     fn source(&self) -> Arc<DevelopedSource> {
@@ -322,8 +325,14 @@ fn proxy_basis_rejection_does_not_replace_a_working_entry() {
 fn exact_keys_follow_the_locator_and_development_not_the_grade() {
     let mut input = Input::new();
     let before = input.key.clone();
-    input.record.id = SourceId(99);
-    input.record.adjustment_layers.as_mut().unwrap().layers[0]
+    input.record.source.id = SourceId(99);
+    input
+        .record
+        .source
+        .adjustment_layers
+        .as_mut()
+        .unwrap()
+        .layers[0]
         .adjustment
         .photo
         .exposure = 2.0;
@@ -361,13 +370,10 @@ fn mismatched_native_basis_geometry_wb_and_processing_never_replace_working_entr
         .unwrap();
     let mut wrong_sources = Vec::new();
     let mut source_key = input.record.development.clone();
-    source_key.dimensions[0] += 1;
+    source_key.layout.dimensions[0] += 1;
     wrong_sources.push(source_key);
     let mut source_key = input.record.development.clone();
-    source_key.active_area[0] += 1;
-    wrong_sources.push(source_key);
-    let mut source_key = input.record.development.clone();
-    source_key.camera_model.push_str(" wrong");
+    source_key.layout.active_area[0] += 1;
     wrong_sources.push(source_key);
     let mut source_key = input.record.development.clone();
     source_key.camera_to_ap1[0][0] += 0.01;
@@ -377,17 +383,9 @@ fn mismatched_native_basis_geometry_wb_and_processing_never_replace_working_entr
         assert!(store.publish(key, source.clone(), 10).is_err());
     }
     let mut wrong_wb = input.record.development.clone();
-    wrong_wb.decode.white_balance = [2., 1., 1., 1.];
-    let mut wrong_backend = input.record.development.clone();
-    wrong_backend.decode.backend = if input.development.uses_sdk() {
-        antitone::project::Developer::LibRaw
-    } else {
-        antitone::project::Developer::DngSdk
-    };
-    for expected in [wrong_wb, wrong_backend] {
-        let key = SourceKey::capture(input.file.path(), &expected).unwrap();
-        assert!(store.publish(key, source.clone(), 10).is_err());
-    }
+    wrong_wb.white_balance = [2., 1., 1., 1.];
+    let key = SourceKey::capture(input.file.path(), &wrong_wb).unwrap();
+    assert!(store.publish(key, source.clone(), 10).is_err());
     assert_eq!(
         store.charges(),
         Charges {

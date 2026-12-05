@@ -84,7 +84,7 @@ fn shading_curve_provenance_differs_even_with_equal_geometry() {
     let b = antitone::scan::DevelopedSource::open(b.path(), Some([1.; 4])).unwrap();
     let first = development(&a);
     let second = development(&b);
-    assert_eq!(first.dimensions, second.dimensions);
+    assert_eq!(first.layout.dimensions, second.layout.dimensions);
     assert_ne!(
         a.metadata().lens_identity().unwrap(),
         b.metadata().lens_identity().unwrap()
@@ -160,8 +160,8 @@ fn gains_are_applied_at_original_sites_before_the_combined_channel_reconstructio
 #[test]
 fn headroom_measurements_compose_with_residual_flat_field() {
     use antitone::{
-        flat_field::FlatField,
-        project::{FlatFieldSettings, Project, Save, Source, SourceId},
+        flat_field::{FlatField, FlatFieldSettings},
+        project::{Project, Save, Source, SourceId},
     };
     use std::sync::Arc;
     let file = source(
@@ -203,9 +203,10 @@ fn headroom_measurements_compose_with_residual_flat_field() {
                 dmax: Some(DVec3::splat(0.01)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
@@ -213,21 +214,21 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         .add_source(Source {
             id: SourceId(0),
             capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::Unity,
+            starting_ev: None,
+
             path: file.path().into(),
-            development: development(&scan),
 
             repairs: Default::default(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 Default::default(),
             )),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
         })
         .unwrap();
     assert_eq!(
         project
-            .image_recipe(id)
+            .image_recipe(id, scan.area())
             .unwrap()
             .neutral
             .input
@@ -237,11 +238,11 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     );
     let field =
         Arc::new(FlatField::from_nodes([0, 0, 64, 64], [2, 2], vec![DVec3::splat(3.); 4]).unwrap());
-    project.set_flat_field(Some(FlatFieldSettings::new(
+    *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
         project.source(id).unwrap().path.clone(),
         field.clone(),
-    )));
-    let recipe = project.image_recipe(id).unwrap();
+    ));
+    let recipe = project.image_recipe(id, scan.area()).unwrap();
     assert_eq!(
         (base).validate().unwrap(),
         recipe.neutral.input.calibration().unwrap()
@@ -252,12 +253,12 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let saved = directory.path().join("shaded.antitone");
     project.save(&saved, Save::New).unwrap();
     let reopened = Project::load(&saved).unwrap();
-    assert_eq!(reopened.image_recipe(id).unwrap(), recipe);
+    assert_eq!(reopened.image_recipe(id, scan.area()).unwrap(), recipe);
     let mut changed = reopened.clone();
-    changed.set_flat_field(None);
+    *changed.input.flat_field_mut().unwrap() = None;
     assert!(
         changed
-            .image_recipe(id)
+            .image_recipe(id, scan.area())
             .unwrap()
             .neutral
             .correction

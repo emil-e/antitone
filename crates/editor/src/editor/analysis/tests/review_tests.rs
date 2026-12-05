@@ -7,17 +7,9 @@ fn approved(request: &Request) -> analysis::Approved {
     let entries = request
         .document
         .project
-        .order
-        .iter()
-        .map(|&id| {
-            let active: Rect = request
-                .document
-                .project
-                .source(id)
-                .unwrap()
-                .development
-                .active_area
-                .into();
+        .source_ids()
+        .map(|id| {
+            let active: Rect = request.document.fixture_area(id).into();
             let opening = Coverage::rectangle(active).corners().map(|p| p.0);
             let picture = Coverage::rectangle(request.picture.unwrap_or_else(|| suggest(active)))
                 .corners()
@@ -38,6 +30,27 @@ fn approved(request: &Request) -> analysis::Approved {
         })
         .collect();
     analysis::Approved { entries }
+}
+
+fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
+    let development = editor
+        .document
+        .visit
+        .canvas
+        .ready
+        .as_ref()
+        .unwrap()
+        .record
+        .development
+        .clone();
+    editor
+        .document
+        .state
+        .register_resolved(crate::source::ResolvedSource {
+            source,
+            development,
+        })
+        .unwrap()
 }
 
 pub(super) fn prepared(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
@@ -208,7 +221,7 @@ fn all_ordered_photo_fields_control_the_warning_in_one_review_not_a_second_dialo
                         other.adjustment_layers.as_mut().unwrap().layers[0]
                             .adjustment
                             .photo
-                            .contrast_colour_mix = 0.4
+                            .tone_colour_preservation = 0.4
                     }
                     5 => {
                         other.adjustment_layers.as_mut().unwrap().layers[0]
@@ -223,7 +236,7 @@ fn all_ordered_photo_fields_control_the_warning_in_one_review_not_a_second_dialo
                             .vibrance = 0.4
                     }
                 }
-                editor.document.state.project.add_source(other).unwrap();
+                add_review_photo(editor, other);
 
                 let before = editor.document.state.project.clone();
                 prepared(editor, cx);
@@ -249,7 +262,23 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .adjustment
                 .photo
                 .exposure = 1.7;
-            let other = editor.document.state.project.add_source(other).unwrap();
+            let development = editor
+                .document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .unwrap()
+                .record
+                .development
+                .clone();
+            let other = editor
+                .document
+                .register_resolved(crate::source::ResolvedSource {
+                    source: other,
+                    development,
+                })
+                .unwrap();
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             prepared(editor, cx);
             let before = editor.document.state.project.clone();
@@ -263,14 +292,19 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .proxy
                 .clone();
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
-            let record = editor.document.state.project.source(other).unwrap().clone();
+            let record = editor
+                .document
+                .source_input(other)
+                .unwrap()
+                .record()
+                .unwrap();
             let ready = Ready {
                 reference: None,
                 developed: crate::editor::tests::developed_fixture(),
-                file: thumbnails::FileKey::new(&record.path),
+                file: thumbnails::FileKey::new(&record.source.path),
                 thumbnail: None,
-                path: record.path.clone(),
-                area: record.development.active_area.into(),
+                path: record.source.path.clone(),
+                area: record.development.layout.active_area.into(),
                 analysis_support: None,
                 proxy,
                 record,
@@ -314,8 +348,8 @@ fn default_photos_still_require_area_review_but_retired_grades_do_not_trigger_re
                 .document
                 .state
                 .project
-                .order
-                .retain(|id| *id != retired);
+                .remove_from_filmstrip(retired)
+                .unwrap();
             editor.document.project.roll.exposure = 1.;
             editor.document.project.roll.wb.tint = 0.2;
             prepared(editor, cx);
@@ -332,21 +366,7 @@ fn default_photos_still_require_area_review_but_retired_grades_do_not_trigger_re
                     .len(),
                 1
             );
-            assert_eq!(
-                editor
-                    .document
-                    .project
-                    .source(retired)
-                    .unwrap()
-                    .adjustment_layers
-                    .as_ref()
-                    .unwrap()
-                    .layers[0]
-                    .adjustment
-                    .photo
-                    .contrast,
-                1.3
-            );
+            assert!(editor.document.project.source(retired).is_err());
         });
     });
 }
@@ -401,7 +421,7 @@ fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() 
             let mut other = editor.document.state.project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
-            let other = editor.document.state.project.add_source(other).unwrap();
+            let other = add_review_photo(editor, other);
             prepared(editor, cx);
             let before = editor.document.state.project.clone();
             let original = editor.document.analysis_review().unwrap().approved.entries[1]
@@ -603,7 +623,7 @@ fn review_browsing_and_cancel_keep_the_displayed_photo_without_changing_multi_se
             let mut other = editor.document.state.project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
-            let other = editor.document.state.project.add_source(other).unwrap();
+            let other = add_review_photo(editor, other);
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             assert!(
                 editor.document.roll_selection.contains(first)

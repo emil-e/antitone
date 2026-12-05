@@ -27,7 +27,12 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         wait_for(&mut h, |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
-        let (ids, visit) = h.read(|e| (e.document.project.order.clone(), e.visit_lifetime()));
+        let (ids, visit) = h.read(|e| {
+            (
+                e.document.project.source_ids().collect::<Vec<_>>(),
+                e.visit_lifetime(),
+            )
+        });
         let [a, b, c, d] = ids[..] else {
             panic!("four imported photos")
         };
@@ -44,7 +49,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         h.step();
         h.step();
         h.read(|e| {
-            assert_eq!(e.document.project.order, ids);
+            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), ids);
             assert_eq!(e.export_ids(Scope::All), [d, b, c, a]);
             assert_eq!(e.history_label(Direction::Undo), Some("Import photos"));
         });
@@ -100,7 +105,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         });
         primary(&mut h, target, false);
         h.read(|e| {
-            assert_eq!(e.document.project.order, ids);
+            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), ids);
             assert_eq!(e.document.roll_order.sort, Sort::NameAscending);
         });
         h.key_press(egui::Key::Escape);
@@ -112,7 +117,10 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         h.step();
         primary(&mut h, target, false);
         h.read(|e| {
-            assert_eq!(e.document.project.order, [b, c, d, a]);
+            assert_eq!(
+                e.document.project.source_ids().collect::<Vec<_>>(),
+                [b, c, d, a]
+            );
             assert_eq!(e.document.roll_order.sort, Sort::Custom);
             assert_eq!(e.document.visit.current_source, Some(b));
             assert_eq!(e.export_ids(Scope::Selected), [b, c, a]);
@@ -121,12 +129,15 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         let path = directory.path().join("roll.antitone");
         h.read(|e| e.document.save(&path, crate::project::Save::New).unwrap());
         assert_eq!(
-            crate::project::Project::load(&path).unwrap().order,
+            crate::project::Project::load(&path)
+                .unwrap()
+                .source_ids()
+                .collect::<Vec<_>>(),
             [b, c, d, a]
         );
         h.enter(|e, cx| e.restore_history(Direction::Undo, cx));
         h.read(|e| {
-            assert_eq!(e.document.project.order, ids);
+            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), ids);
             assert_eq!(e.document.roll_order.sort, Sort::Custom);
             assert_eq!(e.document.visit.current_source, Some(b));
         });
@@ -156,7 +167,12 @@ fn capture_sort_and_edge_scroll_use_the_same_displayed_ids() {
         wait_for(&mut h, |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
-        let custom = h.read(|e| e.document.project.order.clone());
+        let custom = h.read(|e| e.document.project.source_ids().collect::<Vec<_>>());
+        wait_for(&mut h, |e| {
+            e.document
+                .capture_time(e.document.project.source(custom[10]).unwrap())
+                .is_some()
+        });
         h.get_by_label("Sort photos").click();
         h.run_steps(3);
         h.get_by_label("Newest first").click();
@@ -182,7 +198,7 @@ fn capture_sort_and_edge_scroll_use_the_same_displayed_ids() {
         primary(&mut h, edge - egui::vec2(0., 180.), false);
         h.read(|e| {
             assert!(e.document.roll_order.drag.is_none());
-            assert_eq!(e.document.project.order, custom);
+            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), custom);
             assert_eq!(e.document.roll_order.sort, Sort::CaptureNewest);
         });
 
@@ -196,9 +212,9 @@ fn capture_sort_and_edge_scroll_use_the_same_displayed_ids() {
         h.read(|e| {
             assert!(e.fullscreen_requested());
             assert!(e.document.roll_order.drag.is_none());
-            assert_eq!(e.document.project.order, custom);
+            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), custom);
         });
         primary(&mut h, start, false);
-        h.read(|e| assert_eq!(e.document.project.order, custom));
+        h.read(|e| assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), custom));
     });
 }

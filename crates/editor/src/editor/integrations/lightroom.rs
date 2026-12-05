@@ -144,14 +144,13 @@ impl Request {
             .collect::<HashMap<_, _>>();
         let sources = document
             .project
-            .order
-            .iter()
+            .source_ids()
             .map(|id| {
-                let path = document.source_path(*id)?;
+                let path = document.source_path(id)?;
                 let resolved = path.canonicalize().unwrap_or(path);
                 // Preserve the catalogue's locator for requested originals, including aliases.
                 let path = requested_paths
-                    .get(id)
+                    .get(&id)
                     .copied()
                     .unwrap_or(&resolved)
                     .clone();
@@ -273,7 +272,7 @@ impl external_edit::Input for Request {
                     photo.path.display()
                 ))
             })?;
-            if !document.project.order.contains(&id) {
+            if !document.project.contains_source(id) {
                 return Err(failure("Lightroom photo is not an ordered roll member"));
             }
             requested.push(id);

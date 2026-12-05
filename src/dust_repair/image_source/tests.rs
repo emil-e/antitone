@@ -5,13 +5,17 @@ use crate::processing::InputSettings;
 use glam::{DMat3, DVec3};
 
 fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
-    let source = crate::source::developed_record(scan).unwrap();
+    let policy = crate::source::DevelopmentWhiteBalance::for_input(&input);
+    let source = crate::source::developed_record(scan, policy).unwrap();
     let mut project = crate::project::Project {
         input,
         ..Default::default()
     };
-    let id = project.add_source(source).unwrap();
-    project.image_recipe(id).unwrap()
+    let development = source.development.clone();
+    let id = project.add_source(source.source).unwrap();
+    project
+        .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
+        .unwrap()
 }
 
 #[test]
@@ -45,8 +49,8 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         .collect();
 
     for (input, ev) in [
-        (InputSettings::Digital, 0.),
-        (InputSettings::Digital, 8.),
+        (InputSettings::Digital {}, 0.),
+        (InputSettings::Digital {}, 8.),
         (
             crate::processing::Calibration {
                 dmin: DVec3::splat(0.8),
@@ -65,13 +69,13 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         ));
         let reference = crate::scan::ImageSource::new(
             &scan,
-            input,
+            &input,
             scan_reference.as_ref().map(|reference| reference.ev()),
             scan_field.clone(),
         )
         .unwrap();
-        let uncorrected = crate::scan::ImageSource::new(&scan, input, Some(ev), None).unwrap();
-        let mut recipe = recipe(&scan, input);
+        let uncorrected = crate::scan::ImageSource::new(&scan, &input, Some(ev), None).unwrap();
+        let mut recipe = recipe(&scan, input.clone());
         recipe.neutral.correction = scan_field.clone();
         recipe.neutral.reference = scan_reference;
         let gpu_field = scan_field
@@ -118,7 +122,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
             correction_difference > 1e-4,
             "the fixture must distinguish correction omission"
         );
-        if input == InputSettings::Digital {
+        if !input.is_negative() {
             assert!(
                 signed,
                 "the camera profile must exercise signed working light"
@@ -129,7 +133,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         }
 
         let mask =
-            crate::dust_repair::SupportMask::new([region.x + 3, region.y + 2], [1, 1], vec![true])
+            crate::dust_repair::RepairMask::new([region.x + 3, region.y + 2], [1, 1], vec![true])
                 .unwrap();
         let mut local = neighbourhood::Neighbourhood::new(&mut source, &mask, area);
         assert_eq!(
@@ -187,7 +191,7 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
     // Model 6 is finite at zero light. This declared camera conversion makes the
     // complete neutral calculation exceed f32 while its shader remains bounded.
     let matrix = DMat3::from_diagonal(DVec3::splat(1e33));
-    let scalar = crate::processing::InputPipeline::new(input, matrix).unwrap();
+    let scalar = crate::processing::InputPipeline::new(&input, matrix).unwrap();
     assert!(scalar.apply(DVec3::ZERO).unwrap().rgb.min_element() > f64::from(f32::MAX));
     let graph = crate::photographic::graph::authoring::PhotographTaps::authored_original(
         &device.limits(),
@@ -268,7 +272,7 @@ fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
         Err(Error::NumericalOverflow)
     ));
     let support =
-        crate::dust_repair::SupportMask::new([region.x, region.y], [2, 2], vec![true; 4]).unwrap();
+        crate::dust_repair::RepairMask::new([region.x, region.y], [2, 2], vec![true; 4]).unwrap();
     let mut source = neighbourhood::Neighbourhood::new(&mut source, &support, scan.area());
     assert_eq!(
         source
@@ -300,7 +304,7 @@ fn repair_inputs_accept_developed_zero_and_native_white() {
     let camera = scan.pixel(region.x, region.y).unwrap();
     assert_eq!(camera.x, 0.);
     assert_eq!(camera.y, 1.);
-    let recipe = recipe(&scan, InputSettings::Digital);
+    let recipe = recipe(&scan, InputSettings::Digital {});
     let mut source =
         Source::from_recipe(None, renderer.evaluation(), &queue, &scan, &recipe).unwrap();
     let pixels = source.read(region, None, &|| false).unwrap().unwrap();
@@ -310,7 +314,7 @@ fn repair_inputs_accept_developed_zero_and_native_white() {
 
 #[test]
 fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output() {
-    use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+    use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::dng_fixture::Fixture {
         side: 192,
@@ -321,7 +325,7 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
     }
     .write();
     let scan = DevelopedSource::open(file.path(), None).unwrap();
-    let mut recipe = recipe(&scan, InputSettings::Digital);
+    let mut recipe = recipe(&scan, InputSettings::Digital {});
     recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
         crate::exposure_reference::StartingExposure {
             ev: 2.,
@@ -335,9 +339,8 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
     recipe.grade = crate::adjustment_layers::AdjustmentLayerSnapshot::new(layers).unwrap();
     recipe.repairs = vec![Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([66, 86], [9, 9], vec![true; 81]).unwrap(),
+        mask: RepairMask::new([66, 86], [9, 9], vec![true; 81]).unwrap(),
         offset: [40, 0],
     }];
     let recipe_reference = recipe.neutral.reference.clone();
@@ -383,8 +386,8 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
     );
 
     // A previously accepted but unsolvable repair cannot prevent searching its unrepaired input.
-    recipe.repairs[0].support =
-        SupportMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap();
+    recipe.repairs[0].mask =
+        RepairMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap();
     recipe.repairs[0].offset = [30, 0];
     let edge = SourceRegion::from([scan.area().x, scan.area().y, 3, 3]);
     let values = Source::from_recipe(None, renderer.evaluation(), &queue, &scan, &recipe)

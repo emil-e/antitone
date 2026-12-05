@@ -57,7 +57,7 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new(
+            RepairMask::new(
                 [area.x + area.width / 2, area.y + area.height / 2],
                 [3, 3],
                 vec![true; 9],
@@ -67,7 +67,8 @@ fn export_cancellation_reaches_the_real_healer_after_its_inputs_arrive_and_prese
             [-32, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = project.image_recipe(id, scan.area()).unwrap();
+    recipe.neutral.require_source(&scan).unwrap();
     let observation = Arc::new(Observation::default());
     let observed = observation.clone();
     let photograph =

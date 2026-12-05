@@ -20,6 +20,8 @@ fn native_new_keeps_a_changed_crop_on_cancel_then_saves_only_accepted_changes_be
             let path = save_baseline(&mut h, directory.path());
             workflow::enter_numeric(&mut h, "Exposure", "0.6");
             let accepted = h.read(|editor| editor.document.state.project.clone());
+            let persisted =
+                h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
             let draft = tools::crop_draft(&mut h);
             h.read(|editor| {
                 assert!(editor.document.dirty());
@@ -66,7 +68,7 @@ fn native_new_keeps_a_changed_crop_on_cancel_then_saves_only_accepted_changes_be
                     None
                 );
             });
-            assert_eq!(crate::project::Project::load(&path).unwrap(), accepted);
+            assert_eq!(crate::project::Project::load(&path).unwrap(), persisted);
         });
     }
 }
@@ -79,6 +81,8 @@ fn system_quit_with_a_clean_project_and_armed_mask_needs_no_extra_draft_prompt()
             h.try_run_realtime().unwrap();
             let path = save_baseline(&mut h, directory.path());
             let accepted = h.read(|editor| editor.document.state.project.clone());
+            let persisted =
+                h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
             h.get_by_label("Add radial").scroll_to_me();
             h.try_run_realtime().unwrap();
             h.get_by_label("Add radial").click();
@@ -100,7 +104,7 @@ fn system_quit_with_a_clean_project_and_armed_mask_needs_no_extra_draft_prompt()
                 assert_eq!(editor.document.state.project, accepted);
             });
             h.application.close_execution();
-            assert_eq!(crate::project::Project::load(&path).unwrap(), accepted);
+            assert_eq!(crate::project::Project::load(&path).unwrap(), persisted);
         });
     }
 }

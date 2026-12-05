@@ -17,12 +17,24 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         .into(),
         ..Default::default()
     };
-    let id = project.add_source(source).unwrap();
-    project.output.grain.enabled = true;
-    project.output.grain.amount = 0.;
-    project.output.halation.enabled = true;
-    let recipe = Arc::new(project.image_recipe(id).unwrap());
-    let area: crate::raw::Rect = recipe.neutral.source_development.active_area().into();
+    let development = source.development.clone();
+    let id = project.add_source(source.source).unwrap();
+    project.rendering.grain.enabled = true;
+    project.rendering.grain.amount = 0.;
+    project.rendering.halation.enabled = true;
+    let recipe = Arc::new(
+        project
+            .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
+            .unwrap(),
+    );
+    let area: crate::raw::Rect = recipe
+        .neutral
+        .source_development
+        .resolved()
+        .unwrap()
+        .layout
+        .active_area
+        .into();
     let size = [128, 96];
     let mut expected = None;
     for produce in [false, true] {

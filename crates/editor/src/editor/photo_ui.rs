@@ -152,8 +152,8 @@ impl Editor {
                     match action {
                         Action::TurnLeft => orientation.turn_counterclockwise(),
                         Action::TurnRight => orientation.turn_clockwise(),
-                        Action::FlipHorizontal => orientation.flips.horizontal ^= true,
-                        Action::FlipVertical => orientation.flips.vertical ^= true,
+                        Action::FlipHorizontal => orientation.flip_horizontal ^= true,
+                        Action::FlipVertical => orientation.flip_vertical ^= true,
                         _ => unreachable!(),
                     }
                     Ok(())

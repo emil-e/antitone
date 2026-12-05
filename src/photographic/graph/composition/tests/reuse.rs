@@ -38,10 +38,10 @@ pub(super) fn materialize(
 
 #[test]
 fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
-    let plain_recipe = Arc::new(project.image_recipe(id).unwrap());
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
+    let plain_recipe = Arc::new(super::fixture_recipe(&project, id));
     let codes = evaluation::source(Arc::new(CameraCodes));
     let plain = authoring::PhotographTaps::from_recipe(
         &device.limits(),
@@ -58,10 +58,8 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
         crate::evaluation_gpu::read_rgba32f(&device, &queue, first.as_buffer().unwrap());
 
     let lut = Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    project.output.lut = Some(Arc::new(
-        LookAsset::new("Look".into(), LookOrigin::Imported, lut).unwrap(),
-    ));
-    let looked_recipe = Arc::new(project.image_recipe(id).unwrap());
+    project.rendering.lut = Some(Arc::new(LookAsset::new("Look".into(), lut).unwrap()));
+    let looked_recipe = Arc::new(super::fixture_recipe(&project, id));
     let request = PhotographRequest::Recipe(looked_recipe.clone());
     assert!(PhotographRequest::Recipe(plain_recipe.clone()) != request);
     let looked = authoring::PhotographTaps::from_recipe(
@@ -93,7 +91,7 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
 
     // Control: upstream changes must not inherit the downstream-only reuse above.
     project.roll.exposure = 1.;
-    let changed_recipe = project.image_recipe(id).unwrap();
+    let changed_recipe = super::fixture_recipe(&project, id);
     let changed =
         authoring::PhotographTaps::from_recipe(&device.limits(), codes, None, &changed_recipe)
             .unwrap();
@@ -112,8 +110,8 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
 #[test]
 fn disabled_effect_edits_are_captured_without_replacing_an_unchanged_gpu_calculation() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital);
-    let before_recipe = project.image_recipe(id).unwrap();
+    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
+    let before_recipe = super::fixture_recipe(&project, id);
     let codes = evaluation::source(Arc::new(CameraCodes));
     let before = authoring::PhotographTaps::from_recipe(
         &device.limits(),
@@ -126,9 +124,9 @@ fn disabled_effect_edits_are_captured_without_replacing_an_unchanged_gpu_calcula
     let scope = renderer.evaluation().materializations();
     let bounds = before.processed.domain().finite().unwrap();
     let before = materialize(&renderer, &queue, &scope, before.processed, bounds);
-    project.output.halation.strength = 0.4;
-    project.output.grain.amount = 0.1;
-    let after_recipe = project.image_recipe(id).unwrap();
+    project.rendering.halation.strength = 0.4;
+    project.rendering.grain.amount = 0.1;
+    let after_recipe = super::fixture_recipe(&project, id);
     assert_ne!(before_recipe, after_recipe);
     let after =
         authoring::PhotographTaps::from_recipe(&device.limits(), codes, None, &after_recipe)

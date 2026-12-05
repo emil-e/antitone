@@ -136,7 +136,7 @@ mod tests {
 
         let input = AuthoredPhotograph::new(
             &device.limits(),
-            crate::processing::InputSettings::Digital,
+            crate::processing::InputSettings::Digital {},
             Default::default(),
             crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             glam::DMat3::IDENTITY,

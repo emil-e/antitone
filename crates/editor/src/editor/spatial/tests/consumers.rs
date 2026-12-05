@@ -41,10 +41,7 @@ pub(super) fn declared(editor: &Editor) -> Metadata {
     let metadata = Metadata {
         version: VERSION,
         groups: vec![Group {
-            development: editor.document.state.project.sources[0]
-                .development
-                .decode
-                .clone(),
+            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }],
@@ -73,15 +70,11 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let regions = supplied(&mut editor);
-    assert!(
-        editor.document.state.project.analysis_regions.is_empty(),
-        "this must not rely on accepted Analyze evidence"
-    );
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -128,7 +121,6 @@ fn prepared_regions_apply_atomically_and_undo_redo_only_the_accepted_crops() {
                 editor.status
             );
             assert_eq!(*editor.document.spatial.ready(), regions);
-            assert!(editor.document.state.project.analysis_regions.is_empty());
         });
         app.enter(|editor, cx| editor.restore_history(history::Direction::Redo, cx));
         app.run_until(LIMIT, |editor| !editor.document.write.pending());
@@ -154,15 +146,20 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
     let dir = tempfile::tempdir().unwrap();
-    let peer = editor.document.state.project.order[1];
+    let peer = editor.document.state.project.sources[1].id;
     let copy = dir.path().join("supporter.dng");
     std::fs::copy(editor.document.source_path(peer).unwrap(), &copy).unwrap();
     editor.document.state.project.source_mut(peer).unwrap().path = copy.clone();
     editor.document.capture_source_files().unwrap();
+    let (photo, _) = crate::source::open_source(&copy, Some(crate::project::UNITY_WB)).unwrap();
+    editor
+        .document
+        .state
+        .record_development(peer, photo.development);
     supplied(&mut editor);
     editor.document.roll_selection = Default::default();
     editor.document.roll_selection.reconcile(
-        &editor.document.state.project.order,
+        &editor.document.state.project,
         editor.document.visit.current_source,
     );
     let undo = editor.history_label(history::Direction::Undo);
@@ -173,9 +170,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
                 editor
                     .document
                     .project
-                    .order
-                    .iter()
-                    .copied()
+                    .source_ids()
                     .filter(|id| editor.document.roll_selection.contains(*id))
                     .collect(),
                 "Entry selection",
@@ -185,13 +180,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         let accepted = app.update(|editor| {
             assert!(editor.auto_crop_valid());
-            editor
-                .document
-                .project
-                .source_mut(peer)
-                .unwrap()
-                .development
-                .active_area[2] -= 1;
+            editor.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
             let accepted = editor.document.state.project.clone();
             editor.finish_auto_crop(true);
             accepted
@@ -211,13 +200,13 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
     let (scheduler, starts) = observed();
     let mut editor = fixture(scheduler.clone());
     let regions = supplied(&mut editor);
-    let first = editor.document.state.project.order[0];
-    let second = editor.document.state.project.order[1];
+    let first = editor.document.state.project.sources[0].id;
+    let second = editor.document.state.project.sources[1].id;
     editor.document.roll_selection = Default::default();
     editor
         .document
         .roll_selection
-        .reconcile(&editor.document.state.project.order, Some(first));
+        .reconcile(&editor.document.state.project, Some(first));
     let admission = crate::background::testing::pause();
     with_application(editor, |app| {
         app.enter(|editor, cx| {
@@ -226,9 +215,7 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
                 editor
                     .document
                     .project
-                    .order
-                    .iter()
-                    .copied()
+                    .source_ids()
                     .filter(|id| editor.document.roll_selection.contains(*id))
                     .collect(),
                 "Entry selection",
@@ -240,7 +227,7 @@ fn selected_targets_are_captured_at_request_time_and_cancel_does_not_accept_marg
             editor
                 .document
                 .roll_selection
-                .reconcile(&editor.document.state.project.order, Some(second));
+                .reconcile(&editor.document.state.project, Some(second));
         });
         drop(admission);
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
@@ -288,7 +275,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -297,13 +284,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
         app.update(|editor| {
             assert!(editor.auto_crop_valid(), "{}", editor.status);
             let crop = editor.auto_crop_preview(first).unwrap().unwrap();
-            let active = editor
-                .document
-                .project
-                .source(first)
-                .unwrap()
-                .development
-                .active_area;
+            let active = editor.document.state.fixture_area(first);
             assert_eq!(
                 crop.region(active.into()).unwrap(),
                 [96, active[1], 320, 416 - active[1]].into()
@@ -336,7 +317,7 @@ fn an_internal_captured_write_preserves_the_independent_region_producer_while_ui
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             )
@@ -465,7 +446,7 @@ fn save_command_respects_shared_preparation_input_without_retiring_consumers_or_
                 } else {
                     auto_crop::start_review(
                         editor,
-                        editor.document.project.order.clone(),
+                        editor.document.project.source_ids().collect::<Vec<_>>(),
                         "Whole roll",
                         cx,
                     );
@@ -522,7 +503,7 @@ fn save_after_finishing_the_consumer_reports_real_file_failure_without_losing_ac
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             );

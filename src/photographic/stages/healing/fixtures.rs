@@ -1,20 +1,20 @@
 //! Explicit neutral image values for mathematical fixtures, not runtime repair preparation.
 use crate::{
     Error,
-    dust_repair::{EvaluatedRepair, SupportMask},
+    dust_repair::{EvaluatedRepair, RepairMask},
     evaluation::*,
 };
 use std::sync::Arc;
 
-pub(crate) type Replacement = (SupportMask, Value);
+pub(crate) type Replacement = (RepairMask, Value);
 
 pub(crate) fn replacements(values: &[Arc<EvaluatedRepair>]) -> Result<Vec<Replacement>, Error> {
     values
         .iter()
         .map(|value| {
-            let support = value.support().clone();
-            let [x, y] = support.origin();
-            let [width, height] = support.size();
+            let mask = value.mask().clone();
+            let [x, y] = mask.origin();
+            let [width, height] = mask.size();
             let region = CellRegion::new(
                 [
                     i32::try_from(x).map_err(|_| {
@@ -42,7 +42,7 @@ pub(crate) fn replacements(values: &[Arc<EvaluatedRepair>]) -> Result<Vec<Replac
                 region,
                 pixels,
             }));
-            Ok((support, image))
+            Ok((mask, image))
         })
         .collect()
 }

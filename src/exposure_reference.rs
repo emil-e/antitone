@@ -17,6 +17,8 @@ pub struct StartingExposure {
 pub enum ReferenceExposure {
     Matched(StartingExposure),
     Unavailable(UnavailableReference),
+    /// A saved effective baseline, independent of how it was originally estimated.
+    Recorded(f64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +37,7 @@ impl ReferenceExposure {
         match self {
             Self::Matched(exposure) => exposure.ev,
             Self::Unavailable(_) => 0.,
+            Self::Recorded(ev) => *ev,
         }
     }
 }

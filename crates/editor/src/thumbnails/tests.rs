@@ -25,14 +25,14 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
 
     let file = crate::raw_fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
     let mut project = crate::project::Project {
-        input: InputSettings::Digital,
+        input: InputSettings::Digital {},
         ..Default::default()
     };
-    project.output.grain.enabled = false;
-    project.output.halation.enabled = false;
-    let (source, _) = source_loading::open_source(file.path(), None).unwrap();
-    assert!(source.development.decode.uses_sdk());
-    let id = project.add_source(source).unwrap();
+    project.rendering.grain.enabled = false;
+    project.rendering.halation.enabled = false;
+    let (source, raw) = source_loading::open_source(file.path(), None).unwrap();
+    assert!(raw.metadata().uses_sdk());
+    let id = project.add_source(source.source).unwrap();
     let source = project.source(id).unwrap().clone();
     let locator = FileKey::new(file.path());
     let initialization = source_loading::Initialization::default();

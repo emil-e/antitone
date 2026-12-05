@@ -36,7 +36,7 @@ impl Identity {
         !matches!(self, Self::Unbound(_))
     }
 
-    pub fn matches_development(&self, development: &crate::project::SourceDevelopment) -> bool {
+    pub fn matches_development(&self, development: &crate::source::Development) -> bool {
         match self {
             Self::Camera(camera) => camera.matches_development(development),
             _ => true,

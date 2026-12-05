@@ -307,7 +307,7 @@ impl AdjustmentLayerParameters {
             strength: adjustment.strength as f32,
             contrast: photo.contrast as f32,
             encoded_pivot: grade.qp as f32,
-            preserve: photo.contrast_colour_mix as f32,
+            preserve: photo.tone_colour_preservation as f32,
             saturation: photo.saturation as f32,
             vibrance: photo.vibrance as f32,
             shadows_ev: photo.shadows as f32,

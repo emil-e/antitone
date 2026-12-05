@@ -154,7 +154,9 @@ fn workload(
                 .map_err(|e| e.to_string())?;
         calibration::source_bound(&raw.metadata())?;
         drop(raw);
-        document.register(source).map_err(|e| e.to_string())?;
+        document
+            .register_resolved(source)
+            .map_err(|e| e.to_string())?;
     }
     let count = Arc::new(AtomicUsize::new(0));
     let observed = count.clone();
@@ -202,7 +204,7 @@ fn workload(
             app.enter(|editor, access| {
                 let path = editor
                     .document
-                    .source_path(editor.document.state.project.order[0])
+                    .source_path(editor.document.state.project.sources[0].id)
                     .map_err(|e| e.to_string())?;
                 editor.load(path, access);
                 Ok::<_, String>(())
@@ -240,7 +242,11 @@ fn workload(
                     if app.read(|e| {
                         e.document.active_index() != Some(selected)
                             || e.document.visit.current_source
-                                != e.document.project.order.get(selected).copied()
+                                != e.document
+                                    .project
+                                    .sources
+                                    .get(selected)
+                                    .map(|source| source.id)
                             || e.interaction_blocked()
                     }) {
                         return Err("actual source-card input did not start selection".into());

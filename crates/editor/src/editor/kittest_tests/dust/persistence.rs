@@ -36,8 +36,8 @@ fn pending_stroke_shows_no_donor_and_accepts_one_result_after_real_search() {
         let (canvas, marked) = h.read(|e| {
             let geometry = e.active_canvas().last_layout.unwrap().0;
             let stroke = &e.pending_dust_strokes()[0];
-            let [x, y] = stroke.support.origin();
-            let [width, height] = stroke.support.size();
+            let [x, y] = stroke.mask.origin();
+            let [width, height] = stroke.mask.size();
             (
                 geometry.canvas,
                 geometry.screen_region(crate::geometry::SourceRegion {
@@ -327,7 +327,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
                 .unwrap()
                 .repairs
                 .insert(
-                    crate::dust_repair::SupportMask::new(
+                    crate::dust_repair::RepairMask::new(
                         [area.x, area.y],
                         [16, 16],
                         vec![true; 16 * 16],
@@ -393,7 +393,7 @@ fn failed_repairs_keep_the_photo_usable_and_show_error_outlines_only_in_dust() {
                 .source_mut(source)
                 .unwrap()
                 .repairs
-                .set_enabled(repair, false)
+                .remove(repair)
                 .unwrap()
         });
         h.step();
@@ -450,7 +450,6 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         let look = Arc::new(
             crate::looks::LookAsset::new(
                 "Persisted Dust look".into(),
-                crate::looks::LookOrigin::Imported,
                 Arc::new(crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
             )
             .unwrap(),
@@ -462,7 +461,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
                 toe: 1.,
                 shoulder: 0.,
             });
-            editor.document.state.project.output.lut = Some(look.clone());
+            editor.document.state.project.rendering.lut = Some(look.clone());
         });
         h.step();
         stage(&mut h, "Photo");
@@ -490,7 +489,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         let first_offset =
             h.read(|editor| editor.dust_repairs(source).unwrap().repairs()[0].offset);
         let region = h.read(|editor| editor.dust_donor_regions().remove(0));
-        let point = region.support.selected_points().next().unwrap();
+        let point = region.mask.selected_points().next().unwrap();
         let offset = [
             region.donor.x as i32 - region.target.x as i32,
             region.donor.y as i32 - region.target.y as i32,
@@ -553,6 +552,8 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         h.run();
         h.read(|editor| assert!(!editor.document.files.pending()));
         h.read(|editor| assert_eq!(editor.document.state.project, expected));
+        let persisted =
+            h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         save_existing_project(&mut h);
         h.read(|editor| assert!(evaluated[0].same_definition(&editor.dust_images()[0])));
 
@@ -561,6 +562,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         h.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
         open_project(&mut h, path.clone());
         wait_opened_photo(&mut h);
+        let expected = persisted;
         h.read(|editor| assert_eq!(editor.document.state.project, expected));
         h.read(|editor| assert!(!editor.document.dirty()));
         h.read(|editor| assert_eq!(editor.selected_dust_repair(), None));
@@ -579,7 +581,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         assert_eq!(restored.len(), evaluated.len());
         for (before, after) in evaluated.iter().zip(&restored) {
             assert_eq!(before.offset, after.offset);
-            assert_eq!(before.support(), after.support());
+            assert_eq!(before.mask(), after.mask());
         }
         for (before, after) in before_save_pixels.iter().zip(&restored_pixels) {
             assert_exact_values(before, after);
@@ -601,7 +603,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         assert!(Arc::ptr_eq(&scope, &view));
         let raw_path = h.read(|editor| editor.document.source_path(source).unwrap());
         let scan = DevelopedSource::open(&raw_path, expected.acquisition_wb()).unwrap();
-        let recipe = expected.image_recipe(source).unwrap();
+        let recipe = expected.image_recipe(source, scan.area()).unwrap();
         let input = crate::scan::ImageSource::from_recipe(&scan, &recipe.neutral).unwrap();
         let saved_repairs = expected.source(source).unwrap().repairs.repairs();
         let mut distinguishable_from_fallback = false;
@@ -613,7 +615,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
                 .find(|(result, _)| result.id == repair.id)
                 .unwrap();
             assert_eq!(gpu.offset, repair.offset);
-            assert_eq!(gpu.support(), &repair.support);
+            assert_eq!(gpu.mask(), &repair.mask);
 
             let reference: Vec<_> = cpu.pixels().collect();
             assert_eq!(actual.len(), reference.len());
@@ -739,7 +741,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
             evaluated.iter().zip(&before_save_pixels).zip(&reopened)
         {
             assert_eq!(before.offset, after.offset);
-            assert_eq!(before.support(), after.support());
+            assert_eq!(before.mask(), after.mask());
             assert_exact_values(before_pixels, &after.pixels());
         }
     });

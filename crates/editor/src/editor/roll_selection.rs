@@ -35,16 +35,20 @@ impl RollSelection {
         self.ids.contains(&id)
     }
 
-    pub(super) fn reconcile(&mut self, order: &[SourceId], active: Option<SourceId>) {
-        self.ids.retain(|id| order.contains(id));
-        if let Some(active) = active.filter(|id| order.contains(id)) {
+    pub(super) fn reconcile(
+        &mut self,
+        project: &crate::project::Project,
+        active: Option<SourceId>,
+    ) {
+        self.ids.retain(|id| project.contains_source(*id));
+        if let Some(active) = active.filter(|id| project.contains_source(*id)) {
             if !self.contains(active) {
                 self.only(active);
             }
         } else {
             self.ids.clear();
         }
-        if self.anchor.is_some_and(|id| !order.contains(&id)) {
+        if self.anchor.is_some_and(|id| !project.contains_source(id)) {
             self.anchor = active;
         }
     }
@@ -57,13 +61,14 @@ impl Editor {
         modifiers: egui::Modifiers,
         cx: &UiContext<'_, Self>,
     ) {
-        let order = self.document.displayed_order().into_owned();
+        let order = self.document.displayed_order();
         let Some(&id) = order.get(index) else {
             return;
         };
-        self.document
-            .roll_selection
-            .reconcile(&order, self.document.visit.current_source);
+        self.document.roll_selection.reconcile(
+            &self.document.state.project,
+            self.document.visit.current_source,
+        );
         let active = if modifiers.shift {
             let anchor = self.document.roll_selection.anchor.unwrap_or(id);
             let start = order
@@ -157,7 +162,7 @@ impl Editor {
             .document
             .visit
             .current_source
-            .filter(|id| self.document.state.project.order.contains(id))
+            .filter(|id| self.document.state.project.contains_source(*id))
         {
             self.document.roll_selection.only(id);
         }
@@ -168,15 +173,13 @@ impl Editor {
             return;
         }
         self.document.roll_selection.reconcile(
-            &self.document.state.project.order,
+            &self.document.state.project,
             self.document.visit.current_source,
         );
         let ids: Vec<_> = self
             .document
             .project
-            .order
-            .iter()
-            .copied()
+            .source_ids()
             .filter(|id| self.document.roll_selection.contains(*id))
             .collect();
         if ids.is_empty() {
@@ -202,7 +205,7 @@ impl Editor {
     fn remove_selected_photos(&mut self, ids: Vec<SourceId>, cx: &UiContext<'_, Self>) {
         if ids
             .iter()
-            .any(|id| !self.document.project.order.contains(id))
+            .any(|id| !self.document.project.contains_source(*id))
         {
             self.status = "Photo selection changed; removal cancelled".into();
             return;

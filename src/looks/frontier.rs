@@ -1,5 +1,5 @@
 //! Frontier source model and provenance, resolved to the common LUT during preparation.
-use super::{LookAsset, LookOrigin, authoring as baking, failure, require, spektrafilm};
+use super::{LookAsset, authoring as baking, failure, require, spektrafilm, storage::Provenance};
 use crate::Error;
 use glam::DVec3;
 use std::sync::{
@@ -29,7 +29,7 @@ impl Variant {
             Self::B => "Frontier B",
         }
     }
-    fn id(self) -> &'static str {
+    pub(super) fn id(self) -> &'static str {
         match self {
             Self::A => "frontier_a",
             Self::B => "frontier_b",
@@ -49,7 +49,11 @@ impl Selection {
             |stock| format!("{} · {}", stock.name(), self.variant.name()),
         )
     }
-    pub fn origin(self) -> LookOrigin {
+    pub(super) fn revision(self) -> &'static str {
+        density::revision(self.variant)
+    }
+
+    pub(super) fn fingerprint(self) -> String {
         static COMMON: OnceLock<String> = OnceLock::new();
         let common = COMMON.get_or_init(|| {
             let mut hash = blake3::Hasher::new();
@@ -67,7 +71,7 @@ impl Selection {
         });
         let mut hash = blake3::Hasher::new();
         hash.update(common.as_bytes());
-        let input = match self.negative {
+        match self.negative {
             Some(stock) => {
                 for source in [
                     include_bytes!("frontier/negative.rs").as_slice(),
@@ -77,7 +81,6 @@ impl Selection {
                 ] {
                     hash.update(source);
                 }
-                "Nominal colour-negative formation, spectral scanner OD and diagonal neutral readout"
             }
             None => {
                 for source in [
@@ -88,33 +91,36 @@ impl Selection {
                 ] {
                     hash.update(source);
                 }
-                "Already-positive AP1, fixed linear Rec.709/D65 basis and neutral-calibrated soft-log readout"
             }
+        }
+        hash.finalize().to_hex().to_string()
+    }
+
+    pub fn provenance(self) -> Provenance {
+        let input = if self.negative.is_some() {
+            "Nominal colour-negative formation, spectral scanner OD and diagonal neutral readout"
+        } else {
+            "Already-positive AP1, fixed linear Rec.709/D65 basis and neutral-calibrated soft-log readout"
         };
-        LookOrigin::Renderer {
+        Provenance::Renderer {
             renderer: self.variant.id().into(),
             negative: self.negative.map(|stock| stock.id().into()),
-            revision: density::revision(self.variant).into(),
-            generator: hash.finalize().to_hex().to_string(),
+            revision: self.revision().into(),
+            generator: self.fingerprint(),
             attribution: format!(
                 "Smoothed AP1 response derived from Fujifilm Frontier350/370 parameter data. {input}; native A/B response with shared grey anchors. Artistic rendering calibration, not a measured scanner or physical-print profile. {}",
                 spektrafilm::ATTRIBUTION
             ),
         }
     }
-    pub fn from_origin(origin: &LookOrigin) -> Option<Self> {
-        let LookOrigin::Renderer {
-            renderer, negative, ..
-        } = origin
-        else {
-            return None;
-        };
+
+    pub(super) fn from_ids(negative: Option<&str>, variant: &str) -> Option<Self> {
         Some(Self {
             negative: match negative {
                 Some(id) => Some(spektrafilm::Negative::from_id(id)?),
                 None => None,
             },
-            variant: Variant::all().find(|v| v.id() == renderer)?,
+            variant: Variant::all().find(|v| v.id() == variant)?,
         })
     }
     pub fn prepare(self, cancel: &AtomicBool) -> Result<LookAsset, Error> {
@@ -159,16 +165,10 @@ impl Model {
         Ok(output)
     }
     pub fn bake(&self, size: u32, cancel: &AtomicBool) -> Result<LookAsset, Error> {
-        baking::bake(
-            self.selection.name(),
-            self.selection.origin(),
-            size,
-            cancel,
-            &|rgb| {
-                Ok(self
-                    .ap1(rgb)?
-                    .map(crate::photographic::stages::look::encode))
-            },
-        )
+        baking::bake(self.selection.name(), size, cancel, &|rgb| {
+            Ok(self
+                .ap1(rgb)?
+                .map(crate::photographic::stages::look::encode))
+        })
     }
 }

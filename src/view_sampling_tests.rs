@@ -9,10 +9,7 @@ use crate::{
     crop::Crop,
     flat_field::FlatField,
     frame_raster::FrameRaster,
-    geometry::{
-        Composition, Flips, FramePoint, PhotoOrientation, QuarterTurns, RollOrientation,
-        SourcePoint, SourceRegion,
-    },
+    geometry::{Composition, FramePoint, Orientation, QuarterTurns, SourcePoint, SourceRegion},
     ocio::CpuRenderer,
     processing::{Calibration, Inversion, InvertedPixel, RollSettings, exposure_multiplier},
     rendering::OutputTarget,
@@ -120,17 +117,15 @@ fn synthetic(kind: &str) -> Source {
 fn raster(area: SourceRegion, rotated: bool, output: [u32; 2]) -> FrameRaster {
     let composition = Composition::with_crop(
         area,
-        RollOrientation::default(),
-        PhotoOrientation {
+        Orientation::default(),
+        Orientation {
             turns: if rotated {
                 QuarterTurns::One
             } else {
                 QuarterTurns::Zero
             },
-            flips: Flips {
-                horizontal: rotated,
-                vertical: false,
-            },
+            flip_horizontal: rotated,
+            flip_vertical: false,
         },
         Some(Crop {
             center: [
@@ -162,7 +157,7 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnaps
                 tint: -0.003,
             },
             contrast: 1.01,
-            contrast_colour_mix: 0.25,
+            tone_colour_preservation: 0.25,
             saturation: 1.02,
             vibrance: 0.4,
             ..Default::default()
@@ -478,13 +473,11 @@ fn native_pixel_permutations_need_no_additional_support_for_grading() {
     let source = synthetic("edge").corrected();
     let composition = Composition::new(
         source.area,
-        RollOrientation::default(),
-        PhotoOrientation {
+        Orientation::default(),
+        Orientation {
             turns: QuarterTurns::One,
-            flips: Flips {
-                horizontal: true,
-                vertical: false,
-            },
+            flip_horizontal: true,
+            flip_vertical: false,
         },
     )
     .unwrap();

@@ -20,7 +20,7 @@ fn negative(cal: Calibration, gamma: f64, balance: Balance) -> NegativeInput {
         calibration: cal,
         response: Response::film(),
         gamma,
-        balance,
+        gamma_balance: balance,
     }
 }
 
@@ -117,7 +117,10 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
         let mut hdr = false;
         for matrix in matrices {
             let source = ProcessingSource::new(&device, &codes, matrix, None).unwrap();
-            for input in [InputSettings::from(interpretation), InputSettings::Digital] {
+            for input in [
+                InputSettings::from(interpretation),
+                InputSettings::Digital {},
+            ] {
                 for roll in [
                     RollSettings::default(),
                     RollSettings {
@@ -128,7 +131,7 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                         },
                     },
                 ] {
-                    let parameters = ProcessingParameters::interpret(input, roll, matrix).unwrap();
+                    let parameters = ProcessingParameters::interpret(&input, roll, matrix).unwrap();
                     let actual =
                         capture(&device, &queue, &fixture, &source, parameters, codes.len());
                     let transform = antitone::color::wb_matrix(roll.wb).unwrap() * matrix;
@@ -389,7 +392,7 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
                         let photo = AdjustmentLayerSettings {
                             contrast,
                             pivot,
-                            contrast_colour_mix: mix,
+                            tone_colour_preservation: mix,
                             saturation,
                             vibrance,
                             ..AdjustmentLayerSettings::default()
@@ -399,7 +402,7 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
                             Vec4::new(
                                 (photo.contrast - 1.) as f32,
                                 prepared.qp as f32,
-                                photo.contrast_colour_mix as f32,
+                                photo.tone_colour_preservation as f32,
                                 (photo.saturation - 1.) as f32,
                             ),
                             Vec4::new(photo.vibrance as f32, 0., 0., 0.),

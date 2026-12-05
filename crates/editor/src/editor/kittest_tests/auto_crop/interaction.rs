@@ -8,7 +8,7 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
         overlay::wait_context(&mut h);
         workflow::enter_numeric(&mut h, "Margin", "1.5");
         let (order, proposals) = h.read(|e| {
-            let order = e.document.project.order.clone();
+            let order = e.document.project.source_ids().collect::<Vec<_>>();
             let proposals: Vec<_> = order
                 .iter()
                 .map(|id| e.auto_crop_preview(*id).unwrap().unwrap())
@@ -19,7 +19,10 @@ fn reordering_during_review_preserves_batch_crop_proposals() {
         let end = h.get_by_label("crop-2.dng").rect().right_center() - egui::vec2(4., 0.);
         drag(&mut h, start, end);
         h.read(|e| {
-            assert_eq!(e.document.project.order, [order[1], order[2], order[0]]);
+            assert_eq!(
+                e.document.project.source_ids().collect::<Vec<_>>(),
+                [order[1], order[2], order[0]]
+            );
             assert_eq!(e.document.visit.current_source, Some(order[0]));
             assert_eq!(e.auto_crop_margin, 1.5);
             for (&id, &expected) in order.iter().zip(&proposals) {
@@ -291,10 +294,10 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                 h.read(|e| {
                     assert!(Arc::ptr_eq(&regions, &e.document.spatial.ready()));
                     assert_eq!(e.photo_settings().exposure, 1.25);
-                    for id in &original.order {
+                    for id in original.source_ids() {
                         assert_eq!(
-                            graded.source(*id).unwrap().crop,
-                            original.source(*id).unwrap().crop
+                            graded.source(id).unwrap().crop,
+                            original.source(id).unwrap().crop
                         );
                     }
                     assert!(
@@ -314,7 +317,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                         "margin editing must reuse shared metadata"
                     );
                     let preview = e.document.thumbnails.preview();
-                    assert_eq!(preview.compositions.len(), original.order.len());
+                    assert_eq!(preview.compositions.len(), original.sources.len());
                     for (id, framing) in &preview.compositions {
                         assert_eq!(framing.crop(), margin::expected_crop(&h, *id, 2.));
                         assert_eq!(
@@ -342,21 +345,21 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                     );
                     assert_eq!(e.document.project.input, graded.input);
                     assert_eq!(e.document.project.roll, graded.roll);
-                    for id in &graded.order {
+                    for id in graded.source_ids() {
                         assert_eq!(
-                            e.document.project.source(*id).unwrap().adjustment_layers,
-                            graded.source(*id).unwrap().adjustment_layers
+                            e.document.project.source(id).unwrap().adjustment_layers,
+                            graded.source(id).unwrap().adjustment_layers
                         );
                     }
                     if accept {
                         assert!(
-                            graded.order.iter().any(|id| e
+                            graded.source_ids().any(|id| e
                                 .document
                                 .project
-                                .source(*id)
+                                .source(id)
                                 .unwrap()
                                 .crop
-                                != graded.source(*id).unwrap().crop)
+                                != graded.source(id).unwrap().crop)
                         );
                         assert_eq!(
                             e.history_label(crate::editor::history::Direction::Undo),

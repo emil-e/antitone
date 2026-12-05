@@ -145,7 +145,6 @@ fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely(
     let look = Arc::new(
         crate::looks::LookAsset::new(
             "EXR bypass witness".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(
                     2,

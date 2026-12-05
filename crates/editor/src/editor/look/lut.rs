@@ -10,14 +10,7 @@ impl Editor {
         self.clear_slot(Slot::Lut);
     }
     pub(in crate::editor) fn remember_imported_look(&mut self) {
-        let Some(asset) = self
-            .document
-            .project
-            .output
-            .lut
-            .as_ref()
-            .filter(|asset| matches!(asset.origin(), LookOrigin::Imported))
-        else {
+        let Some(asset) = self.document.project.rendering.lut.as_ref() else {
             return;
         };
         if let Some(existing) = self
@@ -38,7 +31,7 @@ impl Editor {
         lead: ui::SectionLead,
     ) {
         let labels = loaded_lut_labels(&self.look.loaded);
-        let accepted = self.document.project.output.lut.as_ref();
+        let accepted = self.document.project.rendering.lut.as_ref();
         let name = accepted.map_or_else(
             || "None".to_owned(),
             |asset| {
@@ -76,7 +69,7 @@ impl Editor {
                                 && self
                                     .document
                                     .project
-                                    .output
+                                    .rendering
                                     .lut
                                     .as_ref()
                                     .is_some_and(|current| current.id() == asset.id());

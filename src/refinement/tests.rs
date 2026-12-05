@@ -13,7 +13,7 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
     use crate::{
         crop::Crop,
         frame_raster::FrameRaster,
-        geometry::{Flips, FramePoint, PhotoOrientation, QuarterTurns, RollOrientation},
+        geometry::{FramePoint, Orientation, QuarterTurns},
         ocio::CpuRenderer,
         photographic::stages::flat_field::GpuFlatField,
     };
@@ -76,16 +76,13 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
         for angle in [-23.7_f64, 31.2] {
             let composition = Composition::with_crop(
                 a,
-                RollOrientation {
+                Orientation {
                     turns: QuarterTurns::One,
-                    horizontal: true,
+                    flip_horizontal: true,
                     ..Default::default()
                 },
-                PhotoOrientation {
-                    flips: Flips {
-                        vertical: true,
-                        ..Default::default()
-                    },
+                Orientation {
+                    flip_vertical: true,
                     ..Default::default()
                 },
                 Some(Crop {

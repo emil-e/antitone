@@ -326,7 +326,6 @@ fn creation_release_is_one_undoable_layer_and_replacement_does_not_publish_a_hel
                     .as_ref()
                     .unwrap();
                 assert_eq!(layers.layers.len(), previous.layers.len() + 1);
-                assert_eq!(layers.next_id, previous.next_id + 1);
                 let created = layers
                     .layers
                     .iter()

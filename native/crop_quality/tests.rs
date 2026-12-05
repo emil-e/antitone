@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     geometry::SourcePoint,
-    project::{Development, Save, Source, SourceAnalysis, SourceDevelopment},
+    project::{Save, Source},
     scan_regions::{Areas, PictureGeometry},
 };
 
@@ -12,54 +12,45 @@ fn fixture(directory: &Path) -> PathBuf {
     let id = project
         .add_source(Source {
             capture_time: None,
-            development_mode: crate::project::DevelopmentMode::Unity,
+            starting_ev: None,
+
             id: SourceId(0),
             path: "unavailable.ARW".into(),
-            development: SourceDevelopment {
-                decode: Development::new([1.; 4]),
-                dimensions: [256, 160],
-                active_area: [12, 20, 200, 120],
-                camera_model: "authored".into(),
-                camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-            },
 
             repairs: Default::default(),
             adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                 Default::default(),
             )),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
         })
         .unwrap();
-    let active = project.source(id).unwrap().development.active_area.into();
+    let active = [12, 20, 200, 120].into();
     let geometry = PictureGeometry {
         size: [200, 120],
         angle: 0.,
         sides: [Some(22.), Some(182.), Some(30.), Some(100.)],
     };
-    project.analysis_regions.push(SourceAnalysis {
-        source: id,
-        areas: Areas {
-            opening: Some(Coverage::rectangle(active).corners().map(|p| p.0)),
-            picture: geometry.frame(active),
-            picture_geometry: Some(geometry),
-            picture_observed: [true; 4],
-            picture_constraints: vec![
-                [1., 0., 34.],
-                [-1., 0., -194.],
-                [0., 1., 50.],
-                [0., -1., -120.],
-            ],
-            ..Default::default()
-        },
-    });
+    let areas = Areas {
+        opening: Some(Coverage::rectangle(active).corners().map(|p| p.0)),
+        picture: geometry.frame(active),
+        picture_geometry: Some(geometry),
+        picture_observed: [true; 4],
+        picture_constraints: vec![
+            [1., 0., 34.],
+            [-1., 0., -194.],
+            [0., 1., 50.],
+            [0., -1., -120.],
+        ],
+        ..Default::default()
+    };
     project
         .save(&directory.join("roll.antitone"), Save::New)
         .unwrap();
     let manifest = directory.join("marks.json");
     fs::write(&manifest,serde_json::to_vec(&json!({
         "margins_percent":[0,0.5],
-        "cases":[{"project":"roll.antitone","source":id,"observation":"visible_frame",
+        "cases":[{"project":"roll.antitone","source":id,"active_area":[12,20,200,120],"observation":"visible_frame","areas":areas,
             "marks":{"wanted":[[[34,50],[36,50],[36,52],[34,52]]],"unwanted":[[[32,50],[34,50],[34,52],[32,52]]]},
             "windows":[[12,20,32,24]]}]
     })).unwrap()).unwrap();
@@ -112,7 +103,7 @@ fn censored_labels_flag_proposals_but_do_not_override_the_normal_evidence_gate()
         result["cases"][0]["proposals"][0]["proposal_on_uncertain_source"],
         true
     );
-    let areas = &mut cases[0].project.analysis_regions[0].areas;
+    let areas = cases[0].spec.areas.as_mut().unwrap();
     areas.picture_observed[2] = false;
     areas.picture_geometry.as_mut().unwrap().sides[2] = None;
     areas.picture_constraints.remove(2);

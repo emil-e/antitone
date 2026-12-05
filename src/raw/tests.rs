@@ -27,22 +27,13 @@ fn a_camera_patch_mean_includes_every_developed_pixel() {
 
 #[test]
 fn recorded_orientations_seed_every_tiff_case_as_turns_and_flips() {
-    use crate::geometry::{Flips, PhotoOrientation, QuarterTurns};
-    const MIRROR: Flips = Flips {
-        horizontal: true,
-        vertical: false,
-    };
-    let identity = PhotoOrientation {
-        turns: QuarterTurns::Zero,
-        flips: Flips::default(),
-    };
-    let turned = |turns| PhotoOrientation {
+    use crate::geometry::{Orientation, QuarterTurns};
+    let identity = Orientation::default();
+    let turned = |turns| Orientation { turns, ..identity };
+    let mirrored = |turns| Orientation {
         turns,
-        flips: Flips::default(),
-    };
-    let mirrored = |turns| PhotoOrientation {
-        turns,
-        flips: MIRROR,
+        flip_horizontal: true,
+        ..identity
     };
     for (tiff, flip, expected) in [
         (1u32, 0i32, identity),
@@ -51,12 +42,9 @@ fn recorded_orientations_seed_every_tiff_case_as_turns_and_flips() {
         (
             4,
             2,
-            PhotoOrientation {
-                turns: QuarterTurns::Zero,
-                flips: Flips {
-                    horizontal: false,
-                    vertical: true,
-                },
+            Orientation {
+                flip_vertical: true,
+                ..identity
             },
         ),
         (5, 4, mirrored(QuarterTurns::One)),
@@ -79,11 +67,11 @@ fn recorded_orientations_seed_every_tiff_case_as_turns_and_flips() {
 /// pixel (x, y) reads the native sensor pixel flip_index returns for (row=y, col=x).
 #[test]
 fn seeded_orientation_displays_libraw_flip_index_pixels() {
-    use crate::geometry::{Orientation, OrientedPoint, RollOrientation, SourceRegion};
+    use crate::geometry::{Orientation, OrientedPoint, SourceOrientation, SourceRegion};
     let area = SourceRegion::from([3, 5, 52, 34]);
     for flip in 0..=7 {
         let seed = photo_orientation_from_libraw_flip(flip).unwrap();
-        let orientation = Orientation::new(area, RollOrientation::default(), seed).unwrap();
+        let orientation = SourceOrientation::new(area, Orientation::default(), seed).unwrap();
         let [width, height] = [area.width, area.height];
         let [displayed_width, displayed_height] = orientation.size();
         for (col, row) in [
@@ -152,9 +140,9 @@ fn portrait_sources_seed_the_composition_orientation_setting() {
     assert_eq!(raw.metadata().flip, 6);
     assert_eq!(
         raw.metadata().photo_orientation().unwrap(),
-        crate::geometry::PhotoOrientation {
+        crate::geometry::Orientation {
             turns: crate::geometry::QuarterTurns::One,
-            flips: crate::geometry::Flips::default(),
+            ..Default::default()
         }
     );
     // The developed raster keeps native sensor orientation; only the setting rotates.

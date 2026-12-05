@@ -12,7 +12,7 @@ fn save_as_keeps_its_written_asset_baseline_when_preparation_accepts_before_or_a
         let path = directory.path().join("saved.antitone");
         let accepted = tests::asset(0.2);
         let chosen = tests::asset(0.7);
-        editor.document.project.output.lut = Some(accepted.clone());
+        editor.document.project.rendering.lut = Some(accepted.clone());
         with_application(editor, |app| {
             let call = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
             let hold = crate::background::testing::pause();
@@ -55,12 +55,12 @@ fn save_as_keeps_its_written_asset_baseline_when_preparation_accepts_before_or_a
                 });
             }
             assert_eq!(
-                crate::project::Project::load(&path).unwrap().output.lut,
+                crate::project::Project::load(&path).unwrap().rendering.lut,
                 Some(accepted)
             );
             app.read(|editor| {
                 assert_eq!(editor.document.path.as_ref(), Some(&path));
-                assert_eq!(editor.document.project.output.lut, Some(chosen.clone()));
+                assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
                 assert!(editor.document.dirty());
                 assert!(!editor.dialogs.is_open());
             });
@@ -87,7 +87,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
         editor.document.source = false;
         let accepted = tests::asset(0.2);
         let chosen = tests::asset(0.7);
-        editor.document.project.output.lut = Some(accepted.clone());
+        editor.document.project.rendering.lut = Some(accepted.clone());
         let services = editor.output_services.as_ref().unwrap().clone();
         let directory = tempfile::tempdir().unwrap();
         let mut draft =
@@ -123,7 +123,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
             assert_eq!(
                 captured.photos[0]
                     .recipe
-                    .as_ref()
+                    .test_recipe()
                     .unwrap()
                     .luts
                     .lut
@@ -146,7 +146,13 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
                 editor.capture_export(&draft).unwrap()
             });
             assert_eq!(
-                after.photos[0].recipe.as_ref().unwrap().luts.lut.as_ref(),
+                after.photos[0]
+                    .recipe
+                    .test_recipe()
+                    .unwrap()
+                    .luts
+                    .lut
+                    .as_ref(),
                 Some(&chosen)
             );
             let captured_path = captured.photos[0].path.clone();

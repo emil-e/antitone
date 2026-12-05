@@ -1,6 +1,5 @@
 use super::*;
 use crate::application::test_support::with_application;
-use crate::project::Development;
 
 mod departure;
 mod import;
@@ -40,7 +39,7 @@ fn save_dialog_directory_uses_first_roll_member_then_saved_project() {
         project_save_directory(&document),
         Some(directory.path().join("first"))
     );
-    document.project.order.reverse();
+    document.project.sources.reverse();
     assert_eq!(
         project_save_directory(&document),
         Some(directory.path().join("second"))
@@ -821,27 +820,23 @@ fn fixture() -> Editor {
         .register_with_development(
             Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
-                development: crate::project::SourceDevelopment {
-                    decode: Development::new([1.; 4]),
-                    dimensions: [900, 600],
-                    active_area: [0, 0, 900, 600],
-                    camera_model: "test-camera".into(),
-                    camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-                },
+
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             },
-            Development::new([1.; 4]),
+            [0, 0, 900, 600],
+            [1.; 4],
         )
         .unwrap();
-    editor.document.visit.current_source = Some(editor.document.state.project.order[0]);
+    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
     editor.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
     editor
@@ -856,15 +851,15 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             *editor.photo_settings_mut() = AdjustmentLayerSettings {
                 contrast: 0.4,
                 pivot: 0.25,
-                contrast_colour_mix: 0.75,
+                tone_colour_preservation: 0.75,
                 saturation: 1.3,
                 vibrance: 0.25,
                 ..AdjustmentLayerSettings::default()
             };
-            editor.document.project.orientation.horizontal = true;
+            editor.document.project.orientation.flip_horizontal = true;
             editor.document.project.orientation.turn_clockwise();
             editor.photo_orientation_mut().turn_clockwise();
-            editor.photo_orientation_mut().flips.vertical = true;
+            editor.photo_orientation_mut().flip_vertical = true;
             *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
                 x: 30,
                 y: 20,
@@ -887,25 +882,25 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                     .source(id)
                     .unwrap()
                     .orientation,
-                orientation
+                Some(orientation)
             );
             let mut other = editor.document.state.project.source(id).unwrap().clone();
             other.path = "second.ARW".into();
-            other.orientation = PhotoOrientation::default();
+            other.orientation = Some(Orientation::default());
             other.crop = None;
             other.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment
                 .photo = AdjustmentLayerSettings {
                 contrast: 1.6,
                 saturation: 0.7,
-                contrast_colour_mix: 0.25,
+                tone_colour_preservation: 0.25,
                 vibrance: 0.75,
                 ..AdjustmentLayerSettings::default()
             };
             let other_photo = other.adjustment_layers.as_ref().unwrap().layers[0]
                 .adjustment
                 .photo;
-            let other_id = editor.document.state.project.add_source(other).unwrap();
+            let other_id = editor.document.register(other).unwrap();
             editor.load("second.ARW".into(), cx);
             assert_eq!(editor.document.visit.current_source, Some(other_id));
             assert_eq!(editor.photo_settings(), other_photo);
@@ -922,7 +917,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             );
             editor.load("temporary-reference.ARW".into(), cx);
             assert_eq!(editor.photo_settings(), AdjustmentLayerSettings::default());
-            assert_eq!(editor.photo_orientation(), PhotoOrientation::default());
+            assert_eq!(editor.photo_orientation(), Orientation::default());
             assert!(editor.photo_crop().is_none());
             editor.load("fixture.ARW".into(), cx);
             assert_eq!(editor.photo_orientation(), orientation);
@@ -951,7 +946,7 @@ fn input_rejects_a_conflicting_photo_edit_without_retiring_it_or_changing_accept
         app.enter(|editor, cx| {
             let edit = editor.edit_photo("Active photo edit").unwrap();
             let owner = edit.preview();
-            editor.request_input(crate::processing::InputSettings::Digital, cx);
+            editor.request_input(crate::processing::InputSettings::Digital {}, cx);
             assert!(editor.document.visit.project_preview.same_edit(&owner));
             assert!(
                 editor.editing(),
@@ -1010,7 +1005,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
         exposure: 7.123456789012345,
         contrast: 1.6,
         pivot: 0.25,
-        contrast_colour_mix: 0.75,
+        tone_colour_preservation: 0.75,
         saturation: 1.3,
         vibrance: 0.25,
         ..AdjustmentLayerSettings::default()
@@ -1049,10 +1044,6 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
             AdjustmentLayerSettings::default()
         );
         assert_eq!(snapshot.roll, roll);
-        assert_eq!(
-            serde_json::to_value(&snapshot).unwrap()["processing_model"],
-            crate::PROCESSING_MODEL_VERSION
-        );
     });
 }
 
@@ -1065,10 +1056,7 @@ fn new_resets_development_and_replaces_the_previous_document() {
         app.run_until(Duration::from_secs(15), |e| !e.document.write.pending());
         app.update(|e| {
             assert_eq!(e.document.state.project, crate::project::Project::default());
-            assert!(
-                e.document.state.project.development().is_none()
-                    && e.document.visit.current_source.is_none()
-            );
+            assert!(e.document.visit.current_source.is_none());
             assert!(!e.document.dirty());
             assert!(e.dmin().is_none());
             assert!(previous.upgrade().is_none());
@@ -1100,7 +1088,7 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 .document
                 .source_path(editor.document.visit.current_source.unwrap())
                 .unwrap();
-            let request = editor.source_input(source_path.clone());
+            let request = editor.reference_request(source_path.clone());
             editor.load(source_path, cx);
             let selected = editor.document.visit.current_source.unwrap();
             assert!(

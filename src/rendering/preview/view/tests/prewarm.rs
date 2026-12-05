@@ -22,7 +22,7 @@ fn resident_admission_rejects_uncaptured_photos_but_accepts_inspection() {
             .unwrap(),
         );
         let packed = ProcessingParameters::interpret(
-            InputSettings::Digital,
+            InputSettings::Digital {},
             Default::default(),
             DMat3::IDENTITY,
         )
@@ -75,7 +75,7 @@ fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire()
             AuthoredPhotograph::from(ProcessingParameters::source()),
             AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 Default::default(),
                 AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 DMat3::IDENTITY,

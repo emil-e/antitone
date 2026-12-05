@@ -281,20 +281,26 @@ impl Editor {
                     Target::Layer(id) => Some(id),
                     Target::None => None,
                 };
-                let mut created = None;
-                self.edit_adjustment_layers(|layers| {
-                    created = Some(layers.add_above(
-                        above,
-                        format!("Global {}", layers.next_id),
-                        crate::adjustment_layers::AdjustmentLayer::global(
-                            AdjustmentLayerSettings::default(),
-                        ),
-                    )?);
+                (|| {
+                    let id = self
+                        .document
+                        .ids
+                        .layer(self.document.project.source(source)?)?;
+                    self.edit_adjustment_layers(|layers| {
+                        layers.insert_above(
+                            above,
+                            crate::project::AdjustmentLayerRecord {
+                                id,
+                                name: format!("Global {}", id.0),
+                                adjustment: crate::adjustment_layers::AdjustmentLayer::global(
+                                    AdjustmentLayerSettings::default(),
+                                ),
+                            },
+                        )
+                    })?;
+                    self.select_adjustment_layer(Target::Layer(id));
                     Ok(())
-                })
-                .map(|()| {
-                    self.select_adjustment_layer(Target::Layer(created.unwrap()));
-                })
+                })()
             }
             Action::Edit(id) => {
                 if self.mask_target() == Some(id) {
@@ -472,7 +478,7 @@ impl Editor {
             let changed = ranges_changed
                 || photo.contrast != defaults.contrast
                 || photo.pivot != defaults.pivot
-                || photo.contrast_colour_mix != defaults.contrast_colour_mix;
+                || photo.tone_colour_preservation != defaults.tone_colour_preservation;
             let summary = if ranges_changed {
                 format!(
                     "{:.2} · S {:+.2} · H {:+.2}",
@@ -481,7 +487,7 @@ impl Editor {
             } else {
                 format!(
                     "{:.2} · Pivot {:.3} · Preserve {:.2}",
-                    photo.contrast, photo.pivot, photo.contrast_colour_mix
+                    photo.contrast, photo.pivot, photo.tone_colour_preservation
                 )
             };
             let (_, action) = ui::section(
@@ -542,16 +548,16 @@ impl Editor {
                     });
 
                     let response = ui::ParameterRow::new(
-                        "contrast-colour-mix",
+                        "tone-colour-preservation",
                         "Preserve",
                         0.0..=1.0,
                     )
-                    .default_value(defaults.contrast_colour_mix)
+                    .default_value(defaults.tone_colour_preservation)
                     .help("Restore pre-Tone hue and chroma while keeping the adjusted lightness.")
-                    .show(ui, &mut photo.contrast_colour_mix)
+                    .show(ui, &mut photo.tone_colour_preservation)
                     .edit;
                     self.photo_control(response, |adjustment| {
-                        adjustment.photo.contrast_colour_mix = photo.contrast_colour_mix
+                        adjustment.photo.tone_colour_preservation = photo.tone_colour_preservation
                     });
                 },
             );
@@ -564,7 +570,8 @@ impl Editor {
                     |adjustment| {
                         adjustment.photo.contrast = defaults.contrast;
                         adjustment.photo.pivot = defaults.pivot;
-                        adjustment.photo.contrast_colour_mix = defaults.contrast_colour_mix;
+                        adjustment.photo.tone_colour_preservation =
+                            defaults.tone_colour_preservation;
                         adjustment.photo.shadows = defaults.shadows;
                         adjustment.photo.highlights = defaults.highlights;
                     },

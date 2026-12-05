@@ -1,8 +1,5 @@
 //! Author negative controls through the saved model in editor tests.
-use crate::{
-    color::Balance,
-    project::{Development, Project},
-};
+use crate::project::Project;
 use glam::DVec3;
 
 pub(crate) trait ProjectFixture {
@@ -10,11 +7,8 @@ pub(crate) trait ProjectFixture {
     fn set_dmin(&mut self, value: Option<[f64; 3]>);
     fn dmax(&self) -> Option<[f64; 3]>;
     fn set_dmax(&mut self, value: Option<[f64; 3]>);
-    fn set_balance(&mut self, value: Balance);
     fn set_gamma(&mut self, value: f64);
     fn set_response(&mut self, value: crate::processing::Response);
-    fn development(&self) -> Option<&Development>;
-    fn development_mut(&mut self) -> Option<&mut Development>;
 }
 
 impl ProjectFixture for Project {
@@ -27,7 +21,7 @@ impl ProjectFixture for Project {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                 ..
             } => dmin.map(|v| v.to_array()),
-            crate::processing::InputSettings::Digital => None,
+            crate::processing::InputSettings::Digital {} => None,
         }
     }
 
@@ -47,7 +41,7 @@ impl ProjectFixture for Project {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
                 ..
             } => dmax.map(|v| v.to_array()),
-            crate::processing::InputSettings::Digital => None,
+            crate::processing::InputSettings::Digital {} => None,
         }
     }
 
@@ -58,16 +52,6 @@ impl ProjectFixture for Project {
         } = negative_mut(self)
         {
             *dmax = value.map(DVec3::from_array);
-        }
-    }
-
-    fn set_balance(&mut self, value: Balance) {
-        if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
-            ..
-        } = negative_mut(self)
-        {
-            *balance = value;
         }
     }
 
@@ -90,18 +74,6 @@ impl ProjectFixture for Project {
             *response = value;
         }
     }
-
-    fn development(&self) -> Option<&Development> {
-        self.sources
-            .first()
-            .map(|source| &source.development.decode)
-    }
-
-    fn development_mut(&mut self) -> Option<&mut Development> {
-        self.sources
-            .first_mut()
-            .map(|source| &mut source.development.decode)
-    }
 }
 
 fn negative_mut(project: &mut Project) -> &mut crate::processing::InputSettings {
@@ -114,9 +86,10 @@ fn negative_mut(project: &mut Project) -> &mut crate::processing::InputSettings 
             dmax: None,
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
-            balance: crate::color::Balance::default(),
+            gamma_balance: crate::color::Balance::default(),
         },
         noise_reduction: Default::default(),
+        flat_field: None,
     };
     &mut project.input
 }

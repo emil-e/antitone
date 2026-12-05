@@ -17,7 +17,7 @@ fn negative(cal: Calibration, response: Response, gamma: f64, balance: Balance) 
         calibration: cal,
         response,
         gamma,
-        balance,
+        gamma_balance: balance,
     }
 }
 
@@ -285,8 +285,8 @@ fn neutral_fit_uses_actual_response_and_keeps_unrelated_settings() {
             .into();
         let initial = negative(cal, response, DEFAULT_GAMMA, Balance::default());
         let balance = roll_neutral(initial, &patch, glam::DMat3::IDENTITY).unwrap();
-        assert!((balance.warmth - truth.balance.warmth).abs() < 1e-8);
-        assert!((balance.tint - truth.balance.tint).abs() < 1e-8);
+        assert!((balance.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
+        assert!((balance.tint - truth.gamma_balance.tint).abs() < 1e-8);
         let fitted = negative(cal, response, DEFAULT_GAMMA, balance);
         let values: Vec<_> = patch
             .iter()

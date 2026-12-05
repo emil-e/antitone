@@ -10,8 +10,7 @@ use crate::export::ExrPrecision;
 #[cfg(test)]
 use crate::export_fixture::Format as OutputFormat;
 use crate::geometry::Composition;
-use crate::geometry::PhotoOrientation;
-use crate::geometry::RollOrientation;
+use crate::geometry::Orientation;
 use crate::paint::ImagePaint;
 #[cfg(test)]
 use crate::photographic::stages::grain::{GrainPreset, GrainSettings};
@@ -51,6 +50,7 @@ mod preferences;
 mod tool;
 mod ui;
 use crate::project::{Source, SourceId};
+use crate::source::ResolvedSource;
 use document::Document;
 mod files;
 use files::FileAction;
@@ -147,13 +147,13 @@ struct Ready {
     // None: not requested; Some(None): no local hint (or explicit roll-search reset).
     analysis_support: Option<Option<Rect>>,
     proxy: crate::rendering::preview::GpuProxy,
-    record: Source,
+    record: ResolvedSource,
 }
 
 #[cfg(test)]
 impl Ready {
-    fn development(&self) -> &crate::project::Development {
-        &self.record.development.decode
+    fn white_balance(&self) -> &[f64; 4] {
+        &self.record.development.white_balance
     }
 }
 
@@ -216,22 +216,20 @@ fn prepare_source_scheduled(
     let file = cache
         .as_ref()
         .map_or_else(|| thumbnails::FileKey::new(&path), |(_, file)| file.clone());
-    let input = InputSettings::default();
+    let input = crate::processing::InputInterpretation::default();
     let physical = match expected {
-        Some(source) => {
-            if wb.is_some_and(|wb| wb != source.development.decode.white_balance) {
-                return Err(Error::Project(
-                    "source WB differs from accepted development".into(),
-                ));
-            }
-            crate::source::Input::photo(
-                path,
-                file,
-                input,
-                source.clone(),
-                source.development.clone().into(),
-            )
-        }
+        Some(source) => crate::source::Input::photo(
+            path,
+            file.clone(),
+            input,
+            source.clone(),
+            crate::development_metadata::Capture::for_source(
+                source,
+                file.path(),
+                crate::source::DevelopmentWhiteBalance::for_input(input),
+                &Default::default(),
+            ),
+        ),
         None => crate::source::Input::reference(path, file, wb, input, Arc::default()),
     };
     let developed = source::Request {
@@ -342,8 +340,16 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         self.install_project(document);
-        if let Some(id) = selected.or_else(|| self.document.project.order.first().copied()) {
+        if let Some(id) = selected.or_else(|| self.document.project.source_ids().next()) {
             self.browse_photo(id, cx);
+        }
+        if let Some(reason) = self.document.project.unavailable_film_and_paper() {
+            drop(self.dialogs.report(dialogs::Message {
+                severity: ui::Severity::Warning,
+                title: "Film & paper unavailable",
+                explanation: "The project opened without applying this treatment. Its selection was kept. Choose another treatment or reset Film & paper to export a display image.",
+                details: reason.to_owned(),
+            }));
         }
     }
 
@@ -380,9 +386,10 @@ impl Editor {
                 dmax: None,
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         };
         let mut document: document_scope::DocumentScope = document.into();
         document.project.input = input;
@@ -435,7 +442,7 @@ impl Editor {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                 ..
             } => dmin,
-            InputSettings::Digital => None,
+            InputSettings::Digital {} => None,
         }
     }
 
@@ -448,7 +455,7 @@ impl Editor {
         {
             *dmin = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -458,7 +465,7 @@ impl Editor {
                 interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
                 ..
             } => dmax,
-            InputSettings::Digital => None,
+            InputSettings::Digital {} => None,
         }
     }
 
@@ -471,30 +478,38 @@ impl Editor {
         {
             *dmax = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
-    fn balance(&self) -> Balance {
+    fn gamma_balance(&self) -> Balance {
         match self.document.project.input {
             InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+                interpretation:
+                    crate::processing::FilmInterpretation::Negative {
+                        gamma_balance: balance,
+                        ..
+                    },
                 ..
             } => balance,
-            InputSettings::Digital => Balance::default(),
+            InputSettings::Digital {} => Balance::default(),
         }
     }
 
     #[cfg(test)]
     fn set_balance(&mut self, value: Balance) {
         if let InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+            interpretation:
+                crate::processing::FilmInterpretation::Negative {
+                    gamma_balance: balance,
+                    ..
+                },
             ..
         } = self.negative_mut()
         {
             *balance = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -506,7 +521,7 @@ impl Editor {
         {
             *gamma = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -518,7 +533,7 @@ impl Editor {
         {
             *response = value;
         }
-        self.document.state.project.input = self.document.project.input;
+        self.document.state.project.input = self.document.project.input.clone();
     }
 
     #[cfg(test)]
@@ -530,9 +545,10 @@ impl Editor {
                     dmax: None,
                     response: crate::processing::Response::film(),
                     gamma: crate::processing::DEFAULT_GAMMA,
-                    balance: Balance::default(),
+                    gamma_balance: Balance::default(),
                 },
                 noise_reduction: Default::default(),
+                flat_field: None,
             };
         }
         &mut self.document.project.input
@@ -540,18 +556,18 @@ impl Editor {
 
     #[cfg(test)]
     fn response(&self) -> crate::processing::Response {
-        Self::response_of(self.document.project.input)
+        Self::response_of(&self.document.project.input)
             .expect("negative fixture has an interpretation response")
     }
 
     #[cfg(test)]
-    fn response_of(input: InputSettings) -> Option<crate::processing::Response> {
+    fn response_of(input: &InputSettings) -> Option<crate::processing::Response> {
         match input {
             InputSettings::Film {
                 interpretation: crate::processing::FilmInterpretation::Negative { response, .. },
                 ..
-            } => Some(response),
-            InputSettings::Digital => None,
+            } => Some(*response),
+            InputSettings::Digital {} => None,
         }
     }
 
@@ -562,7 +578,7 @@ impl Editor {
                 interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
                 ..
             } => gamma,
-            InputSettings::Digital => crate::processing::DEFAULT_GAMMA,
+            InputSettings::Digital {} => crate::processing::DEFAULT_GAMMA,
         }
     }
 
@@ -575,35 +591,32 @@ impl Editor {
     }
 
     fn seed_thumbnail(&mut self) {
+        let key = self
+            .document
+            .visit
+            .current_source
+            .and_then(|id| self.document.source_input(id).ok()?.cached_key());
         let Some(ready) = &mut self.document.visit.canvas.ready else {
             return;
         };
         let Some((file, proxy)) = ready.thumbnail.take() else {
             return;
         };
-        let Some(id) = self.document.visit.current_source else {
-            return;
-        };
-        let Ok(source) = self.document.state.project.source(id) else {
-            return;
-        };
         // Flat-field editing displays a reference while retaining the working source ID.
-        let path = self
-            .document
-            .state
-            .source_path(id)
-            .expect("accepted source locator");
-        if document::same_path(&path, &ready.record.path)
-            && source.development == ready.record.development
-        {
-            self.document
-                .thumbnails
-                .seed_at_path(source, &ready.path, file, proxy);
+        if key.is_some_and(|key| {
+            key.file() == &file && key.development() == &ready.record.development
+        }) {
+            self.document.thumbnails.seed_at_path(
+                &ready.record.development,
+                &ready.path,
+                file,
+                proxy,
+            );
         }
     }
 
     fn input(&self) -> InputSettings {
-        self.document.project_snapshot().input
+        self.document.project_snapshot().input.clone()
     }
 
     #[cfg(test)]

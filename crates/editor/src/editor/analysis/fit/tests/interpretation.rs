@@ -7,25 +7,16 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     let paths: Vec<_> = request
         .document
         .project
-        .order
-        .iter()
-        .map(|id| request.document.source_path(*id).unwrap())
+        .source_ids()
+        .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
-    document.project.input = request.document.project.input;
+    document.project.input = request.document.project.input.clone();
     let before = document.project.clone();
-    for id in &document.project.order {
-        assert!(
-            document
-                .image_recipe(*id)
-                .unwrap()
-                .neutral
-                .source_development
-                .resolved()
-                .is_err()
-        );
+    for id in document.project.source_ids() {
+        assert!(document.image_recipe(id).is_err());
     }
     request.document = document;
     approved(&mut request);
@@ -41,17 +32,16 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     let fit = resources.fit(request.clone(), None).unwrap();
     assert_eq!(developments.load(Ordering::Relaxed), 2);
     assert_eq!(fit.request.document.project, before);
-    for id in &before.order {
+    for id in before.source_ids() {
         assert_eq!(
             fit.request
                 .document
-                .image_recipe(*id)
+                .image_recipe(id)
                 .unwrap()
                 .neutral
                 .source_development
                 .resolved()
                 .unwrap()
-                .decode
                 .white_balance,
             crate::project::UNITY_WB
         );
@@ -76,17 +66,14 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     assert_eq!(outcome.frames, 2);
     assert!(
         outcome
-            .document
-            .project
-            .dmin()
-            .unwrap()
+            .grade
+            .calibration
+            .dmin
+            .to_array()
             .iter()
             .all(|value| (value - 3000. / 4031.).abs() <= 2. / 65535.)
     );
-    assert_eq!(
-        outcome.document.project.sources[0].development_mode,
-        crate::project::DevelopmentMode::AsShot
-    );
+
     assert_eq!(developments.load(Ordering::Relaxed), requests_before_fit);
     assert_eq!(request.document.project, before);
 }
@@ -98,14 +85,13 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     let paths: Vec<_> = request
         .document
         .project
-        .order
-        .iter()
-        .map(|id| request.document.source_path(*id).unwrap())
+        .source_ids()
+        .map(|id| request.document.source_path(id).unwrap())
         .collect();
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
-    document.project.input = request.document.project.input;
+    document.project.input = request.document.project.input.clone();
     let before = document.project.clone();
     let initialization = Arc::new(crate::source::Initialization::default());
     let (loader, developments) = observed();
@@ -122,11 +108,7 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     document.spatial_metadata = Arc::new(prepared.metadata);
     assert!(
         document
-            .image_recipe(document.project.order[0])
-            .unwrap()
-            .neutral
-            .source_development
-            .resolved()
+            .image_recipe(document.project.sources[0].id)
             .is_err(),
         "the snapshot must not already contain the independently acquired initialization facts"
     );
@@ -163,9 +145,8 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let paths: Vec<_> = request
             .document
             .project
-            .order
-            .iter()
-            .map(|id| request.document.source_path(*id).unwrap())
+            .source_ids()
+            .map(|id| request.document.source_path(id).unwrap())
             .collect();
         let mut bytes = std::fs::read(&paths[1]).unwrap();
         let ifd = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
@@ -209,30 +190,19 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         std::fs::write(&paths[1], bytes).unwrap();
         let mut document = Document::default();
         document.import(&paths[..1]).unwrap();
-        document.project.input = InputSettings::Digital;
+        document.project.input = InputSettings::Digital {};
         document.import(&paths[1..]).unwrap();
-        assert_eq!(
-            document.project.sources[0].development_mode,
-            crate::project::DevelopmentMode::Unity
-        );
-        assert_eq!(
-            document.project.sources[1].development_mode,
-            crate::project::DevelopmentMode::AsShot
-        );
-        assert_ne!(
-            document.project.sources[1].development.decode.white_balance,
-            crate::project::UNITY_WB
-        );
-        document.project.input = request.document.project.input;
+
+        document.project.input = request.document.project.input.clone();
         let mut scope: DocumentScope = document.into();
         let scheduler = source_loading::SourceLoader::new();
         let sources = scheduler.provider(None);
         let mut sampling_inputs = SamplingInputs::default();
         let mut acquired_matrices = Vec::new();
-        for id in &scope.project.order {
+        for id in scope.project.source_ids() {
             let acquired = pollster::block_on(
                 scope
-                    .source_input(*id)
+                    .source_input(id)
                     .unwrap()
                     .source(sources.as_ref(), source_loading::Priority::Foreground),
             )
@@ -241,10 +211,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
             let camera = pollster::block_on(acquired.camera_samples(&Cancellation::default()))
                 .unwrap()
                 .unwrap();
-            assert_eq!(
-                camera.development().decode.white_balance,
-                crate::project::UNITY_WB
-            );
+            assert_eq!(camera.development().white_balance, crate::project::UNITY_WB);
             assert_eq!(
                 matrix,
                 glam::DMat3::from_cols_array_2d(&camera.development().camera_to_ap1),
@@ -254,15 +221,15 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 camera.key(),
                 &scope
                     .state
-                    .source_key_with(*id, &scope.initialization)
+                    .source_key_with(id, &scope.initialization)
                     .unwrap()
             );
-            sampling_inputs.record(*id, &camera);
+            sampling_inputs.record(id, &camera);
         }
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
         scope.state.capture_initialization(&scope.initialization);
-        for (id, matrix) in scope.project.order.iter().zip(&acquired_matrices) {
-            let resolved = scope.source_input(*id).unwrap().development().unwrap();
+        for (id, matrix) in scope.project.source_ids().zip(&acquired_matrices) {
+            let resolved = scope.source_input(id).unwrap().development().unwrap();
             assert_eq!(
                 glam::DMat3::from_cols_array_2d(&resolved.resolved().unwrap().camera_to_ap1),
                 *matrix,
@@ -277,15 +244,12 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
                 )
                 .unwrap(),
             );
-            scope
-                .project
-                .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-                    "reference.dng",
-                    map,
-                )));
+            *scope.project.input.flat_field_mut().unwrap() = Some(
+                crate::flat_field::FlatFieldSettings::new("reference.dng", map),
+            );
         }
         request.document = scope.capture();
-        request.selected = scope.project.order[0];
+        request.selected = scope.project.sources[0].id;
         approved(&mut request);
         let resources = Resources {
             sources,
@@ -313,39 +277,20 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let gain = if corrected { 1.05 } else { 1. };
         assert!(
             outcome
-                .document
-                .project
-                .dmin()
-                .unwrap()
+                .grade
+                .calibration
+                .dmin
+                .to_array()
                 .iter()
                 .all(|value| (value - (3000. / 4031.) * gain).abs() <= (2. / 65535.) * gain)
         );
         assert_eq!(request.document.project, before);
-        for (after, before) in outcome.document.project.sources.iter().zip(&before.sources) {
+        for (after, before) in outcome.project(&before).sources.iter().zip(&before.sources) {
             assert_eq!(
-                (
-                    after.id,
-                    &after.path,
-                    &after.development,
-                    after.development_mode
-                ),
-                (
-                    before.id,
-                    &before.path,
-                    &before.development,
-                    before.development_mode
-                )
+                (after.id, &after.path, after.orientation),
+                (before.id, &before.path, before.orientation)
             );
         }
-        assert_eq!(
-            outcome.document.project.analysis_regions,
-            request
-                .areas
-                .as_ref()
-                .unwrap()
-                .records()
-                .collect::<Vec<_>>()
-        );
         scheduler.close();
         drop(directory);
     }

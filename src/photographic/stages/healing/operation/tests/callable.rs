@@ -151,9 +151,8 @@ fn repairing_a_reduced_rotated_view_does_not_materialize_a_source_sized_intermed
             .collect();
         let repair = Repair {
             id: RepairId(1),
-            enabled: true,
             origin: RepairOrigin::Manual,
-            support: SupportMask::new([240, 240], [32, 32], mask).unwrap(),
+            mask: RepairMask::new([240, 240], [32, 32], mask).unwrap(),
             offset: [96, 0],
         };
         let composition = crate::geometry::Composition::with_crop(
@@ -326,7 +325,7 @@ fn a_wide_base_retains_the_repair_grade_and_window_binding_fallbacks() {
         let control = collect(base.clone());
         for repair in &repairs {
             let target = repair
-                .support
+                .mask
                 .selected_points()
                 .next()
                 .unwrap()
@@ -436,7 +435,7 @@ fn replacement_arguments_keep_private_captures_masks_and_original_metadata_separ
         .map(|(i, color)| {
             let input = source(Arc::new(Replacement(i as u32)));
             let tinted = Value::from_operation(input.domain(), [input], Tint(color));
-            (repair([20 + i as u32 * 20, 24], [0, 0]).support, tinted)
+            (repair([20 + i as u32 * 20, 24], [0, 0]).mask, tinted)
         })
         .collect();
     let root = compose_images(base, replacements).unwrap();
@@ -521,7 +520,7 @@ fn packed_replacements_cover_bin_edges_collisions_and_overlapping_unselected_env
         .map(|(index, (point, color))| {
             let input = source(Arc::new(Replacement(index as u32)));
             let image = Value::from_operation(input.domain(), [input], Tint(color));
-            (repair(point, [0, 0]).support, image)
+            (repair(point, [0, 0]).mask, image)
         })
         .collect();
     let root = compose_images(source(Arc::new(Background)), replacements).unwrap();

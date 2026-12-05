@@ -66,7 +66,7 @@ pub fn resident_camera(context: &Context, targets: &[&Target]) -> Result<(), Err
         camera,
         &source,
         None,
-        InputTransform::new(InputSettings::Digital, DMat3::IDENTITY)?,
+        InputTransform::new(InputSettings::Digital {}, DMat3::IDENTITY)?,
         Grading::new(
             &device.limits(),
             Default::default(),

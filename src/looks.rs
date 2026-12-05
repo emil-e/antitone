@@ -30,9 +30,9 @@ pub(crate) mod reference;
 pub mod cache;
 
 #[cfg(feature = "project")]
-mod storage;
+pub mod storage;
 #[cfg(feature = "project")]
-pub(crate) use storage::MAX_EMBEDDED_TEXT_BYTES;
+pub(crate) use storage::{MAX_EMBEDDED_TEXT_BYTES, decode_lut, encode_samples};
 
 pub const CONTRACT: &str = "acescct-ap1-d60-tetrahedral-v1";
 pub const MAX_GRID_SIZE: u32 = 129;
@@ -156,125 +156,32 @@ impl Lut3D {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(
-    feature = "project",
-    serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)
-)]
-pub enum LookOrigin {
-    Imported,
-    Renderer {
-        renderer: String,
-        #[cfg_attr(
-            feature = "project",
-            serde(default, skip_serializing_if = "Option::is_none")
-        )]
-        negative: Option<String>,
-        revision: String,
-        generator: String,
-        attribution: String,
-    },
-    Photochemical {
-        negative: Option<String>,
-        paper: String,
-        revision: String,
-        generator: String,
-        attribution: String,
-    },
+pub(crate) fn valid_material_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-impl LookOrigin {
-    fn validate(&self) -> Result<(), Error> {
-        if let Self::Photochemical {
-            negative,
-            paper,
-            revision,
-            generator,
-            attribution,
-        } = self
-        {
-            let valid_id = |id: &str| {
-                !id.is_empty()
-                    && id.len() <= 128
-                    && id
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            };
-            require(
-                valid_id(paper) && negative.as_deref().is_none_or(valid_id),
-                "invalid photochemical profile identity",
-            )?;
-            require(
-                revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
-                "invalid spektrafilm revision",
-            )?;
-            require(
-                !generator.is_empty()
-                    && generator.len() <= 128
-                    && !generator.chars().any(char::is_control),
-                "invalid photochemical generator identity",
-            )?;
-            require(
-                !attribution.trim().is_empty()
-                    && attribution.len() <= 2048
-                    && !attribution.chars().any(char::is_control),
-                "invalid photochemical attribution",
-            )?;
-        }
-        if let Self::Renderer {
-            renderer,
-            negative,
-            revision,
-            generator,
-            attribution,
-        } = self
-        {
-            let id = |x: &str| {
-                !x.is_empty()
-                    && x.len() <= 128
-                    && x.bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            };
-            require(id(renderer), "invalid renderer identity")?;
-            require(
-                negative.as_deref().is_none_or(id),
-                "invalid renderer negative identity",
-            )?;
-            require(
-                revision.len() == 64 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
-                "invalid renderer revision",
-            )?;
-            require(
-                !generator.is_empty()
-                    && generator.len() <= 128
-                    && !generator.chars().any(char::is_control)
-                    && !attribution.trim().is_empty()
-                    && attribution.len() <= 2048
-                    && !attribution.chars().any(char::is_control),
-                "invalid renderer provenance",
-            )?;
-        }
-        Ok(())
-    }
+pub(crate) fn validate_name(name: &str) -> Result<(), Error> {
+    require(
+        !name.trim().is_empty() && name.len() <= 512 && !name.chars().any(char::is_control),
+        "invalid look name",
+    )
 }
 
-/// A project owns the resolved samples, even when their authoring definition is unavailable.
+/// A display name and the numeric LUT used by rendering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LookAsset {
     name: String,
-    origin: LookOrigin,
     lut: Arc<Lut3D>,
 }
 
 impl LookAsset {
-    pub fn new(name: String, origin: LookOrigin, lut: Arc<Lut3D>) -> Result<Self, Error> {
-        require(
-            !name.trim().is_empty() && name.len() <= 512 && !name.chars().any(char::is_control),
-            "invalid look name",
-        )?;
-        origin.validate()?;
-        Ok(Self { name, origin, lut })
+    pub fn new(name: String, lut: Arc<Lut3D>) -> Result<Self, Error> {
+        validate_name(&name)?;
+        Ok(Self { name, lut })
     }
 
     /// Explicit asset payload, conservatively charging shared numbers without deduplication.
@@ -283,43 +190,10 @@ impl LookAsset {
             + self.name.capacity()
             + self.numeric_bytes()
             + std::mem::size_of::<Lut3D>()
-            + match &self.origin {
-                LookOrigin::Imported => 0,
-                LookOrigin::Renderer {
-                    renderer,
-                    negative,
-                    revision,
-                    generator,
-                    attribution,
-                } => {
-                    renderer.capacity()
-                        + negative.as_ref().map_or(0, String::capacity)
-                        + revision.capacity()
-                        + generator.capacity()
-                        + attribution.capacity()
-                }
-                LookOrigin::Photochemical {
-                    negative,
-                    paper,
-                    revision,
-                    generator,
-                    attribution,
-                } => {
-                    negative.as_ref().map_or(0, String::capacity)
-                        + paper.capacity()
-                        + revision.capacity()
-                        + generator.capacity()
-                        + attribution.capacity()
-                }
-            }
     }
 
     pub fn name(&self) -> &str {
         &self.name
-    }
-
-    pub fn origin(&self) -> &LookOrigin {
-        &self.origin
     }
 
     pub fn lut(&self) -> &Arc<Lut3D> {
@@ -344,15 +218,6 @@ impl LookAsset {
     pub fn gpu_bytes(&self) -> u64 {
         (self.lut.nodes().len() * 16) as u64
     }
-    #[cfg(feature = "project")]
-    pub(crate) fn renamed(&self, name: &str) -> Self {
-        Self {
-            name: name.into(),
-            origin: self.origin.clone(),
-            lut: self.lut.clone(),
-        }
-    }
-
     /// `.cube` carries no reliable colour-space declaration. Import explicitly means CONTRACT.
     /// 1D shapers, display/colour conversions and unknown directives are not inferred or repaired.
     pub fn import_cube(text: &str, fallback_name: &str) -> Result<Self, Error> {
@@ -431,7 +296,6 @@ impl LookAsset {
         let lut = Lut3D::new(size, min.unwrap_or([0.; 3]), max.unwrap_or([1.; 3]), nodes)?;
         Self::new(
             title.unwrap_or_else(|| fallback_name.to_owned()),
-            LookOrigin::Imported,
             Arc::new(lut),
         )
     }
@@ -619,9 +483,8 @@ mod tests {
         let b = Lut3D::new(2, a.min, a.max, data).unwrap();
         assert_ne!(a.id(), b.id());
         assert_ne!(a.id(), identity(3).id());
-        let asset =
-            LookAsset::new("one".into(), LookOrigin::Imported, Arc::new(a.clone())).unwrap();
-        let other = LookAsset::new("two".into(), LookOrigin::Imported, Arc::new(a)).unwrap();
+        let asset = LookAsset::new("one".into(), Arc::new(a.clone())).unwrap();
+        let other = LookAsset::new("two".into(), Arc::new(a)).unwrap();
         assert_eq!(asset.id(), other.id());
         assert_ne!(asset, other);
     }

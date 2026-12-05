@@ -68,7 +68,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
             let request = editor.analysis_request().unwrap();
             editor.document.analysis_fit_work = Some(Box::new(move |request, stopped| {
                 Box::pin(async move {
-                    let id = request.document.project.order[0];
+                    let id = request.document.project.sources[0].id;
                     let physical = request
                         .document
                         .source_input(id, &Default::default())

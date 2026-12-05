@@ -150,7 +150,7 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
     stage(harness, "Rendering");
     for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
         select_target(harness, target);
-        project.output.display_target = target;
+        project.rendering.display_target = target;
         super::workflow::wait_settled(harness);
         harness.read(|editor| {
             let view = editor
@@ -216,7 +216,7 @@ fn exercise_analyze(
         dmax.get_or_insert(DVec3::new(0.008, 0.005, 0.002));
         editor.document.source = false;
         editor.document.project.orientation.turn_clockwise();
-        editor.photo_orientation_mut().flips.horizontal = true;
+        editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(
             Crop::from_region(picture)
                 .straightened(
@@ -240,16 +240,22 @@ fn exercise_analyze(
             .adjustment_layers
             .clone()
             .unwrap();
-        layers.next_id = 40;
         layers.layers[0].adjustment.photo.exposure = 0.25;
         layers.layers[1].adjustment.enabled = false;
-        for id in editor.document.state.project.order.clone() {
+        for id in editor
+            .document
+            .state
+            .project
+            .source_ids()
+            .collect::<Vec<_>>()
+        {
             editor
                 .document
                 .project
                 .source_mut(id)
                 .unwrap()
                 .adjustment_layers = Some(layers.clone());
+            editor.document.seed_fixture_ids(id);
         }
         editor.select_adjustment_layer(super::super::adjustment_layers::Target::Layer(ids[0]));
 
@@ -265,7 +271,7 @@ fn exercise_analyze(
     harness.step();
     harness.read(|editor| assert!(editor.document.analysis_review().is_none()));
     harness.read(|editor| assert!(!editor.analysis_fitting()));
-    harness.read(|editor| assert!(editor.status.contains("areas and grade unchanged")));
+    harness.read(|editor| assert!(editor.status.contains("grade unchanged")));
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
     show_confirmation(harness);
@@ -298,45 +304,52 @@ fn exercise_analyze(
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
 
     show_confirmation(harness);
-    for &id in &before.order {
+    for id in before.source_ids() {
         visit_review_photo(harness, id);
         draw_picture(harness, picture);
     }
-    let selected = harness.read(|editor| editor.document.visit.current_source);
+    let selected = harness.read(|editor| {
+        let review = editor.document.analysis_review().unwrap();
+        assert_eq!(review.approved.entries.len(), before.sources.len());
+        for entry in &review.approved.entries {
+            let active = editor.document.state.fixture_area(entry.source);
+            let coverage =
+                crate::scan_regions::Areas::coverage(entry.areas.picture.unwrap()).unwrap();
+            assert!(entry.areas.picture_edited);
+            assert_eq!(coverage.exact_rectangle(active.into()), Some(picture));
+        }
+        editor.document.visit.current_source
+    });
     confirm(harness);
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.read(|editor| assert!(!editor.analysis_fitting()));
     harness.read(|editor| assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status));
     harness.read(|editor| {
+        let photo = editor.document.project.source(selected.unwrap()).unwrap();
+        let global = &photo.adjustment_layers.as_ref().unwrap().layers[0];
         assert_eq!(
             editor.adjustment_layer_target(),
-            super::super::adjustment_layers::Target::Layer(crate::project::AdjustmentLayerId(40))
-        )
+            super::super::adjustment_layers::Target::Layer(global.id)
+        );
     });
     harness.read(|editor| {
         let after = &editor.document.state.project;
-        assert_eq!(after.order, before.order);
-        assert!(after.analysis_area.is_none());
-        assert_eq!(after.analysis_regions.len(), after.order.len());
-        for entry in &after.analysis_regions {
-            let active = after.source(entry.source).unwrap().development.active_area;
-            let coverage = crate::scan_regions::Areas::coverage(entry.areas.picture.unwrap());
-            assert_eq!(
-                coverage.unwrap().exact_rectangle(active.into()),
-                Some(picture)
-            );
-        }
+        assert_eq!(
+            after.source_ids().collect::<Vec<_>>(),
+            before.source_ids().collect::<Vec<_>>()
+        );
+        assert!(editor.document.analysis_review().is_none());
         assert_eq!(after.input.gamma(), before.input.gamma());
         assert_eq!(
-            Editor::response_of(after.input),
-            Editor::response_of(before.input)
+            Editor::response_of(&after.input),
+            Editor::response_of(&before.input)
         );
         assert_eq!(after.orientation, before.orientation);
-        assert_eq!(after.flat_field(), before.flat_field());
+        assert_eq!(after.input.flat_field(), before.input.flat_field());
         assert_eq!(editor.document.visit.current_source, selected);
         for (mut source, prior) in after.sources.clone().into_iter().zip(&before.sources) {
-            if after.order.contains(&source.id) {
+            if after.contains_source(source.id) {
                 assert_eq!(
                     source.adjustment_layers.as_ref().unwrap().layers[0]
                         .adjustment
@@ -349,9 +362,14 @@ fn exercise_analyze(
                     layers.layers[0].adjustment.mask,
                     crate::adjustment_layers::AdjustmentLayerCoverage::Global {}
                 );
-                assert_eq!(
-                    layers.next_id,
-                    prior.adjustment_layers.as_ref().unwrap().next_id + 1
+                assert!(
+                    prior
+                        .adjustment_layers
+                        .as_ref()
+                        .unwrap()
+                        .layers
+                        .iter()
+                        .all(|record| record.id != layers.layers[0].id)
                 );
                 source.adjustment_layers = prior.adjustment_layers.clone();
             }
@@ -403,7 +421,7 @@ fn exercise_analyze(
         height: 8,
         ..picture
     };
-    for &id in &failed.order {
+    for id in failed.source_ids() {
         visit_review_photo(harness, id);
         draw_picture(harness, tiny_picture);
     }
@@ -432,7 +450,7 @@ fn missing_area_cues_follow_the_photo_and_clear_without_an_inspector_panel() {
         show_confirmation(&mut h);
         h.read(|editor| assert!(!editor.analysis_replaces_photos()));
         let before = h.read(|editor| editor.document.state.project.clone());
-        let ids = before.order.clone();
+        let ids = before.source_ids().collect::<Vec<_>>();
         assert!(h.query_by_label("Tool warning").is_none());
         assert!(
             h.query_by_role_and_label(egui::accesskit::Role::Label, "Analyze")
@@ -517,7 +535,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         wait_opened_photo(&mut harness);
         harness.update(|editor| {
             editor.document.project.orientation.turn_clockwise();
-            editor.photo_orientation_mut().flips.horizontal = true;
+            editor.photo_orientation_mut().flip_horizontal = true;
             editor.photo_settings_mut().exposure = 1.25;
         });
 
@@ -528,8 +546,8 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         let preview = harness
             .update(|editor| editor.with_current_tool(|tool, editor| tool.roll_preview(editor)))
             .unwrap();
-        assert_eq!(preview.images.compositions.len(), before.order.len());
-        assert_eq!(preview.outlines.len(), before.order.len());
+        assert_eq!(preview.images.compositions.len(), before.sources.len());
+        assert_eq!(preview.outlines.len(), before.sources.len());
         harness.read(|editor| {
             for (id, outline) in &preview.outlines {
                 assert_eq!(Some(*outline), editor.review_areas(*id).unwrap().picture);
@@ -540,9 +558,11 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             assert_eq!(
                 *composition,
                 Composition::new(
-                    source.development.active_area.into(),
+                    harness
+                        .read(|editor| editor.document.state.fixture_area(source.id))
+                        .into(),
                     before.orientation,
-                    source.orientation,
+                    source.orientation.unwrap_or_default(),
                 )
                 .unwrap(),
                 "filmstrip review uses each photo's uncropped orientation"
@@ -714,7 +734,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             harness.read(|editor| {
                 assert_eq!(
                     editor.document.visit.current_source,
-                    Some(editor.document.project.order[index])
+                    Some(editor.document.project.sources[index].id)
                 );
                 assert!(editor.document.analysis_review().is_some());
                 let retained = editor.review_areas(first.unwrap()).unwrap();
@@ -729,7 +749,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         harness.read(|editor| {
             assert_eq!(
                 editor.document.visit.current_source,
-                Some(editor.document.project.order[1])
+                Some(editor.document.project.sources[1].id)
             )
         });
         harness.read(|editor| assert_eq!(editor.scopes.visible, scopes_visible));

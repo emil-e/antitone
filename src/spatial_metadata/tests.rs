@@ -22,33 +22,35 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
     for i in 0..3 {
         let path = dir.path().join(format!("source-{i}.raw"));
         std::fs::write(&path, [i as u8; 16]).unwrap();
-        let development = SourceDevelopment {
-            decode: Development::new([1.; 4]),
-            dimensions: [1300, 1960],
-            active_area: [13, 29, 1280, 1920],
-            camera_model: "fixture".into(),
+        let development = Development {
+            mode: crate::source::DevelopmentWhiteBalance::Unity,
+            white_balance: [1.; 4],
+            layout: crate::source::SourceLayout {
+                dimensions: [1300, 1960],
+                active_area: [13, 29, 1280, 1920],
+            },
             camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         };
         let id = project
             .add_source(Source {
                 capture_time: None,
-                development_mode: crate::project::DevelopmentMode::Unity,
+                starting_ev: None,
+
                 id: SourceId(0),
                 path: path.clone(),
-                development: development.clone(),
 
                 repairs: Default::default(),
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     Default::default(),
                 )),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             })
             .unwrap();
         let observation = region([16., 112., 12., 84.]);
         let sampling = SamplingAreas::new(&crate::scan_regions::Areas {
             opening: Some(
-                crate::coverage::Coverage::rectangle(development.active_area.into())
+                crate::coverage::Coverage::rectangle(development.layout.active_area.into())
                     .corners()
                     .map(|p| p.0),
             ),
@@ -76,7 +78,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
     let metadata = Metadata {
         version: VERSION,
         groups: vec![Group {
-            development: project.sources[0].development.decode.clone(),
+            white_balance: sources[0].input.development.white_balance,
             sources,
             common_size,
         }],
@@ -106,9 +108,9 @@ fn every_source_can_be_clipped_while_different_observations_establish_common_axe
             .picture
             .as_ref()
             .unwrap()
-            .visible_crop(source.input.development.active_area.into(), &[])
+            .visible_crop(source.input.development.layout.active_area.into(), &[])
             .unwrap();
-        crop.region(source.input.development.active_area.into())
+        crop.region(source.input.development.layout.active_area.into())
             .unwrap();
     }
 }
@@ -275,7 +277,7 @@ fn invalid_or_crossed_geometry_never_becomes_available_coverage() {
 #[test]
 fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_crop() {
     let (_dir, mut project, metadata, mut inputs) = fixture();
-    project.order.reverse();
+    project.sources.reverse();
     project
         .source_mut(inputs[0].source)
         .unwrap()
@@ -346,7 +348,7 @@ fn crop_uses_nominal_picture_even_when_film_holder_and_material_cover_less() {
     let nominal = crate::auto_crop::propose_spatial(source).unwrap();
     assert_eq!(
         nominal
-            .region(source.input.development.active_area.into())
+            .region(source.input.development.layout.active_area.into())
             .unwrap(),
         SourceRegion::from([173, 269, 960, 1440])
     );

@@ -5,13 +5,13 @@ use crate::editor::analysis;
 fn a_completed_reply_cannot_publish_after_supporting_geometry_changes() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
-    let peer = editor.document.state.project.order[1];
+    let peer = editor.document.state.project.sources[1].id;
     let metadata = supplied(&mut editor);
     editor.document.spatial = crate::spatial_metadata::Store::default();
     let reply = programmed(&mut editor);
     editor.document.roll_selection = Default::default();
     editor.document.roll_selection.reconcile(
-        &editor.document.state.project.order,
+        &editor.document.state.project,
         editor.document.visit.current_source,
     );
     let accepted = editor.document.state.project.clone();
@@ -22,9 +22,7 @@ fn a_completed_reply_cannot_publish_after_supporting_geometry_changes() {
                 editor
                     .document
                     .project
-                    .order
-                    .iter()
-                    .copied()
+                    .source_ids()
                     .filter(|id| editor.document.roll_selection.contains(*id))
                     .collect(),
                 "Entry selection",
@@ -38,13 +36,7 @@ fn a_completed_reply_cannot_publish_after_supporting_geometry_changes() {
                 editor.document.spatial_reply.is_none(),
                 "producer must capture the programmed reply"
             );
-            editor
-                .document
-                .project
-                .source_mut(peer)
-                .unwrap()
-                .development
-                .active_area[2] -= 1;
+            editor.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
         });
         reply.send(Ok(Some(metadata))).unwrap();
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.active());
@@ -57,7 +49,7 @@ fn a_completed_reply_cannot_publish_after_supporting_geometry_changes() {
                 editor
                     .document
                     .project
-                    .source(accepted.order[0])
+                    .source(accepted.sources[0].id)
                     .unwrap()
                     .crop,
                 accepted.sources[0].crop
@@ -76,21 +68,16 @@ fn a_completed_reply_cannot_publish_after_supporting_geometry_changes() {
 }
 
 #[test]
-fn analysis_verification_checks_hidden_dimension_supporters_not_only_visible_sampling_files() {
+fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
-    let peer = editor.document.state.project.order[1];
+    let peer = editor.document.state.project.sources[1].id;
     supplied(&mut editor);
-    editor.document.state.project.order.truncate(1);
     let mut request = editor.analysis_request().unwrap();
+    assert_ne!(request.selected, peer);
+    assert!(request.areas.is_none());
     assert!(analysis::verify(&request).is_ok());
-    request
-        .document
-        .project
-        .source_mut(peer)
-        .unwrap()
-        .development
-        .active_area[2] -= 1;
+    request.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
     assert!(
         analysis::verify(&request).is_err(),
         "a hidden supporting observation is still a real dependency"
@@ -135,7 +122,7 @@ fn save_as_rebased_relative_locators_do_not_retire_a_completed_shared_result() {
         app.enter(|editor, cx| {
             auto_crop::start_review(
                 editor,
-                editor.document.project.order.clone(),
+                editor.document.project.source_ids().collect::<Vec<_>>(),
                 "Whole roll",
                 cx,
             );

@@ -13,13 +13,19 @@ fn authored_editor() -> Editor {
     editor.document.path = Some(path.with_extension("antitone"));
     editor.document.project.source_mut(source).unwrap().path = path.file_name().unwrap().into();
     editor.document.capture_source_files().unwrap();
+    let id = editor
+        .document
+        .ids
+        .repair(editor.document.project.source(source).unwrap())
+        .unwrap();
     editor
         .dust_repairs_mut(source)
-        .insert(
-            SupportMask::new([60, 110], [3, 3], vec![true; 9]).unwrap(),
-            RepairOrigin::Manual,
-            [30, 0],
-        )
+        .add(crate::dust_repair::Repair {
+            id,
+            origin: RepairOrigin::Manual,
+            mask: RepairMask::new([60, 110], [3, 3], vec![true; 9]).unwrap(),
+            offset: [30, 0],
+        })
         .unwrap();
     editor
 }
@@ -110,7 +116,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
                 );
                 let repairs = editor.dust_repairs(stroke.source).unwrap().repairs();
                 assert_eq!(repairs.len(), 2);
-                assert_eq!(repairs[1].support, stroke.support);
+                assert_eq!(repairs[1].mask, stroke.mask);
                 assert_eq!(repairs[1].offset, [20, 0]);
                 assert!(editor.document.dirty());
                 assert_eq!(
@@ -194,7 +200,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 editor.document.export.form = Some(form);
                 request.unwrap()
             });
-            let recipe = request.photos[0].recipe.as_ref().unwrap().clone();
+            let recipe = request.photos[0].recipe.test_recipe().unwrap().clone();
             let path = request.photos[0].path.clone();
             assert_eq!(
                 recipe.repairs.len(),
@@ -260,7 +266,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 assert!(editor.dialogs.message().is_none(), "{}", editor.status);
                 let summary = editor.document.export.summary.as_ref().unwrap();
                 assert_eq!((summary.exported(), summary.failed()), (1, 0));
-                assert_eq!(request.photos[0].recipe.as_ref().unwrap(), &recipe);
+                assert_eq!(request.photos[0].recipe.test_recipe().unwrap(), recipe);
             });
             let image = exr::prelude::read_first_flat_layer_from_file(&path).unwrap();
             let index = image.layer_data.size.0 * 24 + 24;

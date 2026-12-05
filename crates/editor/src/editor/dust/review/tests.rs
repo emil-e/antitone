@@ -37,7 +37,7 @@ fn native_matches_reference() {
 fn changed_framing_prevents_stale_inspection_and_approval() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let area = editor.selected_area().unwrap();
-    let original = editor.normal_canvas_composition(area);
+    let original = editor.normal_canvas_composition(area).unwrap();
     let mut crop = original.crop();
     crop.size = crop.size.map(|v| v / 2);
     with_application(editor, |app| {
@@ -58,7 +58,7 @@ fn changed_framing_prevents_stale_inspection_and_approval() {
             e.restore_history(history::Direction::Redo, cx);
             assert!(!review.same_frame(e));
             let mut view = Viewport::default();
-            review.inspect(&mut view, e.normal_canvas_composition(area));
+            review.inspect(&mut view, e.normal_canvas_composition(area).unwrap());
             assert_eq!(view, Viewport::default());
             review.approve(e, cx);
             assert!(matches!(*review.phase.borrow(), Phase::Choosing(_)));
@@ -81,7 +81,7 @@ fn set_review_candidate(review: &Review, point: [u32; 2]) {
 
 #[test]
 fn a_late_patch_uses_the_correction_captured_before_undo() {
-    use crate::{flat_field::FlatField, project::FlatFieldSettings};
+    use crate::flat_field::{FlatField, FlatFieldSettings};
 
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
@@ -97,7 +97,8 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
     );
     let mut edit = editor.edit_project("Apply correction").unwrap();
     edit.update(|project| {
-        project.set_flat_field(Some(FlatFieldSettings::new("reference.dng", map)));
+        *project.input.flat_field_mut().unwrap() =
+            Some(FlatFieldSettings::new("reference.dng", map));
     });
     editor.commit_project(edit).unwrap();
 
@@ -110,9 +111,9 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
         set_review_candidate(&review, point);
         let ui = egui::Context::default();
         app.enter(|e, cx| {
-            assert!(e.document.project.active_flat_field().is_some());
+            assert!(e.document.project.input.flat_field().is_some());
             e.restore_history(history::Direction::Undo, cx);
-            assert!(e.document.project.active_flat_field().is_none());
+            assert!(e.document.project.input.flat_field().is_none());
             assert!(review.same_frame(e));
             review.request_patches(vec![(0, point)], &ui, cx);
         });
@@ -177,7 +178,7 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
                 assert!(
                     repairs
                         .iter()
-                        .any(|r| r.origin == RepairOrigin::Detected && r.support.contains(point))
+                        .any(|r| r.origin == RepairOrigin::Detected && r.mask.contains(point))
                 );
             }
             let (first, second) = (repairs[0].id, repairs[1].clone());

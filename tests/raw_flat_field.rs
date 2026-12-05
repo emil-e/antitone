@@ -208,12 +208,16 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
     #[cfg(feature = "project")]
     {
         use antitone::{
+            flat_field::FlatFieldSettings,
             processing::{DEFAULT_GAMMA, InputSettings, Response},
-            project::{FlatFieldSettings, Project, Save, Source, SourceDevelopment, SourceId},
+            project::{Project, Save, Source, SourceId},
+            source::Development,
         };
-        let development = SourceDevelopment::from_developed(&scan).unwrap();
-        assert_eq!(development.dimensions, [384, 320]);
-        assert_eq!(development.active_area, [8, 8, 368, 304]);
+        let development =
+            Development::from_developed(&scan, antitone::source::DevelopmentWhiteBalance::AsShot)
+                .unwrap();
+        assert_eq!(development.layout.dimensions, [384, 320]);
+        assert_eq!(development.layout.active_area, [8, 8, 368, 304]);
         let mut project = Project {
             input: InputSettings::Film {
                 interpretation: antitone::processing::FilmInterpretation::Negative {
@@ -221,9 +225,10 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
                     dmax: Some(anchors.dmax),
                     response: Response::film(),
                     gamma: DEFAULT_GAMMA,
-                    balance: Default::default(),
+                    gamma_balance: Default::default(),
                 },
                 noise_reduction: Default::default(),
+                flat_field: None,
             },
             ..Project::default()
         };
@@ -233,15 +238,16 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             let id = project
                 .add_source(Source {
                     capture_time: None,
-                    development_mode: antitone::project::DevelopmentMode::Unity,
+                    starting_ev: None,
+
                     id: SourceId(0),
                     path: fixture(name),
-                    development: development.clone(),
+
                     adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Default::default(),
+                    orientation: Some(Default::default()),
                     crop: None,
                 })
                 .unwrap();
@@ -250,10 +256,10 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             }
         }
         let reference_id = reference_id.unwrap();
-        project.set_flat_field(Some(FlatFieldSettings::new(
+        *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new(
             project.source(reference_id).unwrap().path.clone(),
             map.clone(),
-        )));
+        ));
         project.remove_from_filmstrip(reference_id).unwrap();
         assert!(project.source(reference_id).is_err());
         let directory = tempfile::tempdir().unwrap();
@@ -270,7 +276,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             reopened.acquisition_wb(),
         )
         .unwrap();
-        let restored_map = &reopened.active_flat_field().unwrap().map;
+        let restored_map = &reopened.input.flat_field().unwrap().map;
         for y in (8..312).step_by(7) {
             for x in (8..376).step_by(7) {
                 assert_eq!(

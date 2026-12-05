@@ -130,7 +130,7 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
             editor.set_dmin(Some(DVec3::splat(0.8)));
             editor.set_dmax(Some(DVec3::splat(0.02)));
             editor.document.project.roll.exposure = 0.25;
-            let ids = editor.document.project.order.clone();
+            let ids = editor.document.project.source_ids().collect::<Vec<_>>();
             for (id, size) in ids.into_iter().zip([[16, 12], [20, 16]]) {
                 editor.document.project.source_mut(id).unwrap().crop = Some(Crop {
                     center: [120., 100.],
@@ -157,7 +157,7 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
                 glam::DMat3::IDENTITY,
             );
             assert_eq!(editor.preview_target(), OutputTarget::DisplayP3);
-            let id = editor.document.project.order[0];
+            let id = editor.document.project.sources[0].id;
             let crop = editor
                 .document
                 .project
@@ -202,7 +202,7 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
     assert_eq!(tiff_dimensions(&returned[0]), (16, 12));
     assert_eq!(tiff_dimensions(&returned[1]), (20, 16));
     let saved = crate::project::Project::load(&project).unwrap();
-    assert_eq!(saved.order.len(), 2);
+    assert_eq!(saved.sources.len(), 2);
     assert_eq!(saved.roll.exposure, 0.25);
 
     let second = directory.path().join("second");
@@ -211,7 +211,7 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
         h.enter(|editor, cx| editor.open_external(input, cx));
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert_eq!(editor.document.project.order.len(), 2);
+            assert_eq!(editor.document.project.sources.len(), 2);
             assert_eq!(editor.document.active_index(), Some(1));
             assert_eq!(editor.document.project.roll.exposure, 0.25);
             assert_eq!(editor.document.project, saved);

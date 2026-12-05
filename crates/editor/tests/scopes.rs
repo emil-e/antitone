@@ -5,10 +5,7 @@ mod render_fixture;
 use antitone::{
     crop::Crop,
     frame_raster::FrameRaster,
-    geometry::{
-        Composition, Flips, FramePoint, PhotoOrientation, QuarterTurns, RollOrientation,
-        SourceRaster, SourceRegion,
-    },
+    geometry::{Composition, FramePoint, Orientation, QuarterTurns, SourceRaster, SourceRegion},
     gpu_scopes::GpuScopes,
     photographic::parameters::ProcessingParameters,
     rendering::OutputTarget,
@@ -281,7 +278,7 @@ fn grading_and_viewport_edits_keep_a_trace_but_other_sources_and_graticules_do_n
                     frame.composition = Composition::new(
                         frame.composition.area(),
                         Default::default(),
-                        antitone::geometry::PhotoOrientation {
+                        antitone::geometry::Orientation {
                             turns: antitone::geometry::QuarterTurns::Two,
                             ..Default::default()
                         },
@@ -1015,17 +1012,15 @@ fn composed_scope_bins_follow_frame_centres_not_the_source_bounding_rectangle() 
                     ] {
                         let composition = Composition::with_crop(
                             area,
-                            RollOrientation {
+                            Orientation {
                                 turns,
-                                horizontal: reflected,
+                                flip_horizontal: reflected,
                                 ..Default::default()
                             },
-                            PhotoOrientation {
+                            Orientation {
                                 turns: QuarterTurns::One,
-                                flips: Flips {
-                                    vertical: reflected,
-                                    ..Default::default()
-                                },
+                                flip_vertical: reflected,
+                                ..Default::default()
                             },
                             crop,
                         )

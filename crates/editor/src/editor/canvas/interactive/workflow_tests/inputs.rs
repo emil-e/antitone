@@ -32,7 +32,7 @@ fn working_request_awaits_its_captured_correction_without_an_inspector_observer(
     let services = editor.source_services.as_ref().unwrap().clone();
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(wanted.clone(), cx));
-        app.update(|editor| editor.document.project.set_flat_field(None));
+        app.update(|editor| *editor.document.project.input.flat_field_mut().unwrap() = None);
         assert!(correction.pending());
         app.run_until(Duration::from_secs(15), |e| {
             e.document.visit.working_view.support_ready()
@@ -77,7 +77,7 @@ fn replacing_a_working_request_does_not_dispatch_its_unpolled_correction() {
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(old, cx));
         app.enter(|editor, cx| {
-            editor.document.project.set_flat_field(None);
+            *editor.document.project.input.flat_field_mut().unwrap() = None;
             editor.request_working(clean.clone(), cx);
         });
         app.run_until(Duration::from_secs(15), |e| {
@@ -176,7 +176,7 @@ fn inspection_and_positive_views_keep_distinct_results_for_one_native_source() {
     let bright = recipe(
         &inspection.pixels,
         inspection.frame.composition,
-        InputSettings::Digital,
+        InputSettings::Digital {},
         RollSettings {
             exposure: 1.5,
             ..Default::default()

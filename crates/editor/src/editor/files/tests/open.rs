@@ -51,7 +51,7 @@ fn saved(directory: &Path) -> Document {
     document.project.roll.exposure = 0.375;
     document.project.set_dmin(Some([0.7; 3]));
     document.project.set_dmax(Some([0.01; 3]));
-    document.project.order.reverse();
+    document.project.sources.reverse();
     document
         .save(&directory.join("grade.antitone"), Save::New)
         .unwrap()
@@ -79,13 +79,60 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
             assert_eq!(editor.document.path, saved.path);
             assert_eq!(
                 editor.document.visit.current_source,
-                saved.project.order.first().copied()
+                saved.project.source_ids().next()
             );
             assert!(!editor.document.dirty());
             assert!(editor.history_label(history::Direction::Undo).is_none());
             assert!(editor.history_label(history::Direction::Redo).is_none());
             assert!(editor.document.visit.canvas.ready.is_none());
             assert!(!editor.interaction_blocked());
+            let copy = directory.path().join("grade-copy.antitone");
+            editor.document.state.save(&copy, Save::New).unwrap();
+            assert_eq!(crate::project::Project::load(&copy).unwrap(), saved.project);
+        });
+    });
+    loader.close();
+}
+
+#[test]
+fn reopened_edits_bind_to_the_current_decoder_rectangle() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut saved = saved(directory.path());
+    let id = saved.project.sources[0].id;
+    let original_area = saved.fixture_area(id);
+    let crop = crate::crop::Crop::from_region([24, 24, 32, 24].into());
+    let source = saved.project.source_mut(id).unwrap();
+    source.crop = Some(crop);
+    source.orientation.get_or_insert_default().turn_clockwise();
+    let orientation = source.orientation.unwrap();
+    let saved = saved
+        .save(saved.path.as_ref().unwrap(), Save::Replace)
+        .unwrap();
+    std::fs::copy(path("bare-light.dng"), saved.source_path(id).unwrap()).unwrap();
+
+    let loader = source_loading::SourceLoader::new();
+    with_application(editor(loader.clone(), Default::default()), |app| {
+        app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
+        app.run_until(Duration::from_secs(15), |editor| {
+            !editor.document.files.opening() && !editor.document.visit.source.pending()
+        });
+        app.read(|editor| {
+            let ready = editor
+                .document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .expect(&editor.status);
+            let active = ready.record.development.layout.active_area;
+            assert_ne!(active, original_area);
+            let composition = editor.document.image_recipe(id).unwrap().composition;
+            assert_eq!(composition.area(), active.into());
+            assert_eq!(composition.crop(), crop);
+            assert_eq!(composition.size(), [24, 32]);
+            assert_eq!(editor.photo_orientation(), orientation);
+            assert_eq!(editor.document.project, saved.project);
+            assert!(!editor.document.dirty());
         });
     });
     loader.close();
@@ -105,6 +152,10 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     let mut invalid = serde_json::to_value(&editor.document.project).unwrap();
     invalid["schema"] = serde_json::json!(u32::MAX);
     std::fs::write(&unsupported, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    let invalid_baseline = directory.path().join("invalid-baseline.antitone");
+    invalid["schema"] = crate::project::SCHEMA_VERSION.into();
+    invalid["sources"][0]["starting_ev"] = 1000.into();
+    std::fs::write(&invalid_baseline, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let accepted = editor.document.state.project.clone();
     let visit = editor.visit_lifetime();
     let native = editor
@@ -121,6 +172,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
             directory.path().join("absent.antitone"),
             malformed,
             unsupported,
+            invalid_baseline,
         ] {
             app.enter(|editor, cx| editor.open_project(path, cx));
             app.run_until(Duration::from_secs(10), |editor| {
@@ -161,7 +213,7 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
             let loader = source_loading::SourceLoader::new();
             let mut workspace = editor(loader, Default::default());
             let services = workspace.source_services.as_mut().unwrap();
-            let selected = saved.source_path(saved.project.order[0]).unwrap();
+            let selected = saved.source_path(saved.project.sources[0].id).unwrap();
             let (provider, held) =
                 ProviderFixture::holding(services.provider(None), move |key, priority| {
                     key.path() == selected && priority == source_loading::Priority::Foreground
@@ -235,18 +287,14 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
     for failure in ["missing", "corrupt", "incompatible"] {
         let directory = tempfile::tempdir().unwrap();
         let mut saved = saved(directory.path());
-        let first = saved.project.order[0];
+        let first = saved.project.sources[0].id;
         let first_path = saved.source_path(first).unwrap();
         match failure {
             "missing" => std::fs::remove_file(first_path).unwrap(),
             "corrupt" => std::fs::write(first_path, b"not a RAW photograph").unwrap(),
             "incompatible" => {
-                saved
-                    .project
-                    .source_mut(first)
-                    .unwrap()
-                    .development
-                    .dimensions[0] += 1;
+                saved.project.source_mut(first).unwrap().crop =
+                    Some(crate::crop::Crop::from_region([900, 900, 32, 32].into()));
                 saved
                     .project
                     .save(saved.path.as_ref().unwrap(), Save::Replace)
@@ -263,9 +311,20 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
             app.read(|editor| {
                 assert_eq!(editor.document.state.project, saved.project);
                 assert_eq!(editor.document.visit.current_source, Some(first));
-                assert!(editor.document.visit.canvas.ready.is_none());
+                assert_eq!(
+                    editor.document.visit.canvas.ready.is_some(),
+                    failure == "incompatible"
+                );
+                assert!(editor.selected_area().is_none());
             });
-            let second = saved.project.order[1];
+            if failure == "incompatible" {
+                app.enter(|editor, cx| {
+                    editor.begin_crop();
+                    editor.begin_find_dust(cx);
+                    assert!(!editor.cropping() && !editor.finding_dust());
+                });
+            }
+            let second = saved.project.sources[1].id;
             app.enter(|editor, cx| editor.load(saved.source_path(second).unwrap(), cx));
             app.run_until(Duration::from_secs(15), |editor| {
                 !editor.document.visit.source.pending()
@@ -286,21 +345,81 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
 }
 
 #[test]
+fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_paint() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut saved = saved(directory.path());
+    let first = saved.project.sources[0].id;
+    let second = saved.project.sources[1].id;
+    let incompatible = Some(crate::crop::Crop::from_region([900, 900, 32, 32].into()));
+    saved.project.source_mut(first).unwrap().crop = incompatible;
+    let project_path = saved.path.clone().unwrap();
+    saved.save(&project_path, Save::Replace).unwrap();
+
+    let loader = source_loading::SourceLoader::new();
+    with_application(editor(loader.clone(), Default::default()), |app| {
+        app.enter(|editor, cx| editor.open_project(project_path, cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            !e.document.files.opening() && !e.document.visit.source.pending()
+        });
+        app.update(|e| {
+            assert_eq!(e.photo_crop(), incompatible);
+            let mut edit = e.edit_project("Replace crop").unwrap();
+            edit.update(|p| p.source_mut(first).unwrap().crop = None);
+            e.commit_project(edit).unwrap();
+        });
+        for id in [second, first] {
+            app.enter(|e, cx| e.browse_photo(id, cx));
+            app.run_until(Duration::from_secs(15), |e| {
+                !e.document.visit.source.pending()
+            });
+        }
+        let raw = app.read(|e| {
+            assert!(e.selected_area().is_some());
+            e.document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .unwrap()
+                .developed
+                .clone()
+        });
+        app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
+        let context = egui::Context::default();
+        let text = ui_frame(app, &context, vec![]);
+        assert!(
+            text.iter()
+                .any(|(label, _)| label.contains("crop is outside the active source area"))
+        );
+        app.read(|e| {
+            assert_eq!(e.photo_crop(), incompatible);
+            assert!(Arc::ptr_eq(
+                &e.document.visit.canvas.ready.as_ref().unwrap().developed,
+                &raw
+            ));
+            assert!(e.canvas_frame.layout.is_none());
+            assert!(!e.document.dirty());
+        });
+    });
+    loader.close();
+}
+
+#[test]
 fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
     let directory = tempfile::tempdir().unwrap();
     let mut saved = saved(directory.path());
-    let reference = saved.project.order[1];
+    let reference = saved.project.sources[1].id;
     let record = saved.project.source(reference).unwrap().clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            record.development.active_area,
+            saved.fixture_area(record.id),
             [256, 256],
             vec![glam::DVec3::new(1.1, 0.9, 1.05); 256 * 256],
         )
         .unwrap(),
     );
-    let settings = crate::project::FlatFieldSettings::new(record.path.clone(), map);
-    saved.project.set_flat_field(Some(settings.clone()));
+    let settings = crate::flat_field::FlatFieldSettings::new(record.path.clone(), map);
+    *saved.project.input.flat_field_mut().unwrap() = Some(settings.clone());
     saved.project.remove_from_filmstrip(reference).unwrap();
     saved = saved
         .save(saved.path.as_ref().unwrap(), Save::Replace)
@@ -330,7 +449,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
         app.update(Editor::correction_feedback);
         app.read(|editor| {
             assert_eq!(editor.document.state.project, saved.project);
-            assert_eq!(editor.document.project.active_flat_field(), Some(&settings));
+            assert_eq!(editor.document.project.input.flat_field(), Some(&settings));
             assert!(editor.correction().prepared().is_none());
             assert!(
                 editor.document.visit.canvas.ready.is_some(),
@@ -392,7 +511,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
             !editor.document.files.pending() && !editor.document.write.pending()
         });
         let written = crate::project::Project::load(&destination).unwrap();
-        assert_eq!(written.active_flat_field(), Some(&settings));
+        assert_eq!(written.input.flat_field(), Some(&settings));
         assert_eq!(written.sources, saved.project.sources);
         app.read(|editor| assert!(!editor.document.dirty()));
     });

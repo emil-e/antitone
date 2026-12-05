@@ -247,7 +247,7 @@ impl GammaNeutral {
     ) -> Result<Balance, Error> {
         let residual = |coordinates: DVec2| {
             let positive = forward(NegativeInput {
-                balance: Balance {
+                gamma_balance: Balance {
                     warmth: coordinates.x,
                     tint: coordinates.y,
                 },
@@ -267,7 +267,7 @@ impl GammaNeutral {
 
         fit_balance(
             residual,
-            self.negative.balance,
+            self.negative.gamma_balance,
             Conditioning::Absolute,
             residual_floor,
         )
@@ -391,9 +391,9 @@ mod model_tests {
                     Ok(fit.target
                         * 0.2
                         * DVec3::new(
-                            (candidate.balance.warmth - truth.warmth).exp(),
+                            (candidate.gamma_balance.warmth - truth.warmth).exp(),
                             1.,
-                            (candidate.balance.tint - truth.tint).exp(),
+                            (candidate.gamma_balance.tint - truth.tint).exp(),
                         ))
                 },
                 floor,

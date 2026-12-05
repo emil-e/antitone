@@ -1,5 +1,5 @@
 use super::*;
-use std::{borrow::Cow, cmp::Ordering, collections::HashSet};
+use std::{cmp::Ordering, collections::HashSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Sort {
@@ -12,18 +12,19 @@ pub(super) enum Sort {
 }
 
 impl Sort {
-    pub(super) fn ids(self, project: &crate::project::Project) -> Cow<'_, [SourceId]> {
-        // Traverse Custom first so all ties (including unknown dates) retain Custom order.
-        if self == Self::Custom {
-            return Cow::Borrowed(&project.order);
-        }
-        let sources: std::collections::HashMap<_, _> = project
-            .sources
-            .iter()
-            .map(|source| (source.id, source))
-            .collect();
-        let ordered = project.order.iter().map(|id| sources[id]);
-        let ids = match self {
+    #[cfg(test)]
+    pub(super) fn ids(self, project: &crate::project::Project) -> Vec<SourceId> {
+        self.ids_by(project, |source| source.capture_time)
+    }
+
+    pub(super) fn ids_by(
+        self,
+        project: &crate::project::Project,
+        capture_time: impl Fn(&crate::project::Source) -> Option<crate::project::CaptureTime>,
+    ) -> Vec<SourceId> {
+        // Stable sorts retain custom order for ties, including unknown dates.
+        let ordered = project.sources.iter();
+        match self {
             Self::NameAscending | Self::NameDescending => {
                 let mut named: Vec<_> = ordered
                     .map(|source| {
@@ -42,23 +43,20 @@ impl Sort {
                 named.into_iter().map(|(id, _)| id).collect()
             }
             Self::CaptureOldest | Self::CaptureNewest => {
-                let mut dated: Vec<_> = ordered.collect();
-                dated.sort_by(
-                    |left, right| match (left.capture_time, right.capture_time) {
-                        (Some(left), Some(right)) if self == Self::CaptureOldest => {
-                            left.cmp(&right)
-                        }
-                        (Some(left), Some(right)) => right.cmp(&left),
-                        (Some(_), None) => Ordering::Less,
-                        (None, Some(_)) => Ordering::Greater,
-                        (None, None) => Ordering::Equal,
-                    },
-                );
-                dated.into_iter().map(|source| source.id).collect()
+                let mut dated: Vec<_> = ordered
+                    .map(|source| (source.id, capture_time(source)))
+                    .collect();
+                dated.sort_by(|(_, left), (_, right)| match (left, right) {
+                    (Some(left), Some(right)) if self == Self::CaptureOldest => left.cmp(right),
+                    (Some(left), Some(right)) => right.cmp(left),
+                    (Some(_), None) => Ordering::Less,
+                    (None, Some(_)) => Ordering::Greater,
+                    (None, None) => Ordering::Equal,
+                });
+                dated.into_iter().map(|(id, _)| id).collect()
             }
-            Self::Custom => unreachable!(),
-        };
-        Cow::Owned(ids)
+            Self::Custom => project.source_ids().collect(),
+        }
     }
 
     fn description(self) -> &'static str {
@@ -331,7 +329,7 @@ impl Editor {
         };
         let result = (|| {
             let mut edit = self.edit_project("Reorder photos")?;
-            edit.update(|project| project.reorder_photos(order))?;
+            edit.update(|project| project.reorder_photos(&order))?;
             self.commit_project(edit)
         })();
         match result {

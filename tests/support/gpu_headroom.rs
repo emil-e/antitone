@@ -78,17 +78,18 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
                         dmax: Some(calibration.dmax),
                         response,
                         gamma: DEFAULT_GAMMA,
-                        balance: Default::default(),
+                        gamma_balance: Default::default(),
                     },
                     noise_reduction: Default::default(),
+                    flat_field: None,
                 };
                 let roll = RollSettings::default();
                 let photo = AdjustmentLayerSettings::default();
                 let parameters =
-                    ProcessingParameters::interpret(input, roll, DMat3::IDENTITY).unwrap();
+                    ProcessingParameters::interpret(&input, roll, DMat3::IDENTITY).unwrap();
                 let grade = antitone::photographic::test_inputs::AuthoredPhotograph::new(
                     &device.limits(),
-                    input,
+                    &input,
                     roll,
                     antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
                         antitone::adjustment_layers::AdjustmentLayer::global(photo),

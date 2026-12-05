@@ -43,12 +43,12 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
     }
     let mut editor = Editor::new(&device, &queue);
     editor.document = document.into();
-    let selected = editor.document.project.order[1];
+    let selected = editor.document.project.sources[1].id;
     editor.document.visit.current_source = Some(selected);
     editor
         .document
         .roll_selection
-        .reconcile(&editor.document.project.order.clone(), Some(selected));
+        .reconcile(&editor.document.state.project, Some(selected));
     editor.document.visit.working_view = WorkingView::new(device.clone(), queue.clone());
     let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
     let sources = source::Services::fixture_with_provider(loader, &device, &queue, &renderers);
@@ -88,12 +88,96 @@ fn export(
 }
 
 #[test]
+fn unavailable_film_and_paper_blocks_display_but_not_scene_linear_export() {
+    let (mut editor, reads) = cold_editor(Default::default());
+    let directory = tempfile::tempdir().unwrap();
+    let mut options = draft(directory.path());
+    options.kind = Kind::Tiff;
+    let project = &mut editor.document.state.project;
+    project.rendering.look = Some(crate::project::Look {
+        name: "Retired paper".into(),
+        model: crate::project::LookModel::Photochemical {
+            negative: None,
+            paper: "retired_paper".into(),
+        },
+    });
+    let issue = project
+        .rendering
+        .look
+        .as_ref()
+        .unwrap()
+        .resolve()
+        .unwrap_err();
+    project.record_film_and_paper(Err(issue.to_string()));
+
+    let error = editor.capture_export(&options).err().unwrap().to_string();
+    assert!(error.contains("Retired paper") && error.contains("reset"));
+    assert!(reads.lock().unwrap().is_empty());
+
+    options.kind = Kind::Exr;
+    let scene = editor.capture_export(&options).unwrap();
+    assert_eq!(scene.photos.len(), 2);
+    assert!(scene.photos.iter().all(|photo| {
+        photo
+            .recipe
+            .test_recipe()
+            .unwrap()
+            .luts
+            .film_and_paper
+            .is_none()
+    }));
+
+    editor.document.state.project.set_film_and_paper(None);
+    options.kind = Kind::Tiff;
+    assert_eq!(editor.capture_export(&options).unwrap().photos.len(), 2);
+}
+
+#[test]
+fn cold_export_binds_the_captured_framing_after_acquisition() {
+    let (mut editor, reads) = cold_editor(Default::default());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let id = editor.document.visit.current_source.unwrap();
+    let source = editor.document.project.source_mut(id).unwrap();
+    source.crop = Some(crate::crop::Crop::from_region([200, 200, 24, 16].into()));
+    source.orientation.get_or_insert_default().turn_clockwise();
+    editor
+        .document
+        .state
+        .save(&path, crate::project::Save::New)
+        .unwrap();
+    editor.document = editor.document.replacement(Document::open(&path).unwrap());
+    editor.document.visit.current_source = Some(id);
+    editor
+        .document
+        .roll_selection
+        .reconcile(&editor.document.state.project, Some(id));
+
+    let physical = editor.document.source_input(id).unwrap();
+    let mut options = draft(directory.path());
+    options.scope = Scope::Selected;
+    let request = editor.capture_export(&options).unwrap();
+    assert!(matches!(request.photos[0].input, Input::Acquire(_)));
+    assert!(physical.development().unwrap().resolved().is_err());
+    assert!(reads.lock().unwrap().is_empty());
+
+    editor.document.project.source_mut(id).unwrap().crop = None;
+    let services = editor.output_services.take().unwrap();
+    drop(editor);
+    let summary =
+        pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
+    assert_eq!((summary.exported(), summary.failed()), (1, 0));
+    assert_eq!(reads.lock().unwrap().len(), 1);
+    assert_eq!(exr_size(&directory.path().join("roll-1.exr")), [16, 24]);
+}
+
+#[test]
 fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_it_locally() {
     for missing in [false, true] {
         let (mut editor, reads) = cold_editor(Default::default());
         let directory = tempfile::tempdir().unwrap();
-        let bad = editor.document.project.order[0];
-        let good = editor.document.project.order[1];
+        let bad = editor.document.project.sources[0].id;
+        let good = editor.document.project.sources[1].id;
         let mut layers = crate::project::AdjustmentLayers::default();
         layers
             .add(
@@ -183,7 +267,6 @@ fn look(size: u32) -> Arc<crate::looks::LookAsset> {
     Arc::new(
         crate::looks::LookAsset::new(
             "Capacity witness".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(
                     size,
@@ -218,7 +301,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
                 let folder = directory.path().join(format!("{precision:?}-{with_look}"));
                 std::fs::create_dir(&folder).unwrap();
                 app.update(|editor| {
-                    editor.document.project.output.lut = with_look.then(|| large.clone())
+                    editor.document.project.rendering.lut = with_look.then(|| large.clone())
                 });
                 let mut settings = draft(&folder);
                 settings.scope = Scope::Selected;
@@ -239,7 +322,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
                 "EXR bypass must preserve decoded samples exactly, {precision:?}"
             );
         }
-        app.update(|editor| editor.document.project.output.lut = Some(large));
+        app.update(|editor| editor.document.project.rendering.lut = Some(large));
         let folder = directory.path().join("tiff");
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("roll-1.tif");
@@ -268,7 +351,7 @@ fn exr_bypasses_actual_lut_capacity_while_tiff_preserves_failed_destination_and_
             1,
             "no leftover temporary output"
         );
-        app.update(|editor| editor.document.project.output.lut = Some(look(3)));
+        app.update(|editor| editor.document.project.rendering.lut = Some(look(3)));
         let retried = export(app, &settings);
         assert_eq!((retried.exported(), retried.failed()), (1, 0));
         let mut decoder = tiff::decoder::Decoder::new(std::fs::File::open(&path).unwrap()).unwrap();

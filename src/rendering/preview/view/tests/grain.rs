@@ -148,7 +148,7 @@ fn configured_probe(
             * (100. / f64::from(config.frame_extent)),
         ..settings
     };
-    let spec = SourceRequest::new(frame, InputSettings::Digital, DMat3::IDENTITY, None)
+    let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
         .unwrap()
         .with_definition(
             crate::photographic::graph::authoring::Assembly::film(
@@ -192,7 +192,7 @@ fn configured_probe(
     let grade = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             RollSettings::default(),
             snapshot.clone(),
             DMat3::IDENTITY,
@@ -496,7 +496,7 @@ fn complete_ordered_grade_precedes_image_mtf_and_unblurred_grain() {
         let input = AuthoredPhotograph::from(Arc::new(
             AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 Default::default(),
                 snapshot.clone(),
                 DMat3::IDENTITY,

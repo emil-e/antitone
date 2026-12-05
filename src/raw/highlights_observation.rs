@@ -139,7 +139,7 @@ fn supplied_early_highlights_source_observation() {
         );
         let bounds: CellRegion = scan.area().try_into().unwrap();
         for ev in [0., -2.] {
-            let program = ImageSource::new(&scan, InputSettings::Digital, None, None)
+            let program = ImageSource::new(&scan, InputSettings::Digital {}, None, None)
                 .unwrap()
                 .gpu_program()
                 .unwrap();

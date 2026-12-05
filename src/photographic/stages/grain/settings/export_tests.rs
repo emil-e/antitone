@@ -48,7 +48,7 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
                 source: &scan,
                 reference_ev: None,
                 field: None,
-                input: InputSettings::Digital,
+                input: InputSettings::Digital {},
                 roll: Default::default(),
                 grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 repairs: &[],
@@ -74,7 +74,6 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
     let look = Arc::new(
         crate::looks::LookAsset::new(
             "constant stage-order witness".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(2, [-16.; 3], [16.; 3], vec![[0.4, 0.2, 0.3]; 8]).unwrap(),
             ),
@@ -210,7 +209,7 @@ fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
     let grade = Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             Default::default(),
             stack.clone(),
             scan.camera_to_ap1(),
@@ -274,7 +273,7 @@ fn original_reference_film_matches_authoritative_tiff_at_native_scale() {
                 source: &scan,
                 reference_ev: None,
                 field: None,
-                input: InputSettings::Digital,
+                input: InputSettings::Digital {},
                 roll: Default::default(),
                 grade: stack.clone(),
                 repairs: &[],

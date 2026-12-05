@@ -42,12 +42,9 @@ impl CameraIdentity {
     }
 
     #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
-    pub(crate) fn matches_development(
-        &self,
-        development: &crate::project::SourceDevelopment,
-    ) -> bool {
-        self.white_balance == development.decode.white_balance
-            && self.area == development.active_area.into()
+    pub(crate) fn matches_development(&self, development: &crate::source::Development) -> bool {
+        self.white_balance == development.white_balance
+            && self.area == development.layout.active_area.into()
             && self.matrix.to_cols_array_2d() == development.camera_to_ap1
     }
 

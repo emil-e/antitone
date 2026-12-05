@@ -1,5 +1,4 @@
 use super::*;
-use crate::source::SourceKey;
 use crate::{exposure_reference::ReferenceExposure, processing::InputSettings};
 use std::sync::{
     Arc,
@@ -13,14 +12,14 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     let first = preview_fixture::neutral_dng(1.3);
     let second = preview_fixture::neutral_dng(0.6);
     let mut document = Document::default();
-    document.project.input = InputSettings::Digital;
+    document.project.input = InputSettings::Digital {};
     document
         .import(&[first.path().to_owned(), second.path().to_owned()])
         .unwrap();
     let mut document: DocumentScope = document.into();
     document.cache.set_budget(64 << 20);
     let before = document.project.clone();
-    let first_id = document.project.order[0];
+    let first_id = document.project.sources[0].id;
     let requests = Arc::new(AtomicUsize::new(0));
     let observed = requests.clone();
     let scheduler = source_loading::SourceLoader::new();
@@ -47,8 +46,11 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     assert_eq!(document.project, before);
-    let second_record = document.project.source(document.project.order[1]).unwrap();
-    let key = SourceKey::capture(second.path(), &second_record.development).unwrap();
+    let second_record = document
+        .project
+        .source(document.project.sources[1].id)
+        .unwrap();
+    let key = document.source_key(second_record.id).unwrap();
     assert!(document.cache.get(&key).is_none());
     let again = request(&document).load(&scheduler, &|| false).unwrap();
     assert!(Arc::ptr_eq(&source, &again.context.source));
@@ -87,20 +89,36 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .save(&path, crate::project::Save::New)
         .unwrap();
     assert!(!saved.dirty());
-    assert!(saved.project.exposure_metadata.is_none());
+    assert!(
+        saved
+            .project
+            .sources
+            .iter()
+            .all(|source| source.starting_ev.is_none())
+    );
     let file_project = crate::project::Project::load(&path).unwrap();
-    let cached = file_project.exposure_metadata.unwrap();
     assert_eq!(
-        cached.entries.len(),
-        1,
+        file_project.source(first_id).unwrap().starting_ev,
+        Some(reference.ev())
+    );
+    assert_eq!(
+        file_project.sources[1].starting_ev, None,
         "saving must not meter the unvisited photo"
     );
-    assert_eq!(cached.entries[0].reference, reference);
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
     assert!(!reopened.dirty());
-    assert!(reopened.project.exposure_metadata.is_none());
+    assert!(
+        reopened
+            .project
+            .sources
+            .iter()
+            .all(|source| source.starting_ev.is_none())
+    );
     let reacquired = request(&reopened).load(&scheduler, &|| false).unwrap();
-    assert_eq!(reacquired.context.reference.as_ref(), Some(&reference));
+    assert_eq!(
+        reacquired.context.reference,
+        Some(ReferenceExposure::Recorded(reference.ev()))
+    );
     assert!(
         reacquired.camera_proxy.is_none(),
         "saved exposure should not re-sample the RAW"
@@ -112,23 +130,25 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     let first = preview_fixture::neutral_dng(0.3);
     let second = preview_fixture::neutral_dng(2.25);
     let mut editor = Editor::state();
-    editor.document.project.input = InputSettings::Digital;
-    editor.document.state.project.input = InputSettings::Digital;
+    editor.document.project.input = InputSettings::Digital {};
     editor
         .document
         .import(&[first.path().to_owned(), second.path().to_owned()])
         .unwrap();
-    editor.document.visit.current_source = Some(editor.document.state.project.order[0]);
-    let id = editor.document.state.project.order[1];
-    Request {
+    editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
+    let id = editor.document.state.project.sources[1].id;
+    let loader = source_loading::SourceLoader::new();
+    let native = Request {
         source: editor.document.source_input(id).unwrap(),
-        sources: Some(
-            source_loading::SourceLoader::new().provider(Some(editor.document.cache.clone())),
-        ),
+        sources: Some(loader.provider(Some(editor.document.cache.clone()))),
         correction: Default::default(),
     }
-    .load(&source_loading::SourceLoader::new(), &|| false)
-    .unwrap();
+    .load(&loader, &|| false)
+    .unwrap()
+    .context
+    .source
+    .camera_to_ap1();
+    loader.close();
     // Completed derived metadata must suffice even with no offscreen pixels or readable file.
     editor.document.cache.set_budget(0);
     std::fs::rename(second.path(), second.path().with_extension("unavailable")).unwrap();
@@ -190,14 +210,15 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         .unwrap();
     crate::editor::processing::validate_source(
         Some(&device),
-        InputSettings::Digital,
+        InputSettings::Digital {},
         editor.document.project.roll,
         &offscreen,
+        editor.document.state.fixture_area(offscreen.id),
     )
     .unwrap();
     let normalized = editor
         .positive_recipe_for_source(
-            InputSettings::Digital,
+            InputSettings::Digital {},
             editor.document.project_snapshot().roll,
             &offscreen,
             editor.photo_settings(),
@@ -207,7 +228,6 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         .processing_transform()
         .unwrap()
         .1;
-    let native = glam::DMat3::from_cols_array_2d(&offscreen.development.camera_to_ap1);
     assert!(((normalized.x_axis.length() / native.x_axis.length()).log2() - 2.25).abs() < 0.03);
     let before = editor.document.state.project.clone();
     let mut candidate = editor.document.capture();
@@ -228,10 +248,10 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
     let directory = tempfile::tempdir().unwrap();
     for (name, reference_ev, last_layer) in [("attenuated", -3., 8.), ("amplified", 0., 4.)] {
         let mut document = Document::default();
-        document.project.input = InputSettings::Digital;
+        document.project.input = InputSettings::Digital {};
         document.import(&[raw.path().to_owned()]).unwrap();
         let mut document: DocumentScope = document.into();
-        let id = document.project.order[0];
+        let id = document.project.sources[0].id;
 
         document
             .exposure_slot(&document.initialization, id)
@@ -256,22 +276,29 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         }
         let source = document.project.source_mut(id).unwrap();
         source.adjustment_layers = Some(layers);
-        source.development.camera_to_ap1 =
-            glam::DMat3::from_diagonal(glam::DVec3::splat(1e38)).to_cols_array_2d();
+
         assert!((1e38_f64 as f32).is_finite());
         assert!(!((1e38_f64 * 3_f64.exp2()) as f32).is_finite());
         let record = document.project.source(id).unwrap();
         let zero_start = crate::editor::processing::validate_source(
             None,
-            InputSettings::Digital,
+            InputSettings::Digital {},
             document.project.roll,
             record,
+            document.state.fixture_area(record.id),
         );
         zero_start.unwrap();
         let path = directory.path().join(format!("{name}.antitone"));
         document.capture().save(&path, Save::New).unwrap();
         if reference_ev < 0. {
-            let opened = Document::open(&path).unwrap();
+            let mut opened = Document::open(&path).unwrap();
+            let development = crate::source::Development::synthetic(
+                crate::source::DevelopmentWhiteBalance::AsShot,
+                [1.; 4],
+                document.state.fixture_area(id),
+                (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
+            );
+            opened.record_development(id, development);
             crate::editor::tests::photograph(&opened, id, &Default::default())
                 .expect("attenuation must remain available to rendering admission");
             assert_eq!(opened.project.roll, document.project.roll);
@@ -279,15 +306,17 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             assert!(!opened.dirty());
         } else {
             let mut saved = Project::load(&path).unwrap();
-            saved.exposure_metadata.as_mut().unwrap().entries[0].reference =
-                ReferenceExposure::Matched(StartingExposure {
-                    ev: 3.,
-                    samples: 1024,
-                    spread: 0.,
-                });
+            saved.source_mut(id).unwrap().starting_ev = Some(3.);
             saved.save(&path, Save::Replace).unwrap();
-            let opened =
+            let mut opened =
                 Document::open(&path).expect("rendering range must not restrict metadata Open");
+            let development = crate::source::Development::synthetic(
+                crate::source::DevelopmentWhiteBalance::AsShot,
+                [1.; 4],
+                document.state.fixture_area(id),
+                (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
+            );
+            opened.record_development(id, development);
             assert!(
                 crate::editor::tests::photograph(&opened, id, &Default::default()).is_err(),
                 "restored amplification must still reject unsafe rendering"

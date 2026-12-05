@@ -1,5 +1,11 @@
 use std::io::{self, Read};
 
+#[derive(Debug, Clone, Copy)]
+pub enum Save {
+    New,
+    Replace,
+}
+
 /// Bound individual decoded strings before serde_json allocates their complete contents.
 /// Source/repair arrays and the complete document remain streaming and uncapped.
 pub(super) fn bounded_strings(input: impl Read) -> impl Read {

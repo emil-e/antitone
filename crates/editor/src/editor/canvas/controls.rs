@@ -27,12 +27,6 @@ impl SourcePreviews {
             self.entries.push((key, preview));
         }
     }
-
-    pub fn extend(&mut self, other: Self) {
-        for (key, preview) in other.entries {
-            self.insert(key, preview);
-        }
-    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -95,7 +89,7 @@ impl Editor {
         !self.has_hosted_tool()
             && !self.picking()
             && !self.interaction_blocked()
-            && !self.document.state.project.order.is_empty()
+            && !self.document.state.project.sources.is_empty()
     }
 
     pub(in crate::editor) fn set_view_mode(&mut self, mode: Mode) {
@@ -439,7 +433,9 @@ impl Editor {
 
     pub(in crate::editor) fn photograph_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
         let inspecting = navigating && self.input().ready();
-        let correction_ready = !self.correction().pending() && self.correction().error().is_none();
+        let correction = self.correction();
+        let correction_ready = self.preview_bypasses_flat_field()
+            || (!correction.pending() && correction.error().is_none());
         let can_toggle = correction_ready || !self.document.source;
         ui.add_enabled_ui(inspecting && can_toggle, |ui| {
             ui::icons::toggle(
@@ -450,7 +446,7 @@ impl Editor {
                 if can_toggle {
                     "Switch between the positive grade and developed source."
                 } else {
-                    "Disable or replace flat-field correction to view the positive."
+                    "Bypass correction in the preview or replace the reference to view the positive."
                 },
             );
         });

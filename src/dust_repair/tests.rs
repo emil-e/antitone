@@ -13,7 +13,7 @@ fn suggest_offset(
 ) -> Result<Option<[i32; 2]>, Error> {
     Ok(
         match search_donor(
-            &repair.support,
+            &repair.mask,
             Some(repair.offset),
             active,
             base,
@@ -31,25 +31,24 @@ fn suggest_offset(
 #[test]
 fn repair_set_keeps_stable_independent_repairs() {
     let mut set = RepairSet::default();
-    let a = SupportMask::new([10, 10], [3, 3], vec![true; 9]).unwrap();
-    let b = SupportMask::new([20, 20], [2, 2], vec![true; 4]).unwrap();
+    let a = RepairMask::new([10, 10], [3, 3], vec![true; 9]).unwrap();
+    let b = RepairMask::new([20, 20], [2, 2], vec![true; 4]).unwrap();
     let first = set.insert(a.clone(), RepairOrigin::Manual, [7, 0]).unwrap();
     let second = set
         .insert(b.clone(), RepairOrigin::Detected, [-3, 2])
         .unwrap();
     assert_eq!(set.repairs()[1].id, second);
     let unchanged = set.repairs()[1].clone();
-    set.set_enabled(first, false).unwrap();
     set.set_offset(first, [4, -2]).unwrap();
     assert_eq!(set.repairs()[1], unchanged);
     assert!(
-        set.set_support(
+        set.set_mask(
             first,
-            SupportMask::new([19, 19], [3, 3], vec![true; 9]).unwrap()
+            RepairMask::new([19, 19], [3, 3], vec![true; 9]).unwrap()
         )
         .is_err()
     );
-    set.set_support(first, a).unwrap();
+    set.set_mask(first, a).unwrap();
     assert_eq!(set.remove(first).unwrap().id, first);
     assert_eq!(set.repairs(), &[unchanged]);
     assert!(set.remove(first).is_err());
@@ -64,7 +63,7 @@ fn nearest_offset_is_valid_and_shared_by_disconnected_components() {
         .zip(circle(size, [140, 140], 3))
         .map(|(a, b)| a || b)
         .collect::<Vec<_>>();
-    let support = SupportMask::new([0, 0], size, bits).unwrap();
+    let support = RepairMask::new([0, 0], size, bits).unwrap();
     let offset = nearest_offset(&support, active).expect("a donor margin exists");
     assert!(validate_offset(offset, &support, active).is_ok());
     // One translation serves both components.
@@ -80,7 +79,7 @@ fn offset_validation_rejects_outside_and_support_contact() {
     let size = [96, 96];
     let active = active(size);
     let mask = circle(size, [48, 48], 5);
-    let support = SupportMask::new([0, 0], size, mask).unwrap();
+    let support = RepairMask::new([0, 0], size, mask).unwrap();
     assert!(validate_offset([0, 0], &support, active).is_err());
     assert!(validate_offset([10_000, 0], &support, active).is_err());
     let offset = nearest_offset(&support, active).unwrap();
@@ -101,13 +100,12 @@ fn search_then_stored_donor_preserves_a_crossing_wire() {
         })
         .collect::<Vec<_>>();
     let mask = circle(size, [48, 48], 4);
-    let support = SupportMask::new([0, 0], size, mask.clone()).unwrap();
+    let support = RepairMask::new([0, 0], size, mask.clone()).unwrap();
     let mut repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: initial_offset(&support, active(size)).unwrap(),
-        support,
+        mask: support,
     };
     repair.offset = suggest_offset(
         &repair,
@@ -169,7 +167,7 @@ fn healing_normalized_dark_signed_hdr_and_repeating_texture_preserves_scene_cont
                         *pixel = [-100. * gain, 100. * gain, 0.];
                     }
                 }
-                let support = SupportMask::new([0, 0], size, mask.clone()).unwrap();
+                let support = RepairMask::new([0, 0], size, mask.clone()).unwrap();
                 let donor = if automatic {
                     let SearchOutcome::Candidate(offset) = search_donor(
                         &support,
@@ -225,7 +223,7 @@ fn a_wide_stroke_can_follow_a_slanted_wire_instead_of_copying_plain_background()
             })
         })
         .collect::<Vec<_>>();
-    let support = SupportMask::new([176, 246], [129, 21], vec![true; 129 * 21]).unwrap();
+    let support = RepairMask::new([176, 246], [129, 21], vec![true; 129 * 21]).unwrap();
     let result = search_donor(
         &support,
         None,
@@ -241,9 +239,8 @@ fn a_wide_stroke_can_follow_a_slanted_wire_instead_of_copying_plain_background()
     };
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support,
+        mask: support,
         offset,
     };
     let healed = evaluate(&repair, active(size), |[x, y]| {
@@ -276,13 +273,12 @@ fn search_reaches_a_matching_texture_beyond_the_immediate_margin() {
         }
     }
     let mask = circle(size, [64, 96], 5);
-    let support = SupportMask::new([0, 0], size, mask.clone()).unwrap();
+    let support = RepairMask::new([0, 0], size, mask.clone()).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: initial_offset(&support, active(size)).unwrap(),
-        support,
+        mask: support,
     };
     let selected = suggest_offset(
         &repair,
@@ -331,13 +327,12 @@ fn comparable_context_matches_keep_local_texture_instead_of_a_distant_false_mini
             }
         }
     }
-    let support = SupportMask::new([0, 0], size, mask.clone()).unwrap();
+    let support = RepairMask::new([0, 0], size, mask.clone()).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: initial_offset(&support, active(size)).unwrap(),
-        support,
+        mask: support,
     };
     let selected = suggest_offset(
         &repair,
@@ -363,13 +358,12 @@ fn comparable_context_matches_keep_local_texture_instead_of_a_distant_false_mini
 #[test]
 fn expired_search_can_reuse_a_valid_previous_donor_without_reading_pixels() {
     let size = [96, 96];
-    let support = SupportMask::new([0, 0], size, circle(size, [48, 48], 4)).unwrap();
+    let support = RepairMask::new([0, 0], size, circle(size, [48, 48], 4)).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
         offset: [30, 0],
-        support,
+        mask: support,
     };
     assert_eq!(
         suggest_offset(
@@ -388,7 +382,7 @@ fn expired_search_can_reuse_a_valid_previous_donor_without_reading_pixels() {
 #[test]
 fn search_owns_its_last_resort_candidate_and_reports_impossible_or_cancelled_distinctly() {
     let area = active([96, 96]);
-    let support = SupportMask::new([0, 0], [96, 96], circle([96, 96], [48, 48], 5)).unwrap();
+    let support = RepairMask::new([0, 0], [96, 96], circle([96, 96], [48, 48], 5)).unwrap();
     let result = search_donor(
         &support,
         None,
@@ -403,7 +397,7 @@ fn search_owns_its_last_resort_candidate_and_reports_impossible_or_cancelled_dis
         panic!("feasible search returned {result:?}")
     };
     validate_offset(offset, &support, area).unwrap();
-    let impossible = SupportMask::new([0, 0], [96, 96], vec![true; 96 * 96]).unwrap();
+    let impossible = RepairMask::new([0, 0], [96, 96], vec![true; 96 * 96]).unwrap();
     assert_eq!(
         search_donor(
             &impossible,
@@ -438,7 +432,7 @@ fn search_owns_its_last_resort_candidate_and_reports_impossible_or_cancelled_dis
 fn quality_threshold_is_not_an_admission_threshold() {
     let size = [96, 96];
     let image = gradient(size);
-    let support = SupportMask::new([0, 0], size, circle(size, [48, 48], 5)).unwrap();
+    let support = RepairMask::new([0, 0], size, circle(size, [48, 48], 5)).unwrap();
     let result = search_donor(
         &support,
         None,
@@ -461,13 +455,12 @@ fn suggest_offset_returns_a_valid_translation_and_respects_its_deadline() {
     let active = active(size);
     let image = vec![[0.1, 0.2, 0.3]; size[0] as usize * size[1] as usize];
     let mask = circle(size, [64, 64], 5);
-    let support = SupportMask::new([0, 0], size, mask).unwrap();
+    let support = RepairMask::new([0, 0], size, mask).unwrap();
     let offset = nearest_offset(&support, active).unwrap();
     let repair = Repair {
         id: RepairId(1),
-        enabled: true,
         origin: RepairOrigin::Manual,
-        support,
+        mask: support,
         offset,
     };
     let reads = std::cell::Cell::new(0usize);
@@ -485,8 +478,8 @@ fn suggest_offset_returns_a_valid_translation_and_respects_its_deadline() {
     )
     .unwrap()
     .expect("a valid translation exists");
-    assert!(validate_offset(suggested, &repair.support, active).is_ok());
-    let target = donor_target(&repair.support, active).unwrap();
+    assert!(validate_offset(suggested, &repair.mask, active).is_ok());
+    let target = donor_target(&repair.mask, active).unwrap();
     assert!(
         reads.get() < 3 * (target.width * target.height) as usize,
         "an acceptable first candidate must not read the rest of the search"

@@ -14,13 +14,13 @@ This is scan correction, not film-base calibration, dust removal or a colour gra
 
 ## Choose the illuminated support
 
-Use **Choose reference…** in Roll's **Flat-field correction** section to select a reference and adjust the illuminated area, then Apply or Cancel. Once accepted, the section shows the reference filename and an enable control. Its Reset removes correction so setup can be run again.
+Use **Choose reference…** in Roll's **Flat-field correction** section to select a reference and adjust the illuminated area, then Apply or Cancel. Once accepted, the section shows the reference filename and **Bypass in preview**. Reset removes the map from the project.
 
 Setup uses untransformed source with automatic embedded lens development. Adjust the suggested rectangle to exclude the holder and other unsuitable content while keeping the image centre inside it.
 
 The estimator fits a smooth illumination surface per camera channel and corrects the field to match the centre. Each channel has unity gain at the centre, preserving its brightness and colour. Capture the reference without clipping: saturation erases the illumination differences needed for correction. For useful correction, match the reference's lighting, aperture, focus and positioning to the photographs being corrected. Developed values above one after embedded shading are valid headroom, not evidence of capture clipping.
 
-The [reference tool](../crates/editor/src/editor/flat.rs) owns preparation, selection and viewing; Cancel or replacement discards it. Apply captures the prepared uncorrected source and rectangle, then closes the reference view immediately. A [correction task](../crates/editor/src/editor/flat.rs) owns a document edit while it estimates the map and prepares its GPU copy before accepting the values and recording history. Map preparation depends on the map and GPU limits. Photographic consumers check their captured source identity, geometry and numerical execution when using it. Enable, disable and Reset use the same acceptance path. Selected-photo loading and reusable camera inputs remain with their existing visit. Failure preserves the previous correction and working photo, with [acknowledged feedback](editor.md#dialogs-return-answers-to-their-workflows). The reference filename is descriptive provenance.
+The [reference tool](../crates/editor/src/editor/flat.rs) owns preparation, selection and viewing; Cancel or replacement discards it. Apply captures the prepared uncorrected source and rectangle, then closes the reference view immediately. A [correction task](../crates/editor/src/editor/flat.rs) owns a document edit while it estimates the map and prepares its GPU copy before accepting the values and recording history. Map preparation depends on the map and GPU limits. Photographic consumers check their captured source identity, geometry and numerical execution when using it. Reset also commits an undoable project edit. Selected-photo loading and reusable camera inputs remain with their existing visit. Failure preserves the previous correction and working photo, with [acknowledged feedback](editor.md#dialogs-return-answers-to-their-workflows). The reference filename is descriptive provenance.
 
 ## Apply gains before inversion
 
@@ -34,14 +34,16 @@ Changing correction changes the camera light measured by the pickers, but does n
 
 ## Save the accepted result
 
-The project's optional `flat_field` saves the numeric map, enable state and reference filename as descriptive provenance. Choose and apply the reference again to re-estimate the saved map.
+Film input saves the numeric map and reference filename in `input.flat_field`. Reopening applies the accepted Film map without rereading the reference.
 
-Correction owns shared GPU preparation of the accepted numeric map. Processing requests retain the correction current when captured and await its working copy when needed; later edits or document replacement leave their inputs unchanged. Open and Undo/Redo restore accepted values independently of preparation. Failures appear here and the viewer falls back to source inspection; Save retains the enabled map.
+Correction owns shared GPU preparation of the accepted numeric map. Processing requests retain the correction current when captured and await its working copy when needed; later edits or document replacement leave their inputs unchanged. Open and Undo/Redo restore accepted values independently of preparation. Preparation failures are reported here and can fall back to source inspection; Save retains the accepted map.
 
-Importing or removing the reference as a photo is independent of correction. Input-stage changes clear accepted correction after any required confirmation; Digital does not apply it. Changing, enabling or resetting correction preserves composition and inspection mode. [Projects](projects.md#source-interpretation-and-identity) owns stage switching and source identity.
+**Bypass in preview** compares the working photograph or source inspection without the map. It does not change the saved project or enter undo history. Tools suspend the comparison: measurements and Analyze use the accepted map, as do thumbnails and exports. The comparison is off after reopening.
+
+Importing or removing the reference as a photo is independent of correction. Switching to Digital discards the Film settings, including correction, after confirmation. Applying, bypassing in preview or resetting correction preserves composition and inspection mode. [Projects](projects.md#source-interpretation-and-identity) owns stage switching and source identity.
 
 ## Working on this area
 
-[Reference measurement](../src/flat_field/reference.rs) reads uncorrected developed pixels for support and gain estimation. The [flat-field model](../src/flat_field.rs) fits and interpolates the gain map; the [correction stage](../src/photographic/stages/flat_field.rs) owns the prepared gain map and its application to camera light. Correction and grading share [source-coordinate mapping](../src/acquisition/camera/coordinates.rs). [Editor correction](../crates/editor/src/editor/flat.rs) connects reference interaction to document acceptance; [project correction](../src/project/flat.rs) owns saved-map validation.
+[Reference measurement](../src/flat_field/reference.rs) reads uncorrected developed pixels for support and gain estimation. The [flat-field model](../src/flat_field.rs) fits and interpolates the gain map; the [correction stage](../src/photographic/stages/flat_field.rs) owns the prepared gain map and its application to camera light. Correction and grading share [source-coordinate mapping](../src/acquisition/camera/coordinates.rs). [Editor correction](../crates/editor/src/editor/flat.rs) connects reference interaction to document acceptance; [Film input settings](../src/processing.rs) own the saved correction, and the flat-field model validates its map on load.
 
 Start with [project tests](../tests/flat_field_project.rs), [export tests](../tests/flat_field_export.rs) and [editor tests](../crates/editor/src/editor/flat/tests.rs). [Diagnostics](diagnostics.md#flat-field-correction) provides sample-dependent exercises.

@@ -27,7 +27,7 @@ fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
                 e.material_selection(),
                 Some(MaterialSelection::Frontier(expected))
             );
-            assert!(e.document.project.output.film_and_paper.is_none());
+            assert!(e.document.project.rendering.look.is_none());
         });
         app.run_until(Duration::from_secs(90), |e| {
             e.document.film_and_paper.pending.is_none()
@@ -38,18 +38,12 @@ fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
                 Some(MaterialSelection::Frontier(expected))
             );
             assert_eq!(
-                e.document
-                    .project
-                    .output
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
-                &expected.origin()
+                e.document.project.prepared_materials(),
+                Some(MaterialSelection::Frontier(expected))
             );
             assert_eq!(e.document.project.roll, before.roll);
             assert_eq!(e.document.project.sources, before.sources);
-            assert_eq!(e.document.project.output.lut, before.output.lut);
+            assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
             assert!(!e.dialogs.is_open());
         });
     });
@@ -79,7 +73,7 @@ fn pending_component_edits_capture_one_pair_and_reject_paper_bypass_with_a_negat
                     paper
                 })
             );
-            assert!(e.document.project.output.film_and_paper.is_none());
+            assert!(e.document.project.rendering.look.is_none());
         });
         app.run_until(Duration::from_secs(90), |e| {
             e.document.film_and_paper.pending.is_none()
@@ -113,7 +107,7 @@ fn pending_component_edits_capture_one_pair_and_reject_paper_bypass_with_a_negat
             )
         });
         app.enter(|e, cx| e.select_paper(None, cx));
-        app.read(|e| assert!(e.document.project.output.film_and_paper.is_none()));
+        app.read(|e| assert!(e.document.project.rendering.look.is_none()));
     });
     scheduler.close();
 }
@@ -178,7 +172,7 @@ fn unsupported_material_requests_preserve_pending_and_accepted_choices_until_con
         app.read(|e| {
             assert!(e.document.film_and_paper.pending.is_none());
             assert_eq!(e.document.project, accepted);
-            assert_eq!(e.document.project.output.lut.as_ref(), Some(&imported));
+            assert_eq!(e.document.project.rendering.lut.as_ref(), Some(&imported));
             assert!(e.dialogs.is_open());
         });
         app.update(|e| e.dialogs.answer_for_test("Cancel"));
@@ -222,7 +216,7 @@ fn on_demand_native_bakes_cache_without_the_gpu_inverse_or_upstream_runtime() {
             };
             let start = Instant::now();
             let first = prepare_asset(
-                Source::Photochemical(selection.into()),
+                Source::Materials(selection.into()),
                 &cancel,
                 &limits,
                 Some(&cache),
@@ -232,7 +226,7 @@ fn on_demand_native_bakes_cache_without_the_gpu_inverse_or_upstream_runtime() {
             let cold = start.elapsed();
             let start = Instant::now();
             let second = prepare_asset(
-                Source::Photochemical(selection.into()),
+                Source::Materials(selection.into()),
                 &cancel,
                 &limits,
                 Some(&cache),
@@ -242,7 +236,7 @@ fn on_demand_native_bakes_cache_without_the_gpu_inverse_or_upstream_runtime() {
             let warm = start.elapsed();
             assert_eq!(first, second);
             assert_eq!(first.lut().size(), DEFAULT_GRID);
-            assert_eq!(first.origin(), &selection.origin());
+            assert_eq!(first.name(), &selection.name());
             println!(
                 "{} {}³ coldgenerate/cache {cold:?}, warmload {warm:?}",
                 selection.name(),
@@ -252,7 +246,7 @@ fn on_demand_native_bakes_cache_without_the_gpu_inverse_or_upstream_runtime() {
         cancel.store(true, Ordering::Relaxed);
         assert!(
             prepare_asset(
-                Source::Photochemical(
+                Source::Materials(
                     Selection {
                         negative: None,
                         paper: Paper::default()

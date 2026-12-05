@@ -184,12 +184,9 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
                 )
                 .unwrap(),
             );
-            rejected
-                .project
-                .set_flat_field(Some(crate::project::FlatFieldSettings::new(
-                    "unsupported-map-coordinates.dng",
-                    map,
-                )));
+            *rejected.project.input.flat_field_mut().unwrap() = Some(
+                crate::flat_field::FlatFieldSettings::new("unsupported-map-coordinates.dng", map),
+            );
             serde_json::to_value(&rejected.project).unwrap();
             editor.start_correction(rejected, cx);
             assert!(editor.interaction_blocked() && editor.document.flat_correction.is_some());
@@ -211,18 +208,18 @@ fn successful_correction_does_not_dismiss_its_unread_failure() {
             let mut candidate = editor.document.capture();
             let photo = candidate
                 .project
-                .source(candidate.project.order[0])
+                .source(candidate.project.sources[0].id)
                 .unwrap();
             let map = std::sync::Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    photo.development.active_area,
+                    editor.document.state.fixture_area(photo.id),
                     [2, 2],
                     vec![DVec3::splat(2.); 4],
                 )
                 .unwrap(),
             );
-            let field = crate::project::FlatFieldSettings::new(photo.path.clone(), map);
-            candidate.project.set_flat_field(Some(field));
+            let field = crate::flat_field::FlatFieldSettings::new(photo.path.clone(), map);
+            *candidate.project.input.flat_field_mut().unwrap() = Some(field);
             editor.start_correction(candidate, cx);
         });
         app.run_until(std::time::Duration::from_secs(10), |editor| {

@@ -1,8 +1,9 @@
 //! Cached geometry replay only: no RAW development, grade fitting, desktop or production wiring.
 use crate::{
     auto_crop,
-    project::{Development, SourceDevelopment, SourceId},
+    project::SourceId,
     scan_regions::{Evidence, FrameInput, prepare_spatial},
+    source::Development,
     spatial_metadata::Input,
 };
 use serde::Deserialize;
@@ -141,11 +142,13 @@ fn observe_spatial_metadata_cached_roll() {
             .collect::<Vec<_>>();
         let evidence = Evidence::observe(size, &rgb).unwrap();
         // This fixture identity describes old cached camera codes, not current SDK/Sony acceptance.
-        let development = SourceDevelopment {
-            decode: Development::new(fixed),
-            dimensions: serde_json::from_value(meta["developed_size"].clone()).unwrap(),
-            active_area: serde_json::from_value(meta["active_area"].clone()).unwrap(),
-            camera_model: meta["camera"].as_str().unwrap().into(),
+        let development = Development {
+            mode: crate::source::DevelopmentWhiteBalance::Unity,
+            white_balance: fixed,
+            layout: crate::source::SourceLayout {
+                dimensions: serde_json::from_value(meta["developed_size"].clone()).unwrap(),
+                active_area: serde_json::from_value(meta["active_area"].clone()).unwrap(),
+            },
             camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
         };
         frames.push(
@@ -164,7 +167,7 @@ fn observe_spatial_metadata_cached_roll() {
         );
         stems.push(stem.to_owned());
     }
-    let metadata = prepare_spatial(frames, Development::new([1.; 4]), checkpoint).unwrap();
+    let metadata = prepare_spatial(frames, [1.; 4], checkpoint).unwrap();
     let mut cases = vec![];
     for (index, stem) in stems
         .iter()
@@ -188,7 +191,7 @@ fn observe_spatial_metadata_cached_roll() {
                 .join(format!("case-{stem}/report.json")),
             &mut inputs,
         );
-        cases.push(json!({"source":stem,"metadata":source,"crop":crop,"quality":crop.map(|c|quality(c,source.input.development.active_area.into(),&prior_protocol["marks"][stem])),"gross_quality":crop.map(|c|quality(c,source.input.development.active_area.into(),&prior_protocol["gross_marks"][stem])),"prior_trial":prior["case"]["fixed_size_candidate"]["joint_fit_trial"]}));
+        cases.push(json!({"source":stem,"metadata":source,"crop":crop,"quality":crop.map(|c|quality(c,source.input.development.layout.active_area.into(),&prior_protocol["marks"][stem])),"gross_quality":crop.map(|c|quality(c,source.input.development.layout.active_area.into(),&prior_protocol["gross_marks"][stem])),"prior_trial":prior["case"]["fixed_size_candidate"]["joint_fit_trial"]}));
     }
     std::fs::create_dir(&output).unwrap();
     std::fs::write(output.join("report.json"),serde_json::to_vec_pretty(&json!({"roll":roll["name"],"metadata":metadata,"cases":cases,"inputs":inputs,"elapsed_seconds":started.elapsed().as_secs_f64(),"limits":"Consumed older camera-code inputs; runtime whole-group fit, not held-out accuracy or current-development/application acceptance. No acquisition."})).unwrap()).unwrap();

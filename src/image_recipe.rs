@@ -4,7 +4,7 @@ use crate::{
     adjustment_layers::AdjustmentLayerSnapshot,
     dust_repair::Repair,
     flat_field::FlatField,
-    geometry::Composition,
+    geometry::{Composition, SourceRegion},
     processing::{InputInterpretation, RollSettings},
     project::{Project, Source, SourceId},
 };
@@ -15,7 +15,7 @@ pub(crate) mod quality;
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceRecipe {
     pub source: SourceId,
-    pub source_development: crate::development_metadata::Development,
+    pub source_development: crate::development_metadata::Capture,
     pub input: InputInterpretation,
     pub reference: Option<crate::exposure_reference::ReferenceExposure>,
     pub correction: Option<Arc<FlatField>>,
@@ -41,13 +41,7 @@ impl SourceRecipe {
     #[cfg(feature = "raw")]
     pub fn require_source(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
         source.require_input(&self.input)?;
-        let actual = crate::project::SourceDevelopment::from_developed(source)?;
-        if self.source_development.resolved()? != &actual {
-            return Err(Error::Raw(
-                "captured recipe differs from developed source".into(),
-            ));
-        }
-        Ok(())
+        self.source_development.observe_native(source)
     }
 
     pub fn starting_exposure(&self) -> Option<&crate::exposure_reference::ReferenceExposure> {
@@ -76,9 +70,7 @@ impl ImageRecipe {
 
     /// Conservative cache charge including referenced correction payload, without deduplicating Arcs.
     pub fn retained_bytes(&self) -> usize {
-        let registered = self.neutral.source_development.registered();
         std::mem::size_of::<Self>()
-            + registered.camera_model.capacity()
             + self
                 .neutral
                 .correction
@@ -92,82 +84,106 @@ impl ImageRecipe {
                 .repairs
                 .iter()
                 .map(|repair| {
-                    repair.support.retained_bytes()
-                        - std::mem::size_of::<crate::dust_repair::SupportMask>()
+                    repair.mask.retained_bytes()
+                        - std::mem::size_of::<crate::dust_repair::RepairMask>()
                 })
                 .sum::<usize>()
     }
 }
 
 impl Project {
-    /// Capture accepted intent without acquiring pixels or resolving repairs.
-    pub fn image_recipe(&self, id: SourceId) -> Result<ImageRecipe, Error> {
-        let reference = self
-            .exposure_metadata
-            .as_ref()
-            .filter(|metadata| metadata.valid())
-            .and_then(|metadata| metadata.entries.iter().find(|entry| entry.source == id))
-            .map(|entry| entry.reference.clone());
-        self.image_recipe_with_reference(self.source(id)?, reference)
+    /// Capture accepted intent for a project without Film & paper.
+    /// For an uninspected photo without a saved orientation, acquire the header and
+    /// use `image_recipe_with_source`. Use `image_recipe_in` with prepared materials.
+    pub fn image_recipe(
+        &self,
+        id: SourceId,
+        active_area: SourceRegion,
+    ) -> Result<ImageRecipe, Error> {
+        let source = self.source(id)?;
+        let reference = source
+            .starting_ev
+            .map(crate::exposure_reference::ReferenceExposure::Recorded);
+        self.image_recipe_with_reference(source, reference, active_area)
     }
 
     pub fn image_recipe_with_reference(
         &self,
         source: &Source,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
+        active_area: SourceRegion,
     ) -> Result<ImageRecipe, Error> {
         let origin = source.path.as_path();
         #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
         let file = crate::source::FileKey::new(origin);
         #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
         let origin = file.path();
-        let development = crate::development_metadata::Development::captured(
+        let development = crate::development_metadata::Capture::for_source(
             source,
             origin,
-            crate::project::DevelopmentMode::for_input(self.input),
-            self.development_metadata
-                .as_ref()
-                .unwrap_or(&Default::default()),
+            crate::source::DevelopmentWhiteBalance::for_input(&self.input),
+            &Default::default(),
         );
-        self.image_recipe_with_source(source, development, reference)
+        self.image_recipe_without_look(source, development, reference, active_area)
     }
 
     pub fn image_recipe_with_source(
         &self,
         source: &Source,
-        development: crate::development_metadata::Development,
+        development: crate::development_metadata::Capture,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
-        source
-            .repairs
-            .validate(source.development.active_area.into())?;
+        let active_area = development.resolved()?.layout.active_area.into();
+        self.image_recipe_without_look(source, development, reference, active_area)
+    }
+
+    fn image_recipe_without_look(
+        &self,
+        source: &Source,
+        development: crate::development_metadata::Capture,
+        reference: Option<crate::exposure_reference::ReferenceExposure>,
+        active_area: SourceRegion,
+    ) -> Result<ImageRecipe, Error> {
+        if self.rendering.look.is_some() {
+            return Err(Error::Rendering(
+                "Film & paper must be prepared before recipe capture".into(),
+            ));
+        }
+        self.image_recipe_in(source, development, reference, None, active_area)
+    }
+
+    /// Bind accepted edits to the active rectangle used by this consumer.
+    pub fn image_recipe_in(
+        &self,
+        source: &Source,
+        development: crate::development_metadata::Capture,
+        reference: Option<crate::exposure_reference::ReferenceExposure>,
+        film_and_paper: Option<Arc<crate::looks::LookAsset>>,
+        active_area: SourceRegion,
+    ) -> Result<ImageRecipe, Error> {
+        source.repairs.require_area(active_area)?;
+        let orientation = development.orientation(source)?;
         Ok(ImageRecipe {
             neutral: SourceRecipe {
                 source: source.id,
                 source_development: development,
                 input: self.input.interpretation(),
                 reference,
-                correction: self.active_flat_field().map(|field| field.map.clone()),
+                correction: self.input.flat_field().map(|field| field.map.clone()),
             },
             denoise: self.input.noise_reduction(),
             roll: self.roll,
             grade: source.grade_snapshot()?,
             composition: Composition::with_crop(
-                source.development.active_area.into(),
+                active_area,
                 self.orientation,
-                source.orientation,
+                orientation,
                 source.crop,
             )?,
-            grain: self.output.grain,
-            halation: self.output.halation,
-            luts: self.output.luts(),
-            repairs: source
-                .repairs
-                .repairs()
-                .iter()
-                .filter(|repair| repair.enabled)
-                .cloned()
-                .collect(),
+            grain: self.rendering.grain,
+            halation: self.rendering.halation,
+            luts: self.rendering.luts(film_and_paper),
+            repairs: source.repairs.repairs().to_vec(),
         })
     }
 }

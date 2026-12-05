@@ -1,6 +1,6 @@
 use super::*;
 use crate::source::{self as source_loading, Priority, SourceLoader, SourceProvider};
-use crate::{project::SourceDevelopment, raw::fixture, scan::DevelopedSource, source::Charges};
+use crate::{raw::fixture, scan::DevelopedSource, source::Charges, source::Development};
 use std::sync::OnceLock;
 use std::sync::{
     Weak,
@@ -14,7 +14,9 @@ fn input() -> (
 ) {
     let file = fixture::bayer_dng();
     let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-    let development = SourceDevelopment::from_developed(&source).unwrap();
+    let development =
+        Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
+            .unwrap();
     let key = SourceKey::new(file.path(), &development);
     (file, key, source)
 }
@@ -301,7 +303,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
     let interpreted = crate::photo_preparation::native(
         None,
         &OnceLock::new(),
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
         &physical,
     )
     .unwrap();
@@ -326,8 +328,10 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
 #[test]
 fn cacheless_preparation_does_not_bypass_backend_development_validation() {
     let (file, _key, source) = input();
-    let mut development = SourceDevelopment::from_developed(&source).unwrap();
-    development.camera_model.push_str(" different");
+    let mut development =
+        Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
+            .unwrap();
+    development.camera_to_ap1[0][0] *= 1.01;
     let other_key = SourceKey::capture(file.path(), &development).unwrap();
     assert!(
         !other_key.matches(&source),
@@ -366,7 +370,7 @@ fn native_loader_returns_the_requested_development_and_rejects_a_different_basis
             .unwrap()
     );
     let mut different = key.development().clone();
-    different.camera_model = "wrong source basis".into();
+    different.camera_to_ap1[0][0] *= 1.01;
     let wrong = SourceKey::new(key.path(), &different);
     assert!(matches!(
         futures_lite::future::block_on(

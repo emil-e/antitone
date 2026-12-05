@@ -61,7 +61,7 @@ fn layers() -> Vec<AdjustmentLayer> {
             photo: AdjustmentLayerSettings {
                 exposure: 0.7,
                 contrast: 1.2,
-                contrast_colour_mix: 0.3,
+                tone_colour_preservation: 0.3,
                 ..Default::default()
             },
             enabled: true,
@@ -405,7 +405,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
         );
         let different_basis: Calculation = calculation::photograph(
             &device.limits(),
-            antitone::processing::InputSettings::Digital,
+            antitone::processing::InputSettings::Digital {},
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             DMat3::from_diagonal(DVec3::splat(2.)),

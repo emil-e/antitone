@@ -24,7 +24,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
             e.photo_settings_mut().exposure = 0.5;
             e.document.source = false;
             e.document.project.orientation.turn_clockwise();
-            e.photo_orientation_mut().flips.horizontal = true;
+            e.photo_orientation_mut().flip_horizontal = true;
 
             // UI controls consume declared hypotheses; actual discovery/acquisition is
             // exercised by the authored spatial workflow cases, not this fixture.
@@ -33,6 +33,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
                 angle: 0.75,
                 sides: [Some(100.), Some(660.), Some(80.), Some(430.)],
             };
+            super::super::tests::inspect_fixture_headers(e);
             let metadata =
                 crate::editor::auto_crop::declared_picture_regions(&e.document, &geometry);
             publish_regions(e, metadata);
@@ -208,7 +209,14 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
     ] {
         setup(|mut h, _directory| {
             set_layout(&mut h, size, width);
-            let ids = h.read(|editor| editor.document.state.project.order.clone());
+            let ids = h.read(|editor| {
+                editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>()
+            });
             h.update(|e| {
                 let mut metadata = (*e.document.spatial.ready()).clone();
                 metadata.groups[0].sources[0].picture = None;
@@ -315,7 +323,12 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                 );
             }
             h.update(|editor| {
-                let ids = editor.document.state.project.order.clone();
+                let ids = editor
+                    .document
+                    .state
+                    .project
+                    .source_ids()
+                    .collect::<Vec<_>>();
                 unavailable_regions(editor, &ids);
             });
             h.step();
@@ -546,9 +559,9 @@ fn roll_shelf_keeps_orientation_and_tools_fixed_and_preserves_photo_exceptions()
             click_action(&mut h, "Turn left");
             click_action(&mut h, "Flip horizontal");
             let mut expected = before;
-            expected.orientation = RollOrientation::default();
+            expected.orientation = Orientation::default();
             expected.orientation.turn_counterclockwise();
-            expected.orientation.horizontal = true;
+            expected.orientation.flip_horizontal = true;
             h.read(|editor| assert_eq!(editor.document.state.project, expected));
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
                 .scroll_to_me();
@@ -640,7 +653,14 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
 #[test]
 fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
     setup(|mut h, _directory| {
-        let ids = h.read(|editor| editor.document.state.project.order.clone());
+        let ids = h.read(|editor| {
+            editor
+                .document
+                .state
+                .project
+                .source_ids()
+                .collect::<Vec<_>>()
+        });
         h.update(|e| {
             unavailable_regions(e, &[ids[1]]);
         });
@@ -688,10 +708,9 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
 fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe() {
     setup(|mut h, _directory| {
         h.update(|editor| {
-            editor.document.state.project.output.lut = Some(Arc::new(
+            editor.document.state.project.rendering.lut = Some(Arc::new(
                 crate::looks::LookAsset::new(
                     "Preview look".into(),
-                    crate::looks::LookOrigin::Imported,
                     Arc::new(
                         crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8])
                             .unwrap(),
@@ -718,14 +737,21 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
         let record = before.source(source).unwrap();
         let projection = h.read(|editor| {
             Composition::with_crop(
-                record.development.active_area.into(),
+                editor.document.state.fixture_area(record.id).into(),
                 before.orientation,
-                record.orientation,
+                record.orientation.unwrap_or_default(),
                 editor.auto_crop_preview(source).unwrap(),
             )
             .unwrap()
         });
-        assert_ne!(projection, before.image_recipe(source).unwrap().composition);
+        let area = h.read(|editor| editor.document.state.fixture_area(source));
+        assert_ne!(
+            projection,
+            before
+                .image_recipe(source, area.into())
+                .unwrap()
+                .composition
+        );
         wait_for(&mut h, |editor| {
             editor
                 .document

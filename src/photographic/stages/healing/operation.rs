@@ -2,12 +2,14 @@
 use crate::evaluation::*;
 use crate::{
     Error,
-    dust_repair::{Ap1, BaseImage, Execution, REPAIR_CONTRACT, Repair, SupportMask},
+    dust_repair::{Ap1, BaseImage, Execution, Repair, RepairMask},
     geometry::SourceRegion,
 };
 use std::sync::Arc;
 
 use super::solver::{evaluate_image, input_regions};
+
+const HEALING_KERNEL: &str = "ungraded-ap1-boundary-ranked-offset-v2";
 
 #[cfg(test)]
 pub(crate) mod kernel_observation;
@@ -15,15 +17,14 @@ pub(crate) mod kernel_observation;
 pub(crate) fn compose(base: Value, repairs: &[Repair]) -> Result<Value, Error> {
     let replacements = repairs
         .iter()
-        .filter(|repair| repair.enabled)
-        .map(|repair| Ok((repair.support.clone(), healing_image(&base, repair)?)))
+        .map(|repair| Ok((repair.mask.clone(), healing_image(&base, repair)?)))
         .collect::<Result<Vec<_>, Error>>()?;
     compose_images(base, replacements)
 }
 
 pub(crate) fn compose_images(
     base: Value,
-    replacements: Vec<(SupportMask, Value)>,
+    replacements: Vec<(RepairMask, Value)>,
 ) -> Result<Value, Error> {
     if base.domain().grid != Grid::axis_aligned([0.; 2], [1.; 2]) {
         return Err(Error::InvalidParameter(
@@ -35,15 +36,13 @@ pub(crate) fn compose_images(
         return Ok(base);
     }
     let mut inputs = vec![base.clone()];
-    let mut supports: Vec<SupportMask> = Vec::new();
-    for (support, image) in replacements {
-        support.validate()?;
-        let region = bounds(&support);
-        if !active.contains_region(region)
-            || supports.iter().any(|other| other.intersects(&support))
-        {
+    let mut masks: Vec<RepairMask> = Vec::new();
+    for (mask, image) in replacements {
+        mask.validate()?;
+        let region = bounds(&mask);
+        if !active.contains_region(region) || masks.iter().any(|other| other.intersects(&mask)) {
             return Err(Error::InvalidParameter(
-                "repair supports overlap or exceed the source",
+                "repair masks overlap or exceed the source",
             ));
         }
         if !image.domain().same_grid(base.domain())
@@ -54,12 +53,12 @@ pub(crate) fn compose_images(
             ));
         }
         inputs.push(image);
-        supports.push(support);
+        masks.push(mask);
     }
     Ok(Value::from_operation(
         base.domain(),
         inputs,
-        Compose { supports },
+        Compose { masks },
     ))
 }
 
@@ -71,12 +70,12 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
             "healing requires original neutral cells",
         ));
     }
-    repair.support.validate()?;
+    repair.mask.validate()?;
     let active = crate::geometry::SourceRegion::try_from(base.domain().finite()?)?;
-    let bounds = bounds(&repair.support);
+    let bounds = bounds(&repair.mask);
     if !active.contains_region(bounds) {
         return Err(Error::InvalidParameter(
-            "repair supports overlap or exceed the source",
+            "repair masks overlap or exceed the source",
         ));
     }
     let region = bounds.try_into()?;
@@ -95,7 +94,7 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
                     .into_iter()
                     .map(|region| base.request(region)?.read(region))
                     .collect::<Result<Vec<_>, _>>()?,
-                value::Operation::cpu(REPAIR_CONTRACT, identity, kernel),
+                value::Operation::cpu(HEALING_KERNEL, identity, kernel),
             )
         }
         Err(_) => (
@@ -121,9 +120,9 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
     .map_err(Into::into)
 }
 
-fn bounds(support: &SupportMask) -> SourceRegion {
-    let [x, y] = support.origin();
-    let [width, height] = support.size();
+fn bounds(mask: &RepairMask) -> SourceRegion {
+    let [x, y] = mask.origin();
+    let [width, height] = mask.size();
     SourceRegion {
         x,
         y,
@@ -139,7 +138,7 @@ struct Heal {
 #[derive(Debug, PartialEq, Hash)]
 struct HealingIdentity {
     contract: &'static str,
-    support: SupportMask,
+    mask: RepairMask,
     offset: [i32; 2],
     active: SourceRegion,
     #[cfg(test)]
@@ -148,8 +147,8 @@ struct HealingIdentity {
 impl Heal {
     fn identity(&self) -> HealingIdentity {
         HealingIdentity {
-            contract: REPAIR_CONTRACT,
-            support: self.repair.support.clone(),
+            contract: HEALING_KERNEL,
+            mask: self.repair.mask.clone(),
             offset: self.repair.offset,
             active: self.active,
             #[cfg(test)]
@@ -232,18 +231,18 @@ impl BaseImage for Inputs<'_> {
 }
 
 struct Compose {
-    supports: Vec<SupportMask>,
+    masks: Vec<RepairMask>,
 }
 impl Compose {
     fn influencing(
         &self,
         region: CellRegion,
-    ) -> impl Iterator<Item = (usize, &SupportMask, CellRegion)> {
-        self.supports
+    ) -> impl Iterator<Item = (usize, &RepairMask, CellRegion)> {
+        self.masks
             .iter()
             .enumerate()
-            .filter_map(move |(index, support)| {
-                let patch = bounds(support);
+            .filter_map(move |(index, mask)| {
+                let patch = bounds(mask);
                 let origin = [region.x.max(patch.x as i32), region.y.max(patch.y as i32)];
                 let end = [
                     region.right().min((patch.x + patch.width) as i32),
@@ -252,7 +251,7 @@ impl Compose {
                 if end[0] <= origin[0] || end[1] <= origin[1] {
                     return None;
                 }
-                let selected = support.selected_points().any(|point| {
+                let selected = mask.selected_points().any(|point| {
                     i64::from(point[0]) >= i64::from(origin[0])
                         && i64::from(point[0]) < i64::from(end[0])
                         && i64::from(point[1]) >= i64::from(origin[1])
@@ -263,7 +262,7 @@ impl Compose {
                 }
                 Some((
                     index + 1,
-                    support,
+                    mask,
                     CellRegion::new(
                         origin,
                         [(end[0] - origin[0]) as u32, (end[1] - origin[1]) as u32],
@@ -274,7 +273,7 @@ impl Compose {
 }
 impl Operation for Compose {
     fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new(self.supports.clone()))
+        Some(RetainedKey::new(self.masks.clone()))
     }
 
     fn describe(
@@ -285,8 +284,8 @@ impl Operation for Compose {
     ) -> Result<Output, crate::evaluation::Error> {
         let selected: Vec<_> = self
             .influencing(output.region)
-            .filter(|(_, support, _)| {
-                support.selected_points().any(|point| {
+            .filter(|(_, mask, _)| {
+                mask.selected_points().any(|point| {
                     requested.iter().any(|read| {
                         i64::from(point[0]) >= i64::from(read.x)
                             && i64::from(point[0]) < i64::from(read.right())
@@ -303,7 +302,7 @@ impl Operation for Compose {
             Some(RetainedKey::new(
                 selected
                     .iter()
-                    .map(|(_, support, _)| (*support).clone())
+                    .map(|(_, mask, _)| (*mask).clone())
                     .collect::<Vec<_>>(),
             )),
             std::iter::once(inputs[0].dependency()).chain(
@@ -369,11 +368,10 @@ fn masked_replacement_declares_only_its_requested_original_cells_without_reading
         bounds: Some(e::CellRegion::new([16, 24], [16, 16])),
         ..domain
     })));
-    let support =
-        crate::dust_repair::SupportMask::new([16, 24], [16, 16], vec![true; 256]).unwrap();
+    let mask = crate::dust_repair::RepairMask::new([16, 24], [16, 16], vec![true; 256]).unwrap();
     let root = crate::photographic::stages::healing::operation::compose_images(
         base.clone(),
-        vec![(support, replacement.clone())],
+        vec![(mask, replacement.clone())],
     )
     .unwrap();
     for (output, expected) in [

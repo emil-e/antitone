@@ -618,13 +618,13 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
 fn flat_fixture(editor: &mut Editor) {
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
     let mut record = ready.record.clone();
-    record.path = "light.ARW".into();
+    record.source.path = "light.ARW".into();
     let reference = Ready {
         reference: None,
         developed: ready.developed.clone(),
-        file: thumbnails::FileKey::new(&record.path),
+        file: thumbnails::FileKey::new(&record.source.path),
         thumbnail: None,
-        path: record.path.clone(),
+        path: record.source.path.clone(),
         area: ready.area,
         analysis_support: None,
         proxy: ready.proxy.clone(),

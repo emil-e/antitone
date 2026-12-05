@@ -40,7 +40,7 @@ mod tests {
     use super::*;
     use crate::scan::DevelopedSource;
     use crate::{
-        dust_repair::{RepairId, RepairOrigin, SupportMask},
+        dust_repair::{RepairId, RepairMask, RepairOrigin},
         processing::{Calibration, InputSettings, Pipeline, RollSettings},
     };
     use glam::DVec3;
@@ -51,9 +51,8 @@ mod tests {
         let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
         let repair = Repair {
             id: RepairId(1),
-            enabled: true,
             origin: RepairOrigin::Manual,
-            support: SupportMask::new([10, 10], [13, 13], vec![true; 13 * 13]).unwrap(),
+            mask: RepairMask::new([10, 10], [13, 13], vec![true; 13 * 13]).unwrap(),
             offset: [31, 31],
         };
         let negative: InputSettings = Calibration {
@@ -62,7 +61,7 @@ mod tests {
         }
         .into();
         let before = evaluate(
-            &ImageSource::new(&scan, negative, None, None).unwrap(),
+            &ImageSource::new(&scan, &negative, None, None).unwrap(),
             &repair,
         )
         .unwrap();
@@ -74,7 +73,7 @@ mod tests {
         let prepared = crate::photo_preparation::native(
             None,
             &std::sync::OnceLock::new(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             &scan,
         )
         .unwrap();
@@ -88,8 +87,13 @@ mod tests {
         );
         let reference_ev = prepared.reference.as_ref().map(|reference| reference.ev());
         let evaluated = evaluate(
-            &ImageSource::new(&prepared.source, InputSettings::Digital, reference_ev, None)
-                .unwrap(),
+            &ImageSource::new(
+                &prepared.source,
+                InputSettings::Digital {},
+                reference_ev,
+                None,
+            )
+            .unwrap(),
             &repair,
         )
         .unwrap();
@@ -120,9 +124,9 @@ mod tests {
             after.pixels().collect::<Vec<_>>()
         );
         let grade = Pipeline::new(
-            InputSettings::Digital,
+            InputSettings::Digital {},
             RollSettings::default(),
-            InputSettings::Digital
+            InputSettings::Digital {}
                 .positive_matrix(prepared.source.camera_to_ap1(), reference_ev)
                 .unwrap(),
         )

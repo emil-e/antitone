@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{RepairOrigin, SupportMask, nearest_offset};
+use crate::dust_repair::{RepairMask, RepairOrigin, nearest_offset};
 use crate::photographic::parameters::ProcessingParameters;
 
 #[cfg(target_os = "macos")]
@@ -94,8 +94,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     let (device, queue) = gpu();
     let mut thumbnails = no_native_thumbnails(&device, &queue);
     let mut document = document();
-    let id = document.project.order[0];
-    let source = document.project.source(id).unwrap().clone();
+    let id = document.project.sources[0].id;
     let scan = DevelopedSource::open(
         &document.source_path(id).unwrap(),
         document.project.acquisition_wb(),
@@ -104,7 +103,7 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
     let proxy = Arc::new(Proxy::from_source(&scan).unwrap());
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
-        &source,
+        document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),
         proxy,
     );
@@ -220,10 +219,10 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     let mut document: crate::editor::document_scope::DocumentScope = tests::fixture().into();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
-        document.project.source(id).unwrap(),
+        document.source_key(id).unwrap().development(),
         FileKey::new(&document.source_path(id).unwrap()),
         Arc::new(
             Proxy::from_cached(
@@ -256,7 +255,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([120, 60], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([120, 60], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [-64, 0],
         )
@@ -271,7 +270,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
 
 #[test]
 fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let (device, queue) = gpu();
     let mut thumbnails = Thumbnails::with_disk(
         device.clone(),
@@ -280,14 +279,14 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
         None,
     );
     let mut document = document();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     document
         .project
         .source_mut(id)
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([120, 60], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([120, 60], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [-64, 0],
         )
@@ -299,8 +298,8 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
         gpu_bytes: 0,
     });
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    document.project.output.lut = Some(Arc::new(
-        LookAsset::new("Card look".into(), LookOrigin::Imported, lut.clone()).unwrap(),
+    document.project.rendering.lut = Some(Arc::new(
+        LookAsset::new("Card look".into(), lut.clone()).unwrap(),
     ));
     let key = tests::key(&document, id);
     let looked = complete(&mut thumbnails, &document, key.clone()).unwrap();
@@ -309,7 +308,7 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
     assert_changed_pixels(&device, &queue, &plain, &looked);
     assert!(looked.byte_len() > plain.byte_len());
     assert!(key.estimated_product_bytes().unwrap() >= key.retained_bytes() + looked.byte_len());
-    document.project.output.lut = None;
+    document.project.rendering.lut = None;
     assert!(!key.current_recipe(&document));
     let restored = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert_eq!(restored.positive().unwrap().capture().luts().id(), None);
@@ -330,7 +329,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
         None,
     );
     let document = document();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let initial_key = tests::key(&document, id);
     complete(&mut thumbnails, &document, initial_key).unwrap();
     let Some(Services::Production(worker)) = thumbnails.processed.services.clone() else {
@@ -342,7 +341,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
     editor.presentation = Ok(presentation);
     editor.document = document;
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
-    editor.load_input(editor.document.state.project.input);
+    editor.load_input(editor.document.state.project.input.clone());
     editor.document.visit.current_source = Some(id);
     let context = egui::Context::default();
     context.enable_accesskit();
@@ -545,8 +544,8 @@ fn replacing_a_grade_preserves_other_photos_in_the_roll_cache() {
                 .join("tests/fixtures/raw/preview.dng")],
         )
         .unwrap();
-    let first = document.project.order[0];
-    let other = document.project.order[1];
+    let first = document.project.sources[0].id;
+    let other = document.project.sources[1].id;
     let first_key = tests::key(&document, first);
     let other_key = tests::key(&document, other);
     complete(&mut thumbnails, &document, first_key.clone()).unwrap();
@@ -584,7 +583,7 @@ fn replacing_a_grade_preserves_other_photos_in_the_roll_cache() {
 #[test]
 fn previous_card_presentation_requires_matching_source_framing_and_target() {
     let mut document = document();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let original = tests::key(&document, id);
     document
         .project
@@ -610,7 +609,7 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
     other.target = OutputTarget::Srgb;
     assert!(!original.same_presentation(&other));
     other = graded.clone();
-    let area = document.project.source(id).unwrap().development.active_area;
+    let area = document.fixture_area(id);
     Arc::make_mut(other.recipe.as_mut().unwrap().as_mut().unwrap())
         .neutral
         .correction = Some(Arc::new(
@@ -632,23 +631,25 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
 
 #[test]
 fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identity() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let mut document: crate::editor::document_scope::DocumentScope = tests::fixture().into();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let asset = |lut| Arc::new(LookAsset::new("Shared".into(), LookOrigin::Imported, lut).unwrap());
+    let asset = |lut| Arc::new(LookAsset::new("Shared".into(), lut).unwrap());
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    document.project.output.lut = Some(asset(lut.clone()));
+    document.project.rendering.lut = Some(asset(lut.clone()));
     // Failed entries still retain their recipe's CPU look, but no GPU LUT.
-    let mut entries: std::collections::VecDeque<_> = document.project.order[..2]
-        .iter()
-        .map(|&id| (tests::key(&document, id), Err("failed card".into())))
+    let mut entries: std::collections::VecDeque<_> = document
+        .project
+        .source_ids()
+        .take(2)
+        .map(|id| (tests::key(&document, id), Err("failed card".into())))
         .collect();
     let node_bytes = 8 * std::mem::size_of::<[f32; 3]>();
     assert_eq!(shared_look_bytes(&entries), node_bytes);
-    document.project.output.lut = Some(asset(Arc::new((*lut).clone())));
+    document.project.rendering.lut = Some(asset(Arc::new((*lut).clone())));
     entries.push_back((
-        tests::key(&document, document.project.order[2]),
+        tests::key(&document, document.project.sources[2].id),
         Err("failed card".into()),
     ));
     assert_eq!(
@@ -658,9 +659,9 @@ fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identi
     );
     let distinct = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
     assert_eq!(distinct.id(), lut.id());
-    document.project.output.lut = Some(asset(distinct));
+    document.project.rendering.lut = Some(asset(distinct));
     entries.push_back((
-        tests::key(&document, document.project.order[3]),
+        tests::key(&document, document.project.sources[3].id),
         Err("failed card".into()),
     ));
     assert_eq!(
@@ -698,7 +699,7 @@ fn assert_document_cards_finish(show_selected: bool) {
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let selected = document.project.order[0];
+    let selected = document.project.sources[0].id;
     let mut editor = Editor::state();
     editor.document = editor.document.replacement(document);
     editor.document.thumbnails = thumbnails.with_sources(editor.document.cache.clone());
@@ -709,7 +710,12 @@ fn assert_document_cards_finish(show_selected: bool) {
     editor.document.visit.current_source = Some(selected);
     // Keep the selected view unsettled throughout real thumbnail preparation.
     let frame = crate::frame_raster::FrameRaster::full(
-        editor.thumbnail_composition(editor.document.state.project.source(selected).unwrap()),
+        editor
+            .thumbnail_composition(
+                editor.document.state.project.source(selected).unwrap(),
+                editor.document.source_area(selected).unwrap(),
+            )
+            .unwrap(),
     )
     .unwrap();
     let target = editor.document.target();
@@ -763,7 +769,7 @@ fn assert_document_cards_finish(show_selected: bool) {
 
 #[test]
 fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_browsing() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let (device, queue) = gpu();
     let mut thumbnails = Thumbnails::with_disk(
         device.clone(),
@@ -791,10 +797,9 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     document.project.set_dmax(Some([0.02; 3]));
     // The production look grid is 129³. A constant authored LUT makes its resource
     // footprint realistic without bringing a built-in generator or photographs into this test.
-    document.project.output.lut = Some(Arc::new(
+    document.project.rendering.lut = Some(Arc::new(
         LookAsset::new(
             "Shared roll look".into(),
-            LookOrigin::Imported,
             Arc::new(
                 Lut3D::new(
                     129,
@@ -809,7 +814,7 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     ));
     let document: crate::editor::document_scope::DocumentScope = document.into();
     thumbnails = thumbnails.with_sources(document.cache.clone());
-    for &id in &document.project.order {
+    for id in document.project.source_ids() {
         let product = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
         assert!(product.positive().is_some());
     }
@@ -823,18 +828,17 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
         cpu_bytes: 0,
         gpu_bytes: 192 << 20,
     });
-    let mut next_target = tests::key(&document, document.project.order[0]);
+    let mut next_target = tests::key(&document, document.project.sources[0].id);
     next_target.target = OutputTarget::Srgb;
     assert!(
         thumbnails.processed.can_retain(&next_target),
         "eager admission must not reserve another copy of an already-live LUT"
     );
-    for &id in document
+    for id in document
         .project
-        .order
-        .iter()
+        .source_ids()
         .rev()
-        .chain(document.project.order.iter())
+        .chain(document.project.source_ids())
     {
         let key = tests::key(&document, id);
         thumbnails.processed.protect_images(vec![key.clone()]);
@@ -870,16 +874,10 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
         None,
     );
     let mut document = document();
-    let id = document.project.order[0];
-    let area: crate::geometry::SourceRegion = document
-        .project
-        .source(id)
-        .unwrap()
-        .development
-        .active_area
-        .into();
+    let id = document.project.sources[0].id;
+    let area: crate::geometry::SourceRegion = document.fixture_area(id).into();
     let clean_key = tests::key(&document, id);
-    let support = SupportMask::new([area.x + 20, area.y + 20], [8, 8], vec![true; 64]).unwrap();
+    let support = RepairMask::new([area.x + 20, area.y + 20], [8, 8], vec![true; 64]).unwrap();
     let offset = nearest_offset(&support, area).unwrap();
     document
         .project
@@ -900,7 +898,7 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
     assert!(card.positive().is_some());
     assert!(key.current_recipe(&document));
     assert_eq!(
-        document.project.image_recipe(id).unwrap().repairs.len(),
+        document.image_recipe(id).unwrap().repairs.len(),
         1,
         "navigation omission must not remove authoritative repair intent"
     );

@@ -1,30 +1,22 @@
 use antitone::{
     processing::{DEFAULT_GAMMA, InputSettings, Response},
-    project::{
-        AdjustmentLayers, Developer, Development, DevelopmentMode, Project, Save, Source,
-        SourceDevelopment, SourceId,
-    },
+    project::{Project, Save, Source, SourceId},
 };
 use glam::{DMat3, DVec3};
 
-fn source(model: &str, matrix: DMat3) -> Source {
+fn source() -> Source {
     Source {
         capture_time: None,
-        development_mode: antitone::project::DevelopmentMode::Unity,
+        starting_ev: None,
+
         id: SourceId(0),
         path: "test.ARW".into(),
-        development: SourceDevelopment {
-            decode: Development::new([1.; 4]),
-            dimensions: [900, 600],
-            active_area: [0, 0, 900, 600],
-            camera_model: model.into(),
-            camera_to_ap1: matrix.to_cols_array_2d(),
-        },
+
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
         repairs: Default::default(),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     }
 }
@@ -37,15 +29,14 @@ fn project() -> Project {
                 dmax: Some(DVec3::splat(0.01)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
+            flat_field: None,
         },
         ..Default::default()
     };
-    project
-        .add_source(source("camera A", DMat3::IDENTITY))
-        .unwrap();
+    project.add_source(source()).unwrap();
     project
 }
 
@@ -57,7 +48,7 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
                 interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
                 ..
             } => gamma,
-            InputSettings::Digital => DEFAULT_GAMMA,
+            InputSettings::Digital {} => DEFAULT_GAMMA,
         },
         DEFAULT_GAMMA
     );
@@ -94,7 +85,7 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
             ])
             .and_then(|layers| {
                 antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-                    p.input,
+                    &p.input,
                     p.roll,
                     layers,
                     DMat3::IDENTITY,
@@ -117,34 +108,6 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
             .unwrap()
             .remove("gamma");
         assert!(serde_json::from_value::<Project>(missing).is_err());
-    }
-}
-
-#[test]
-fn analysis_area_roundtrips_without_changing_processing_and_old_documents_default_to_none() {
-    let mut p = project();
-    let old = serde_json::to_value(&p).unwrap();
-    assert!(old.get("analysis_area").is_none());
-    assert_eq!(
-        serde_json::from_value::<Project>(old)
-            .unwrap()
-            .analysis_area,
-        None
-    );
-    let before = p.clone();
-    p.analysis_area = Some([40, 30, 820, 540]);
-    serde_json::to_value(&p).unwrap();
-    let saved = serde_json::to_string(&p).unwrap();
-    assert_eq!(serde_json::from_str::<Project>(&saved).unwrap(), p);
-    assert_eq!(p.roll, before.roll);
-    assert_eq!(p.sources, before.sources);
-    assert_eq!(p.calibration().unwrap(), before.calibration().unwrap());
-    p.analysis_area = Some([0, 0, 901, 600]);
-    let encoded = serde_json::to_string(&p).unwrap();
-    assert_eq!(serde_json::from_str::<Project>(&encoded).unwrap(), p);
-    for area in [[40, 30, 7, 540], [u32::MAX, 0, 8, 8]] {
-        p.analysis_area = Some(area);
-        assert!(serde_json::to_value(&p).is_err());
     }
 }
 
@@ -173,142 +136,29 @@ fn roll_wb_roundtrips_defaults_missing_optional_values_to_zero_and_rejects_inval
             } else {
                 invalid.roll.wb.warmth = value;
             }
-            assert!(serde_json::to_value(&invalid).is_err());
             assert!(invalid.save(&path, Save::Replace).is_err());
             assert_eq!(Project::load(&path).unwrap(), p);
         }
     }
 }
 
-fn digital(gain: f64) -> Project {
-    let mut project = Project {
-        input: InputSettings::Digital,
-        ..Default::default()
-    };
-    project
-        .add_source(Source {
-            id: SourceId(0),
-            capture_time: None,
-            development_mode: antitone::project::DevelopmentMode::AsShot,
-            path: "source.arw".into(),
-            development: SourceDevelopment {
-                decode: Development::new([gain, 1., 1., 1.]),
-                dimensions: [64; 2],
-                active_area: [0, 0, 64, 64],
-                camera_model: "authored".into(),
-                camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
-            },
-            adjustment_layers: Some(AdjustmentLayers::with_global(
-                antitone::adjustment_layers::AdjustmentLayerSettings {
-                    exposure: 1.25,
-                    ..Default::default()
-                },
-            )),
-            repairs: Default::default(),
-            orientation: Default::default(),
-            crop: None,
-        })
-        .unwrap();
-    project.roll.exposure = -0.5;
-    project
-}
-
-#[test]
-fn accepted_wb_roundtrips_without_capture_metadata_or_grade_changes() {
-    for gain in [1., 2., 3.5, 4.] {
-        let project = digital(gain);
-        serde_json::to_value(&project).unwrap();
-        let json = serde_json::to_string(&project).unwrap();
-        assert!(!json.contains("pre_applied_wb"));
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&json).unwrap()["sources"][0]["development"]
-                ["decode"]["white_balance"],
-            serde_json::json!([gain, 1., 1., 1.])
-        );
-        let loaded: Project = serde_json::from_str(&json).unwrap();
-        assert_eq!(loaded, project);
-        serde_json::to_value(&loaded).unwrap();
-        assert!(!json.contains("precision_floor"));
-        assert_eq!(loaded.roll.exposure, -0.5);
-        assert_eq!(
-            loaded.sources[0].grade_snapshot().unwrap().layers()[0]
-                .photo
-                .exposure,
-            1.25
-        );
-    }
-}
-
-#[test]
-fn accepted_wb_requires_representable_gains_and_the_selected_backend_basis() {
-    let project = digital(1.);
-    for value in [
-        0.,
-        -1.,
-        f64::NAN,
-        f64::INFINITY,
-        f64::MAX,
-        f64::MIN_POSITIVE,
-    ] {
-        let mut invalid = project.clone();
-        invalid.sources[0].development.decode.white_balance[0] = value;
-        assert!(serde_json::to_value(&invalid).is_err(), "gain {value}");
-    }
-    let mut sdk = project.clone();
-    sdk.sources[0].development.decode.backend = Developer::DngSdk;
-    sdk.sources[0].development.decode.white_balance = [4., 1., 2., 1.];
-    serde_json::to_value(&sdk).unwrap();
-    for wb in [[4., 1., 2., 2.], [8., 2., 4., 2.], [257., 1., 2., 1.]] {
-        let mut invalid = sdk.clone();
-        invalid.sources[0].development.decode.white_balance = wb;
-        serde_json::to_value(&invalid).unwrap();
-    }
-    let mut negative = project;
-    negative.input = InputSettings::default();
-    negative.sources[0].development.decode.white_balance = [2., 1., 1., 1.];
-    serde_json::to_value(&negative).unwrap();
-    assert!(
-        negative
-            .image_recipe(negative.order[0])
-            .unwrap()
-            .neutral
-            .source_development
-            .resolved()
-            .is_err(),
-        "Negative intent must not relabel the recorded AsShot development"
-    );
-    negative.sources[0].development_mode = DevelopmentMode::Unity;
-    assert!(
-        serde_json::to_value(&negative).is_err(),
-        "a registered Unity baseline must contain actual unity WB"
-    );
-}
-
 #[test]
 fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
     let mut project = project();
-    let input = project.input;
-    for (index, other) in [
-        source("camera B", DMat3::IDENTITY),
-        source("camera A", DMat3::from_diagonal(DVec3::new(1.1, 1., 1.))),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut other = other;
+    let input = project.input.clone();
+    for (index, width) in [900, 920].into_iter().enumerate() {
+        let mut other = source();
         other.path = format!("other-{index}.ARW").into();
-        let development = other.development.clone();
+        let active_area = [0, 0, width, 600];
         let id = project.add_source(other).unwrap();
         assert_eq!(project.input, input);
         assert_eq!(
             project
-                .image_recipe(id)
+                .image_recipe(id, active_area.into())
                 .unwrap()
-                .neutral
-                .source_development
-                .resolved()
-                .unwrap(),
-            &development
+                .composition
+                .area(),
+            active_area.into()
         );
     }
     let directory = tempfile::tempdir().unwrap();
@@ -320,9 +170,8 @@ fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
 #[test]
 fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let mut project = project();
-    let input = project.input;
+    let input = project.input.clone();
     project.sources.clear();
-    project.order.clear();
     serde_json::to_value(&project).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone.json");
@@ -330,19 +179,15 @@ fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let mut restored = Project::load(&path).unwrap();
     assert_eq!(restored, project);
     assert_eq!(restored.input, input);
-    restored
-        .add_source(source("camera B", DMat3::IDENTITY))
-        .unwrap();
+    restored.add_source(source()).unwrap();
     serde_json::to_value(&restored).unwrap();
     let mut corrupt = restored.clone();
-    let mut invalid = source("camera A", DMat3::ZERO);
-    let id = SourceId(corrupt.next_source_id);
-    invalid.id = id;
+    let mut invalid = source();
+    invalid.path.clear();
+    invalid.id = SourceId(restored.source_ids().next().unwrap().0 + 1);
     corrupt.sources.push(invalid);
-    corrupt.order.push(id);
-    corrupt.next_source_id += 1;
     assert!(
-        serde_json::to_value(&corrupt).is_err(),
-        "a structurally valid source list must still reject an invalid camera matrix"
+        corrupt.save(&path, Save::Replace).is_err(),
+        "a structurally valid source list must still reject an empty source locator"
     );
 }

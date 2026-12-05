@@ -21,7 +21,7 @@ fn unrefined(definition: Assembly) -> Assembly {
 fn input(device: &wgpu::Device, frame: FrameRaster, pipeline: Assembly) -> AuthoredPhotograph {
     AuthoredPhotograph::new(
         &device.limits(),
-        InputSettings::Digital,
+        InputSettings::Digital {},
         RollSettings::default(),
         AdjustmentLayerSnapshot::new(vec![]).unwrap(),
         DMat3::IDENTITY,
@@ -39,7 +39,7 @@ fn ready_source(
     pipeline: Assembly,
     frequency: f64,
 ) -> Arc<PreparedRaster> {
-    let spec = SourceRequest::new(frame, InputSettings::Digital, DMat3::IDENTITY, None)
+    let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
         .unwrap()
         .with_definition(pipeline)
         .unwrap();
@@ -342,20 +342,20 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
     }
     .write();
     let scan = DevelopedSource::open(fixture.path(), None).unwrap();
-    let matrix = InputSettings::Digital
+    let matrix = InputSettings::Digital {}
         .positive_matrix(scan.camera_to_ap1(), None)
         .unwrap();
     for rotated in [false, true] {
         let composition = Composition::with_crop(
             scan.area(),
-            crate::geometry::RollOrientation {
+            crate::geometry::Orientation {
                 turns: if rotated {
                     crate::geometry::QuarterTurns::One
                 } else {
                     Default::default()
                 },
-                horizontal: rotated,
-                vertical: false,
+                flip_horizontal: rotated,
+                flip_vertical: false,
             },
             Default::default(),
             rotated.then_some(crate::crop::Crop {
@@ -392,7 +392,7 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
         let make_input = |pipeline| {
             AuthoredPhotograph::new(
                 &device.limits(),
-                InputSettings::Digital,
+                InputSettings::Digital {},
                 Default::default(),
                 AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 matrix,
@@ -409,7 +409,7 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
                 kernels.clone(),
                 &scan,
                 None,
-                SourceRequest::new(frame, InputSettings::Digital, matrix, None)
+                SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
                     .unwrap()
                     .with_definition(pipeline)
                     .unwrap(),

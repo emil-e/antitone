@@ -186,7 +186,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
             );
             let recipe = editor
                 .view_recipe(
-                    editor.document.project.input,
+                    editor.document.project.input.clone(),
                     editor.document.project.roll,
                     editor.photo_settings(),
                 )
@@ -239,7 +239,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
             assert!(editor.mask_dragging());
         });
         let next = h.read(|editor| {
-            let id = editor.document.project.order[1];
+            let id = editor.document.project.sources[1].id;
             editor.document.source_path(id).unwrap()
         });
         h.enter(|editor, cx| editor.load(next, cx));

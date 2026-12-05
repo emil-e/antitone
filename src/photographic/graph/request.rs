@@ -48,17 +48,24 @@ impl PhotographRequest {
         self
     }
 
+    pub fn correction_map(&self) -> Option<&Arc<crate::flat_field::FlatField>> {
+        match self {
+            Self::Recipe(recipe) => recipe.neutral.correction.as_ref(),
+            Self::Inspection(_, map) => map.as_ref(),
+            #[cfg(test)]
+            Self::Fixture(input) => input.field.as_ref().map(|field| field.field()),
+        }
+    }
+
     pub(crate) fn correction(
         &self,
         cache: &crate::photographic::stages::flat_field::resources::Cache,
     ) -> Result<Option<Arc<GpuFlatField>>, Error> {
-        let map = match self {
-            Self::Recipe(recipe) => recipe.neutral.correction.as_ref(),
-            Self::Inspection(_, map) => map.as_ref(),
-            #[cfg(test)]
-            Self::Fixture(input) => return Ok(input.field.clone()),
-        };
-        cache.gpu(map)
+        #[cfg(test)]
+        if let Self::Fixture(input) = self {
+            return Ok(input.field.clone());
+        }
+        cache.gpu(self.correction_map())
     }
 
     pub fn recipe(&self) -> Option<&Arc<ImageRecipe>> {
@@ -153,7 +160,13 @@ impl PhotographRequest {
                     recipe.roll,
                     &recipe.grade,
                     program.matrix(),
-                    recipe.neutral.source_development.active_area().into(),
+                    recipe
+                        .neutral
+                        .source_development
+                        .resolved()?
+                        .layout
+                        .active_area
+                        .into(),
                 )
                 .map(|_| ())
             }

@@ -113,7 +113,7 @@ pub(super) async fn proxy<P: SourceProvider + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{project::SourceDevelopment, scan::DevelopedSource};
+    use crate::{scan::DevelopedSource, source::Development};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Backend {
@@ -133,7 +133,9 @@ mod tests {
     fn scoped_and_cacheless_providers_share_one_acquisition_contract_without_sharing_retention() {
         let file = crate::raw::fixture::bayer_dng();
         let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-        let development = SourceDevelopment::from_developed(&scan).unwrap();
+        let development =
+            Development::from_developed(&scan, crate::source::DevelopmentWhiteBalance::AsShot)
+                .unwrap();
         let key = SourceKey::capture(file.path(), &development).unwrap();
         let backend = Arc::new(Backend {
             source: scan.clone(),

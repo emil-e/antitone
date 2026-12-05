@@ -5,7 +5,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
     editor_harness(|mut harness, _| {
         harness.update(|editor| {
             assert!(editor.document.visit.canvas.ready.is_none());
-            assert!(editor.document.project.order.is_empty());
+            assert!(editor.document.project.sources.is_empty());
             editor.document.project.orientation.turn_clockwise();
 
             editor.scopes.visible = true;

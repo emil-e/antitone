@@ -260,7 +260,7 @@ fn photographic_tiff_pairs() {
                             tint: -0.1,
                         },
                         contrast: 0.8,
-                        contrast_colour_mix: colour,
+                        tone_colour_preservation: colour,
                         saturation: 1.2,
                         vibrance,
                         ..Default::default()
@@ -284,7 +284,7 @@ fn photographic_tiff_pairs() {
                                 tint: 0.05,
                             },
                             contrast: 1.1,
-                            contrast_colour_mix: colour,
+                            tone_colour_preservation: colour,
                             saturation: 0.9,
                             vibrance,
                             ..Default::default()
@@ -304,7 +304,7 @@ fn photographic_tiff_pairs() {
                 .unwrap();
                 let roll = RollSettings::default();
                 let pipeline =
-                    AdjustmentLayerPipeline::new(input, roll, grade.clone(), scan.camera_to_ap1())
+                    AdjustmentLayerPipeline::new(&input, roll, grade.clone(), scan.camera_to_ap1())
                         .unwrap();
                 for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
                     let label = format!("{name}-{corrected}-{edited}-{target:?}");
@@ -319,7 +319,7 @@ fn photographic_tiff_pairs() {
                             source: &scan,
                             reference_ev: None,
                             field: gpu_field.clone(),
-                            input,
+                            input: input.clone(),
                             roll,
                             grade: grade.clone(),
                             repairs: &[],

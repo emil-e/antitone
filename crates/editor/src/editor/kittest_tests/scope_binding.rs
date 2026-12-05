@@ -177,7 +177,7 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
             editor.active_canvas_mut().viewport.fit();
             let area = editor.selected_area().unwrap();
             editor.document.project.orientation.turn_clockwise();
-            editor.photo_orientation_mut().flips.horizontal = true;
+            editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() = Some(
                 Crop {
                     center: [

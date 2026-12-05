@@ -186,7 +186,7 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
                 source: &scan,
                 reference_ev: None,
                 field: None,
-                input: InputSettings::Digital,
+                input: InputSettings::Digital {},
                 roll: Default::default(),
                 grade: antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 repairs: &[],
@@ -229,19 +229,30 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
 }
 
 #[cfg(feature = "project")]
-fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::project::Source {
-    use antitone::project::{Source, SourceDevelopment, SourceId};
+fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::ResolvedSource {
+    use antitone::{
+        project::{Source, SourceId},
+        source::Development,
+    };
     let metadata = scan.metadata();
-    Source {
+    let development =
+        Development::from_developed(scan, antitone::source::DevelopmentWhiteBalance::AsShot)
+            .unwrap();
+    let registration = Source {
         capture_time: None,
-        development_mode: antitone::project::DevelopmentMode::Unity,
+        starting_ev: None,
+
         id: SourceId(0),
         path: path.into(),
-        development: SourceDevelopment::from_developed(scan).unwrap(),
+
         adjustment_layers: None,
         repairs: Default::default(),
-        orientation: metadata.photo_orientation().unwrap(),
+        orientation: Some(metadata.photo_orientation().unwrap()),
         crop: None,
+    };
+    antitone::source::ResolvedSource {
+        source: registration,
+        development,
     }
 }
 
@@ -256,7 +267,7 @@ fn accepted_wb_separates_cache_entries_with_the_same_geometry_basis_and_precisio
     let unity_record = record(&unity, fixture.path());
     let digital_record = record(&digital, fixture.path());
     let mut without_balance = digital_record.development.clone();
-    without_balance.decode.white_balance = unity_record.development.decode.white_balance;
+    without_balance.white_balance = unity_record.development.white_balance;
     assert_eq!(unity_record.development, without_balance);
     let unity_key = SourceKey::capture(fixture.path(), &unity_record.development).unwrap();
     let digital_key = SourceKey::capture(fixture.path(), &digital_record.development).unwrap();
@@ -291,7 +302,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
     let path = fixture.path();
     let directory = tempfile::tempdir().unwrap();
     for (input, wb) in [
-        (InputSettings::Digital, sony_ycc::WB),
+        (InputSettings::Digital {}, sony_ycc::WB),
         (
             InputSettings::negative(Calibration {
                 dmin: DVec3::splat(0.7),
@@ -303,12 +314,11 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         let scan = DevelopedSource::open(path, Some(wb)).unwrap();
         let pixels = [scan.pixel(32, 32).unwrap(), scan.pixel(96, 32).unwrap()];
         let mut project = Project {
-            input,
+            input: input.clone(),
             ..Default::default()
         };
-        let id = project.add_source(record(&scan, path)).unwrap();
-        let decode = &project.source(id).unwrap().development.decode;
-        assert!(!decode.uses_sdk());
+        let id = project.add_source(record(&scan, path).source).unwrap();
+        assert!(!scan.metadata().uses_sdk());
         let saved = directory.path().join("prebalanced.antitone");
         project.save(&saved, Save::Replace).unwrap();
         drop(scan);
@@ -316,10 +326,8 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         serde_json::to_value(&loaded).unwrap();
         let source = loaded.source(id).unwrap();
         assert_eq!(source, project.source(id).unwrap());
-        let cold =
-            DevelopedSource::open(&source.path, Some(source.development.decode.white_balance))
-                .unwrap();
-        let recipe = loaded.image_recipe(id).unwrap();
+        let cold = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
+        let recipe = loaded.image_recipe(id, cold.area()).unwrap();
         recipe.neutral.require_source(&cold).unwrap();
         assert_eq!(
             [cold.pixel(32, 32).unwrap(), cold.pixel(96, 32).unwrap()],
@@ -327,7 +335,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         );
         let json = std::fs::read_to_string(&saved).unwrap();
         assert!(!json.contains("pre_applied_wb"));
-        assert_eq!(source.development.decode.white_balance, wb);
+        assert_eq!(cold.white_balance(), wb);
         let wrong_stage = DevelopedSource::open(
             path,
             if input.is_negative() {

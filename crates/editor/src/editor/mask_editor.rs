@@ -136,6 +136,7 @@ impl MaskEdit {
         &self,
         layers: &mut AdjustmentLayers,
         above: Option<AdjustmentLayerId>,
+        allocate: impl FnOnce() -> Result<AdjustmentLayerId, Error>,
     ) -> Result<AdjustmentLayerId, Error> {
         let gesture = self
             .gesture
@@ -157,25 +158,27 @@ impl MaskEdit {
             record.adjustment.mask = mask;
             Ok(id)
         } else {
-            layers.add_above(
+            let id = allocate()?;
+            let kind = if self.kind == Kind::Linear {
+                "Linear"
+            } else {
+                "Radial"
+            };
+            layers.insert_above(
                 above,
-                format!(
-                    "{} {}",
-                    if self.kind == Kind::Linear {
-                        "Linear"
-                    } else {
-                        "Radial"
+                crate::project::AdjustmentLayerRecord {
+                    id,
+                    name: format!("{kind} {}", id.0),
+                    adjustment: AdjustmentLayer {
+                        mask,
+                        photo: AdjustmentLayerSettings::default(),
+                        enabled: true,
+                        invert: false,
+                        strength: 1.,
                     },
-                    layers.next_id
-                ),
-                AdjustmentLayer {
-                    mask,
-                    photo: AdjustmentLayerSettings::default(),
-                    enabled: true,
-                    invert: false,
-                    strength: 1.,
                 },
-            )
+            )?;
+            Ok(id)
         }
     }
 }
@@ -308,7 +311,7 @@ impl Editor {
             )?
             .clone();
         self.overlay_adjustment_layer_settings(&mut source, self.photo_settings());
-        source.orientation = self.photo_orientation();
+        source.orientation = Some(self.photo_orientation());
         source.crop = self.photo_crop();
         Ok(source)
     }
@@ -430,9 +433,16 @@ impl Editor {
             adjustment_layers::Target::Layer(id) => Some(id),
             adjustment_layers::Target::None => None,
         };
+        let source = self
+            .document
+            .visit
+            .current_source
+            .ok_or(Error::InvalidParameter("no selected photo"))?;
+        let project = self.document.project.clone();
+        let ids = self.document.ids.clone();
         let mut accepted = None;
         self.edit_adjustment_layers(|layers| {
-            accepted = Some(edit.apply(layers, above)?);
+            accepted = Some(edit.apply(layers, above, || ids.layer(project.source(source)?))?);
             Ok(())
         })?;
         Ok(accepted.expect("mask applied"))
@@ -453,6 +463,7 @@ impl Editor {
                 .adjustment_layers
                 .get_or_insert_with(Default::default),
             None,
+            || unreachable!("a mask preview edits an existing layer"),
         )
         .ok()?;
         Some(source)

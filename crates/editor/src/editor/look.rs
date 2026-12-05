@@ -2,12 +2,11 @@ use super::*;
 #[cfg(test)]
 use crate::looks::spektrafilm::Selection;
 use crate::looks::{
-    LookAsset, LookOrigin,
+    LookAsset,
     authoring::DEFAULT_GRID,
     cache::Cache,
     material::{self, Selection as MaterialSelection},
 };
-use crate::project::Project;
 use std::{
     collections::HashSet,
     fs::File,
@@ -38,7 +37,7 @@ mod workflow_tests;
 
 #[derive(Clone)]
 pub(super) enum Source {
-    Photochemical(MaterialSelection),
+    Materials(MaterialSelection),
     Imported(PathBuf),
     Loaded(Arc<LookAsset>),
 }
@@ -51,24 +50,19 @@ enum Slot {
 impl Source {
     fn slot(&self) -> Slot {
         match self {
-            Self::Photochemical(_) => Slot::FilmAndPaper,
+            Self::Materials(_) => Slot::FilmAndPaper,
             _ => Slot::Lut,
         }
     }
 }
 impl Slot {
-    fn asset(self, project: &Project) -> Option<&Arc<LookAsset>> {
+    fn has_value(self, project: &crate::project::Project) -> bool {
         match self {
-            Self::Lut => project.output.lut.as_ref(),
-            Self::FilmAndPaper => project.output.film_and_paper.as_ref(),
+            Self::Lut => project.rendering.lut.is_some(),
+            Self::FilmAndPaper => project.rendering.look.is_some(),
         }
     }
-    fn set(self, project: &mut Project, asset: Option<Arc<LookAsset>>) {
-        match self {
-            Self::Lut => project.output.lut = asset,
-            Self::FilmAndPaper => project.output.film_and_paper = asset,
-        }
-    }
+
     fn operation_mut(self, document: &mut DocumentScope) -> &mut Option<Operation> {
         match self {
             Self::Lut => &mut document.lut.pending,
@@ -160,6 +154,26 @@ impl Services {
     }
 }
 
+pub(super) async fn restore_materials(
+    project: &mut super::editing::ProjectVersion,
+    services: Option<Services>,
+) {
+    let Some(record) = project.rendering.look.as_ref() else {
+        return;
+    };
+    let result = match (record.resolve(), services) {
+        (Ok(selection), Some(services)) => services
+            .prepare(Source::Materials(selection))
+            .await
+            .and_then(|asset| {
+                asset.ok_or_else(|| "Film & paper preparation was cancelled.".into())
+            }),
+        (Ok(_), None) => Err("Film & paper preparation is unavailable.".into()),
+        (Err(error), _) => Err(error.to_string()),
+    };
+    project.record_film_and_paper(result);
+}
+
 pub(super) fn prepare_asset(
     source: Source,
     cancel: &AtomicBool,
@@ -171,33 +185,15 @@ pub(super) fn prepare_asset(
     }
     let asset = match source {
         Source::Loaded(asset) => asset.as_ref().clone(),
-        Source::Photochemical(selection) => {
-            let cached =
-                cache.and_then(
-                    |cache| match cache.load_photochemical(selection, DEFAULT_GRID) {
-                        Ok(asset) => asset,
-                        Err(error) => {
-                            log::warn!(error = error.to_string().as_str(); "lut_cache_ignored");
-                            None
-                        }
-                    },
-                );
-            match cached {
-                Some(asset) => asset,
-                None => {
-                    let result = selection.bake(DEFAULT_GRID, cancel);
-                    let asset = match result {
-                        Ok(asset) => asset,
-                        Err(_) if cancel.load(Ordering::Relaxed) => return Ok(None),
-                        Err(error) => return Err(error),
-                    };
-                    if let Some(cache) = cache
-                        && let Err(error) = cache.store_photochemical(selection, &asset)
-                    {
-                        log::warn!(error = error.to_string().as_str(); "lut_cache_write_failed");
-                    }
-                    asset
-                }
+        Source::Materials(selection) => {
+            let result = match cache {
+                Some(cache) => cache.prepare(selection, DEFAULT_GRID, cancel),
+                None => selection.bake(DEFAULT_GRID, cancel),
+            };
+            match result {
+                Ok(asset) => asset,
+                Err(_) if cancel.load(Ordering::Relaxed) => return Ok(None),
+                Err(error) => return Err(error),
             }
         }
         Source::Imported(path) => {
@@ -271,7 +267,7 @@ impl Editor {
             ),
         );
         let selection = match &source {
-            Source::Photochemical(selection) => Some(*selection),
+            Source::Materials(selection) => Some(*selection),
             _ => None,
         };
         #[cfg(test)]
@@ -296,9 +292,16 @@ impl Editor {
                 match result {
                     Ok(Some(asset)) => {
                         let result = (|| -> Result<(), Error> {
-                            let mut edit = editor.edit_project(slot.label())?;
-                            edit.update(|project| slot.set(project, Some(asset)));
-                            editor.commit_project(edit)
+                            let mut edit = editor.edit_document(slot.label())?;
+                            edit.update(|document| {
+                                let project = &mut document.project;
+                                if let Some(selection) = selection {
+                                    project.set_film_and_paper(Some((selection.record(), asset)));
+                                } else {
+                                    project.rendering.lut = Some(asset);
+                                }
+                            });
+                            editor.commit_document(edit)
                         })();
                         if let Err(error) = result {
                             editor.look_failed(error.to_string());
@@ -328,11 +331,17 @@ impl Editor {
             return;
         }
         *slot.operation_mut(&mut self.document) = None;
-        if slot.asset(&self.document.state.project).is_some() {
+        if slot.has_value(&self.document.state.project) {
             let result = (|| -> Result<(), Error> {
-                let mut edit = self.edit_project(slot.label())?;
-                edit.update(|project| slot.set(project, None));
-                self.commit_project(edit)
+                let mut edit = self.edit_document(slot.label())?;
+                edit.update(|document| {
+                    let project = &mut document.project;
+                    match slot {
+                        Slot::Lut => project.rendering.lut = None,
+                        Slot::FilmAndPaper => project.set_film_and_paper(None),
+                    }
+                });
+                self.commit_document(edit)
             })();
             if let Err(error) = result {
                 self.look_failed(error.to_string());

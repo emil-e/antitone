@@ -60,7 +60,7 @@ fn input(
     AuthoredPhotograph::from(Arc::new(
         AuthoredPhotograph::new(
             &device.limits(),
-            InputSettings::Digital,
+            InputSettings::Digital {},
             Default::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             matrix,
@@ -93,7 +93,7 @@ fn native(
             source: scan,
             reference_ev: None,
             field: None,
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             roll: Default::default(),
             grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             repairs: &[],
@@ -145,7 +145,8 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
     .write();
     let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
     let area = scan.area();
-    let source = crate::scan::ImageSource::new(&scan, InputSettings::Digital, None, None).unwrap();
+    let source =
+        crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap();
     let scalar = crate::adjustment_layers::GradingPipeline::new(
         Default::default(),
         AdjustmentLayerSnapshot::new(vec![]).unwrap(),
@@ -200,7 +201,7 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
         let processing = input(
             &device,
             area,
-            InputSettings::Digital
+            InputSettings::Digital {}
                 .positive_matrix(scan.camera_to_ap1(), None)
                 .unwrap(),
         );
@@ -235,7 +236,7 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
                 renderer.drt(target),
                 [area.width, area.height],
                 &pixels,
-                InputSettings::Digital
+                InputSettings::Digital {}
                     .positive_matrix(scan.camera_to_ap1(), None)
                     .unwrap(),
                 Some(
@@ -292,7 +293,7 @@ fn the_same_effect_uses_affine_source_coordinates_and_declared_support_in_physic
     )
     .unwrap();
     let processing = input(&device, area, DMat3::IDENTITY);
-    let spec = SourceRequest::new(frame, InputSettings::Digital, DMat3::IDENTITY, None)
+    let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
         .unwrap()
         .with_definition(processing.definition())
         .unwrap();

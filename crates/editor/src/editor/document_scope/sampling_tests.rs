@@ -11,9 +11,8 @@ fn cancelled_camera_acquisition_does_not_resolve_a_header_or_request_a_source() 
     let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
     let mut document = Document::default();
     document.import(&[raw.path().into()]).unwrap();
-    document.project.input = InputSettings::Digital;
-    document.project.flat_field = None;
-    let id = document.project.order[0];
+    document.project.input = InputSettings::Digital {};
+    let id = document.project.sources[0].id;
     let physical = document.source_input(id, &Default::default()).unwrap();
     assert!(physical.development().unwrap().resolved().is_err());
     let starts = Arc::new(AtomicUsize::new(0));
@@ -41,7 +40,7 @@ fn cancelled_camera_acquisition_does_not_resolve_a_header_or_request_a_source() 
 fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
     let editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let mut document = editor.document.capture();
-    let id = document.project.order[0];
+    let id = document.project.sources[0].id;
     let input = crate::editor::tests::camera_input(&document, id);
     let mut inputs = SamplingInputs::default();
     inputs.insert(id, document.source_key(id).unwrap(), input.clone());
@@ -50,13 +49,8 @@ fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
         &inputs.get(id, &document.source_key(id).unwrap()).unwrap(),
         &input
     ));
-    document
-        .project
-        .source_mut(id)
-        .unwrap()
-        .development
-        .camera_to_ap1[0][0] *= 1.1;
-    assert!(inputs.get(id, &document.source_key(id).unwrap()).is_none());
+    document.project.source_mut(id).unwrap().path = "unavailable.dng".into();
+    assert!(document.source_key(id).is_err());
     inputs.retain(&document, &Default::default());
     assert_eq!(inputs.retained_bytes(), 0);
 }
@@ -64,8 +58,18 @@ fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
 #[test]
 fn document_install_releases_removed_inputs_but_jobs_keep_their_own_snapshots() {
     let mut editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
-    let id = editor.document.project.order[1];
-    let input = crate::editor::tests::camera_input(&editor.document, id);
+    let id = editor.document.project.sources[1].id;
+    let physical = editor.document.source_input(id).unwrap();
+    let loader = crate::source::SourceLoader::new();
+    let input = pollster::block_on(physical.camera_samples(
+        &loader,
+        None,
+        &crate::cancellation::Cancellation::default(),
+    ))
+    .unwrap()
+    .unwrap()
+    .pixels();
+    loader.close();
     let weak = Arc::downgrade(&input);
     let bytes = input.retained_bytes();
     let captured = editor.document.capture();

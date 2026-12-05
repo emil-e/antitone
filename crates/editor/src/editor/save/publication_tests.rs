@@ -89,7 +89,9 @@ fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
             app.pump();
             assert_eq!(Project::load(&path).unwrap(), expected);
             app.read(|editor| {
-                assert!(editor.document.path.is_none() && editor.document.project.order.is_empty());
+                assert!(
+                    editor.document.path.is_none() && editor.document.project.sources.is_empty()
+                );
                 assert_eq!(editor.document.project.roll.exposure, 0.);
                 assert!(!editor.document.write.pending() && !editor.interaction_blocked());
                 assert!(!editor.allow_close && !editor.dialogs.is_open());
@@ -188,7 +190,7 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
 
 #[test]
 fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let instance = crate::gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (device, queue) = pollster::block_on(crate::gpu::submission::request_device(
@@ -205,7 +207,6 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
     let asset = Arc::new(
         LookAsset::new(
             "Stored samples".into(),
-            LookOrigin::Imported,
             Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
         )
         .unwrap(),
@@ -216,7 +217,7 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
         "the consuming device must actually reject this resource"
     );
     let mut editor = crate::editor::tests::fixture();
-    editor.document.project.output.lut = Some(asset);
+    editor.document.project.rendering.lut = Some(asset);
     let loader = crate::source::SourceLoader::new();
     loader.close();
     editor.source_services = Some(super::super::source::Services::fixture(
@@ -319,7 +320,7 @@ fn a_conflicting_edit_declines_save_without_retiring_the_edit_or_queueing_a_tran
 
 #[test]
 fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_without_services() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     for corrupt in [false, true] {
         let raw = crate::raw_fixture::bayer_dng_with_as_shot([1800, 2200, 2800], [2, 1, 3]);
         let mut state = Document::default();
@@ -329,10 +330,9 @@ fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_witho
         } else {
             std::fs::remove_file(raw.path()).unwrap();
         }
-        state.project.output.lut = Some(Arc::new(
+        state.project.rendering.lut = Some(Arc::new(
             LookAsset::new(
                 "Captured look".into(),
-                LookOrigin::Imported,
                 Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
             )
             .unwrap(),

@@ -75,8 +75,12 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
         app.enter(|editor, cx| {
             editor.memory_watch = cx.spawn(move |cx| pressure_changes(receive, cx));
             let id = editor.document.visit.current_source.unwrap();
-            let composition =
-                editor.source_composition(editor.document.project.source(id).unwrap());
+            let composition = editor
+                .source_composition(
+                    editor.document.project.source(id).unwrap(),
+                    editor.document.source_area(id).unwrap(),
+                )
+                .unwrap();
             let layout = editor.document.visit.canvas.viewport.layout_composition(
                 egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600., 400.)),
                 composition,

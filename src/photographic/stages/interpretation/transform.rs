@@ -190,7 +190,7 @@ mod tests {
                 dmax: Some(glam::DVec3::splat(0.02)),
                 response: crate::processing::Response::film(),
                 gamma: 0.75,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
         );
         let a = InputTransform::new(input, DMat3::IDENTITY).unwrap();

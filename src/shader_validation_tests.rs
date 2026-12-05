@@ -45,9 +45,8 @@ fn photographic_functions_and_masked_composition_validate() {
         vec![[2.; 4]; 4],
     )
     .unwrap();
-    let mask =
-        crate::dust_repair::SupportMask::new([1, 1], [2, 2], vec![true, false, false, false])
-            .unwrap();
+    let mask = crate::dust_repair::RepairMask::new([1, 1], [2, 2], vec![true, false, false, false])
+        .unwrap();
     let root = operation::compose_images(base, vec![(mask, replacement)]).unwrap();
     let computes = diagnostics::validate_compute_shaders(root, region, Tiling { tile: [4, 4] })
         .expect("masked composition compute shader");

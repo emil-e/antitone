@@ -114,7 +114,13 @@ impl PreviewRenderer {
     ) -> Result<Arc<DisplayFrame>, Error> {
         let targets = self.targets()?;
         let transform = targets.get(target);
-        let area = recipe.neutral.source_development.active_area().into();
+        let area = recipe
+            .neutral
+            .source_development
+            .resolved()?
+            .layout
+            .active_area
+            .into();
         let mut recipe = recipe;
         if recipe.neutral.reference.is_none()
             && let Some(reference) = recipe.neutral.starting_exposure().cloned()

@@ -1,87 +1,50 @@
-//! Recorded interpretation-specific developments, independent of optional pixel retention.
+//! Session-local interpretation-specific developments, independent of pixel retention.
+#[cfg(all(feature = "gpu", feature = "raw"))]
+use crate::project::Project;
 use crate::{
     Error,
-    project::{DevelopmentMode, Project, Source, SourceDevelopment, SourceId},
+    project::{CaptureTime, Source, SourceId},
+    source::{Development, DevelopmentWhiteBalance},
 };
-use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub source: SourceId,
-    pub mode: DevelopmentMode,
-    pub development: SourceDevelopment,
+    pub origin: PathBuf,
+    pub development: Development,
+    pub initial_photo: Option<InitialPhoto>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InitialPhoto {
+    pub orientation: crate::geometry::Orientation,
+    pub capture_time: Option<CaptureTime>,
+}
+
+impl InitialPhoto {
+    pub fn apply_to(self, source: &mut Source) {
+        source.capture_time = source.capture_time.or(self.capture_time);
+        source.orientation.get_or_insert(self.orientation);
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Metadata {
     pub entries: Vec<Entry>,
-}
-
-impl Metadata {
-    pub fn validate(&self, project: &Project) -> Result<(), Error> {
-        let mut seen = std::collections::HashSet::new();
-        for entry in &self.entries {
-            if !seen.insert((entry.source, entry.mode)) {
-                return Err(Error::Project("duplicate recorded development".into()));
-            }
-            let source = project.source(entry.source)?;
-            entry.development.validate()?;
-            require_geometry(&source.development, &entry.development)?;
-            if entry.mode == source.development_mode && entry.development != source.development {
-                return Err(Error::Project(
-                    "recorded development differs from the registered baseline".into(),
-                ));
-            }
-            if entry.mode == DevelopmentMode::Unity
-                && entry.development.decode.white_balance != crate::project::UNITY_WB
-            {
-                return Err(Error::Project(
-                    "recorded scan development requires unity WB".into(),
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    pub fn for_project(&self, project: &Project) -> Self {
-        Self {
-            entries: self
-                .entries
-                .iter()
-                .filter(|entry| project.source(entry.source).is_ok())
-                .cloned()
-                .collect(),
-        }
-    }
-}
-
-pub(crate) fn require_geometry(
-    declared: &SourceDevelopment,
-    actual: &SourceDevelopment,
-) -> Result<(), Error> {
-    if declared.dimensions != actual.dimensions
-        || declared.active_area != actual.active_area
-        || declared.camera_model != actual.camera_model
-    {
-        return Err(Error::Project(
-            "source geometry or camera differs from the registered photograph".into(),
-        ));
-    }
-    Ok(())
 }
 
 /// A captured interpretation and its once-recorded result. Equality describes the request,
 /// never the changing availability of the resolution.
 #[derive(Clone, Debug)]
-pub struct Development {
+pub struct Capture {
     definition: Definition,
-    value: Arc<OnceLock<SourceDevelopment>>,
+    value: Arc<OnceLock<Development>>,
+    // New photos share their first header facts across interpretation-specific captures.
+    initial_photo: Option<Arc<OnceLock<InitialPhoto>>>,
     #[cfg(all(feature = "gpu", feature = "raw"))]
     preview: Arc<OnceLock<crate::raw::SourcePreview>>,
     #[cfg(all(feature = "gpu", feature = "raw"))]
@@ -94,75 +57,78 @@ pub struct Development {
 struct Definition {
     source: SourceId,
     origin: PathBuf,
-    registered: SourceDevelopment,
-    mode: DevelopmentMode,
+    mode: DevelopmentWhiteBalance,
+    fixed: Option<Development>,
 }
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
 type Resolution = futures_util::future::Shared<
-    futures_util::future::BoxFuture<'static, Result<SourceDevelopment, Error>>,
+    futures_util::future::BoxFuture<'static, Result<Development, Error>>,
 >;
 
-impl PartialEq for Development {
+impl PartialEq for Capture {
     fn eq(&self, other: &Self) -> bool {
-        self.definition.source == other.definition.source
-            && self.definition.origin == other.definition.origin
-            && self.definition.registered == other.definition.registered
-            && self.definition.mode == other.definition.mode
+        self.definition == other.definition
     }
 }
 
-impl Development {
-    pub fn captured(
+impl Capture {
+    pub fn for_source(
         source: &Source,
         origin: &Path,
-        mode: DevelopmentMode,
+        mode: DevelopmentWhiteBalance,
         metadata: &Metadata,
     ) -> Self {
-        let recorded = (source.development_mode == mode)
-            .then(|| source.development.clone())
-            .or_else(|| {
-                metadata
-                    .entries
-                    .iter()
-                    .find(|entry| entry.source == source.id && entry.mode == mode)
-                    .map(|entry| entry.development.clone())
-            });
-        Self::new(
-            source.id,
-            origin.to_owned(),
-            source.development.clone(),
-            mode,
-            recorded,
-        )
+        let recorded = metadata
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.source == source.id
+                    && entry.origin == origin
+                    && entry.development.mode == mode
+            })
+            .map(|entry| entry.development.clone());
+        let mut capture = Self::new(source.id, origin.to_owned(), mode, recorded);
+        if source.orientation.is_none() {
+            let known = metadata
+                .entries
+                .iter()
+                .filter(|entry| entry.source == source.id && entry.origin == origin)
+                .find_map(|entry| entry.initial_photo);
+            capture.initial_photo =
+                Some(Arc::new(known.map_or_else(OnceLock::new, OnceLock::from)));
+        }
+        capture
     }
 
-    pub fn fixed(development: SourceDevelopment) -> Self {
-        Self::new(
+    pub fn fixed(development: Development) -> Self {
+        let mut fixed = Self::new(
             SourceId(0),
             PathBuf::new(),
-            development.clone(),
-            DevelopmentMode::Unity,
-            Some(development),
-        )
+            development.mode,
+            Some(development.clone()),
+        );
+        fixed.definition.fixed = Some(development);
+        fixed
     }
 
     fn new(
         source: SourceId,
         origin: PathBuf,
-        registered: SourceDevelopment,
-        mode: DevelopmentMode,
-        recorded: Option<SourceDevelopment>,
+        mode: DevelopmentWhiteBalance,
+        recorded: Option<Development>,
     ) -> Self {
-        let value = Arc::new(recorded.clone().map_or_else(OnceLock::new, OnceLock::from));
+        let value = Arc::new(recorded.map_or_else(OnceLock::new, OnceLock::from));
         Self {
             definition: Definition {
                 source,
                 origin,
-                registered,
                 mode,
+
+                fixed: None,
             },
             value,
+            initial_photo: None,
             #[cfg(all(feature = "gpu", feature = "raw"))]
             preview: Arc::default(),
             #[cfg(all(feature = "gpu", feature = "raw"))]
@@ -172,7 +138,62 @@ impl Development {
         }
     }
 
-    pub fn resolved(&self) -> Result<&SourceDevelopment, Error> {
+    /// Bind an acquired camera source to this capture, or verify its existing binding.
+    #[cfg(feature = "raw")]
+    pub fn observe_native(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
+        self.require_native_file(source.path())?;
+        self.require_native(Development::from_developed(source, self.definition.mode)?)
+    }
+
+    #[cfg(feature = "raw")]
+    fn require_native_file(&self, path: &Path) -> Result<(), Error> {
+        if self.definition.fixed.is_none() && self.definition.origin != path {
+            return Err(Error::Raw(
+                "captured recipe belongs to a different source file".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "raw")]
+    fn require_native(&self, actual: Development) -> Result<(), Error> {
+        actual.validate()?;
+        if self.definition.fixed.is_none()
+            && self
+                .definition
+                .mode
+                .white_balance()
+                .is_some_and(|wb| wb != actual.white_balance)
+        {
+            return Err(Error::Raw(
+                "developed source uses a different white balance".into(),
+            ));
+        }
+        let value = self.value.get_or_init(|| actual.clone());
+        if value != &actual {
+            return Err(Error::Raw(
+                "captured recipe differs from developed source".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn initial_photo(&self) -> Option<InitialPhoto> {
+        self.initial_photo.as_ref()?.get().copied()
+    }
+
+    pub fn orientation(&self, source: &Source) -> Result<crate::geometry::Orientation, Error> {
+        if let Some(orientation) = source.orientation {
+            return Ok(orientation);
+        }
+        self.initial_photo()
+            .map(|photo| photo.orientation)
+            .ok_or(Error::UnusableSample(
+                "photo orientation has not been acquired",
+            ))
+    }
+
+    pub fn resolved(&self) -> Result<&Development, Error> {
         self.value.get().ok_or(Error::UnusableSample(
             "source interpretation has not been acquired",
         ))
@@ -210,18 +231,12 @@ impl Development {
         origin == file
     }
 
-    pub fn registered(&self) -> &SourceDevelopment {
-        &self.definition.registered
-    }
-    pub fn mode(&self) -> DevelopmentMode {
+    pub fn mode(&self) -> DevelopmentWhiteBalance {
         self.definition.mode
-    }
-    pub fn active_area(&self) -> [u32; 4] {
-        self.definition.registered.active_area
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) async fn acquire(&self) -> Result<SourceDevelopment, Error> {
+    pub async fn acquire(&self) -> Result<Development, Error> {
         if let Some(value) = self.value.get() {
             return Ok(value.clone());
         }
@@ -247,7 +262,7 @@ impl Development {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    async fn resolve_header(&self) -> Result<SourceDevelopment, Error> {
+    async fn resolve_header(&self) -> Result<Development, Error> {
         use futures_util::FutureExt;
         let resolution = {
             let mut resolving = self.resolving.lock().unwrap();
@@ -255,41 +270,48 @@ impl Development {
                 .get_or_insert_with(|| {
                     let path = self.definition.origin.clone();
                     let mode = self.definition.mode;
-                    let registered = self.definition.registered.clone();
                     let value = self.value.clone();
                     let known = value.get().cloned();
                     let preview = self.preview.clone();
+                    let initial_photo = self.initial_photo.clone();
+                    let needs_first_header = initial_photo
+                        .as_ref()
+                        .is_some_and(|slot| slot.get().is_none());
                     async move {
-                        let (development, viewing) = crate::background::run(move |_| {
-                            let wb = known
-                                .as_ref()
-                                .map(|development| development.decode.white_balance)
-                                .or_else(|| mode.white_balance());
-                            let (source, raw) = crate::source::open_source(&path, wb)?;
-                            require_geometry(&registered, &source.development)?;
-                            if known
-                                .as_ref()
-                                .is_some_and(|known| known != &source.development)
-                            {
+                        let (development, viewing, initial) = crate::background::run(move |_| {
+                            let wb = known.as_ref().map(|development| development.white_balance);
+                            let (raw, development) = Development::read_header(&path, mode, wb)?;
+                            if known.as_ref().is_some_and(|known| known != &development) {
                                 return Err(Error::UnusableSample(
                                     "source viewing metadata differs from its recorded development",
                                 ));
                             }
-                            let viewing = raw
-                                .metadata()
-                                .source_preview(source.development.decode.white_balance);
-                            Ok::<_, Error>((source.development, viewing))
+                            let metadata = raw.metadata();
+                            let viewing = metadata.source_preview(development.white_balance);
+                            let initial = if needs_first_header {
+                                Some(InitialPhoto {
+                                    orientation: metadata.photo_orientation()?,
+                                    capture_time: metadata.capture_time(),
+                                })
+                            } else {
+                                None
+                            };
+                            Ok::<_, Error>((development, viewing, initial))
                         })
                         .await
                         .map_err(|_| {
                             Error::UnusableSample("source interpretation worker panicked")
                         })??;
+                        if let (Some(slot), Some(initial)) = (initial_photo, initial) {
+                            let _ = slot.set(initial);
+                        }
+                        if value.get_or_init(|| development.clone()) != &development {
+                            return Err(Error::Raw(
+                                "captured recipe differs from source inspection".into(),
+                            ));
+                        }
                         let _ = preview.set(viewing);
-                        let _ = value.set(development);
-                        Ok(value
-                            .get()
-                            .expect("successful development resolution")
-                            .clone())
+                        Ok(development)
                     }
                     .boxed()
                     .shared()
@@ -310,16 +332,74 @@ impl Development {
     }
 }
 
-impl From<SourceDevelopment> for Development {
-    fn from(value: SourceDevelopment) -> Self {
+impl From<Development> for Capture {
+    fn from(value: Development) -> Self {
         Self::fixed(value)
+    }
+}
+
+#[cfg(all(test, feature = "gpu", feature = "raw"))]
+mod tests {
+    use super::*;
+    use crate::source::SourceKey;
+
+    #[test]
+    fn later_development_in_another_mode_keeps_the_first_header_facts() {
+        let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
+        let source = Source::new(raw.path().to_owned());
+        let store = Store::default();
+        let metadata = Metadata::default();
+        let digital = store.request(
+            &source,
+            raw.path(),
+            DevelopmentWhiteBalance::AsShot,
+            &metadata,
+        );
+        let film = store.request(
+            &source,
+            raw.path(),
+            DevelopmentWhiteBalance::Unity,
+            &metadata,
+        );
+        let as_shot = pollster::block_on(digital.acquire()).unwrap();
+        assert_eq!(as_shot.white_balance, [2., 1., 3., 1.]);
+        let first = digital.initial_photo().unwrap();
+        assert_eq!(film.initial_photo(), Some(first));
+
+        let unity = pollster::block_on(film.acquire()).unwrap();
+        assert_eq!(unity.white_balance, crate::project::UNITY_WB);
+        assert_eq!(film.initial_photo(), Some(first));
+    }
+
+    #[test]
+    fn cold_acquisition_accepts_the_decoder_layout_and_binds_it_to_the_capture() {
+        let raw = crate::raw::fixture::bayer_dng();
+        let (resolved, _) = crate::source::open_source(raw.path(), None).unwrap();
+        let capture = Capture::for_source(
+            &resolved.source,
+            raw.path(),
+            resolved.development.mode,
+            &Metadata::default(),
+        );
+
+        let mut shifted = resolved.development.clone();
+        shifted.layout.dimensions[0] += 4;
+        shifted.layout.active_area[0] += 1;
+        assert_ne!(
+            SourceKey::new(raw.path(), &shifted),
+            SourceKey::new(raw.path(), &resolved.development),
+            "different rasters must not reuse cached pixels"
+        );
+        capture.require_native(shifted.clone()).unwrap();
+        assert_eq!(capture.resolved().unwrap(), &shifted);
+        assert!(capture.require_native(resolved.development).is_err());
     }
 }
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
 #[derive(Default)]
 pub struct Store {
-    values: std::sync::Mutex<Vec<Development>>,
+    values: std::sync::Mutex<Vec<Capture>>,
 }
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
@@ -330,34 +410,61 @@ impl Store {
         origin: impl Fn(SourceId) -> Option<PathBuf>,
     ) -> Self {
         let store = Self::default();
+        store.restore(metadata, project, origin);
+        store
+    }
+
+    pub fn restore(
+        &self,
+        metadata: &Metadata,
+        project: &Project,
+        origin: impl Fn(SourceId) -> Option<PathBuf>,
+    ) {
         for entry in &metadata.entries {
             if let (Ok(source), Some(origin)) = (project.source(entry.source), origin(entry.source))
             {
-                store.request(source, &origin, entry.mode, metadata);
+                self.request(source, &origin, entry.development.mode, metadata);
             }
         }
-        store
     }
 
     pub fn request(
         &self,
         source: &Source,
         origin: &Path,
-        mode: DevelopmentMode,
+        mode: DevelopmentWhiteBalance,
         recorded: &Metadata,
-    ) -> Development {
+    ) -> Capture {
         let mut values = self.values.lock().unwrap();
-        if let Some(value) = values.iter().find(|value| {
-            value.definition.source == source.id
-                && value.definition.origin == origin
-                && value.definition.registered == source.development
-                && value.mode() == mode
-        }) {
-            return value.clone();
+        let mut value = Capture::for_source(source, origin, mode, recorded);
+        if let Some(existing) = values.iter().find(|existing| **existing == value) {
+            if let Ok(development) = value.resolved() {
+                let _ = existing.value.set(development.clone());
+            }
+            return existing.clone();
         }
-        let value = Development::captured(source, origin, mode, recorded);
+        if value.initial_photo.is_some()
+            && let Some(slot) = values.iter().find_map(|existing| {
+                (existing.definition.source == source.id && existing.definition.origin == origin)
+                    .then(|| existing.initial_photo.clone())
+                    .flatten()
+            })
+        {
+            value.initial_photo = Some(slot);
+        }
         values.push(value.clone());
         value
+    }
+
+    pub fn initial_photo(&self, source: SourceId, origin: &Path) -> Option<InitialPhoto> {
+        self.values
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|capture| {
+                capture.definition.source == source && capture.definition.origin == origin
+            })
+            .find_map(Capture::initial_photo)
     }
 
     pub fn snapshot(
@@ -374,18 +481,14 @@ impl Store {
                 .filter_map(|value| {
                     let definition = &value.definition;
                     let source = project.source(definition.source).ok()?;
-                    if definition.mode == source.development_mode {
-                        return None;
-                    }
-                    if origin(source.id).as_ref() != Some(&definition.origin)
-                        || source.development != definition.registered
-                    {
+                    if origin(source.id).as_ref() != Some(&definition.origin) {
                         return None;
                     }
                     Some(Entry {
                         source: source.id,
-                        mode: definition.mode,
+                        origin: definition.origin.clone(),
                         development: value.value.get()?.clone(),
+                        initial_photo: value.initial_photo(),
                     })
                 })
                 .collect(),

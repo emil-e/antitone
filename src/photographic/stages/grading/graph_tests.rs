@@ -411,7 +411,7 @@ fn preserve_operates_on_gpu_tone_even_with_neutral_contrast() {
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
                 highlights: -1.5,
-                contrast_colour_mix: preserve,
+                tone_colour_preservation: preserve,
                 ..Default::default()
             })])
             .unwrap(),
@@ -463,7 +463,7 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
             let layer = AdjustmentLayer::global(AdjustmentLayerSettings {
                 exposure: 16.,
                 contrast,
-                contrast_colour_mix: colour,
+                tone_colour_preservation: colour,
                 saturation: 2.,
                 ..Default::default()
             });
@@ -672,7 +672,7 @@ fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
     });
     let input = crate::photographic::test_inputs::AuthoredPhotograph::new(
         &wgpu::Limits::default(),
-        crate::processing::InputSettings::Digital,
+        crate::processing::InputSettings::Digital {},
         RollSettings::default(),
         AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
         glam::DMat3::IDENTITY,

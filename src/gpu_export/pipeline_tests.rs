@@ -51,7 +51,7 @@ fn supplied_pipeline_uses_original_neighbours_before_rotated_output_reconstructi
         }),
     )
     .unwrap();
-    let matrix = InputSettings::Digital
+    let matrix = InputSettings::Digital {}
         .positive_matrix(scan.camera_to_ap1(), None)
         .unwrap();
     let at = |x: u32, y: u32| matrix * scan.pixel(x, y).unwrap();
@@ -120,7 +120,7 @@ fn supplied_pipeline_uses_original_neighbours_before_rotated_output_reconstructi
             source: &scan,
             reference_ev: None,
             field: None,
-            input: InputSettings::Digital,
+            input: InputSettings::Digital {},
             roll: Default::default(),
             grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             repairs: &[],

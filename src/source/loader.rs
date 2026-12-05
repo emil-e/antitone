@@ -2,8 +2,8 @@
 //! thread; consumers join immutable completion, independently of optional cache
 //! ownership and UI tickets. Started work stays pinned to its owner, and at most
 //! two owners overlap independent sources, yielding to foreground demand.
-use super::{SourceKey, SourceProvider, metadata as source_metadata};
-use crate::{Error, project::Source, scan::DevelopedSource};
+use super::{Development, SourceKey, SourceProvider};
+use crate::{Error, scan::DevelopedSource};
 use std::{
     collections::HashMap,
     future::Future,
@@ -29,7 +29,6 @@ pub enum Priority {
 pub(crate) struct Request {
     pub path: PathBuf,
     pub wb: Option<[f64; 4]>,
-    pub expected: Option<Source>,
     pub key: Option<SourceKey>,
 }
 
@@ -379,27 +378,30 @@ impl SourceLoader {
                         NativePhase::DevelopEnd,
                         Some(&developed.metadata()),
                     )?;
-                    source_metadata::verify_development(&input.record, &developed)
+                    input
+                        .development
+                        .require_decoded(&developed)
                         .map_err(|e| e.to_string())?;
                     Ok(Some(Arc::new(developed)))
                 } else {
                     #[cfg(test)]
                     observe(&task.request.path, NativePhase::Open, None)?;
-                    let (record, mut raw) =
-                        source_metadata::open_source(&task.request.path, task.request.wb)
-                            .map_err(|e| e.to_string())?;
+                    let request = &task.request;
+                    let mode = request.key.as_ref().map_or_else(
+                        || super::development::requested_wb_mode(request.wb),
+                        |key| key.development().mode,
+                    );
+                    // Developing pixels needs the camera basis and raster, not a fresh project record.
+                    let (mut raw, development) =
+                        Development::read_header(&request.path, mode, request.wb)
+                            .map_err(|error| format!("{}: {error}", request.path.display()))?;
                     // The bridge serializes SDK transactions process-wide, so the
                     // develop phase must not share native execution with anything.
                     task.sdk.store(raw.metadata().uses_sdk(), Ordering::Relaxed);
-                    if let Some(expected) = &task.request.expected {
-                        source_metadata::verify_source(expected, &record)
-                            .map_err(|e| e.to_string())?;
-                    }
-                    if task
-                        .request
+                    if request
                         .key
                         .as_ref()
-                        .is_some_and(|key| key.development() != &record.development)
+                        .is_some_and(|key| key.development() != &development)
                     {
                         return Err("source differs from requested development".into());
                     }
@@ -420,7 +422,7 @@ impl SourceLoader {
                         NativePhase::UnpackEnd,
                         Some(&raw.metadata()),
                     )?;
-                    unpacked.insert(task.id, Unpacked { record, raw });
+                    unpacked.insert(task.id, Unpacked { development, raw });
                     Ok(None)
                 }
             })
@@ -539,8 +541,7 @@ impl SourceLoader {
         self.submit_request(
             Request {
                 path: key.path().to_owned(),
-                wb: Some(key.development().decode.white_balance),
-                expected: None,
+                wb: Some(key.development().white_balance),
                 key: Some(key),
             },
             priority,
@@ -713,7 +714,7 @@ fn run(
 }
 
 struct Unpacked {
-    record: Source,
+    development: Development,
     raw: crate::raw::RawFile,
 }
 

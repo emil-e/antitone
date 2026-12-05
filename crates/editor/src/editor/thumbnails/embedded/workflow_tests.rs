@@ -21,16 +21,9 @@ fn document(count: usize) -> (Document, tempfile::TempDir) {
 fn wanted(document: &Document) -> Vec<(usize, ImageKey, PathBuf)> {
     document
         .project
-        .order
-        .iter()
+        .source_ids()
         .enumerate()
-        .map(|(index, id)| {
-            (
-                index,
-                key(document, *id),
-                document.source_path(*id).unwrap(),
-            )
-        })
+        .map(|(index, id)| (index, key(document, id), document.source_path(id).unwrap()))
         .collect()
 }
 
@@ -73,7 +66,7 @@ fn finish(work: Work) {
 #[test]
 fn visible_authored_previews_advance_and_install_without_another_paint() {
     let (document, _directory) = document(2);
-    let ids = document.project.order.clone();
+    let ids = document.project.source_ids().collect::<Vec<_>>();
     let editor = editor(document, None);
     let context = egui::Context::default();
     with_application(editor, |app| {
@@ -101,7 +94,7 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
 #[test]
 fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views() {
     let (document, _directory) = document(2);
-    let [first, second] = document.project.order[..] else {
+    let [first, second] = document.project.source_ids().collect::<Vec<_>>()[..] else {
         unreachable!("two preview fixtures")
     };
     let editor = editor(document, None);
@@ -114,7 +107,7 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
         let textures = app.read(|editor| {
             [first, second].map(|id| {
                 let source = editor.document.project.source(id).unwrap();
-                assert!(source.orientation.is_identity());
+                assert!(source.orientation.unwrap_or_default().is_identity());
                 let texture = editor
                     .document
                     .thumbnails
@@ -186,9 +179,9 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
             let mut edit = editor.edit_project("Orient the previews").unwrap();
             edit.update(|project| {
                 project.orientation.turn_clockwise();
+                let area: Rect = editor.document.state.fixture_area(second).into();
                 let source = project.source_mut(second).unwrap();
-                source.orientation.flips.horizontal = true;
-                let area: Rect = source.development.active_area.into();
+                source.orientation.get_or_insert_default().flip_horizontal = true;
                 source.crop = Some(Crop::from_region(Rect {
                     width: area.width / 2,
                     ..area
@@ -309,7 +302,7 @@ fn composed_modal_keeps_camera_demand_and_textures_at_normal_and_narrow_sizes() 
 #[test]
 fn modal_input_preserves_current_camera_preview_and_advances_visible_demand() {
     let (document, _directory) = document(2);
-    let ids = document.project.order.clone();
+    let ids = document.project.source_ids().collect::<Vec<_>>();
     let (commands, requests) = controlled();
     let editor = editor(document, Some(commands));
     let context = egui::Context::default();
@@ -421,9 +414,8 @@ fn document_camera_previews_finish_in_fullscreen_and_rewarm_when_resources_retur
         let (document, _directory) = document(2);
         let paths = document
             .project
-            .order
-            .iter()
-            .map(|id| document.source_path(*id).unwrap())
+            .source_ids()
+            .map(|id| document.source_path(id).unwrap())
             .collect();
         let editor = crate::editor::tests::authored_fixture(&[]);
         let mut editor = crate::editor::tests::complete_document_operation(
