@@ -88,6 +88,51 @@ fn export(
 }
 
 #[test]
+fn unavailable_film_and_paper_blocks_display_but_not_scene_linear_export() {
+    let (mut editor, reads) = cold_editor(Default::default());
+    let directory = tempfile::tempdir().unwrap();
+    let mut options = draft(directory.path());
+    options.kind = Kind::Tiff;
+    let project = &mut editor.document.state.project;
+    project.rendering.film_and_paper = Some(crate::project::FilmAndPaper {
+        name: "Retired paper".into(),
+        selection: crate::project::MaterialIds::Photochemical {
+            negative: None,
+            paper: "retired_paper".into(),
+        },
+    });
+    let issue = project
+        .rendering
+        .film_and_paper
+        .as_ref()
+        .unwrap()
+        .resolve()
+        .unwrap_err();
+    project.record_film_and_paper(Err(issue.to_string()));
+
+    let error = editor.capture_export(&options).err().unwrap().to_string();
+    assert!(error.contains("Retired paper") && error.contains("reset"));
+    assert!(reads.lock().unwrap().is_empty());
+
+    options.kind = Kind::Exr;
+    let scene = editor.capture_export(&options).unwrap();
+    assert_eq!(scene.photos.len(), 2);
+    assert!(
+        scene.photos.iter().all(|photo| photo
+            .recipe
+            .as_ref()
+            .unwrap()
+            .luts
+            .film_and_paper
+            .is_none())
+    );
+
+    editor.document.state.project.set_film_and_paper(None);
+    options.kind = Kind::Tiff;
+    assert_eq!(editor.capture_export(&options).unwrap().photos.len(), 2);
+}
+
+#[test]
 fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_it_locally() {
     for missing in [false, true] {
         let (mut editor, reads) = cold_editor(Default::default());

@@ -14,7 +14,7 @@ The camera-negative entry contains upstream negative-film profiles; printing med
 
 Only final numeric LUTs execute on photographic pixels. Treatments use the shared 65³ float32 authoring grid; explicit bake dimensions remain available for diagnostics.
 
-Source interpretation, photographic grading and existing grain remain upstream of this treatment. The [output guide](../../docs/colour-and-output.md) owns selection and viewing, and [project storage](../../docs/projects.md#embed-accepted-colour-assets) owns saved numeric assets.
+Source interpretation, photographic grading and existing grain remain upstream of this treatment. The [output guide](../../docs/colour-and-output.md) owns selection and viewing, and [project storage](../../docs/projects.md#save-colour-treatment-choices) owns saved material selections.
 
 ## Direct-paper calibration target
 

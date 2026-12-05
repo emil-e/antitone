@@ -158,10 +158,11 @@ impl Document {
             crate::project::DevelopmentWhiteBalance::for_input(self.project.input),
             &self.development_metadata,
         );
-        self.project.image_recipe_with_source(
+        self.project.image_recipe_with_prepared_look(
             source,
             development,
             self.reference_exposure(source).cloned(),
+            self.project.film_and_paper_asset(),
         )
     }
 

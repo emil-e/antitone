@@ -74,9 +74,7 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             assert_eq!(
                 e.document
                     .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
+                    .film_and_paper_asset()
                     .map(|asset| asset.origin().clone()),
                 selection.map(MaterialSelection::origin),
                 "requested {name} material was not accepted",
@@ -168,13 +166,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         harness.read(|e| {
             assert!(!e.dialogs.is_open());
             assert_eq!(
-                e.document
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
+                e.document.project.film_and_paper_asset().unwrap().origin(),
                 &colour.origin()
             );
         });

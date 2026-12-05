@@ -38,12 +38,59 @@ fn write_samples(output: impl Write, nodes: &[[f32; 3]]) -> std::io::Result<()> 
     Ok(())
 }
 
+pub(crate) fn encode_samples(lut: &Lut3D) -> std::io::Result<String> {
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    write_samples(&mut encoder, lut.nodes())?;
+    Ok(STANDARD.encode(encoder.finish()?))
+}
+
+pub(crate) fn decode_lut(
+    size: u32,
+    domain_min: [f32; 3],
+    domain_max: [f32; 3],
+    samples: &str,
+) -> Result<Arc<Lut3D>, Error> {
+    require(
+        (2..=MAX_GRID_SIZE).contains(&size),
+        "unsupported embedded LUT dimensions",
+    )?;
+    let expected = (size as usize).pow(3) * 12;
+    require(
+        samples.len() <= MAX_EMBEDDED_TEXT_BYTES,
+        "embedded LUT exceeds the compressed budget",
+    )?;
+    let compressed = STANDARD.decode(samples).map_err(failure)?;
+    require(
+        compressed.len() <= MAX_COMPRESSED,
+        "embedded LUT exceeds the compressed budget",
+    )?;
+
+    let mut decoder = Decompress::new(true);
+    // decompress_vec never reallocates, so the declared dimensions bound expansion.
+    let mut bytes = Vec::with_capacity(expected + 1);
+    let status = decoder
+        .decompress_vec(&compressed, &mut bytes, FlushDecompress::Finish)
+        .map_err(failure)?;
+    require(
+        status == Status::StreamEnd
+            && decoder.total_in() == compressed.len() as u64
+            && bytes.len() == expected,
+        "incomplete, trailing or incorrectly sized embedded LUT payload",
+    )?;
+    let nodes = bytes
+        .as_chunks::<12>()
+        .0
+        .iter()
+        .map(|p| {
+            std::array::from_fn(|c| f32::from_le_bytes(p[c * 4..c * 4 + 4].try_into().unwrap()))
+        })
+        .collect();
+    Lut3D::new(size, domain_min, domain_max, nodes).map(Arc::new)
+}
+
 impl Serialize for LookAsset {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let lut = self.lut();
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-        write_samples(&mut encoder, lut.nodes()).map_err(serde::ser::Error::custom)?;
-        let bytes = encoder.finish().map_err(serde::ser::Error::custom)?;
         let (domain_min, domain_max) = lut.domain();
         Embedded {
             contract: CONTRACT.into(),
@@ -55,7 +102,7 @@ impl Serialize for LookAsset {
             input_range: input_range(),
             encoding: ENCODING.into(),
             content_id: lut.id().to_string(),
-            samples: STANDARD.encode(bytes),
+            samples: encode_samples(lut).map_err(serde::ser::Error::custom)?,
         }
         .serialize(serializer)
     }
@@ -71,49 +118,17 @@ impl<'de> Deserialize<'de> for LookAsset {
                     && stored.input_range == input_range(),
                 "unsupported embedded LUT contract/encoding/input range policy",
             )?;
-            require(
-                (2..=MAX_GRID_SIZE).contains(&stored.size),
-                "unsupported embedded LUT dimensions",
+            let lut = decode_lut(
+                stored.size,
+                stored.domain_min,
+                stored.domain_max,
+                &stored.samples,
             )?;
-            let expected = (stored.size as usize).pow(3) * 12;
-            require(
-                stored.samples.len() <= MAX_EMBEDDED_TEXT_BYTES,
-                "embedded LUT exceeds the compressed budget",
-            )?;
-            let compressed = STANDARD.decode(&stored.samples).map_err(failure)?;
-            require(
-                compressed.len() <= MAX_COMPRESSED,
-                "embedded LUT exceeds the compressed budget",
-            )?;
-            let mut decoder = Decompress::new(true);
-            // decompress_vec never reallocates: a corrupt/hostile stream cannot
-            // expand beyond the declared, independently bounded node payload.
-            let mut bytes = Vec::with_capacity(expected + 1);
-            let status = decoder
-                .decompress_vec(&compressed, &mut bytes, FlushDecompress::Finish)
-                .map_err(failure)?;
-            require(
-                status == Status::StreamEnd
-                    && decoder.total_in() == compressed.len() as u64
-                    && bytes.len() == expected,
-                "incomplete, trailing or incorrectly sized embedded LUT payload",
-            )?;
-            let nodes = bytes
-                .as_chunks::<12>()
-                .0
-                .iter()
-                .map(|p| {
-                    std::array::from_fn(|c| {
-                        f32::from_le_bytes(p[c * 4..c * 4 + 4].try_into().unwrap())
-                    })
-                })
-                .collect();
-            let lut = Lut3D::new(stored.size, stored.domain_min, stored.domain_max, nodes)?;
             require(
                 stored.content_id == lut.id().to_string(),
                 "embedded LUT content identity mismatch",
             )?;
-            LookAsset::new(stored.name.clone(), stored.origin.clone(), Arc::new(lut))
+            LookAsset::new(stored.name, stored.origin, lut)
         };
         load().map_err(serde::de::Error::custom)
     }

@@ -508,9 +508,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                     && editor
                         .document
                         .project
-                        .rendering
-                        .film_and_paper
-                        .as_ref()
+                        .film_and_paper_asset()
                         .is_some_and(|asset| asset.origin() == &selection.origin())
             });
             let asset = harness.read(|editor| {
@@ -518,9 +516,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                     .document
                     .state
                     .project
-                    .rendering
-                    .film_and_paper
-                    .clone()
+                    .film_and_paper_asset()
                     .unwrap()
             });
             assert_eq!(asset.origin(), &selection.origin());
@@ -567,9 +563,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                         editor
                             .document
                             .project
-                            .rendering
-                            .film_and_paper
-                            .as_ref()
+                            .film_and_paper_asset()
                             .unwrap()
                             .lut()
                             .id(),
@@ -584,9 +578,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                 .document
                 .state
                 .project
-                .rendering
-                .film_and_paper
-                .clone()
+                .film_and_paper_asset()
                 .unwrap()
         });
         harness.get_by_label("roll-1.dng").click();
@@ -598,9 +590,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                 editor
                     .document
                     .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
+                    .film_and_paper_asset()
                     .unwrap()
                     .lut()
                     .id(),
@@ -628,9 +618,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                 editor
                     .document
                     .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
+                    .film_and_paper_asset()
                     .unwrap()
                     .lut()
                     .id(),
@@ -1008,7 +996,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     });
                     std::fs::remove_file(file).unwrap();
                 }
-                let asset = harness.read(|editor| editor.document.state.project.rendering.luts());
+                let asset = harness.read(|editor| editor.document.state.project.luts());
                 let path = directory.path().join(if imported {
                     "imported.antitone.json"
                 } else {
@@ -1025,7 +1013,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                     !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
                 });
                 reopened.read(|editor| assert!(!editor.dialogs.is_open()));
-                reopened.read(|editor| assert_eq!(editor.document.project.rendering.luts(), asset));
+                reopened.read(|editor| assert_eq!(editor.document.project.luts(), asset));
                 reopened.read(|editor| assert!(editor.document.lut.pending.is_none()));
                 reopened.read(|editor| assert!(!editor.document.dirty()));
                 if reopened.read(|editor| editor.document.source) {

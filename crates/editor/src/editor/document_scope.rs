@@ -166,7 +166,7 @@ impl DocumentScope {
             .project_preview
             .snapshot()
             .or_else(|| self.project_preview.snapshot())
-            .map(Into::into)
+            .map(|project| self.state.project.with_edits(project))
             .or_else(|| {
                 self.document_preview
                     .snapshot()
@@ -224,10 +224,11 @@ impl DocumentScope {
         id: SourceId,
     ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
         let source = self.state.project.source(id)?;
-        self.state.project.image_recipe_with_source(
+        self.state.project.image_recipe_with_prepared_look(
             source,
             self.development_for(source, self.state.project.input),
             self.exposure_value(source),
+            self.state.project.film_and_paper_asset(),
         )
     }
 

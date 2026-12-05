@@ -50,16 +50,9 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         assert!(original.rendering.film_and_paper.is_none());
         choose_component(&mut h, "Negative", "Kodak Portra 400");
         h.read(|e| {
-            let selected = Selection::from_origin(
-                e.document
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
-            )
-            .unwrap();
+            let selected =
+                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin())
+                    .unwrap();
             assert_eq!(selected.negative, Negative::from_id("kodak_portra_400"));
             assert_eq!(selected.paper, Paper::default());
             assert_eq!(e.document.project.input, input);
@@ -79,31 +72,17 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         h.step();
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            let s = Selection::from_origin(
-                e.document
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
-            )
-            .unwrap();
+            let s =
+                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin())
+                    .unwrap();
             assert_eq!(s.negative, Negative::from_id("kodak_portra_400"));
             assert_eq!(s.paper, Paper::from_id("kodak_2383").unwrap());
         });
         choose_component(&mut h, "Negative", "None");
         h.read(|e| {
-            let s = Selection::from_origin(
-                e.document
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
-            )
-            .unwrap();
+            let s =
+                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin())
+                    .unwrap();
             assert_eq!(s.negative, None);
             assert_eq!(s.paper, Paper::from_id("kodak_2383").unwrap());
             assert_eq!(e.document.project.rendering.grain, texture);
@@ -111,13 +90,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         for paper in Paper::all() {
             choose_component(&mut h, "Paper", paper.name());
             h.read(|e| {
-                let asset = e
-                    .document
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap();
+                let asset = e.document.project.film_and_paper_asset().unwrap();
                 let selection = Selection::from_origin(asset.origin()).unwrap();
                 assert_eq!(selection.negative, None);
                 assert_eq!(selection.paper, paper);
@@ -180,16 +153,9 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         paint_until(&mut h, positive_ready);
         choose_component(&mut h, "Paper", Paper::default().name());
         h.read(|e| {
-            let s = Selection::from_origin(
-                e.document
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
-            )
-            .unwrap();
+            let s =
+                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin())
+                    .unwrap();
             assert_eq!(s.negative, None);
             assert_eq!(s.paper, Paper::default());
         });

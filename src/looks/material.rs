@@ -1,6 +1,9 @@
 //! Supported negative/media combinations and their numeric treatment preparation.
 use super::{LookAsset, LookOrigin, frontier, monochrome, spektrafilm};
-use crate::Error;
+use crate::{
+    Error,
+    project::{FilmAndPaper, MaterialIds},
+};
 use std::sync::atomic::AtomicBool;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +132,43 @@ impl Selection {
             _ => None,
         }
     }
+    pub fn record(self) -> FilmAndPaper {
+        let selection = match self {
+            Self::Colour(s) => MaterialIds::Photochemical {
+                negative: s.negative.map(|stock| stock.id().into()),
+                paper: s.paper.id().into(),
+            },
+            Self::Monochrome(s) => MaterialIds::Photochemical {
+                negative: s.negative.map(|stock| stock.id().into()),
+                paper: s.paper.id().into(),
+            },
+            Self::Frontier(s) => MaterialIds::Renderer {
+                negative: s.negative.map(|stock| stock.id().into()),
+                renderer: s.variant.id().into(),
+            },
+        };
+        FilmAndPaper {
+            name: self.name(),
+            selection,
+        }
+    }
+
+    pub fn from_ids(ids: &MaterialIds) -> Option<Self> {
+        match ids {
+            MaterialIds::Photochemical { negative, paper } => {
+                let negative = negative.as_deref();
+                spektrafilm::Selection::from_ids(negative, paper)
+                    .map(Self::Colour)
+                    .or_else(|| {
+                        monochrome::Selection::from_ids(negative, paper).map(Self::Monochrome)
+                    })
+            }
+            MaterialIds::Renderer { negative, renderer } => {
+                frontier::Selection::from_ids(negative.as_deref(), renderer).map(Self::Frontier)
+            }
+        }
+    }
+
     pub fn from_origin(origin: &LookOrigin) -> Option<Self> {
         spektrafilm::Selection::from_origin(origin)
             .map(Self::Colour)
@@ -169,6 +209,17 @@ impl Selection {
             Self::Monochrome(v) => monochrome::Model::new(v).bake(size, cancel),
             Self::Frontier(v) => frontier::Model::new(v, cancel)?.bake(size, cancel),
         }
+    }
+}
+
+impl FilmAndPaper {
+    pub fn resolve(&self) -> Result<Selection, Error> {
+        Selection::from_ids(&self.selection).ok_or_else(|| {
+            super::failure(format!(
+                "Film & paper is not in this version’s catalogue: {}",
+                self.name
+            ))
+        })
     }
 }
 

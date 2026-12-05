@@ -310,19 +310,6 @@ fn captured_renderer_metadata_keeps_optional_negative_without_reinterpreting_unk
     assert_eq!(captured.lut().nodes(), asset.lut().nodes());
     assert_eq!(Selection::from_origin(captured.origin()), None);
     assert_eq!(material::Selection::from_origin(captured.origin()), None);
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("captured.antitone");
-    let mut project = crate::project::Project::default();
-    project.rendering.film_and_paper = Some(Arc::new(captured.clone()));
-    project.save(&path, crate::project::Save::New).unwrap();
-    assert_eq!(
-        crate::project::Project::load(&path)
-            .unwrap()
-            .rendering
-            .film_and_paper
-            .as_deref(),
-        Some(&captured)
-    );
     retired["origin"]["negative"] = "bad/stock".into();
     assert!(serde_json::from_value::<LookAsset>(retired).is_err());
 }

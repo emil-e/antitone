@@ -29,7 +29,10 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
                 .film_and_paper
                 .as_ref()
                 .unwrap();
-            assert_eq!(MonochromePaper::from_origin(asset.origin()), Some(paper));
+            assert_eq!(
+                asset.resolve().unwrap(),
+                material::Selection::Monochrome(paper.into())
+            );
             assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
             assert_eq!(e.document.project.input, input);
             assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
@@ -110,13 +113,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
         h.step();
         h.read(|e| {
             let s = material::Selection::from_origin(
-                e.document
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
+                e.document.project.film_and_paper_asset().unwrap().origin(),
             )
             .unwrap();
             assert_eq!(
@@ -135,13 +132,7 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         let first = BwNegative::from_id("kodak_tmax_100_d76_7m30s").unwrap();
         choose_component(&mut h, "Negative", first.name());
         h.read(|e| {
-            let asset = e
-                .document
-                .project
-                .rendering
-                .film_and_paper
-                .as_ref()
-                .unwrap();
+            let asset = e.document.project.film_and_paper_asset().unwrap();
             assert_eq!(
                 BwSelection::from_origin(asset.origin()),
                 Some(BwSelection {
@@ -168,13 +159,7 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
                 choose_component(&mut h, "Negative", negative.name());
                 h.read(|e| {
                     assert!(!e.dialogs.is_open());
-                    let asset = e
-                        .document
-                        .project
-                        .rendering
-                        .film_and_paper
-                        .as_ref()
-                        .unwrap();
+                    let asset = e.document.project.film_and_paper_asset().unwrap();
                     let selection = BwSelection {
                         negative: Some(negative),
                         paper,
@@ -199,13 +184,7 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         choose_component(&mut h, "Paper", persisted.paper.name());
         choose_component(&mut h, "Negative", persisted.negative.unwrap().name());
         h.read(|e| {
-            let asset = e
-                .document
-                .project
-                .rendering
-                .film_and_paper
-                .as_ref()
-                .unwrap();
+            let asset = e.document.project.film_and_paper_asset().unwrap();
             assert_eq!(BwSelection::from_origin(asset.origin()), Some(persisted));
         });
         let directory = tempfile::tempdir().unwrap();
@@ -223,13 +202,7 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         );
         choose_component(&mut h, "Negative", "None");
         h.read(|e| {
-            let asset = e
-                .document
-                .project
-                .rendering
-                .film_and_paper
-                .as_ref()
-                .unwrap();
+            let asset = e.document.project.film_and_paper_asset().unwrap();
             assert_eq!(
                 BwSelection::from_origin(asset.origin()).unwrap().negative,
                 None
@@ -317,7 +290,11 @@ fn negative_family_switch_confirms_default_paper_as_one_undoable_edit_and_cancel
             let output = &e.document.project.rendering;
             assert_eq!(output.lut.as_ref(), Some(&imported));
             assert_eq!(
-                Selection::from_origin(output.film_and_paper.as_ref().unwrap().origin()),
+                e.document
+                    .project
+                    .film_and_paper_asset()
+                    .as_ref()
+                    .and_then(|asset| Selection::from_origin(asset.origin())),
                 Some(Selection {
                     negative: Negative::from_id("kodak_portra_400"),
                     paper: Paper::default()
@@ -337,13 +314,7 @@ fn negative_family_switch_confirms_default_paper_as_one_undoable_edit_and_cancel
         h.read(|e| {
             assert_eq!(
                 BwSelection::from_origin(
-                    e.document
-                        .project
-                        .rendering
-                        .film_and_paper
-                        .as_ref()
-                        .unwrap()
-                        .origin()
+                    e.document.project.film_and_paper_asset().unwrap().origin()
                 ),
                 Some(BwSelection {
                     negative: Some(negative),
@@ -379,13 +350,7 @@ fn paper_family_switch_clears_the_negative_only_after_confirmation_and_keeps_the
         h.read(|e| {
             assert_eq!(
                 BwSelection::from_origin(
-                    e.document
-                        .project
-                        .rendering
-                        .film_and_paper
-                        .as_ref()
-                        .unwrap()
-                        .origin()
+                    e.document.project.film_and_paper_asset().unwrap().origin()
                 ),
                 Some(bw_paper.into())
             )
@@ -397,15 +362,7 @@ fn paper_family_switch_clears_the_negative_only_after_confirmation_and_keeps_the
         confirm_switch(&mut h);
         h.read(|e| {
             assert_eq!(
-                Selection::from_origin(
-                    e.document
-                        .project
-                        .rendering
-                        .film_and_paper
-                        .as_ref()
-                        .unwrap()
-                        .origin()
-                ),
+                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin()),
                 Some(Selection {
                     negative: None,
                     paper: colour_paper

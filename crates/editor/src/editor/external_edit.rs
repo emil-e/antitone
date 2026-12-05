@@ -121,9 +121,10 @@ impl Editor {
         let stop = cancelled.clone();
         let retire = cancelled.cancel_on_drop();
         self.document.external_edit.cancelled = stop.clone();
+        let looks = self.look.services.clone();
         self.document.external_edit.task = cx.spawn(move |cx| async move {
             let _retire = retire;
-            let result = crate::background::run(move |_| {
+            let mut result = crate::background::run(move |_| {
                 request
                     .0
                     .prepare(&stop, &mut |done, total| progress.progress(done, total))
@@ -131,6 +132,9 @@ impl Editor {
             .await
             .map_err(|_| "External edit reader panicked".to_owned())
             .and_then(|result| result.map_err(|error| error.to_string()));
+            if let Ok(opened) = &mut result {
+                super::look::restore_materials(&mut opened.document.project, looks).await;
+            }
             drop(activity);
             cx.update(|editor| match result {
                 Ok(opened) => editor.accept_external(opened, &cx),
@@ -318,10 +322,57 @@ mod tests {
         }
     }
 
+    struct ReopenedStub(Document);
+
+    impl Input for ReopenedStub {
+        fn presentation(&self) -> Presentation {
+            DestinationStub.presentation()
+        }
+
+        fn prepare(
+            self: Box<Self>,
+            _cancelled: &Cancellation,
+            _progress: &mut dyn FnMut(usize, usize),
+        ) -> Result<Opened, Error> {
+            let document = self.0;
+            let ids = document.project.source_ids().collect();
+            let session = Session::new(&document, ids, Arc::new(DestinationStub))?;
+            Ok(Opened { document, session })
+        }
+    }
+
     fn document() -> Document {
         let mut editor = crate::editor::tests::fixture();
         crate::editor::tests::with_registered_photo(&mut editor);
         editor.document.capture()
+    }
+
+    #[test]
+    fn opening_an_external_session_prepares_the_saved_materials_before_activation() {
+        let mut document = document();
+        let selection = crate::looks::material::Selection::Monochrome(
+            crate::looks::monochrome::Paper::default().into(),
+        );
+        let record = selection.record();
+        document.project.rendering.film_and_paper = Some(record.clone());
+
+        let mut editor = crate::editor::tests::fixture();
+        editor.look.services = Some(look::Services::new(Default::default()));
+        crate::application::test_support::with_application(editor, |app| {
+            app.enter(|editor, cx| editor.open_external(Request::new(ReopenedStub(document)), cx));
+            app.run_until(Duration::from_secs(30), |editor| {
+                editor.document.external_edit.session.is_some()
+            });
+            app.read(|editor| {
+                let project = &editor.document.project;
+                assert_eq!(project.rendering.film_and_paper.as_ref(), Some(&record));
+                assert_eq!(
+                    project.film_and_paper_asset().unwrap().origin(),
+                    &selection.origin()
+                );
+                assert!(project.unavailable_film_and_paper().is_none());
+            });
+        });
     }
 
     #[test]

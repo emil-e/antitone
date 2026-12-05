@@ -32,7 +32,7 @@ pub mod cache;
 #[cfg(feature = "project")]
 mod storage;
 #[cfg(feature = "project")]
-pub(crate) use storage::MAX_EMBEDDED_TEXT_BYTES;
+pub(crate) use storage::{MAX_EMBEDDED_TEXT_BYTES, decode_lut, encode_samples};
 
 pub const CONTRACT: &str = "acescct-ap1-d60-tetrahedral-v1";
 pub const MAX_GRID_SIZE: u32 = 129;
@@ -184,6 +184,21 @@ pub enum LookOrigin {
     },
 }
 
+pub(crate) fn valid_material_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+pub(crate) fn validate_name(name: &str) -> Result<(), Error> {
+    require(
+        !name.trim().is_empty() && name.len() <= 512 && !name.chars().any(char::is_control),
+        "invalid look name",
+    )
+}
+
 impl LookOrigin {
     fn validate(&self) -> Result<(), Error> {
         if let Self::Photochemical {
@@ -194,15 +209,8 @@ impl LookOrigin {
             attribution,
         } = self
         {
-            let valid_id = |id: &str| {
-                !id.is_empty()
-                    && id.len() <= 128
-                    && id
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            };
             require(
-                valid_id(paper) && negative.as_deref().is_none_or(valid_id),
+                valid_material_id(paper) && negative.as_deref().is_none_or(valid_material_id),
                 "invalid photochemical profile identity",
             )?;
             require(
@@ -230,15 +238,9 @@ impl LookOrigin {
             attribution,
         } = self
         {
-            let id = |x: &str| {
-                !x.is_empty()
-                    && x.len() <= 128
-                    && x.bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            };
-            require(id(renderer), "invalid renderer identity")?;
+            require(valid_material_id(renderer), "invalid renderer identity")?;
             require(
-                negative.as_deref().is_none_or(id),
+                negative.as_deref().is_none_or(valid_material_id),
                 "invalid renderer negative identity",
             )?;
             require(
@@ -259,7 +261,7 @@ impl LookOrigin {
     }
 }
 
-/// A project owns the resolved samples, even when their authoring definition is unavailable.
+/// A named, resolved LUT and its authoring provenance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LookAsset {
     name: String,
@@ -269,10 +271,7 @@ pub struct LookAsset {
 
 impl LookAsset {
     pub fn new(name: String, origin: LookOrigin, lut: Arc<Lut3D>) -> Result<Self, Error> {
-        require(
-            !name.trim().is_empty() && name.len() <= 512 && !name.chars().any(char::is_control),
-            "invalid look name",
-        )?;
+        validate_name(&name)?;
         origin.validate()?;
         Ok(Self { name, origin, lut })
     }

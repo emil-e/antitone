@@ -350,6 +350,14 @@ impl Editor {
         if let Some(id) = selected.or_else(|| self.document.project.source_ids().next()) {
             self.browse_photo(id, cx);
         }
+        if let Some(reason) = self.document.project.unavailable_film_and_paper() {
+            drop(self.dialogs.report(dialogs::Message {
+                severity: ui::Severity::Warning,
+                title: "Film & paper unavailable",
+                explanation: "The project opened without applying this treatment. Its selection was kept. Choose another treatment or reset Film & paper to export a display image.",
+                details: reason.to_owned(),
+            }));
+        }
     }
 
     fn accept_external(&mut self, opened: external_edit::Opened, cx: &UiContext<'_, Self>) {

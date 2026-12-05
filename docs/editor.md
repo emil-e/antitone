@@ -80,7 +80,7 @@ The **LUT** section imports working-space 3D tables before **Film & paper**. Neg
 
 Cross-family printing is unsupported by these providers, but all materials remain selectable. A family switch asks before clearing the negative or choosing a matching default paper; Cancel preserves accepted settings and earlier preparation. [LUT](../crates/editor/src/editor/look/lut.rs) and [Film & paper](../crates/editor/src/editor/look/film_and_paper.rs) own independent document-scoped preparations, leaving the workspace usable. Each validates its asset and device limits before a short edit of the current accepted project; Negative/Paper accept together as one action. A live edit conflict rejects the selection without retiring that edit's owner. Replacement or cancellation retires only that stage's acceptance rights; physical work retains its inputs through cleanup. Normal document departure retires pending choices. Failure or cancellation preserves accepted assets.
 
-Stock/media names retain upstream attribution. Imported names remain as saved. Successful imports enter the session comparison list across document changes; identical numeric payloads share an entry. [Project storage](projects.md#embed-accepted-colour-assets) preserves the accepted numeric assets without relying on that list or the [derived cache](../assets/spektrafilm/README.md).
+Stock/media names retain upstream attribution. Imported names remain as saved. Successful imports enter the session comparison list across document changes; identical numeric payloads share an entry. [Project storage](projects.md#save-colour-treatment-choices) preserves imported LUTs and the selected materials independently of this list.
 
 ## Undo and redo
 
@@ -106,7 +106,7 @@ Working feedback answers two questions: **what is happening, and what can I stil
 
 | Work | Presentation and retained use |
 | --- | --- |
-| RAW import, project metadata Open/Save, correction estimation/validation | A centred working modal after a brief delay; the transaction already blocks the workspace |
+| RAW import, project Open/Save, correction estimation/validation | A centred working modal after a brief delay; the transaction already blocks the workspace |
 | Export | A delayed working modal with finished-photo counts and Cancel; workspace, inspection and application panels stay blocked until completion or cancellation acknowledgement |
 | Selected RAW preparation, including the first photo after Open | Nonblocking progressive display; cached previews remain usable while precise inputs prepare |
 | Reference preparation, picker measurement | A delayed working modal; quick measurements complete without showing a dialog |

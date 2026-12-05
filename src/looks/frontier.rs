@@ -29,7 +29,7 @@ impl Variant {
             Self::B => "Frontier B",
         }
     }
-    fn id(self) -> &'static str {
+    pub(super) fn id(self) -> &'static str {
         match self {
             Self::A => "frontier_a",
             Self::B => "frontier_b",
@@ -109,6 +109,10 @@ impl Selection {
         else {
             return None;
         };
+        Self::from_ids(negative.as_deref(), renderer)
+    }
+
+    pub(super) fn from_ids(negative: Option<&str>, renderer: &str) -> Option<Self> {
         Some(Self {
             negative: match negative {
                 Some(id) => Some(spektrafilm::Negative::from_id(id)?),

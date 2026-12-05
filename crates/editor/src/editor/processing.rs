@@ -99,7 +99,7 @@ impl Editor {
             )?,
             grain: project.rendering.grain,
             halation: project.rendering.halation,
-            luts: project.rendering.luts(),
+            luts: project.luts(),
             repairs,
         })
     }

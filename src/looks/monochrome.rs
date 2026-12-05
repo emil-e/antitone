@@ -100,6 +100,10 @@ impl Selection {
         else {
             return None;
         };
+        Self::from_ids(negative.as_deref(), paper)
+    }
+
+    pub(super) fn from_ids(negative: Option<&str>, paper: &str) -> Option<Self> {
         Some(Self {
             negative: match negative {
                 Some(id) => Some(Negative::from_id(id)?),

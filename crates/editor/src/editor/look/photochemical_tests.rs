@@ -38,13 +38,7 @@ fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
                 Some(MaterialSelection::Frontier(expected))
             );
             assert_eq!(
-                e.document
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .as_ref()
-                    .unwrap()
-                    .origin(),
+                e.document.project.film_and_paper_asset().unwrap().origin(),
                 &expected.origin()
             );
             assert_eq!(e.document.project.roll, before.roll);

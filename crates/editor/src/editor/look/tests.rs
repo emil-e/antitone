@@ -581,85 +581,106 @@ fn unavailable_look_service_restores_idle_feedback_without_changing_the_project(
 }
 
 #[test]
-fn opening_retains_colour_assets_that_exceed_the_current_device_limits() {
-    for slot in [Slot::Lut, Slot::FilmAndPaper] {
-        let (mut e, scheduler) = editor_with_limits(wgpu::Limits {
-            max_storage_buffer_binding_size: 1024,
-            ..Default::default()
-        });
-        e.document.state.project.rendering.lut = Some(asset(0.2));
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("candidate.antitone");
-        let make = |size| {
-            let origin = match slot {
-                Slot::Lut => LookOrigin::Imported,
-                Slot::FilmAndPaper => Selection {
-                    negative: None,
-                    paper: Default::default(),
-                }
-                .origin(),
-            };
-            Arc::new(
-                LookAsset::new(
-                    "Device admission".into(),
-                    origin,
-                    Arc::new(
-                        Lut3D::new(
-                            size,
-                            [0.; 3],
-                            [1.; 3],
-                            vec![[0.4; 3]; (size as usize).pow(3)],
-                        )
-                        .unwrap(),
-                    ),
-                )
-                .unwrap(),
-            )
-        };
-        let mut candidate = crate::project::Project::default();
-        slot.set(&mut candidate, Some(make(3)));
-        candidate.save(&path, crate::project::Save::New).unwrap();
-        let services = e.source_services.as_ref().unwrap();
-        let device = services.device.clone();
-        let small = Document::open(&path).unwrap();
-        crate::photographic::stages::look::Lut::new(
-            &device,
-            slot.asset(&small.project).unwrap().lut(),
-        )
-        .unwrap();
-        slot.set(&mut candidate, Some(make(5)));
-        candidate
-            .save(&path, crate::project::Save::Replace)
-            .unwrap();
-        let opened = Document::open(&path).unwrap();
-        assert!(
-            crate::photographic::stages::look::Lut::new(
-                &device,
-                slot.asset(&opened.project).unwrap().lut()
-            )
-            .is_err()
-        );
-        with_application(e, |app| {
-            app.enter(|e, cx| e.open_project(path, cx));
-            app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
-            app.read(|e| {
-                assert_eq!(e.document.state.project, opened.project);
-                assert_eq!(e.document.path, opened.path);
-                assert!(!e.document.dirty());
-                assert!(
-                    crate::photographic::stages::look::Lut::new(
-                        &device,
-                        slot.asset(&e.document.project).unwrap().lut()
+fn opening_retains_an_imported_lut_that_exceeds_device_limits() {
+    let (e, scheduler) = editor_with_limits(wgpu::Limits {
+        max_storage_buffer_binding_size: 1024,
+        ..Default::default()
+    });
+    let device = e.source_services.as_ref().unwrap().device.clone();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("candidate.antitone");
+    let make = |size| {
+        Arc::new(
+            LookAsset::new(
+                "Device admission".into(),
+                LookOrigin::Imported,
+                Arc::new(
+                    Lut3D::new(
+                        size,
+                        [0.; 3],
+                        [1.; 3],
+                        vec![[0.4; 3]; (size as usize).pow(3)],
                     )
-                    .err()
-                    .unwrap()
-                    .to_string()
-                    .contains("limits")
+                    .unwrap(),
+                ),
+            )
+            .unwrap(),
+        )
+    };
+    crate::photographic::stages::look::Lut::new(&device, make(3).lut()).unwrap();
+    let mut project = crate::project::Project::default();
+    project.rendering.lut = Some(make(5));
+    project.save(&path, crate::project::Save::New).unwrap();
+    with_application(e, |app| {
+        app.enter(|e, cx| e.open_project(path.clone(), cx));
+        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
+        app.read(|e| {
+            assert_eq!(e.document.state.project, project);
+            assert_eq!(e.document.path.as_ref(), Some(&path));
+            assert!(!e.document.dirty());
+            let lut = e.document.project.rendering.lut.as_ref().unwrap();
+            assert!(crate::photographic::stages::look::Lut::new(&device, lut.lut()).is_err());
+        });
+    });
+    scheduler.close();
+}
+
+#[test]
+fn unavailable_materials_open_without_changing_the_saved_selection_or_imported_lut() {
+    let (e, scheduler) = editor_with_limits(wgpu::Limits {
+        max_storage_buffer_binding_size: 1024,
+        ..Default::default()
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let mut project = crate::project::Project::default();
+    let imported = asset(0.35);
+    project.rendering.lut = Some(imported.clone());
+    let paper = crate::looks::monochrome::Paper::default();
+    let supported = MaterialSelection::Monochrome(paper.into()).record();
+    let unknown = crate::project::FilmAndPaper {
+        name: "Retired paper".into(),
+        selection: crate::project::MaterialIds::Photochemical {
+            negative: None,
+            paper: "retired_paper".into(),
+        },
+    };
+    for (record, reason) in [(unknown, "catalogue"), (supported, "limits")] {
+        project.rendering.film_and_paper = Some(record);
+        let path = directory.path().join(format!("{reason}.antitone"));
+        project.save(&path, crate::project::Save::New).unwrap();
+    }
+    with_application(e, |app| {
+        for reason in ["catalogue", "limits"] {
+            let path = directory.path().join(format!("{reason}.antitone"));
+            let expected = crate::project::Project::load(&path).unwrap();
+            app.enter(|e, cx| e.open_project(path, cx));
+            app.run_until(Duration::from_secs(30), |e| !e.document.files.opening());
+            app.read(|e| {
+                assert_eq!(e.document.project, expected);
+                assert!(!e.document.dirty());
+                assert_eq!(e.document.project.luts().lut, Some(imported.clone()));
+                assert!(e.document.project.luts().film_and_paper.is_none());
+                assert!(
+                    e.document
+                        .project
+                        .unavailable_film_and_paper()
+                        .unwrap()
+                        .contains(reason)
+                );
+                assert_eq!(
+                    e.dialogs.message().unwrap().title,
+                    "Film & paper unavailable"
+                );
+                assert!(
+                    e.history_label(crate::editor::history::Direction::Undo)
+                        .is_none()
                 );
             });
-        });
-        scheduler.close();
-    }
+            app.update(|e| e.dialogs.answer_for_test("OK"));
+            app.pump();
+        }
+    });
+    scheduler.close();
 }
 
 #[test]

@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn pair_and_grid_key_the_cache_while_projects_preserve_numeric_historic_assets() {
+    fn pair_and_grid_key_the_cache_while_standalone_assets_keep_their_provenance() {
         let directory = tempfile::tempdir().unwrap();
         let cache = Cache::at(directory.path().into());
         let paper_only = Selection {

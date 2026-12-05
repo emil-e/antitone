@@ -547,6 +547,15 @@ impl Editor {
         if ids.is_empty() {
             return Err(Error::InvalidParameter("no photos selected for export"));
         }
+        if matches!(
+            options.plan.target(),
+            crate::export::RenderTarget::Display(_)
+        ) && let Some(reason) = self.document.project.unavailable_film_and_paper()
+        {
+            return Err(Error::Export(format!(
+                "{reason} Choose another Film & paper treatment or reset the section before exporting."
+            )));
+        }
         let mut protected = self
             .document
             .project
@@ -622,10 +631,11 @@ impl Editor {
             input,
             #[cfg(test)]
             hold_authoring: None,
-            recipe: project.image_recipe_with_source(
+            recipe: project.image_recipe_with_prepared_look(
                 registered,
                 development,
                 self.document.state.reference_exposure(registered).cloned(),
+                project.film_and_paper_asset(),
             ),
             path,
         })

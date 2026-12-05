@@ -270,7 +270,7 @@ fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
             .film_and_paper
             .as_ref()
             .expect("paper applied");
-        assert_eq!(asset.name(), paper.name());
+        assert_eq!(asset.name, paper.name());
     });
 }
 

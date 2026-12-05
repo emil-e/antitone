@@ -20,11 +20,12 @@ use std::{
 
 mod json;
 pub use json::Save;
+mod lut;
 
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 38;
+pub const SCHEMA_VERSION: u32 = 39;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -175,6 +176,43 @@ impl Source {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilmAndPaper {
+    pub name: String,
+    pub selection: MaterialIds,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MaterialIds {
+    Photochemical {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        negative: Option<String>,
+        paper: String,
+    },
+    Renderer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        negative: Option<String>,
+        renderer: String,
+    },
+}
+
+impl FilmAndPaper {
+    fn validate(&self) -> Result<()> {
+        crate::looks::validate_name(&self.name)?;
+        let (negative, medium) = match &self.selection {
+            MaterialIds::Photochemical { negative, paper } => (negative, paper),
+            MaterialIds::Renderer { negative, renderer } => (negative, renderer),
+        };
+        use crate::looks::valid_material_id;
+        require(
+            valid_material_id(medium) && negative.as_deref().is_none_or(valid_material_id),
+            "invalid Film & paper material ID",
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rendering {
@@ -183,17 +221,20 @@ pub struct Rendering {
     pub grain: GrainSettings,
     #[serde(default, skip_serializing_if = "HalationSettings::is_default")]
     pub halation: HalationSettings,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "lut")]
     pub lut: Option<std::sync::Arc<crate::looks::LookAsset>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub film_and_paper: Option<std::sync::Arc<crate::looks::LookAsset>>,
+    pub film_and_paper: Option<FilmAndPaper>,
 }
 
 impl Rendering {
-    pub fn luts(&self) -> crate::looks::LutChain {
+    pub fn luts(
+        &self,
+        film_and_paper: Option<std::sync::Arc<crate::looks::LookAsset>>,
+    ) -> crate::looks::LutChain {
         crate::looks::LutChain {
             lut: self.lut.clone(),
-            film_and_paper: self.film_and_paper.clone(),
+            film_and_paper,
         }
     }
 
@@ -206,15 +247,10 @@ impl Rendering {
                 .is_none_or(|asset| matches!(asset.origin(), LookOrigin::Imported)),
             "LUT slot requires an imported asset",
         )?;
-        require(
-            self.film_and_paper.as_ref().is_none_or(|asset| {
-                matches!(
-                    asset.origin(),
-                    LookOrigin::Photochemical { .. } | LookOrigin::Renderer { .. }
-                )
-            }),
-            "Film & paper slot requires material provenance",
-        )
+        if let Some(materials) = &self.film_and_paper {
+            materials.validate()?;
+        }
+        Ok(())
     }
 }
 

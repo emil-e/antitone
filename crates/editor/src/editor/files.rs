@@ -185,17 +185,19 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Opening project…").modal());
         let block = self.workspace_input.block();
+        let looks = self.look.services.clone();
         self.document.files.open = cx.spawn(move |cx| async move {
             let _workspace = block;
-            let result = crate::background::run(move |_| Document::open(&path))
+            let mut result = crate::background::run(move |_| Document::open(&path))
                 .await
                 .map_err(|_| "Project reader panicked".to_owned())
                 .and_then(|result| result.map_err(|error| error.to_string()));
+            if let Ok(document) = &mut result {
+                look::restore_materials(&mut document.project, looks).await;
+            }
             drop(activity);
             cx.update(|editor| match result {
-                Ok(document) => {
-                    editor.activate_project(document, None, &cx);
-                }
+                Ok(document) => editor.activate_project(document, None, &cx),
                 Err(error) => editor.status = error,
             });
         });

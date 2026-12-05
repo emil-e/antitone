@@ -7,11 +7,13 @@ fn accepted_bw(e: &mut Editor) {
         negative: crate::looks::monochrome::Negative::from_id("kodak_tmax_100_d76_7m30s"),
         paper: Default::default(),
     };
-    e.document.state.project.rendering.film_and_paper = Some(Arc::new(
+    let project = &mut e.document.state.project;
+    project.rendering.film_and_paper = Some(MaterialSelection::Monochrome(selection).record());
+    project.record_film_and_paper(Ok(Arc::new(
         crate::looks::monochrome::Model::new(selection)
             .bake(3, &AtomicBool::new(false))
             .unwrap(),
-    ));
+    )));
     e.document.state.project.rendering.lut = Some(super::tests::asset(0.3));
 }
 

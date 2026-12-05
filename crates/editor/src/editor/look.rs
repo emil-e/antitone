@@ -7,7 +7,6 @@ use crate::looks::{
     cache::Cache,
     material::{self, Selection as MaterialSelection},
 };
-use crate::project::Project;
 use std::{
     collections::HashSet,
     fs::File,
@@ -57,18 +56,13 @@ impl Source {
     }
 }
 impl Slot {
-    fn asset(self, project: &Project) -> Option<&Arc<LookAsset>> {
+    fn has_value(self, project: &crate::project::Project) -> bool {
         match self {
-            Self::Lut => project.rendering.lut.as_ref(),
-            Self::FilmAndPaper => project.rendering.film_and_paper.as_ref(),
+            Self::Lut => project.rendering.lut.is_some(),
+            Self::FilmAndPaper => project.rendering.film_and_paper.is_some(),
         }
     }
-    fn set(self, project: &mut Project, asset: Option<Arc<LookAsset>>) {
-        match self {
-            Self::Lut => project.rendering.lut = asset,
-            Self::FilmAndPaper => project.rendering.film_and_paper = asset,
-        }
-    }
+
     fn operation_mut(self, document: &mut DocumentScope) -> &mut Option<Operation> {
         match self {
             Self::Lut => &mut document.lut.pending,
@@ -158,6 +152,26 @@ impl Services {
         .map_err(|_| "LUT preparation worker panicked".to_owned())?
         .map_err(|error| error.to_string())
     }
+}
+
+pub(super) async fn restore_materials(
+    project: &mut super::editing::ProjectVersion,
+    services: Option<Services>,
+) {
+    let Some(record) = project.rendering.film_and_paper.as_ref() else {
+        return;
+    };
+    let result = match (record.resolve(), services) {
+        (Ok(selection), Some(services)) => services
+            .prepare(Source::Photochemical(selection))
+            .await
+            .and_then(|asset| {
+                asset.ok_or_else(|| "Film & paper preparation was cancelled.".into())
+            }),
+        (Ok(_), None) => Err("Film & paper preparation is unavailable.".into()),
+        (Err(error), _) => Err(error.to_string()),
+    };
+    project.record_film_and_paper(result);
 }
 
 pub(super) fn prepare_asset(
@@ -296,9 +310,16 @@ impl Editor {
                 match result {
                     Ok(Some(asset)) => {
                         let result = (|| -> Result<(), Error> {
-                            let mut edit = editor.edit_project(slot.label())?;
-                            edit.update(|project| slot.set(project, Some(asset)));
-                            editor.commit_project(edit)
+                            let mut edit = editor.edit_document(slot.label())?;
+                            edit.update(|document| {
+                                let project = &mut document.project;
+                                if let Some(selection) = selection {
+                                    project.set_film_and_paper(Some((selection.record(), asset)));
+                                } else {
+                                    project.rendering.lut = Some(asset);
+                                }
+                            });
+                            editor.commit_document(edit)
                         })();
                         if let Err(error) = result {
                             editor.look_failed(error.to_string());
@@ -328,11 +349,17 @@ impl Editor {
             return;
         }
         *slot.operation_mut(&mut self.document) = None;
-        if slot.asset(&self.document.state.project).is_some() {
+        if slot.has_value(&self.document.state.project) {
             let result = (|| -> Result<(), Error> {
-                let mut edit = self.edit_project(slot.label())?;
-                edit.update(|project| slot.set(project, None));
-                self.commit_project(edit)
+                let mut edit = self.edit_document(slot.label())?;
+                edit.update(|document| {
+                    let project = &mut document.project;
+                    match slot {
+                        Slot::Lut => project.rendering.lut = None,
+                        Slot::FilmAndPaper => project.set_film_and_paper(None),
+                    }
+                });
+                self.commit_document(edit)
             })();
             if let Err(error) = result {
                 self.look_failed(error.to_string());

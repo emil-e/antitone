@@ -92,7 +92,8 @@ impl ImageRecipe {
 }
 
 impl Project {
-    /// Capture accepted intent without acquiring pixels or resolving repairs.
+    /// Capture accepted intent for a project without Film & paper.
+    /// Use `image_recipe_with_prepared_look` when the selected materials have been resolved.
     pub fn image_recipe(&self, id: SourceId) -> Result<ImageRecipe, Error> {
         let source = self.source(id)?;
         let reference = source
@@ -126,6 +127,22 @@ impl Project {
         development: crate::development_metadata::Capture,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
+        if self.rendering.film_and_paper.is_some() {
+            return Err(Error::Rendering(
+                "Film & paper must be prepared before recipe capture".into(),
+            ));
+        }
+        self.image_recipe_with_prepared_look(source, development, reference, None)
+    }
+
+    /// Capture an already-resolved Film & paper treatment, or an intentional bypass.
+    pub fn image_recipe_with_prepared_look(
+        &self,
+        source: &Source,
+        development: crate::development_metadata::Capture,
+        reference: Option<crate::exposure_reference::ReferenceExposure>,
+        film_and_paper: Option<Arc<crate::looks::LookAsset>>,
+    ) -> Result<ImageRecipe, Error> {
         source.repairs.validate(source.active_area.into())?;
         Ok(ImageRecipe {
             neutral: SourceRecipe {
@@ -146,7 +163,7 @@ impl Project {
             )?,
             grain: self.rendering.grain,
             halation: self.rendering.halation,
-            luts: self.rendering.luts(),
+            luts: self.rendering.luts(film_and_paper),
             repairs: source.repairs.repairs().to_vec(),
         })
     }

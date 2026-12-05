@@ -70,9 +70,7 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
                         editor
                             .document
                             .project
-                            .rendering
-                            .film_and_paper
-                            .as_ref()
+                            .film_and_paper_asset()
                             .unwrap()
                             .origin(),
                         &material.origin()
@@ -92,9 +90,7 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
                     editor
                         .document
                         .project
-                        .rendering
-                        .film_and_paper
-                        .as_ref()
+                        .film_and_paper_asset()
                         .unwrap()
                         .origin(),
                     &material.origin()
@@ -214,9 +210,7 @@ fn superseding_a_stage_cannot_retire_its_peer_or_publish_the_old_choice() {
                     editor
                         .document
                         .project
-                        .rendering
-                        .film_and_paper
-                        .as_ref()
+                        .film_and_paper_asset()
                         .unwrap()
                         .origin(),
                     &(if replace_lut {
