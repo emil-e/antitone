@@ -29,12 +29,8 @@ fn project() -> (Project, SourceId) {
             capture_time: None,
             starting_ev: None,
             path: "negative.ARW".into(),
-            white_balance: Some(antitone::project::RecordedWhiteBalance {
-                mode: antitone::project::DevelopmentWhiteBalance::Unity,
-                gains: [1.; 4],
-            }),
 
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(

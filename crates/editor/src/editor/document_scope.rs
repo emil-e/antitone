@@ -155,9 +155,6 @@ impl DocumentScope {
         &self,
         source: &crate::project::Source,
     ) -> Option<crate::development_metadata::InitialPhoto> {
-        if source.white_balance.is_some() {
-            return None;
-        }
         let origin = self.state.exposure_origin(source.id)?;
         self.initialization
             .developments

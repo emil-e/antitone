@@ -58,7 +58,7 @@ mod exports;
 
 fn record(path: &Path, scan: &DevelopedSource) -> antitone::source::ResolvedSource {
     let development =
-        Development::from_developed(scan, antitone::project::DevelopmentWhiteBalance::AsShot)
+        Development::from_developed(scan, antitone::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();
     let registration = Source {
         id: SourceId(0),
@@ -67,16 +67,11 @@ fn record(path: &Path, scan: &DevelopedSource) -> antitone::source::ResolvedSour
 
         path: path.into(),
 
-        white_balance: Some(antitone::project::RecordedWhiteBalance {
-            mode: antitone::project::DevelopmentWhiteBalance::Unity,
-            gains: development.white_balance,
-        }),
-
         repairs: Default::default(),
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     };
     antitone::source::ResolvedSource {
@@ -154,7 +149,7 @@ fn linear_rgb_header_describes_the_admitted_continuous_camera_source() {
     .write();
     let (raw, expected) = Development::read_header(
         file.path(),
-        antitone::project::DevelopmentWhiteBalance::AsShot,
+        antitone::source::DevelopmentWhiteBalance::AsShot,
         None,
     )
     .unwrap();
@@ -174,7 +169,7 @@ fn linear_rgb_header_describes_the_admitted_continuous_camera_source() {
     assert_eq!(
         Development::from_developed(
             &developed,
-            antitone::project::DevelopmentWhiteBalance::AsShot
+            antitone::source::DevelopmentWhiteBalance::AsShot
         )
         .unwrap(),
         expected
@@ -285,7 +280,7 @@ fn zero_signal_is_sampled_but_cannot_define_a_reference_or_flat_field() {
 }
 
 #[test]
-fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_distinct() {
+fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
     let file = Fixture {
         neutral: [(1, 2), (1, 1), (2, 3)],
         ..Default::default()
@@ -303,18 +298,14 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
     let path = directory.path().join("sdk.antitone");
     project.save(&path, Save::New).unwrap();
     let loaded = Project::load(&path).unwrap();
-    serde_json::to_value(&loaded).unwrap();
-    let reopened = DevelopedSource::open(
-        &loaded.source(id).unwrap().path,
-        loaded.source(id).unwrap().white_balance.map(|wb| wb.gains),
-    )
-    .unwrap();
+    let source = loaded.source(id).unwrap();
+
+    let reopened = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
     assert_eq!(reopened.area(), scan.area());
-    let observed = Development::from_developed(
-        &reopened,
-        antitone::project::DevelopmentWhiteBalance::AsShot,
-    )
-    .unwrap();
+    assert_eq!(reopened.white_balance(), [2., 1., 1.5, 1.]);
+    let observed =
+        Development::from_developed(&reopened, antitone::source::DevelopmentWhiteBalance::AsShot)
+            .unwrap();
     let key = SourceKey::capture(file.path(), &observed).unwrap();
     let store = SourceCache::new(u64::MAX);
     store
@@ -322,8 +313,7 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
-    let mut old_project = loaded.clone();
-    let recipe = loaded.image_recipe(id, reopened.area().into()).unwrap();
+    let mut recipe = loaded.image_recipe(id, reopened.area().into()).unwrap();
     recipe.neutral.require_source(&reopened).unwrap();
     let mut wrong = observed;
     wrong.white_balance[0] *= 2.;
@@ -331,21 +321,8 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
     assert_ne!(stale, key);
     assert!(store.get(&stale).is_none());
     assert!(store.publish_source(stale, scan.clone()).is_err());
-    old_project
-        .source_mut(id)
-        .unwrap()
-        .white_balance
-        .as_mut()
-        .unwrap()
-        .gains = wrong.white_balance;
-    assert!(
-        old_project
-            .image_recipe(id, reopened.area().into())
-            .unwrap()
-            .neutral
-            .require_source(&reopened)
-            .is_err()
-    );
+    recipe.neutral.source_development = wrong.into();
+    assert!(recipe.neutral.require_source(&reopened).is_err());
 }
 
 #[test]
@@ -423,7 +400,7 @@ fn sdk_runtime_wb_rejects_unequal_greens_and_out_of_range_gains_and_normalizes_v
     let requested = Some([4., 2., 3., 2.]);
     let (raw, expected) = Development::read_header(
         file.path(),
-        antitone::project::DevelopmentWhiteBalance::AsShot,
+        antitone::source::DevelopmentWhiteBalance::AsShot,
         requested,
     )
     .unwrap();
@@ -432,7 +409,7 @@ fn sdk_runtime_wb_rejects_unequal_greens_and_out_of_range_gains_and_normalizes_v
 
     let (as_shot_raw, as_shot) = Development::read_header(
         file.path(),
-        antitone::project::DevelopmentWhiteBalance::AsShot,
+        antitone::source::DevelopmentWhiteBalance::AsShot,
         None,
     )
     .unwrap();
@@ -442,7 +419,7 @@ fn sdk_runtime_wb_rejects_unequal_greens_and_out_of_range_gains_and_normalizes_v
     assert_eq!(
         Development::from_developed(
             &developed,
-            antitone::project::DevelopmentWhiteBalance::AsShot
+            antitone::source::DevelopmentWhiteBalance::AsShot
         )
         .unwrap(),
         expected
@@ -516,11 +493,11 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
         let reopened = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
         let observed = Development::from_developed(
             &reopened,
-            antitone::project::DevelopmentWhiteBalance::AsShot,
+            antitone::source::DevelopmentWhiteBalance::AsShot,
         )
         .unwrap();
         assert_eq!(reopened.area(), area);
-        assert_eq!(observed.white_balance, source.white_balance.unwrap().gains);
+        assert_eq!(observed.white_balance, wb);
         assert_eq!(
             reopened
                 .camera_image()

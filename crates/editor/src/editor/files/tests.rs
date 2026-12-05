@@ -824,15 +824,12 @@ fn fixture() -> Editor {
 
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
-                white_balance: Some(crate::project::RecordedWhiteBalance {
-                    mode: crate::project::DevelopmentWhiteBalance::Unity,
-                    gains: [1.; 4],
-                }),
+
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             },
             [0, 0, 900, 600],
@@ -1059,10 +1056,7 @@ fn new_resets_development_and_replaces_the_previous_document() {
         app.run_until(Duration::from_secs(15), |e| !e.document.write.pending());
         app.update(|e| {
             assert_eq!(e.document.state.project, crate::project::Project::default());
-            assert!(
-                e.document.state.project.white_balance().is_none()
-                    && e.document.visit.current_source.is_none()
-            );
+            assert!(e.document.visit.current_source.is_none());
             assert!(!e.document.dirty());
             assert!(e.dmin().is_none());
             assert!(previous.upgrade().is_none());

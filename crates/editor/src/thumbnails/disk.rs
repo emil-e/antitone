@@ -221,7 +221,7 @@ mod tests {
 
     fn fixture() -> (SourceKey, Proxy) {
         let development = Development {
-            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            mode: crate::source::DevelopmentWhiteBalance::Unity,
             white_balance: [1.; 4],
             layout: crate::source::SourceLayout {
                 dimensions: [2, 1],

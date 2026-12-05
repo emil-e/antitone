@@ -293,7 +293,8 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         if reference_ev < 0. {
             let mut opened = Document::open(&path).unwrap();
             let development = crate::source::Development::synthetic(
-                opened.project.source(id).unwrap(),
+                crate::source::DevelopmentWhiteBalance::AsShot,
+                [1.; 4],
                 document.state.fixture_area(id),
                 (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
             );
@@ -310,7 +311,8 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             let mut opened =
                 Document::open(&path).expect("rendering range must not restrict metadata Open");
             let development = crate::source::Development::synthetic(
-                opened.project.source(id).unwrap(),
+                crate::source::DevelopmentWhiteBalance::AsShot,
+                [1.; 4],
                 document.state.fixture_area(id),
                 (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
             );

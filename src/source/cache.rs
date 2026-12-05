@@ -519,7 +519,7 @@ mod retention_tests {
         let original = scan.clone();
         let pixels = Arc::new(CameraPixels::from_source(&scan).unwrap());
         let development =
-            Development::from_developed(&original, crate::project::DevelopmentWhiteBalance::AsShot)
+            Development::from_developed(&original, crate::source::DevelopmentWhiteBalance::AsShot)
                 .unwrap();
         let key = SourceKey::capture(file.path(), &development).unwrap();
         let cache = Arc::new(SourceCache::new(64 << 20));

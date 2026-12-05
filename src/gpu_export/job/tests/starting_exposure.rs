@@ -15,13 +15,7 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     let source = DevelopedSource::open(file.path(), None).unwrap();
     let (mut project, id) = fixture(&source);
     project.input = InputSettings::Digital {};
-    project
-        .source_mut(id)
-        .unwrap()
-        .white_balance
-        .as_mut()
-        .unwrap()
-        .mode = crate::project::DevelopmentWhiteBalance::AsShot;
+
     project.source_mut(id).unwrap().crop = None;
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
@@ -148,13 +142,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             let scan = DevelopedSource::open(path.path(), None).unwrap();
             let (mut project, id) = fixture(&scan);
             project.input = InputSettings::Digital {};
-            project
-                .source_mut(id)
-                .unwrap()
-                .white_balance
-                .as_mut()
-                .unwrap()
-                .mode = crate::project::DevelopmentWhiteBalance::AsShot;
+
             project.source_mut(id).unwrap().crop = None;
             if repaired {
                 project

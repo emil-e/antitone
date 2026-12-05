@@ -120,7 +120,7 @@ fn shared_preparation_publishes_holder_safe_support_and_keeps_a_nonrecurring_dar
                     source_path: path,
                     correction: None,
                     development: Development {
-                        mode: crate::project::DevelopmentWhiteBalance::Unity,
+                        mode: crate::source::DevelopmentWhiteBalance::Unity,
                         white_balance: [1.; 4],
                         layout: crate::source::SourceLayout {
                             dimensions: [800, 600],

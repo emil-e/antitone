@@ -56,7 +56,7 @@ impl SpatialWorkers {
         white_balance: [f64; 4],
         checkpoint: impl Fn() -> Result<(), String> + Sync,
     ) -> Result<Metadata, String> {
-        crate::project::validate_white_balance(white_balance).map_err(|error| error.to_string())?;
+        crate::source::validate_white_balance(white_balance).map_err(|error| error.to_string())?;
         frames.sort_by_key(|frame| frame.input.source.0);
         if frames
             .windows(2)

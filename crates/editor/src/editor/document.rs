@@ -88,12 +88,10 @@ impl Document {
         area: [u32; 4],
         white_balance: [f64; 4],
     ) -> Result<SourceId> {
-        source.white_balance = Some(crate::project::RecordedWhiteBalance {
-            mode: crate::project::DevelopmentWhiteBalance::for_input(&self.project.input),
-            gains: white_balance,
-        });
+        source.orientation.get_or_insert_default();
         let development = crate::source::Development::synthetic(
-            &source,
+            crate::source::DevelopmentWhiteBalance::for_input(&self.project.input),
+            white_balance,
             area,
             glam::DMat3::IDENTITY.to_cols_array_2d(),
         );
@@ -176,7 +174,7 @@ impl Document {
         let development = crate::development_metadata::Capture::for_source(
             source,
             &origin,
-            crate::project::DevelopmentWhiteBalance::for_input(&self.project.input),
+            crate::source::DevelopmentWhiteBalance::for_input(&self.project.input),
             &self.development_metadata,
         );
         let area = development.resolved()?.layout.active_area.into();

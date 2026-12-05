@@ -33,16 +33,12 @@ fn fixture() -> (Project, SourceId) {
             capture_time: None,
             starting_ev: None,
             path: "one.ARW".into(),
-            white_balance: Some(antitone::project::RecordedWhiteBalance {
-                mode: antitone::project::DevelopmentWhiteBalance::Unity,
-                gains: [1.; 4],
-            }),
 
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 AdjustmentLayerSettings::default(),
             )),
             repairs: Default::default(),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
         })
         .unwrap();

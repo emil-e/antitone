@@ -21,7 +21,7 @@ fn authored(
         source: SourceId(id),
         source_path: "authored".into(),
         development: Development {
-            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            mode: crate::source::DevelopmentWhiteBalance::Unity,
             white_balance: [1.; 4],
             layout: crate::source::SourceLayout {
                 dimensions: [area.x + area.width, area.y + area.height],

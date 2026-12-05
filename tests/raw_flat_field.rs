@@ -214,7 +214,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
             source::Development,
         };
         let development =
-            Development::from_developed(&scan, antitone::project::DevelopmentWhiteBalance::AsShot)
+            Development::from_developed(&scan, antitone::source::DevelopmentWhiteBalance::AsShot)
                 .unwrap();
         assert_eq!(development.layout.dimensions, [384, 320]);
         assert_eq!(development.layout.active_area, [8, 8, 368, 304]);
@@ -243,15 +243,11 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
                     id: SourceId(0),
                     path: fixture(name),
 
-                    white_balance: Some(antitone::project::RecordedWhiteBalance {
-                        mode: antitone::project::DevelopmentWhiteBalance::Unity,
-                        gains: development.white_balance,
-                    }),
                     adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Default::default(),
+                    orientation: Some(Default::default()),
                     crop: None,
                 })
                 .unwrap();

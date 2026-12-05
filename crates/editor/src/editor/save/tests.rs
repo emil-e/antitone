@@ -303,7 +303,7 @@ fn acquisition_validates_physical_inputs_without_editor_and_keeps_the_parent_cac
         &path,
         &crate::source::Development::from_developed(
             &scan,
-            crate::project::DevelopmentWhiteBalance::AsShot,
+            crate::source::DevelopmentWhiteBalance::AsShot,
         )
         .unwrap(),
     )

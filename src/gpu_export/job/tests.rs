@@ -33,8 +33,7 @@ mod starting_exposure;
 
 fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
     let a = scan.area();
-    let source_development =
-        Development::from_developed(scan, crate::project::DevelopmentWhiteBalance::AsShot).unwrap();
+
     let mut project = Project {
         input: crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
@@ -57,12 +56,7 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
             id: SourceId(0),
             path: scan.path().to_owned(),
 
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: crate::project::DevelopmentWhiteBalance::Unity,
-                gains: source_development.white_balance,
-            }),
-
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: Some(crate::crop::Crop {
                 center: [
                     f64::from(a.x) + f64::from(a.width) / 2.,
@@ -360,15 +354,11 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing output");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
-    let mut stale_project = project.clone();
-    stale_project
-        .source_mut(id)
-        .unwrap()
-        .white_balance
-        .as_mut()
-        .unwrap()
-        .gains[0] *= 2.;
-    let stale = stale_project.image_recipe(id, scan.area().into()).unwrap();
+    let mut wrong =
+        Development::from_developed(&scan, crate::source::DevelopmentWhiteBalance::Unity).unwrap();
+    wrong.white_balance[0] *= 2.;
+    let mut stale = project.image_recipe(id, scan.area()).unwrap();
+    stale.neutral.source_development = wrong.into();
     assert!(
         write(
             &graph_renderer(&queue, &renderer),
@@ -478,13 +468,9 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
                 id: SourceId(0),
                 path: file.path().into(),
 
-                white_balance: Some(crate::project::RecordedWhiteBalance {
-                    mode: crate::project::DevelopmentWhiteBalance::Unity,
-                    gains: scan.white_balance(),
-                }),
                 adjustment_layers: None,
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             })
             .unwrap();

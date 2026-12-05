@@ -23,7 +23,7 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     let mut opened = Project::load(&path).unwrap();
     let id = opened.sources[0].id;
     let row = opened.source(id).unwrap();
-    let mode = crate::project::DevelopmentWhiteBalance::for_input(&opened.input);
+    let mode = crate::source::DevelopmentWhiteBalance::for_input(&opened.input);
     let capture = crate::development_metadata::Capture::for_source(
         row,
         raw.path(),
@@ -53,7 +53,7 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
 }
 
 #[test]
-fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() {
+fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     let original =
         sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
     let changed = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [4, 1, 2]);
@@ -64,8 +64,7 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     document.project.input = InputSettings::Digital {};
     document.import(std::slice::from_ref(&path)).unwrap();
     let id = document.project.sources[0].id;
-    let record = document.project.source(id).unwrap();
-    assert_eq!(record.white_balance.unwrap().gains, [2., 1., 3., 1.]);
+    document.project.roll.wb.warmth = 0.125;
     let project_path = directory.path().join("accepted.antitone");
     document.save(&project_path, Save::New).unwrap();
     let baseline = DevelopedSource::open(&path, None).unwrap();
@@ -88,13 +87,8 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     );
     let opened = Document::open(&project_path).unwrap();
     assert!(!opened.dirty());
-    let record = opened.project.source(id).unwrap().clone();
-    assert_eq!(
-        record.white_balance.unwrap().gains,
-        baseline.white_balance()
-    );
+    assert_eq!(opened.project.roll.wb.warmth, 0.125);
     let loader = source_loading::SourceLoader::new();
-    // No runtime WB override: the accepted descriptor must be authoritative even on a cold load.
     let developed = Request {
         source: opened.source_input(id, &Default::default()).unwrap(),
         sources: None,
@@ -103,8 +97,8 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     .load(&loader, &|| false)
     .unwrap();
     let scan = developed.context.source.clone();
-    assert_eq!(scan.white_balance(), baseline.white_balance());
-    assert_eq!(samples(&scan), pixels);
+    assert_eq!(scan.white_balance(), current_default.white_balance());
+    assert_eq!(samples(&scan), samples(&current_default));
     loader.close();
 }
 
@@ -119,10 +113,6 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let mut document = Document::default();
     document.import(std::slice::from_ref(&raw)).unwrap();
     let id = document.project.sources[0].id;
-    assert_eq!(
-        document.project.sources[0].white_balance.unwrap().gains,
-        [1.; 4]
-    );
     document.project.input = InputSettings::Digital {};
     let scope: DocumentScope = document.into();
     let ev = 1.25;
@@ -144,10 +134,10 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     assert_eq!(first.context.source.white_balance(), [2., 1., 3., 1.]);
     assert_eq!(
         first.record.development.mode,
-        crate::project::DevelopmentWhiteBalance::AsShot
+        crate::source::DevelopmentWhiteBalance::AsShot
     );
     assert_eq!(&first.record.source, scope.project.source(id).unwrap());
-    assert_eq!(first.record.source.white_balance.unwrap().gains, [1.; 4]);
+
     let path = directory.path().join("roll.antitone");
     scope.capture().save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -196,7 +186,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let path = dir.path().join("roll.antitone");
     document.save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(wire["sources"][0]["white_balance"]["mode"], "as_shot");
+    assert!(wire["sources"][0].get("white_balance").is_none());
     assert!(wire["sources"][0].get("camera_to_ap1").is_none());
 
     std::fs::remove_file(&raw).unwrap();
@@ -239,7 +229,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
 }
 
 #[test]
-fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
+fn open_keeps_the_map_when_the_reference_is_unavailable() {
     let directory = tempfile::tempdir().unwrap();
     let photo = directory.path().join("photo.dng");
     let reference = directory.path().join("reference.dng");
@@ -278,7 +268,7 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
 }
 
 #[test]
-fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
+fn cold_preparation_and_export_acquire_development_on_both_backends() {
     let source = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
     let source =
         crate::preview_fixture::append(source.path(), [32, 32], &[128; 32 * 32 * 3], true, Some(2));
@@ -302,6 +292,9 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
             };
             document.import(std::slice::from_ref(&path)).unwrap();
             let id = document.project.sources[0].id;
+            let expected_wb = document.development_metadata.entries[0]
+                .development
+                .white_balance;
             assert_eq!(
                 crate::raw::RawFile::open(&path)
                     .unwrap()
@@ -348,7 +341,6 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                 .join(format!("cold-{sdk}-{digital}.antitone"));
             let saved = document.save(&project_path, Save::New).unwrap();
             let reopened_project = Project::load(&project_path).unwrap();
-            let record = reopened_project.source(id).unwrap();
             let opened = Document::open(&project_path).unwrap();
             assert!(!opened.dirty(), "opening metadata must not edit the grade");
             assert_eq!(opened.project, saved.project);
@@ -379,10 +371,7 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                 context.source.layout().unwrap().active_area,
                 document.fixture_area(id)
             );
-            assert_eq!(
-                context.source.white_balance(),
-                record.white_balance.unwrap().gains
-            );
+            assert_eq!(context.source.white_balance(), expected_wb);
             if digital {
                 assert_eq!(
                     developed.context.reference,

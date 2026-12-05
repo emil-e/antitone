@@ -123,13 +123,7 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
         assert_eq!(codes(&scan), codes(&warm));
         assert_eq!(
             *first.white_balance(),
-            document
-                .project
-                .source(document.project.sources[0].id)
-                .unwrap()
-                .white_balance
-                .unwrap()
-                .gains
+            document.project.acquisition_wb().unwrap()
         );
         let before = document.cache.charges();
         let candidate = document.capture();
@@ -171,6 +165,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             source: thumbnails::SourceKey::new(
                 source,
                 thumbnails::FileKey::new(&path),
+                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
                 &document.development_metadata,
             ),
             target: OutputTarget::DisplayP3,
@@ -246,6 +241,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
             source: thumbnails::SourceKey::new(
                 source,
                 thumbnails::FileKey::new(&path),
+                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
                 &document.development_metadata,
             ),
             target: OutputTarget::DisplayP3,
@@ -306,6 +302,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             source: thumbnails::SourceKey::new(
                 expected,
                 FileKey::new(&path),
+                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
                 &document.development_metadata,
             ),
             target: OutputTarget::Srgb,
@@ -399,6 +396,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
                 source: thumbnails::SourceKey::new(
                     source,
                     FileKey::new(&path),
+                    crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
                     &document.development_metadata,
                 ),
                 target: OutputTarget::Srgb,
@@ -497,7 +495,7 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
             let development = request.source.development().expect("registered photo");
             assert_eq!(
                 development.mode(),
-                crate::project::DevelopmentWhiteBalance::for_input(editor.input())
+                crate::source::DevelopmentWhiteBalance::for_input(editor.input())
             );
             if digital {
                 assert!(

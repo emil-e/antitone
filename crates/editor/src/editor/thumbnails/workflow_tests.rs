@@ -184,7 +184,7 @@ fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
 
 #[test]
 fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_key() {
-    use crate::{project::DevelopmentWhiteBalance, sony_fixture};
+    use crate::{sony_fixture, source::DevelopmentWhiteBalance};
 
     let raw = sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
     let mut document = Document::default();

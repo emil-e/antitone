@@ -16,7 +16,7 @@ fn photographic_reference_initialization() {
     for path in std::env::split_paths(&paths) {
         let start = Instant::now();
         let (raw, development) =
-            Development::read_header(&path, crate::project::DevelopmentWhiteBalance::AsShot, None)
+            Development::read_header(&path, crate::source::DevelopmentWhiteBalance::AsShot, None)
                 .unwrap();
         let file = raw.file.clone();
         let wb = development.white_balance;

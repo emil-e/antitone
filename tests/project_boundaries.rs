@@ -2,7 +2,7 @@
 
 use antitone::{
     processing::InputSettings,
-    project::{DevelopmentWhiteBalance, Project, Save, Source, SourceId},
+    project::{Project, Save, Source, SourceId},
 };
 
 fn project() -> Project {
@@ -14,14 +14,10 @@ fn project() -> Project {
                 path: path.into(),
                 capture_time: None,
                 starting_ev: None,
-                white_balance: Some(antitone::project::RecordedWhiteBalance {
-                    mode: DevelopmentWhiteBalance::Unity,
-                    gains: [1.; 4],
-                }),
 
                 repairs: Default::default(),
                 adjustment_layers: None,
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             })
             .unwrap();
@@ -44,7 +40,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
-        ("/schema", serde_json::json!(45)),
+        ("/schema", serde_json::json!(46)),
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
             "/input/interpretation/dmin",
@@ -52,10 +48,6 @@ fn loading_validates_records_and_cross_record_identity() {
         ),
         ("/input/interpretation/response/toe", serde_json::json!(4.1)),
         ("/roll/exposure", serde_json::json!(17.)),
-        (
-            "/sources/0/white_balance/gains",
-            serde_json::json!([1., 0., 1., 1.]),
-        ),
         ("/sources/0/path", serde_json::json!("")),
         ("/sources/1/id", serde_json::json!(1)),
     ] {

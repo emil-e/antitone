@@ -29,16 +29,12 @@ fn fixture() -> Project {
 
         id: SourceId(0),
         path: "photo.ARW".into(),
-        white_balance: Some(antitone::project::RecordedWhiteBalance {
-            mode: antitone::project::DevelopmentWhiteBalance::Unity,
-            gains: [1.; 4],
-        }),
 
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             AdjustmentLayerSettings::default(),
         )),
         repairs: Default::default(),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     };
     let id = project.add_source(source).unwrap();
@@ -138,7 +134,7 @@ fn map_roundtrip_is_exact_and_does_not_require_reference_file_or_resample_rgb() 
 }
 
 #[test]
-fn map_and_development_validate_independently() {
+fn map_survives_changes_to_source_records() {
     let project = fixture();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("correction.antitone");
@@ -152,9 +148,7 @@ fn map_and_development_validate_independently() {
         .reference_name = "reference.ARW".into();
     changed.save(&path, Save::New).unwrap();
     changed = project.clone();
-    changed.sources[0].white_balance.as_mut().unwrap().gains[0] = 2.;
-    assert!(changed.save(&path, Save::Replace).is_err());
-    changed = project.clone();
+
     changed
         .input
         .flat_field_mut()

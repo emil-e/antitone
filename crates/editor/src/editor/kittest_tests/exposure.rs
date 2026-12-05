@@ -175,16 +175,11 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             );
             assert_eq!(editor.document.visit.current_source, selected);
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-            use crate::{project::DevelopmentWhiteBalance, source::SourceKey};
+            use crate::{source::DevelopmentWhiteBalance, source::SourceKey};
             assert_eq!(development.mode, DevelopmentWhiteBalance::Unity);
             assert_eq!(
                 ready.record.development.mode,
                 DevelopmentWhiteBalance::AsShot
-            );
-            assert_eq!(
-                ready.record.source.white_balance.unwrap().mode,
-                DevelopmentWhiteBalance::Unity,
-                "switching input must not overwrite the saved WB policy"
             );
             assert_eq!(
                 SourceKey::new(first.path(), &ready.record.development),

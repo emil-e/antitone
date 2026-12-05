@@ -201,7 +201,7 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 assert_eq!(e.document.project.input, target, "{}", e.status);
                 assert_eq!(
                     e.document.project.sources, baseline,
-                    "switching does not rewrite registered baselines"
+                    "switching does not rewrite saved photos"
                 );
                 let inputs: Vec<_> = e
                     .document
@@ -212,9 +212,10 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 (inputs, e.source_provider().unwrap())
             });
             for input in requests {
-                let expected =
-                    crate::editor::document::read_source(input.path(), target.development_wb())
-                        .unwrap();
+                let expected = crate::source::open_source(input.path(), target.development_wb())
+                    .unwrap()
+                    .0
+                    .development;
                 let (prepared, record, _) = pollster::block_on(
                     input.source(provider.as_ref(), source_loading::Priority::Foreground),
                 )
@@ -224,14 +225,8 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                     record.development.layout.active_area,
                     prepared.source.layout().unwrap().active_area
                 );
-                assert_eq!(
-                    record.development.white_balance,
-                    expected.white_balance.unwrap().gains
-                );
-                assert_eq!(
-                    prepared.source.white_balance(),
-                    expected.white_balance.unwrap().gains
-                );
+                assert_eq!(record.development.white_balance, expected.white_balance);
+                assert_eq!(prepared.source.white_balance(), expected.white_balance);
             }
             app.read(|e| {
                 assert_eq!(e.document.project.sources, baseline);

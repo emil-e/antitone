@@ -645,7 +645,7 @@ fn development_change_and_invalid_margins_do_not_mutate_the_draft_or_document() 
         assert_eq!(e.auto_crop_margin, framing::DEFAULT_MARGIN_PERCENT);
         assert_eq!(e.document.state.project, before);
     }
-    e.document.state.project.white_balance_mut().unwrap()[0] = 2.;
+    e.document.state.project.input = crate::processing::InputSettings::Digital {};
     let changed = e.document.state.project.clone();
     e.adjust_auto_crop_margin(2.);
     apply(&mut e);

@@ -163,15 +163,12 @@ fn state() -> Editor {
 
                 id: SourceId(0),
                 path: "scene.ARW".into(),
-                white_balance: Some(crate::project::RecordedWhiteBalance {
-                    mode: crate::project::DevelopmentWhiteBalance::Unity,
-                    gains: [1.; 4],
-                }),
+
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             },
             [12, 12, 800, 600],
@@ -401,10 +398,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .photo;
         assert_eq!(&after, prior);
     }
-    assert_eq!(
-        editor.document.state.project.white_balance(),
-        before.white_balance()
-    );
+
     assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.7));
     assert!(!editor.document.source);
     assert!(editor.document.visit.working_view.revision().is_none());
@@ -606,7 +600,8 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
             source: source.id,
             source_path: source.path.clone(),
             development: crate::source::Development::synthetic(
-                &source,
+                crate::source::DevelopmentWhiteBalance::Unity,
+                [1.; 4],
                 request.document.fixture_area(source.id),
                 glam::DMat3::IDENTITY.to_cols_array_2d(),
             ),

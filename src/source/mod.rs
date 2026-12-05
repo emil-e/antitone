@@ -7,7 +7,9 @@ pub use identity::FileKey;
 #[cfg(feature = "project")]
 mod development;
 #[cfg(feature = "project")]
-pub use development::{Development, ResolvedSource, SourceLayout};
+pub(crate) use development::validate_white_balance;
+#[cfg(feature = "project")]
+pub use development::{Development, DevelopmentWhiteBalance, ResolvedSource, SourceLayout};
 #[cfg(all(feature = "raw", feature = "project"))]
 mod key;
 #[cfg(all(feature = "raw", feature = "project"))]

@@ -2,7 +2,7 @@
 use crate::{
     Error,
     geometry::SourceRegion,
-    project::{DevelopmentWhiteBalance, Source, validate_white_balance},
+    project::{Source, UNITY_WB},
 };
 #[cfg(feature = "raw")]
 use crate::{
@@ -12,6 +12,43 @@ use crate::{
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "raw")]
 use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevelopmentWhiteBalance {
+    Unity,
+    AsShot,
+}
+
+impl DevelopmentWhiteBalance {
+    pub fn for_input(input: impl Into<crate::processing::InputInterpretation>) -> Self {
+        if input.into().is_negative() {
+            Self::Unity
+        } else {
+            Self::AsShot
+        }
+    }
+
+    pub fn white_balance(self) -> Option<[f64; 4]> {
+        match self {
+            Self::Unity => Some(UNITY_WB),
+            Self::AsShot => None,
+        }
+    }
+}
+
+pub(crate) fn validate_white_balance(gains: [f64; 4]) -> Result<(), Error> {
+    if gains
+        .into_iter()
+        .map(|gain| gain as f32)
+        .any(|gain| !gain.is_finite() || gain <= 0.)
+    {
+        return Err(Error::InvalidParameter(
+            "development white balance must be positive finite f32",
+        ));
+    }
+    Ok(())
+}
 
 /// A registered source bound to the development for one acquisition policy.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,16 +100,20 @@ pub struct Development {
 
 impl Development {
     /// Describe synthetic camera samples whose raster ends at the active rectangle.
-    pub fn synthetic(source: &Source, active_area: [u32; 4], camera_to_ap1: [[f64; 3]; 3]) -> Self {
-        let wb = source.white_balance.expect("fixture white balance");
+    pub fn synthetic(
+        mode: DevelopmentWhiteBalance,
+        white_balance: [f64; 4],
+        active_area: [u32; 4],
+        camera_to_ap1: [[f64; 3]; 3],
+    ) -> Self {
         let active = SourceRegion::from(active_area);
         Self {
-            mode: wb.mode,
+            mode,
             layout: SourceLayout {
                 dimensions: [active.right(), active.bottom()],
                 active_area,
             },
-            white_balance: wb.gains,
+            white_balance,
             camera_to_ap1,
         }
     }
@@ -169,7 +210,7 @@ mod tests {
     #[cfg(feature = "gpu")]
     #[test]
     fn header_records_as_shot_policy_even_when_its_gains_are_unity() {
-        use crate::project::DevelopmentWhiteBalance::{AsShot, Unity};
+        use super::DevelopmentWhiteBalance::{AsShot, Unity};
 
         let file = crate::raw::sony_fixture::source_with_as_shot(
             crate::raw::sony_fixture::Order::Little,

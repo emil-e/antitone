@@ -6,7 +6,7 @@ use crate::{
     geometry::{Composition, FramePoint},
     photographic::stages::look::Looks,
     processing::{Calibration, NegativeInput},
-    project::{DevelopmentWhiteBalance, Project, Source, SourceId},
+    project::{Project, Source, SourceId},
     rendering::OutputTarget,
     rendering::preview::PreviewRenderer,
 };
@@ -29,14 +29,10 @@ fn photo() -> (Arc<DevelopedSource>, Project, SourceId, FrameRaster) {
             id: SourceId(0),
             path,
 
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: DevelopmentWhiteBalance::Unity,
-                gains: developed.white_balance(),
-            }),
             capture_time: None,
             starting_ev: None,
 
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
@@ -638,14 +634,10 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             id: SourceId(0),
             path: file.path().into(),
 
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: DevelopmentWhiteBalance::AsShot,
-                gains: scan.white_balance(),
-            }),
             capture_time: None,
             starting_ev: None,
 
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,

@@ -41,7 +41,8 @@ fn range_stack(document: &mut Document, id: crate::project::SourceId) {
     source.adjustment_layers = Some(layers);
     // Isolate packed conversion admission from the bounded shader's exposure arithmetic.
     let development = crate::source::Development::synthetic(
-        source,
+        crate::source::DevelopmentWhiteBalance::AsShot,
+        [1.; 4],
         area,
         (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
     );

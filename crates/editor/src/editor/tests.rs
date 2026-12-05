@@ -145,15 +145,12 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
                 starting_ev: None,
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
-                white_balance: Some(crate::project::RecordedWhiteBalance {
-                    mode: crate::project::DevelopmentWhiteBalance::Unity,
-                    gains: [1.; 4],
-                }),
+
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             },
             [0, 0, 900, 600],
@@ -635,7 +632,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         .camera_proxy(&pixels, [12, 7, 864, 576])
         .unwrap();
     let development = crate::source::Development {
-        mode: crate::project::DevelopmentWhiteBalance::Unity,
+        mode: crate::source::DevelopmentWhiteBalance::Unity,
         white_balance: [1.; 4],
         layout: crate::source::SourceLayout {
             dimensions: [900, 600],
@@ -649,10 +646,6 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         id: SourceId(0),
         path: "current.ARW".into(),
 
-        white_balance: Some(crate::project::RecordedWhiteBalance {
-            mode: crate::project::DevelopmentWhiteBalance::Unity,
-            gains: development.white_balance,
-        }),
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
         )),
@@ -2135,16 +2128,12 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
 
                     id: SourceId(0),
                     path: path.into(),
-                    white_balance: Some(crate::project::RecordedWhiteBalance {
-                        mode: crate::project::DevelopmentWhiteBalance::Unity,
-                        gains: [1.; 4],
-                    }),
 
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Default::default(),
+                    orientation: Some(Default::default()),
                     crop: None,
                 },
                 [0, 0, 900, 600],

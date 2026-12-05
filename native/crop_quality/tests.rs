@@ -16,16 +16,12 @@ fn fixture(directory: &Path) -> PathBuf {
 
             id: SourceId(0),
             path: "unavailable.ARW".into(),
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: crate::project::DevelopmentWhiteBalance::Unity,
-                gains: [1.; 4],
-            }),
 
             repairs: Default::default(),
             adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                 Default::default(),
             )),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
         })
         .unwrap();

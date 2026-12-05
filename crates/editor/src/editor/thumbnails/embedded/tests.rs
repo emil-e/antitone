@@ -348,7 +348,7 @@ fn retired_document_source_and_development_reject_previews() {
         match stale {
             "document" => document = Document::default().into(),
             "source" => document.project.remove_from_filmstrip(id).unwrap(),
-            "development" => document.project.white_balance_mut().unwrap()[0] = 2.,
+            "development" => document.project.input = crate::processing::InputSettings::Digital {},
             "cancel" => previews.cancel(),
             _ => unreachable!(),
         }

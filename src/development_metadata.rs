@@ -3,8 +3,8 @@
 use crate::project::Project;
 use crate::{
     Error,
-    project::{CaptureTime, DevelopmentWhiteBalance, RecordedWhiteBalance, Source, SourceId},
-    source::Development,
+    project::{CaptureTime, Source, SourceId},
+    source::{Development, DevelopmentWhiteBalance},
 };
 use std::{
     path::{Path, PathBuf},
@@ -21,20 +21,14 @@ pub struct Entry {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InitialPhoto {
-    pub white_balance: RecordedWhiteBalance,
     pub orientation: crate::geometry::Orientation,
     pub capture_time: Option<CaptureTime>,
 }
 
 impl InitialPhoto {
     pub fn apply_to(self, source: &mut Source) {
-        if source.white_balance.is_none() {
-            source.white_balance = Some(self.white_balance);
-            source.capture_time = source.capture_time.or(self.capture_time);
-            if !self.orientation.is_identity() {
-                source.orientation = source.orientation.or(Some(self.orientation));
-            }
-        }
+        source.capture_time = source.capture_time.or(self.capture_time);
+        source.orientation.get_or_insert(self.orientation);
     }
 }
 
@@ -64,7 +58,6 @@ struct Definition {
     source: SourceId,
     origin: PathBuf,
     mode: DevelopmentWhiteBalance,
-    requested_wb: Option<[f64; 4]>,
     fixed: Option<Development>,
 }
 
@@ -79,14 +72,6 @@ impl PartialEq for Capture {
     }
 }
 
-fn requested_white_balance(source: &Source, mode: DevelopmentWhiteBalance) -> Option<[f64; 4]> {
-    source
-        .white_balance
-        .filter(|wb| wb.mode == mode)
-        .map(|wb| wb.gains)
-        .or_else(|| mode.white_balance())
-}
-
 impl Capture {
     pub fn for_source(
         source: &Source,
@@ -94,7 +79,6 @@ impl Capture {
         mode: DevelopmentWhiteBalance,
         metadata: &Metadata,
     ) -> Self {
-        let requested_wb = requested_white_balance(source, mode);
         let recorded = metadata
             .entries
             .iter()
@@ -102,11 +86,10 @@ impl Capture {
                 entry.source == source.id
                     && entry.origin == origin
                     && entry.development.mode == mode
-                    && requested_wb.is_none_or(|wb| entry.development.white_balance == wb)
             })
             .map(|entry| entry.development.clone());
-        let mut capture = Self::new(source.id, origin.to_owned(), mode, requested_wb, recorded);
-        if source.white_balance.is_none() {
+        let mut capture = Self::new(source.id, origin.to_owned(), mode, recorded);
+        if source.orientation.is_none() {
             let known = metadata
                 .entries
                 .iter()
@@ -123,7 +106,6 @@ impl Capture {
             SourceId(0),
             PathBuf::new(),
             development.mode,
-            Some(development.white_balance),
             Some(development.clone()),
         );
         fixed.definition.fixed = Some(development);
@@ -134,7 +116,6 @@ impl Capture {
         source: SourceId,
         origin: PathBuf,
         mode: DevelopmentWhiteBalance,
-        requested_wb: Option<[f64; 4]>,
         recorded: Option<Development>,
     ) -> Self {
         let value = Arc::new(recorded.map_or_else(OnceLock::new, OnceLock::from));
@@ -143,7 +124,7 @@ impl Capture {
                 source,
                 origin,
                 mode,
-                requested_wb,
+
                 fixed: None,
             },
             value,
@@ -177,10 +158,12 @@ impl Capture {
     #[cfg(feature = "raw")]
     fn require_native(&self, actual: Development) -> Result<(), Error> {
         actual.validate()?;
-        if self
-            .definition
-            .requested_wb
-            .is_some_and(|wb| wb != actual.white_balance)
+        if self.definition.fixed.is_none()
+            && self
+                .definition
+                .mode
+                .white_balance()
+                .is_some_and(|wb| wb != actual.white_balance)
         {
             return Err(Error::Raw(
                 "developed source uses a different white balance".into(),
@@ -202,9 +185,6 @@ impl Capture {
     pub fn orientation(&self, source: &Source) -> Result<crate::geometry::Orientation, Error> {
         if let Some(orientation) = source.orientation {
             return Ok(orientation);
-        }
-        if source.white_balance.is_some() {
-            return Ok(Default::default());
         }
         self.initial_photo()
             .map(|photo| photo.orientation)
@@ -289,7 +269,6 @@ impl Capture {
             resolving
                 .get_or_insert_with(|| {
                     let path = self.definition.origin.clone();
-                    let requested_wb = self.definition.requested_wb;
                     let mode = self.definition.mode;
                     let value = self.value.clone();
                     let known = value.get().cloned();
@@ -300,10 +279,7 @@ impl Capture {
                         .is_some_and(|slot| slot.get().is_none());
                     async move {
                         let (development, viewing, initial) = crate::background::run(move |_| {
-                            let wb = known
-                                .as_ref()
-                                .map(|development| development.white_balance)
-                                .or(requested_wb);
+                            let wb = known.as_ref().map(|development| development.white_balance);
                             let (raw, development) = Development::read_header(&path, mode, wb)?;
                             if known.as_ref().is_some_and(|known| known != &development) {
                                 return Err(Error::UnusableSample(
@@ -314,10 +290,6 @@ impl Capture {
                             let viewing = metadata.source_preview(development.white_balance);
                             let initial = if needs_first_header {
                                 Some(InitialPhoto {
-                                    white_balance: RecordedWhiteBalance {
-                                        mode,
-                                        gains: development.white_balance,
-                                    },
                                     orientation: metadata.photo_orientation()?,
                                     capture_time: metadata.capture_time(),
                                 })
@@ -393,7 +365,7 @@ mod tests {
         assert_eq!(as_shot.white_balance, [2., 1., 3., 1.]);
         let first = digital.initial_photo().unwrap();
         assert_eq!(film.initial_photo(), Some(first));
-        assert_eq!(first.white_balance.gains, as_shot.white_balance);
+
         let unity = pollster::block_on(film.acquire()).unwrap();
         assert_eq!(unity.white_balance, crate::project::UNITY_WB);
         assert_eq!(film.initial_photo(), Some(first));
@@ -509,10 +481,7 @@ impl Store {
                 .filter_map(|value| {
                     let definition = &value.definition;
                     let source = project.source(definition.source).ok()?;
-                    if origin(source.id).as_ref() != Some(&definition.origin)
-                        || requested_white_balance(source, definition.mode)
-                            != definition.requested_wb
-                    {
+                    if origin(source.id).as_ref() != Some(&definition.origin) {
                         return None;
                     }
                     Some(Entry {

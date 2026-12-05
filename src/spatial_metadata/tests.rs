@@ -23,7 +23,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         let path = dir.path().join(format!("source-{i}.raw"));
         std::fs::write(&path, [i as u8; 16]).unwrap();
         let development = Development {
-            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            mode: crate::source::DevelopmentWhiteBalance::Unity,
             white_balance: [1.; 4],
             layout: crate::source::SourceLayout {
                 dimensions: [1300, 1960],
@@ -39,16 +39,11 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
                 id: SourceId(0),
                 path: path.clone(),
 
-                white_balance: Some(crate::project::RecordedWhiteBalance {
-                    mode: crate::project::DevelopmentWhiteBalance::Unity,
-                    gains: development.white_balance,
-                }),
-
                 repairs: Default::default(),
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     Default::default(),
                 )),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             })
             .unwrap();
@@ -83,7 +78,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
     let metadata = Metadata {
         version: VERSION,
         groups: vec![Group {
-            white_balance: project.sources[0].white_balance.unwrap().gains,
+            white_balance: sources[0].input.development.white_balance,
             sources,
             common_size,
         }],

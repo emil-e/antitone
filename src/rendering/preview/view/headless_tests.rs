@@ -1,6 +1,6 @@
 use super::{DisplayFrame, FrameRaster, OutputTarget, PhotographRequest, ViewKernels, rendering};
 use crate::processing::InputSettings;
-use crate::project::{DevelopmentWhiteBalance, Project, Source, SourceId};
+use crate::project::{Project, Source, SourceId};
 use crate::rendering::preview::readback::image_pixels;
 use crate::source::Development;
 use std::sync::{Arc, atomic::Ordering, mpsc};
@@ -32,11 +32,7 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
             capture_time: None,
             starting_ev: None,
 
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: DevelopmentWhiteBalance::AsShot,
-                gains: source.white_balance(),
-            }),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
@@ -44,9 +40,9 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
         .unwrap();
     let recipe = Arc::new(project.image_recipe(id, source.area().into()).unwrap());
     assert_eq!(
-        Development::from_developed(&source, crate::project::DevelopmentWhiteBalance::AsShot)
+        Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
             .unwrap(),
-        Development::from_developed(&different, crate::project::DevelopmentWhiteBalance::AsShot)
+        Development::from_developed(&different, crate::source::DevelopmentWhiteBalance::AsShot)
             .unwrap()
     );
     let frame = FrameRaster::full(recipe.composition).unwrap();
@@ -102,11 +98,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
             path: file.path().into(),
             capture_time: None,
             starting_ev: None,
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: DevelopmentWhiteBalance::Unity,
-                gains: developed.white_balance(),
-            }),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
@@ -220,11 +212,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             path: file.path().into(),
             capture_time: None,
             starting_ev: None,
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: DevelopmentWhiteBalance::AsShot,
-                gains: developed.white_balance(),
-            }),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,

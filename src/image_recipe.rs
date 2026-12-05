@@ -121,7 +121,7 @@ impl Project {
         let development = crate::development_metadata::Capture::for_source(
             source,
             origin,
-            crate::project::DevelopmentWhiteBalance::for_input(&self.input),
+            crate::source::DevelopmentWhiteBalance::for_input(&self.input),
             &Default::default(),
         );
         self.image_recipe_without_look(source, development, reference, active_area)

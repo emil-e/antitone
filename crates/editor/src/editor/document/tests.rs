@@ -133,15 +133,12 @@ fn fixture(directory: &Path) -> Document {
 
                     id: SourceId(0),
                     path,
-                    white_balance: Some(crate::project::RecordedWhiteBalance {
-                        mode: crate::project::DevelopmentWhiteBalance::Unity,
-                        gains: [1.; 4],
-                    }),
+
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Default::default(),
+                    orientation: Some(Default::default()),
                     crop: None,
                 },
                 [0, 0, 900, 600],
@@ -399,7 +396,7 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
 }
 
 #[test]
-fn save_open_restores_accepted_development_wb_without_capture_metadata() {
+fn cold_reopen_acquires_wb_for_the_saved_input() {
     let original = std::fs::read(
         Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("tests/fixtures/raw/patches.dng"),
@@ -433,10 +430,7 @@ fn save_open_restores_accepted_development_wb_without_capture_metadata() {
         let json = std::fs::read_to_string(&path).unwrap();
         assert!(!json.contains("pre_applied_wb"));
         let payload: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(
-            payload["sources"][0]["white_balance"]["gains"],
-            serde_json::json!(expected)
-        );
+        assert!(payload["sources"][0].get("white_balance").is_none());
         let opened = Document::open(&path).unwrap();
         assert_eq!(opened.project, saved.project);
         assert_eq!(opened.project.input, input);
@@ -484,7 +478,7 @@ fn import_progress_counts_locator_requests_including_missing_and_duplicate_paths
             .project
             .sources
             .iter()
-            .all(|source| source.white_balance.is_none())
+            .all(|source| source.orientation.is_none())
     );
 }
 

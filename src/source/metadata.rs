@@ -3,9 +3,9 @@
 use crate::scan::DevelopedSource;
 use crate::{
     Error,
-    project::{DevelopmentWhiteBalance, RecordedWhiteBalance, Source},
+    project::Source,
     raw::{Metadata, RawFile},
-    source::{Development, ResolvedSource},
+    source::{Development, DevelopmentWhiteBalance, ResolvedSource},
 };
 use std::path::{Path, PathBuf};
 type Result<T> = std::result::Result<T, Error>;
@@ -56,12 +56,7 @@ fn source_record(
 ) -> Result<ResolvedSource> {
     let mut source = Source::new(path);
     source.capture_time = metadata.capture_time();
-    source.white_balance = Some(RecordedWhiteBalance {
-        mode: development.mode,
-        gains: development.white_balance,
-    });
-    let orientation = metadata.photo_orientation()?;
-    source.orientation = (!orientation.is_identity()).then_some(orientation);
+    source.orientation = Some(metadata.photo_orientation()?);
     Ok(ResolvedSource {
         source,
         development,

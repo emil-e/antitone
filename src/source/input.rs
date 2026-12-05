@@ -6,9 +6,9 @@ use crate::{
     exposure_reference::ReferenceExposure,
     photo_preparation::PreparedSource,
     processing::InputInterpretation,
-    project::{DevelopmentWhiteBalance, Source},
+    project::Source,
     scan::CameraPixels,
-    source::ResolvedSource,
+    source::{DevelopmentWhiteBalance, ResolvedSource},
 };
 use std::{
     path::{Path, PathBuf},

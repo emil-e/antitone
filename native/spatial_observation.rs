@@ -143,7 +143,7 @@ fn observe_spatial_metadata_cached_roll() {
         let evidence = Evidence::observe(size, &rgb).unwrap();
         // This fixture identity describes old cached camera codes, not current SDK/Sony acceptance.
         let development = Development {
-            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            mode: crate::source::DevelopmentWhiteBalance::Unity,
             white_balance: fixed,
             layout: crate::source::SourceLayout {
                 dimensions: serde_json::from_value(meta["developed_size"].clone()).unwrap(),

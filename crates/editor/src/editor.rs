@@ -218,25 +218,18 @@ fn prepare_source_scheduled(
         .map_or_else(|| thumbnails::FileKey::new(&path), |(_, file)| file.clone());
     let input = crate::processing::InputInterpretation::default();
     let physical = match expected {
-        Some(source) => {
-            if wb.is_some_and(|wb| source.white_balance.is_none_or(|saved| wb != saved.gains)) {
-                return Err(Error::Project(
-                    "source WB differs from accepted development".into(),
-                ));
-            }
-            crate::source::Input::photo(
-                path,
-                file.clone(),
-                input,
-                source.clone(),
-                crate::development_metadata::Capture::for_source(
-                    source,
-                    file.path(),
-                    crate::project::DevelopmentWhiteBalance::for_input(input),
-                    &Default::default(),
-                ),
-            )
-        }
+        Some(source) => crate::source::Input::photo(
+            path,
+            file.clone(),
+            input,
+            source.clone(),
+            crate::development_metadata::Capture::for_source(
+                source,
+                file.path(),
+                crate::source::DevelopmentWhiteBalance::for_input(input),
+                &Default::default(),
+            ),
+        ),
         None => crate::source::Input::reference(path, file, wb, input, Arc::default()),
     };
     let developed = source::Request {

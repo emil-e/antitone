@@ -422,7 +422,7 @@ fn resampled_measurements_accept_finite_developed_samples_from_clipped_sensor_si
 fn development(scan: &antitone::scan::DevelopedSource) -> antitone::source::Development {
     antitone::source::Development::from_developed(
         scan,
-        antitone::project::DevelopmentWhiteBalance::AsShot,
+        antitone::source::DevelopmentWhiteBalance::AsShot,
     )
     .unwrap()
 }
@@ -474,12 +474,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
 
             path: file.path().into(),
 
-            white_balance: Some(antitone::project::RecordedWhiteBalance {
-                mode: antitone::project::DevelopmentWhiteBalance::Unity,
-                gains: first_development.white_balance,
-            }),
-
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(

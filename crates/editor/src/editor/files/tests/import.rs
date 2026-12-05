@@ -144,7 +144,7 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             let id = e.document.project.sources[1].id;
             let source = e.document.project.source(id).unwrap();
-            assert!(source.white_balance.is_none() && source.orientation.is_none());
+            assert!(source.orientation.is_none());
             assert!(e.document.source_input(id).unwrap().cached_key().is_none());
             let path = directory.path().join("before.antitone");
             e.document
@@ -204,9 +204,8 @@ fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
                 .unwrap();
             let opened = Document::open(&path).unwrap();
             let saved = opened.project.source(id).unwrap();
-            assert!(saved.white_balance.is_some());
             assert_eq!(saved.orientation, Some(Default::default()));
-            assert!(opened.project.sources[2].white_balance.is_none());
+            assert!(opened.project.sources[2].orientation.is_none());
         });
 
         app.enter(|e, cx| e.browse_photo(e.document.project.sources[2].id, cx));

@@ -45,16 +45,12 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
 
             id: SourceId(0),
             path: name.into(),
-            white_balance: Some(antitone::project::RecordedWhiteBalance {
-                mode: antitone::project::DevelopmentWhiteBalance::Unity,
-                gains: [1.; 4],
-            }),
 
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 AdjustmentLayerSettings::default(),
             )),
             repairs: Default::default(),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
         }
     };
@@ -115,17 +111,12 @@ fn incomplete_calibration_still_validates_its_curve_controls() {
 }
 
 #[test]
-fn source_saves_wb_without_decoder_facts() {
+fn source_does_not_save_decoder_facts() {
     let directory = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(directory.path());
     let current = serde_json::to_value(&project).unwrap();
     let source = &current["sources"][0];
 
-    assert_eq!(source["white_balance"]["mode"], "unity");
-    assert_eq!(
-        source["white_balance"]["gains"],
-        serde_json::json!([1., 1., 1., 1.])
-    );
     assert!(source.get("active_area").is_none());
     assert!(source.get("layout").is_none());
     assert!(source.get("development").is_none());
@@ -136,6 +127,7 @@ fn source_saves_wb_without_decoder_facts() {
     );
 
     for field in [
+        "white_balance",
         "camera_to_ap1",
         "layout",
         "dimensions",
@@ -483,10 +475,17 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
     let dir = tempfile::tempdir().unwrap();
     let (mut project, one, two) = fixture(dir.path());
     let path = dir.path().join("geometry.antitone.json");
+    project.source_mut(two).unwrap().orientation = None;
     project.save(&path, Save::New).unwrap();
-    let identity = std::fs::read_to_string(&path).unwrap();
-    assert!(!identity.contains("orientation"));
-    assert!(!identity.contains("crop"));
+    let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(wire.get("orientation").is_none());
+    let rows = wire["sources"].as_array().unwrap();
+    assert_eq!(
+        rows[0]["orientation"],
+        serde_json::json!(Orientation::default())
+    );
+    assert!(rows[1].get("orientation").is_none());
+    assert!(rows.iter().all(|row| row.get("crop").is_none()));
     assert_eq!(Project::load(&path).unwrap(), project);
     let calibration = project.calibration().unwrap().unwrap();
     let numerical = (
@@ -1102,7 +1101,7 @@ fn incompatible_reference_pairs_roundtrip_without_admitting_undefined_inversion(
     }
 }
 
-fn mixed_source(path: &str, red_gain: f64) -> Source {
+fn mixed_source(path: &str) -> Source {
     let path = std::path::PathBuf::from(path);
     std::fs::write(&path, b"mixed source bytes").unwrap();
     Source {
@@ -1110,22 +1109,18 @@ fn mixed_source(path: &str, red_gain: f64) -> Source {
         starting_ev: None,
         id: SourceId(0),
         path,
-        white_balance: Some(antitone::project::RecordedWhiteBalance {
-            mode: antitone::project::DevelopmentWhiteBalance::Unity,
-            gains: [red_gain, 1., 1., 1.],
-        }),
 
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             AdjustmentLayerSettings::default(),
         )),
         repairs: Default::default(),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     }
 }
 
 #[test]
-fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baselines() {
+fn digital_and_negative_recipes_leave_development_unresolved() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
@@ -1134,20 +1129,14 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
     let first = project
         .add_source(mixed_source(
             directory.path().join("camera-a.ARW").to_str().unwrap(),
-            2.,
         ))
         .unwrap();
     let second = project
         .add_source(mixed_source(
             directory.path().join("camera-b.ARW").to_str().unwrap(),
-            2.1,
         ))
         .unwrap();
 
-    assert_eq!(
-        project.source(second).unwrap().white_balance.unwrap().gains,
-        [2.1, 1., 1., 1.]
-    );
     let recipe = project
         .image_recipe(second, [0, 0, 900, 600].into())
         .unwrap();
@@ -1174,7 +1163,7 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
 }
 
 #[test]
-fn default_negative_preserves_each_mixed_camera_development() {
+fn adding_sources_preserves_the_default_input() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project::default();
     assert!(matches!(project.input, InputSettings::Film { .. }));
@@ -1183,14 +1172,12 @@ fn default_negative_preserves_each_mixed_camera_development() {
     project
         .add_source(mixed_source(
             directory.path().join("roll-a.ARW").to_str().unwrap(),
-            1.,
         ))
         .unwrap();
 
     project
         .add_source(mixed_source(
             directory.path().join("roll-b.ARW").to_str().unwrap(),
-            1.,
         ))
         .unwrap();
 
@@ -1198,7 +1185,6 @@ fn default_negative_preserves_each_mixed_camera_development() {
     let third = project
         .add_source(mixed_source(
             directory.path().join("camera-b.ARW").to_str().unwrap(),
-            1.,
         ))
         .unwrap();
     assert_eq!(project.input, input);

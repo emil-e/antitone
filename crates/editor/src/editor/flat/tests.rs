@@ -8,16 +8,12 @@ fn record(path: &str) -> Source {
 
         id: SourceId(0),
         path: path.into(),
-        white_balance: Some(crate::project::RecordedWhiteBalance {
-            mode: crate::project::DevelopmentWhiteBalance::Unity,
-            gains: [1.; 4],
-        }),
 
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
         repairs: Default::default(),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     }
 }
@@ -69,7 +65,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
 #[test]
 fn removed_reference_preview_does_not_reuse_a_deleted_record() {
     use crate::{
-        project::DevelopmentWhiteBalance,
+        source::DevelopmentWhiteBalance,
         source::{Priority, SourceLoader},
     };
 

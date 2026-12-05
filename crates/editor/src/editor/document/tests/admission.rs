@@ -173,7 +173,7 @@ fn per_photo_construction_is_scoped_and_inactive_records_still_obey_data_integri
 }
 
 #[test]
-fn correction_retains_calibration_and_project_integrity_checks_processing_choices() {
+fn correction_retains_calibration_on_save() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = calibrated(directory.path());
     let calibration = document.project.calibration().unwrap().unwrap();
@@ -189,16 +189,9 @@ fn correction_retains_calibration_and_project_integrity_checks_processing_choice
     let settings = crate::flat_field::FlatFieldSettings::new(source.path.clone(), field);
     *document.project.input.flat_field_mut().unwrap() = Some(settings);
     assert_eq!(Some(calibration), document.project.calibration().unwrap());
-    serde_json::to_value(&document.project).unwrap();
-    document.project.white_balance_mut().unwrap()[0] = 2.;
-    assert!(
-        document
-            .save(
-                &directory.path().join("invalid-correction.antitone"),
-                Save::New
-            )
-            .is_err()
-    );
+    let path = directory.path().join("correction.antitone");
+    let saved = document.save(&path, Save::New).unwrap();
+    assert_eq!(Document::open(&path).unwrap().project, saved.project);
 }
 
 #[test]

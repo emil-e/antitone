@@ -82,7 +82,7 @@ pub(crate) fn native_with_preview(
     }
     let development = Development::from_developed(
         source,
-        crate::project::DevelopmentWhiteBalance::for_input(input),
+        crate::source::DevelopmentWhiteBalance::for_input(input),
     )?;
     let mut sampled = None;
     let value = reference.get_or_init(|| {

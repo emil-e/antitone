@@ -980,8 +980,7 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
         h.step();
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
-        h.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
-        h.read(|editor| assert_eq!(editor.document.state.project.white_balance(), None));
+
         let removed = h.read(|editor| editor.document.state.project.clone());
         shortcut(&mut h, false);
         h.read(|editor| assert_eq!(editor.document.state.project, before));

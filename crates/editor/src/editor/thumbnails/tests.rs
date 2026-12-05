@@ -150,16 +150,12 @@ pub(super) fn fixture() -> Document {
 
                     id: SourceId(0),
                     path,
-                    white_balance: Some(crate::project::RecordedWhiteBalance {
-                        mode: crate::project::DevelopmentWhiteBalance::Unity,
-                        gains: [1.; 4],
-                    }),
 
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Default::default(),
+                    orientation: Some(Default::default()),
                     crop: None,
                 },
                 [0, 0, 900, 600],
@@ -229,14 +225,7 @@ fn queued_thumbnail_results_do_not_install_after_source_development_changes() {
     let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, key) = typed_ticket(&mut thumbnails, key(&document, id));
-    document
-        .project
-        .source_mut(id)
-        .unwrap()
-        .white_balance
-        .as_mut()
-        .unwrap()
-        .gains[0] = 2.;
+    document.project.input = InputSettings::Digital {};
     thumbnails.complete(
         Outcome {
             proxy: None,
@@ -406,7 +395,7 @@ fn changed_document_identity_rejects_result_and_typed_worker_stop_clears_pending
     let id = document.project.sources[0].id;
     let (mut thumbnails, _requests) = controlled();
     let (ticket, old_key) = typed_ticket(&mut thumbnails, key(&document, id));
-    document.project.white_balance_mut().unwrap()[0] = 2.;
+    document.project.input = InputSettings::Digital {};
     thumbnails.complete(
         Outcome {
             proxy: None,
@@ -927,7 +916,9 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             uses_sdk
         );
         assert_ne!(
-            source.white_balance.unwrap().gains,
+            DevelopedSource::open(&source.path, None)
+                .unwrap()
+                .white_balance(),
             crate::project::UNITY_WB
         );
         let expected = ProcessingParameters::source_inspection(1.37).unwrap();
@@ -942,7 +933,7 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
                     .camera_to_ap1()
                     .unwrap(),
             ),
-            "the graded card must use the recorded as-shot development without a second white balance"
+            "the graded card must use the acquired as-shot development without a second white balance"
         );
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
             editor.source_white_balance = white;
@@ -2068,7 +2059,12 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));
         disk.store(
-            &SourceKey::new(&source, FileKey::new(&path), &document.development_metadata),
+            &SourceKey::new(
+                &source,
+                FileKey::new(&path),
+                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                &document.development_metadata,
+            ),
             &Proxy::from_cached([2, 1], vec![[1., 2., 3., 0.]; 2], glam::DMat3::IDENTITY).unwrap(),
         )
         .unwrap();

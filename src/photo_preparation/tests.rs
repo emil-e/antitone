@@ -110,10 +110,6 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
         id: crate::project::SourceId(0),
         path: file.path().to_owned(),
 
-        white_balance: Some(crate::project::RecordedWhiteBalance {
-            mode: crate::project::DevelopmentWhiteBalance::AsShot,
-            gains: developed.white_balance(),
-        }),
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
         )),

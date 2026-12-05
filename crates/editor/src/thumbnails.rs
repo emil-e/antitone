@@ -364,16 +364,11 @@ impl SourceKey {
     pub(crate) fn new(
         source: &crate::project::Source,
         file: FileKey,
+        mode: crate::source::DevelopmentWhiteBalance,
         metadata: &crate::development_metadata::Metadata,
     ) -> Self {
-        let development = crate::development_metadata::Capture::for_source(
-            source,
-            file.path(),
-            source
-                .white_balance
-                .map_or(crate::project::DevelopmentWhiteBalance::Unity, |wb| wb.mode),
-            metadata,
-        );
+        let development =
+            crate::development_metadata::Capture::for_source(source, file.path(), mode, metadata);
         Self {
             id: source.id,
             file,

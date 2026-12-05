@@ -335,7 +335,7 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
             assert_eq!(ready.developed.white_balance(), [2., 1., 3., 1.]);
             assert_eq!(
                 ready.record.development.mode,
-                crate::project::DevelopmentWhiteBalance::AsShot
+                crate::source::DevelopmentWhiteBalance::AsShot
             );
             assert_eq!(editor.document.project.input, InputSettings::Digital {});
         });

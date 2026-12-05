@@ -91,15 +91,12 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
 
                 id: SourceId(0),
                 path: path.clone(),
-                white_balance: Some(crate::project::RecordedWhiteBalance {
-                    mode: crate::project::DevelopmentWhiteBalance::Unity,
-                    gains: [1.; 4],
-                }),
+
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
                 repairs: Default::default(),
-                orientation: Default::default(),
+                orientation: Some(Default::default()),
                 crop: None,
             },
             [12, 7, 864, 576],
@@ -716,6 +713,9 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 let source_key = SourceKey::new(
                     editor.document.state.project.source(id).unwrap(),
                     FileKey::new(&path),
+                    crate::source::DevelopmentWhiteBalance::for_input(
+                        &editor.document.project.input,
+                    ),
                     &editor.document.development_metadata,
                 );
                 let retained = editor

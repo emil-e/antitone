@@ -17,7 +17,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let mut editor = super::super::tests::fixture();
     editor.initialize_viewer(&device, &queue);
     let development = Development {
-        mode: crate::project::DevelopmentWhiteBalance::Unity,
+        mode: crate::source::DevelopmentWhiteBalance::Unity,
         white_balance: [1.; 4],
         layout: crate::source::SourceLayout {
             dimensions: [150, 100],
@@ -32,15 +32,11 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         id: SourceId(0),
         path: "local-fixture.ARW".into(),
 
-        white_balance: Some(crate::project::RecordedWhiteBalance {
-            mode: crate::project::DevelopmentWhiteBalance::Unity,
-            gains: development.white_balance,
-        }),
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
         )),
         repairs: Default::default(),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     };
     let record = crate::source::ResolvedSource {
@@ -354,7 +350,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
             .unwrap()
             .development()
             .clone();
-        digital_development.mode = crate::project::DevelopmentWhiteBalance::AsShot;
+        digital_development.mode = crate::source::DevelopmentWhiteBalance::AsShot;
         editor
             .document
             .state

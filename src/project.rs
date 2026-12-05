@@ -24,7 +24,7 @@ mod lut;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 46;
+pub const SCHEMA_VERSION: u32 = 47;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -69,46 +69,6 @@ fn require(condition: bool, message: &str) -> Result<()> {
 #[serde(transparent)]
 pub struct SourceId(pub u64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DevelopmentWhiteBalance {
-    Unity,
-    AsShot,
-}
-
-impl DevelopmentWhiteBalance {
-    pub fn for_input(input: impl Into<crate::processing::InputInterpretation>) -> Self {
-        if input.into().is_negative() {
-            Self::Unity
-        } else {
-            Self::AsShot
-        }
-    }
-
-    pub fn white_balance(self) -> Option<[f64; 4]> {
-        match self {
-            Self::Unity => Some(UNITY_WB),
-            Self::AsShot => None,
-        }
-    }
-}
-
-pub(crate) fn validate_white_balance(white_balance: [f64; 4]) -> Result<()> {
-    require(
-        white_balance
-            .iter()
-            .all(|gain| (*gain as f32).is_finite() && *gain as f32 > 0.),
-        "development white balance must be positive finite f32",
-    )
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecordedWhiteBalance {
-    pub mode: DevelopmentWhiteBalance,
-    pub gains: [f64; 4],
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
@@ -116,8 +76,6 @@ pub struct Source {
     pub path: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_time: Option<CaptureTime>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub white_balance: Option<RecordedWhiteBalance>,
     /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
     #[serde(
         default,
@@ -129,7 +87,7 @@ pub struct Source {
     pub repairs: crate::dust_repair::RepairSet,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjustment_layers: Option<AdjustmentLayers>,
-    /// Omission uses the first header's orientation for an uninspected photo, identity otherwise.
+    /// An uninspected photo has no orientation yet. An explicit identity is a known orientation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orientation: Option<Orientation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,7 +107,6 @@ impl Source {
             id: SourceId(0),
             path,
             capture_time: None,
-            white_balance: None,
             starting_ev: None,
             repairs: Default::default(),
             adjustment_layers: Some(AdjustmentLayers::with_global(Default::default())),
@@ -161,13 +118,6 @@ impl Source {
     fn validate(&self) -> Result<()> {
         require(!self.path.as_os_str().is_empty(), "empty source path")?;
 
-        if let Some(wb) = self.white_balance {
-            validate_white_balance(wb.gains)?;
-            require(
-                wb.mode != DevelopmentWhiteBalance::Unity || wb.gains == UNITY_WB,
-                "registered scan development requires unity WB",
-            )?;
-        }
         if let Some(ev) = self.starting_ev {
             exposure_multiplier(ev)?;
         }
@@ -302,7 +252,6 @@ impl Default for Project {
 
 impl Project {
     /// Negative uses unity WB; Digital resolves the source's as-shot WB at acquisition.
-    /// Balance policy for a new source or stage change; existing sources retain their resolved WB.
     pub fn acquisition_wb(&self) -> Option<[f64; 4]> {
         self.input.development_wb()
     }
@@ -348,9 +297,6 @@ impl Project {
             id.0 > 0 && !self.contains_source(id),
             "duplicate or invalid source ID",
         )?;
-        if let Some(wb) = &mut source.white_balance {
-            wb.mode = DevelopmentWhiteBalance::for_input(&self.input);
-        }
         source.validate()?;
         source.id = id;
         self.sources.push(source);

@@ -105,10 +105,7 @@ impl Ids {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        editor::document::Document,
-        project::{DevelopmentWhiteBalance, Save},
-    };
+    use crate::{editor::document::Document, project::Save};
 
     fn photo(path: &str) -> Source {
         Source {
@@ -116,14 +113,10 @@ mod tests {
             path: path.into(),
             capture_time: None,
 
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: DevelopmentWhiteBalance::Unity,
-                gains: [1.; 4],
-            }),
             starting_ev: None,
             repairs: Default::default(),
             adjustment_layers: None,
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
         }
     }

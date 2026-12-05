@@ -243,7 +243,8 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let mut document = document();
     let source = &document.project.sources[0];
     let development = crate::source::Development::synthetic(
-        source,
+        crate::source::DevelopmentWhiteBalance::Unity,
+        [1.; 4],
         document.fixture_area(source.id),
         (glam::DMat3::IDENTITY * 1e15).to_cols_array_2d(),
     );

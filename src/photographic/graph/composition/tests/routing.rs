@@ -92,11 +92,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             path: file.path().into(),
             capture_time: None,
             starting_ev: None,
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: crate::project::DevelopmentWhiteBalance::Unity,
-                gains: scan.white_balance(),
-            }),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
@@ -332,11 +328,7 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
             path: file.path().into(),
             capture_time: None,
             starting_ev: None,
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: crate::project::DevelopmentWhiteBalance::Unity,
-                gains: scan.white_balance(),
-            }),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
@@ -525,7 +517,8 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     let recipe = |project: &Project| {
         let mut recipe = project.image_recipe(id, area.into()).unwrap();
         recipe.neutral.source_development = crate::source::Development::synthetic(
-            project.source(id).unwrap(),
+            crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+            [1.; 4],
             area,
             DMat3::IDENTITY.to_cols_array_2d(),
         )
@@ -540,13 +533,7 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
         }),
     ] {
         project.input = input;
-        project
-            .source_mut(id)
-            .unwrap()
-            .white_balance
-            .as_mut()
-            .unwrap()
-            .mode = crate::project::DevelopmentWhiteBalance::for_input(&project.input);
+
         let off = recipe(&project);
         let settings = DenoiseSettings {
             scale: 1.,

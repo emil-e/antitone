@@ -236,7 +236,7 @@ fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::R
     };
     let metadata = scan.metadata();
     let development =
-        Development::from_developed(scan, antitone::project::DevelopmentWhiteBalance::AsShot)
+        Development::from_developed(scan, antitone::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();
     let registration = Source {
         capture_time: None,
@@ -245,10 +245,6 @@ fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::R
         id: SourceId(0),
         path: path.into(),
 
-        white_balance: Some(antitone::project::RecordedWhiteBalance {
-            mode: antitone::project::DevelopmentWhiteBalance::Unity,
-            gains: development.white_balance,
-        }),
         adjustment_layers: None,
         repairs: Default::default(),
         orientation: Some(metadata.photo_orientation().unwrap()),
@@ -330,8 +326,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         serde_json::to_value(&loaded).unwrap();
         let source = loaded.source(id).unwrap();
         assert_eq!(source, project.source(id).unwrap());
-        let cold =
-            DevelopedSource::open(&source.path, source.white_balance.map(|wb| wb.gains)).unwrap();
+        let cold = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
         let recipe = loaded.image_recipe(id, cold.area().into()).unwrap();
         recipe.neutral.require_source(&cold).unwrap();
         assert_eq!(
@@ -340,7 +335,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         );
         let json = std::fs::read_to_string(&saved).unwrap();
         assert!(!json.contains("pre_applied_wb"));
-        assert_eq!(source.white_balance.unwrap().gains, wb);
+        assert_eq!(cold.white_balance(), wb);
         let wrong_stage = DevelopedSource::open(
             path,
             if input.is_negative() {

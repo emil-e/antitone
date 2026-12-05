@@ -12,7 +12,7 @@ Estimating a flat field stores its numeric map and reference filename, without i
 
 ## Save accepted choices, not working machinery
 
-The project retains its input interpretation and stage-specific settings, Roll grading and adjustment layers, source/development identity, orientation/crop, committed repair instructions, accepted correction and Rendering settings — the choices that determine its processing. [Spatial metadata](spatial-metadata.md) is reused within the open document and regenerated on demand after reopening. Preparation does not dirty the project or enter undo history. Auto-crop saves applied crops. Analyze saves the accepted grade and calibration, not the sampling windows.
+The project retains its input interpretation and stage-specific settings, Roll grading and adjustment layers, source IDs and locators, orientation/crop, committed repair instructions, accepted correction and Rendering settings — the choices that determine its processing. [Spatial metadata](spatial-metadata.md) is reused within the open document and regenerated on demand after reopening. Preparation does not dirty the project or enter undo history. Auto-crop saves applied crops. Analyze saves the accepted grade and calibration, not the sampling windows.
 
 Each source can store its resolved [Digital starting exposure](processing.md#digital-starting-brightness) as `starting_ev`. An absent value leaves metering to the next Digital acquisition; zero is already resolved. Save records the effective EV, not the estimator's diagnostics. Resolution does not dirty the grade or enter undo history. Reopening or evicting pixels does not re-meter a saved baseline.
 
@@ -42,13 +42,13 @@ Each repair stores one donor offset, shared by its components, for healing on th
 
 ## Source interpretation and identity
 
-An inspected source can store `white_balance` with four `gains` and a `mode` (`unity` or `as_shot`). Negative requests unity WB; Digital requests as-shot WB. Acquisition uses the saved gains for their mode and reads the RAW for the other mode. The decoder supplies the camera-to-AP1 matrix for the requested development in either case. Recipes use that matrix for preview and export; the project does not store it.
+Negative requests unity WB; Digital uses the RAW's as-shot WB. The decoder supplies the applied gains and camera-to-AP1 matrix at acquisition. Preview and export share that development within the session; a cold reopen uses the current RAW metadata and decoder. Authored Roll and layer white balance remain part of the grade.
 
 New projects start in Film negative, and Import preserves the selected mode and authored settings across batches. Both modes accept sources with independent camera models and matrices. A Film input stores its negative interpretation, roll-wide Noise Reduction and optional [flat-field correction](flat-field.md#save-the-accepted-result). Negative interpretation supplies shared RGB anchors. Consistent capture conditions make those shared choices photographically useful; the user chooses which photos to grade together.
 
 Switching stages accepts intent without reading RAWs or waiting for GPU resources. Switching to Digital requires confirmation when there are authored Film settings to discard, including an accepted correction. Shared grades, crops and repairs remain accepted. Each consumer acquires its captured photograph and interpretation; missing, corrupt or incompatible sources fail individually without rolling back the stage. Undo/Redo restores accepted settings and correction independently of source acquisition.
 
-The current format is **schema 46**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
+The current format is **schema 47**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
 
 [Acquired development](../src/source/development.rs) supplies the active rectangle and full raster dimensions, including embedded geometry correction. Preview and export bind crop, mask and repair coordinates to that raster. Edits that no longer fit fail at point of use; a decoder change can shift a source-coordinate edit even when it still fits. Cache identity uses acquired geometry, independently of project admission.
 
@@ -60,7 +60,7 @@ Registered RAWs are treated as immutable across sessions. Keep originals at thei
 
 [Import](../crates/editor/src/editor/files.rs) adds paths and IDs in one undoable edit, ignoring duplicates without reading RAW headers. Adding photos leaves the active visit in place; an empty document selects its first photo through ordinary nonblocking loading. Unreadable photos keep their rows and report a failure when requested.
 
-The first successful header read supplies initial orientation, white balance and any valid Exif `DateTimeOriginal` (camera-local time to the second). These facts survive undo and redo of the import without adding an edit. Save includes what is known; uninspected photos can round-trip without those values. Capture Time uses dates already available and puts undated photos last; sorting does not read headers.
+The first successful header read supplies initial orientation and any valid Exif `DateTimeOriginal` (camera-local time to the second). These facts survive undo and redo of the import without adding an edit. Save records known orientation, including identity, and any known capture time; an uninspected photo can round-trip without either. Capture Time uses dates already available and puts undated photos last; sorting does not read headers.
 
 ## Prepare before replacing
 

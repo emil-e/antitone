@@ -134,7 +134,7 @@ mod tests {
         let file = crate::raw::fixture::bayer_dng();
         let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
         let development =
-            Development::from_developed(&scan, crate::project::DevelopmentWhiteBalance::AsShot)
+            Development::from_developed(&scan, crate::source::DevelopmentWhiteBalance::AsShot)
                 .unwrap();
         let key = SourceKey::capture(file.path(), &development).unwrap();
         let backend = Arc::new(Backend {

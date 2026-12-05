@@ -105,7 +105,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .resolved()
         .unwrap()
         .clone();
-    development.mode = crate::project::DevelopmentWhiteBalance::AsShot;
+    development.mode = crate::source::DevelopmentWhiteBalance::AsShot;
     let alternate = crate::development_metadata::Entry {
         initial_photo: None,
         source: id,

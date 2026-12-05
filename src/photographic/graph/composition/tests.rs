@@ -60,12 +60,8 @@ fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
 
             id: SourceId(0),
             path: "graph-input.dng".into(),
-            white_balance: Some(crate::project::RecordedWhiteBalance {
-                mode: crate::project::DevelopmentWhiteBalance::Unity,
-                gains: [1.; 4],
-            }),
 
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
@@ -168,7 +164,8 @@ fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRe
     let mut recipe = project.image_recipe(id, area.into()).unwrap();
     let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
     let development = crate::source::Development::synthetic(
-        project.source(id).unwrap(),
+        crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+        [1.; 4],
         area,
         matrix.to_cols_array_2d(),
     );
@@ -305,7 +302,8 @@ fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction
     let recipe = |project: &Project, gain: f64| {
         let mut recipe = project.image_recipe(id, [0, 0, 3, 1].into()).unwrap();
         recipe.neutral.source_development = crate::source::Development::synthetic(
-            project.source(id).unwrap(),
+            crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+            [1.; 4],
             [0, 0, 3, 1],
             (DMat3::IDENTITY * gain).to_cols_array_2d(),
         )

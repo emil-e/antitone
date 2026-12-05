@@ -218,16 +218,11 @@ fn headroom_measurements_compose_with_residual_flat_field() {
 
             path: file.path().into(),
 
-            white_balance: Some(antitone::project::RecordedWhiteBalance {
-                mode: antitone::project::DevelopmentWhiteBalance::Unity,
-                gains: development(&scan).white_balance,
-            }),
-
             repairs: Default::default(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 Default::default(),
             )),
-            orientation: Default::default(),
+            orientation: Some(Default::default()),
             crop: None,
         })
         .unwrap();

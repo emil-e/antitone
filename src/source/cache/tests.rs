@@ -15,7 +15,7 @@ fn input() -> (
     let file = fixture::bayer_dng();
     let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
     let development =
-        Development::from_developed(&source, crate::project::DevelopmentWhiteBalance::AsShot)
+        Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();
     let key = SourceKey::new(file.path(), &development);
     (file, key, source)
@@ -329,7 +329,7 @@ fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
 fn cacheless_preparation_does_not_bypass_backend_development_validation() {
     let (file, _key, source) = input();
     let mut development =
-        Development::from_developed(&source, crate::project::DevelopmentWhiteBalance::AsShot)
+        Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();
     development.camera_to_ap1[0][0] *= 1.01;
     let other_key = SourceKey::capture(file.path(), &development).unwrap();

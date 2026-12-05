@@ -1,6 +1,6 @@
 use antitone::{
     processing::{DEFAULT_GAMMA, InputSettings, Response},
-    project::{AdjustmentLayers, DevelopmentWhiteBalance, Project, Save, Source, SourceId},
+    project::{Project, Save, Source, SourceId},
 };
 use glam::{DMat3, DVec3};
 
@@ -11,16 +11,12 @@ fn source() -> Source {
 
         id: SourceId(0),
         path: "test.ARW".into(),
-        white_balance: Some(antitone::project::RecordedWhiteBalance {
-            mode: antitone::project::DevelopmentWhiteBalance::Unity,
-            gains: [1.; 4],
-        }),
 
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
         repairs: Default::default(),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
     }
 }
@@ -144,111 +140,6 @@ fn roll_wb_roundtrips_defaults_missing_optional_values_to_zero_and_rejects_inval
             assert_eq!(Project::load(&path).unwrap(), p);
         }
     }
-}
-
-fn digital(gain: f64) -> Project {
-    let mut project = Project {
-        input: InputSettings::Digital {},
-        ..Default::default()
-    };
-    project
-        .add_source(Source {
-            id: SourceId(0),
-            capture_time: None,
-            starting_ev: None,
-            path: "source.arw".into(),
-            white_balance: Some(antitone::project::RecordedWhiteBalance {
-                mode: antitone::project::DevelopmentWhiteBalance::AsShot,
-                gains: [gain, 1., 1., 1.],
-            }),
-
-            adjustment_layers: Some(AdjustmentLayers::with_global(
-                antitone::adjustment_layers::AdjustmentLayerSettings {
-                    exposure: 1.25,
-                    ..Default::default()
-                },
-            )),
-            repairs: Default::default(),
-            orientation: Default::default(),
-            crop: None,
-        })
-        .unwrap();
-    project.roll.exposure = -0.5;
-    project
-}
-
-#[test]
-fn accepted_wb_roundtrips_without_capture_metadata_or_grade_changes() {
-    for gain in [1., 2., 3.5, 4.] {
-        let project = digital(gain);
-        serde_json::to_value(&project).unwrap();
-        let json = serde_json::to_string(&project).unwrap();
-        assert!(!json.contains("pre_applied_wb"));
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&json).unwrap()["sources"][0]["white_balance"]
-                ["gains"],
-            serde_json::json!([gain, 1., 1., 1.])
-        );
-        let loaded: Project = serde_json::from_str(&json).unwrap();
-        assert_eq!(loaded, project);
-        serde_json::to_value(&loaded).unwrap();
-        assert!(!json.contains("precision_floor"));
-        assert_eq!(loaded.roll.exposure, -0.5);
-        assert_eq!(
-            loaded.sources[0].grade_snapshot().unwrap().layers()[0]
-                .photo
-                .exposure,
-            1.25
-        );
-    }
-}
-
-#[test]
-fn accepted_wb_requires_representable_gains_independent_of_decoder() {
-    let project = digital(1.);
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("development.antitone");
-    for value in [
-        0.,
-        -1.,
-        f64::NAN,
-        f64::INFINITY,
-        f64::MAX,
-        f64::MIN_POSITIVE,
-    ] {
-        let mut invalid = project.clone();
-        invalid.sources[0].white_balance.as_mut().unwrap().gains[0] = value;
-        assert!(invalid.save(&path, Save::Replace).is_err(), "gain {value}");
-    }
-    for wb in [
-        [4., 1., 2., 1.],
-        [4., 1., 2., 2.],
-        [8., 2., 4., 2.],
-        [257., 1., 2., 1.],
-    ] {
-        let mut valid = project.clone();
-        valid.sources[0].white_balance.as_mut().unwrap().gains = wb;
-        valid.save(&path, Save::Replace).unwrap();
-    }
-    let mut negative = project;
-    negative.input = InputSettings::default();
-    negative.sources[0].white_balance.as_mut().unwrap().gains = [2., 1., 1., 1.];
-    negative.save(&path, Save::Replace).unwrap();
-    assert!(
-        negative
-            .image_recipe(negative.sources[0].id, [0, 0, 64, 64].into())
-            .unwrap()
-            .neutral
-            .source_development
-            .resolved()
-            .is_err(),
-        "Negative intent must not relabel the recorded AsShot development"
-    );
-    negative.sources[0].white_balance.as_mut().unwrap().mode = DevelopmentWhiteBalance::Unity;
-    assert!(
-        negative.save(&path, Save::Replace).is_err(),
-        "a registered Unity baseline must contain actual unity WB"
-    );
 }
 
 #[test]

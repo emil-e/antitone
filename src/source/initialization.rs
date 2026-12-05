@@ -58,7 +58,7 @@ impl Initialization {
             .request(
                 source,
                 origin,
-                crate::project::DevelopmentWhiteBalance::for_input(input),
+                crate::source::DevelopmentWhiteBalance::for_input(input),
                 metadata,
             )
             .with_reference(reference)

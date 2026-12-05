@@ -10,8 +10,6 @@ pub(crate) trait ProjectFixture {
     fn set_balance(&mut self, value: Balance);
     fn set_gamma(&mut self, value: f64);
     fn set_response(&mut self, value: crate::processing::Response);
-    fn white_balance(&self) -> Option<&[f64; 4]>;
-    fn white_balance_mut(&mut self) -> Option<&mut [f64; 4]>;
 }
 
 impl ProjectFixture for Project {
@@ -90,22 +88,6 @@ impl ProjectFixture for Project {
         {
             *response = value;
         }
-    }
-
-    fn white_balance(&self) -> Option<&[f64; 4]> {
-        self.sources
-            .first()?
-            .white_balance
-            .as_ref()
-            .map(|wb| &wb.gains)
-    }
-
-    fn white_balance_mut(&mut self) -> Option<&mut [f64; 4]> {
-        self.sources
-            .first_mut()?
-            .white_balance
-            .as_mut()
-            .map(|wb| &mut wb.gains)
     }
 }
 

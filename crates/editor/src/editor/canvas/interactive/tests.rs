@@ -15,7 +15,7 @@ pub(super) fn recipe(
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
     let path = pixels.source.path();
-    let mode = crate::project::DevelopmentWhiteBalance::for_input(&input);
+    let mode = crate::source::DevelopmentWhiteBalance::for_input(&input);
     let development = crate::source::Development::from_developed(&pixels.source, mode).unwrap();
     let record = crate::project::Source {
         id: SourceId(0),
@@ -23,11 +23,7 @@ pub(super) fn recipe(
         capture_time: None,
         starting_ev: None,
 
-        white_balance: Some(crate::project::RecordedWhiteBalance {
-            mode: mode,
-            gains: development.white_balance,
-        }),
-        orientation: Default::default(),
+        orientation: Some(Default::default()),
         crop: None,
         repairs: Default::default(),
         adjustment_layers: None,

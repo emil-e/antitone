@@ -24,7 +24,7 @@ impl Input {
         let file = fixture::bayer_dng();
         let (raw, development) = Development::read_header(
             file.path(),
-            antitone::project::DevelopmentWhiteBalance::Unity,
+            antitone::source::DevelopmentWhiteBalance::Unity,
             Some(WB),
         )
         .unwrap();
@@ -40,12 +40,7 @@ impl Input {
             )),
             repairs: Default::default(),
             crop: None,
-            orientation: Default::default(),
-
-            white_balance: Some(antitone::project::RecordedWhiteBalance {
-                mode: development.mode,
-                gains: development.white_balance,
-            }),
+            orientation: Some(Default::default()),
         };
         let record = antitone::source::ResolvedSource {
             source: record,

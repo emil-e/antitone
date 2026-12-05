@@ -390,7 +390,7 @@ impl Metadata {
         }
         let mut identities = HashSet::new();
         for group in &self.groups {
-            crate::project::validate_white_balance(group.white_balance)?;
+            crate::source::validate_white_balance(group.white_balance)?;
             if group.sources.is_empty()
                 || group
                     .common_size
