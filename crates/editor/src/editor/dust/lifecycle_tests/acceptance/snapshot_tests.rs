@@ -13,13 +13,19 @@ fn authored_editor() -> Editor {
     editor.document.path = Some(path.with_extension("antitone"));
     editor.document.project.source_mut(source).unwrap().path = path.file_name().unwrap().into();
     editor.document.capture_source_files().unwrap();
+    let id = editor
+        .document
+        .ids
+        .repair(editor.document.project.source(source).unwrap())
+        .unwrap();
     editor
         .dust_repairs_mut(source)
-        .insert(
-            SupportMask::new([60, 110], [3, 3], vec![true; 9]).unwrap(),
-            RepairOrigin::Manual,
-            [30, 0],
-        )
+        .add(crate::dust_repair::Repair {
+            id,
+            origin: RepairOrigin::Manual,
+            support: SupportMask::new([60, 110], [3, 3], vec![true; 9]).unwrap(),
+            offset: [30, 0],
+        })
         .unwrap();
     editor
 }

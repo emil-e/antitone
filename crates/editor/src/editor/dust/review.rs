@@ -502,13 +502,24 @@ impl Batch {
                 .edit_photo("Detected dust repairs")
                 .map_err(|e| e.to_string())?;
             tx.update(|project| -> Result<(), Error> {
-                let set = &mut project.source_mut(source)?.repairs;
+                let photo = project.source_mut(source)?;
                 for (rank, support, offset) in self.repairs {
-                    if set.repairs().iter().any(|r| r.support.intersects(&support)) {
+                    if photo
+                        .repairs
+                        .repairs()
+                        .iter()
+                        .any(|r| r.support.intersects(&support))
+                    {
                         self.notes.push(format!("#{rank}: overlaps another repair"));
                         continue;
                     }
-                    set.insert(support, RepairOrigin::Detected, offset)?;
+                    let id = editor.document.ids.repair(photo)?;
+                    photo.repairs.add(crate::dust_repair::Repair {
+                        id,
+                        origin: RepairOrigin::Detected,
+                        support,
+                        offset,
+                    })?;
                     count += 1;
                 }
                 Ok(())

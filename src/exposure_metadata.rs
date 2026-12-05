@@ -92,8 +92,7 @@ impl Store {
         }
     }
 
-    // History can reuse a numeric SourceId for a different imported photo. The
-    // locator separates those runtime slots; saved values still restore by photo ID.
+    // Bind initialization to the captured RAW locator as well as the photo ID.
     pub fn memo(&self, source: SourceId, origin: &std::path::Path) -> Slot {
         let mut values = self.values.lock().unwrap();
         if let Some((_, _, value)) = values

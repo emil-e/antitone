@@ -286,10 +286,8 @@ fn retained_calibration_survives_source_replacement_and_roundtrip() {
     serde_json::to_value(&restored).unwrap();
     let mut corrupt = restored.clone();
     let mut invalid = source(0);
-    let id = SourceId(corrupt.next_source_id);
-    invalid.id = id;
+    invalid.id = SourceId(restored.source_ids().next().unwrap().0 + 1);
     corrupt.sources.push(invalid);
-    corrupt.next_source_id += 1;
     assert!(
         corrupt.save(&path, Save::Replace).is_err(),
         "a structurally valid source list must still reject an invalid source geometry"

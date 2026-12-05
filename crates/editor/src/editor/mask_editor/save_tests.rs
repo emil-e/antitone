@@ -194,13 +194,21 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let source = editor.document.visit.current_source.unwrap();
+        let id = editor
+            .document
+            .ids
+            .layer(editor.document.project.source(source).unwrap())
+            .unwrap();
         editor
             .edit_adjustment_layers(|layers| {
-                layers.add(
-                    "Restored layer".into(),
-                    AdjustmentLayer::global(AdjustmentLayerSettings::default()),
-                )?;
-                Ok(())
+                layers.insert_above(
+                    None,
+                    crate::project::AdjustmentLayerRecord {
+                        id,
+                        name: "Restored layer".into(),
+                        adjustment: AdjustmentLayer::global(AdjustmentLayerSettings::default()),
+                    },
+                )
             })
             .unwrap();
         editor.restore_history(history::Direction::Undo, &UiContext::render_only());
@@ -215,6 +223,12 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
             .adjustment_layers
             .clone()
             .unwrap();
+        let id = AdjustmentLayerId(
+            editor
+                .document
+                .ids
+                .next_layer(editor.document.project.source(source).unwrap()),
+        );
         editor
             .with_current_tool(|tool, editor| {
                 (tool as &mut dyn std::any::Any)
@@ -231,13 +245,8 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
             .adjustment_layers
             .as_ref()
             .unwrap();
-        assert_eq!(layers.next_id, before.next_id + 1);
         assert_eq!(layers.layers.len(), before.layers.len() + 1);
-        let added = layers
-            .layers
-            .iter()
-            .find(|layer| layer.id == AdjustmentLayerId(before.next_id))
-            .unwrap();
+        let added = layers.layers.iter().find(|layer| layer.id == id).unwrap();
         assert!(matches!(
             added.adjustment.mask,
             AdjustmentLayerCoverage::Linear { .. }

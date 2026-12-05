@@ -36,15 +36,21 @@ fn editor() -> Editor {
     editor.document.source = false;
     editor.tab = 1;
     let source = editor.document.visit.current_source.unwrap();
+    let id = editor
+        .document
+        .ids
+        .repair(editor.document.project.source(source).unwrap())
+        .unwrap();
     editor
         .dust_repairs_mut(source)
-        .insert(
-            SupportMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
-            RepairOrigin::Manual,
-            [30, 0],
-        )
+        .add(crate::dust_repair::Repair {
+            id,
+            origin: RepairOrigin::Manual,
+            support: SupportMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
+            offset: [30, 0],
+        })
         .unwrap();
-    editor.select_dust_repair(RepairId(1));
+    editor.select_dust_repair(id);
     editor.document.dust.search_worker = Some(search_testing::Search::Geometry(
         editor.document.visit.canvas.ready.as_ref().unwrap().area,
     ));

@@ -240,7 +240,6 @@ fn exercise_analyze(
             .adjustment_layers
             .clone()
             .unwrap();
-        layers.next_id = 40;
         layers.layers[0].adjustment.photo.exposure = 0.25;
         layers.layers[1].adjustment.enabled = false;
         for id in editor
@@ -256,6 +255,7 @@ fn exercise_analyze(
                 .source_mut(id)
                 .unwrap()
                 .adjustment_layers = Some(layers.clone());
+            editor.document.seed_fixture_ids(id);
         }
         editor.select_adjustment_layer(super::super::adjustment_layers::Target::Layer(ids[0]));
 
@@ -326,10 +326,12 @@ fn exercise_analyze(
     harness.read(|editor| assert!(!editor.analysis_fitting()));
     harness.read(|editor| assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status));
     harness.read(|editor| {
+        let photo = editor.document.project.source(selected.unwrap()).unwrap();
+        let global = &photo.adjustment_layers.as_ref().unwrap().layers[0];
         assert_eq!(
             editor.adjustment_layer_target(),
-            super::super::adjustment_layers::Target::Layer(crate::project::AdjustmentLayerId(40))
-        )
+            super::super::adjustment_layers::Target::Layer(global.id)
+        );
     });
     harness.read(|editor| {
         let after = &editor.document.state.project;
@@ -360,9 +362,14 @@ fn exercise_analyze(
                     layers.layers[0].adjustment.mask,
                     crate::adjustment_layers::AdjustmentLayerCoverage::Global {}
                 );
-                assert_eq!(
-                    layers.next_id,
-                    prior.adjustment_layers.as_ref().unwrap().next_id + 1
+                assert!(
+                    prior
+                        .adjustment_layers
+                        .as_ref()
+                        .unwrap()
+                        .layers
+                        .iter()
+                        .all(|record| record.id != layers.layers[0].id)
                 );
                 source.adjustment_layers = prior.adjustment_layers.clone();
             }

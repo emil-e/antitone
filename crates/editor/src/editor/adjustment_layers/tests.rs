@@ -315,16 +315,11 @@ fn drop_positions_insert_without_swapping_neighbours_or_consuming_ids() {
             )
             .unwrap();
         let snapshot = input.grade.clone();
+        let photo = editor.document.visit.current_source.unwrap();
         let next_id = editor
             .document
-            .state
-            .project
-            .source(editor.document.visit.current_source.unwrap())
-            .unwrap()
-            .adjustment_layers
-            .as_ref()
-            .unwrap()
-            .next_id;
+            .ids
+            .next_layer(editor.document.project.source(photo).unwrap());
         editor.reveal_adjustment_layers();
         reorder_layer(&mut editor, order[0], DropPosition::Above(order[2]));
         assert_eq!(ids(&editor), vec![order[1], order[2], order[0]]);
@@ -334,14 +329,8 @@ fn drop_positions_insert_without_swapping_neighbours_or_consuming_ids() {
         assert_eq!(
             editor
                 .document
-                .state
-                .project
-                .source(editor.document.visit.current_source.unwrap())
-                .unwrap()
-                .adjustment_layers
-                .as_ref()
-                .unwrap()
-                .next_id,
+                .ids
+                .next_layer(editor.document.project.source(photo).unwrap()),
             next_id
         );
         assert_eq!(&input.grade, &snapshot);
@@ -740,6 +729,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
             }
             let subject = layers.layers[last].id;
             source.adjustment_layers = Some(layers);
+            let next_id = editor.document.state.ids.next_layer(source);
 
             editor.select_adjustment_layer(Target::Layer(subject));
             let accepted = editor
@@ -769,13 +759,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                 .source(editor.document.visit.current_source.unwrap())
                 .unwrap();
             let updated = source.adjustment_layers.as_ref().unwrap();
-            let original = before
-                .source(source.id)
-                .unwrap()
-                .adjustment_layers
-                .as_ref()
-                .unwrap();
-            assert_eq!(updated.next_id, original.next_id);
+            assert_eq!(editor.document.state.ids.next_layer(source), next_id);
             if reorder {
                 assert_eq!(updated.layers[0].id, subject);
             } else {
@@ -833,8 +817,8 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
                 .unwrap();
         }
         let subject = layers.layers[3].id;
-        let allocator = layers.next_id;
         source.adjustment_layers = Some(layers);
+        let allocator = editor.document.state.ids.next_layer(source);
         editor.select_adjustment_layer(Target::Layer(subject));
         let before = editor
             .validated_positive_recipe(
@@ -864,7 +848,12 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
                 .iter()
                 .all(|record| record.adjustment.photo.exposure == 16.)
         );
-        assert_eq!(layers.next_id, allocator);
+        let source = editor
+            .document
+            .project
+            .source(editor.document.visit.current_source.unwrap())
+            .unwrap();
+        assert_eq!(editor.document.state.ids.next_layer(source), allocator);
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(subject));
         assert_eq!(editor.document.visit.canvas.viewport, viewport);
         let current = editor

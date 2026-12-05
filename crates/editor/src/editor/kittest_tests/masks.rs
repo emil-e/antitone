@@ -109,7 +109,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
         });
         harness.try_run_realtime().unwrap();
         let layers = harness.read(adjustment_layers::layers);
-        assert_eq!(layers.next_id, 3);
+
         assert_eq!(layers.layers.len(), 2);
         assert_eq!(
             layers.layers[1].adjustment.photo,
@@ -230,7 +230,6 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
                     preview.grade.layers().last().unwrap().mask
                 )
             });
-            harness.read(|editor| assert_eq!(adjustment_layers::layers(editor).next_id, 3));
             harness.read(|editor| {
                 assert_eq!(
                     adjustment_layers::layers(editor).layers[1]
@@ -355,7 +354,6 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
             });
             let layers = h.read(adjustment_layers::layers);
             assert_eq!(layers.layers.len(), if radial { 3 } else { 2 });
-            assert_eq!(layers.next_id, if radial { 4 } else { 3 });
         }
     });
 }

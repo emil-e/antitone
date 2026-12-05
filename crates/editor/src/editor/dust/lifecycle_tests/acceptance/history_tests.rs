@@ -1,23 +1,29 @@
 use super::*;
 
 #[test]
-fn held_mask_erase_and_donor_gestures_cannot_rebind_to_a_reused_repair_id() {
+fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
     for (donor, erase) in [(false, false), (false, true), (true, false)] {
         with_search(editor(), |app, gate| {
             let (source, target) = app.enter(|e, cx| {
                 let source = e.document.visit.current_source.unwrap();
+                let target = e
+                    .document
+                    .ids
+                    .repair(e.document.project.source(source).unwrap())
+                    .unwrap();
                 let mut edit = e.edit_photo("Repair A").unwrap();
-                let target = edit.update(|project| {
+                edit.update(|project| {
                     project
                         .source_mut(source)
                         .unwrap()
                         .repairs
-                        .insert(
-                            SupportMask::new([80, 80], [3, 3], vec![true; 9]).unwrap(),
-                            RepairOrigin::Manual,
-                            [20, 0],
-                        )
-                        .unwrap()
+                        .add(crate::dust_repair::Repair {
+                            id: target,
+                            origin: RepairOrigin::Manual,
+                            support: SupportMask::new([80, 80], [3, 3], vec![true; 9]).unwrap(),
+                            offset: [20, 0],
+                        })
+                        .unwrap();
                 });
                 e.commit_project(edit).unwrap();
                 e.begin_dust_cleanup();
@@ -56,13 +62,9 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_to_a_reused_repair_id() {
                     .unwrap()
                     .repairs()
                     .iter()
-                    .find(|repair| repair.id == target)
+                    .find(|repair| repair.support.origin() == [110, 80])
                     .unwrap();
-                assert_eq!(
-                    repair.support.origin(),
-                    [110, 80],
-                    "the allocator reused A's ID for B"
-                );
+                assert!(repair.id.0 > target.0, "Undo must not reissue A's ID");
                 assert_eq!(
                     e.effective_dust_repairs(source),
                     e.dust_repairs(source).unwrap().repairs()

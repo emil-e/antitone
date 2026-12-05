@@ -25,7 +25,7 @@ mod lut;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 40;
+pub const SCHEMA_VERSION: u32 = 41;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -260,7 +260,6 @@ pub use adjustment_layers::{AdjustmentLayerId, AdjustmentLayerRecord, Adjustment
 #[serde(deny_unknown_fields)]
 pub struct Project {
     pub schema: SchemaVersion,
-    pub next_source_id: u64,
     /// Registered sources in custom filmstrip order.
     pub sources: Vec<Source>,
     pub roll: RollSettings,
@@ -277,7 +276,6 @@ impl Default for Project {
     fn default() -> Self {
         Self {
             schema: SchemaVersion,
-            next_source_id: 1,
             sources: Vec::new(),
             input: InputSettings::default(),
             roll: RollSettings::default(),
@@ -329,18 +327,30 @@ impl Project {
             .ok_or_else(|| failure("unknown source ID"))
     }
 
-    pub fn add_source(&mut self, mut source: Source) -> Result<SourceId> {
+    /// Add to a standalone project. The editor supplies IDs from its live document instead.
+    pub fn add_source(&mut self, source: Source) -> Result<SourceId> {
+        let id = SourceId(
+            self.source_ids()
+                .map(|id| id.0)
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| failure("source ID space exhausted"))?,
+        );
+        self.add_source_with_id(id, source)?;
+        Ok(id)
+    }
+
+    pub fn add_source_with_id(&mut self, id: SourceId, mut source: Source) -> Result<()> {
+        require(
+            id.0 > 0 && !self.contains_source(id),
+            "duplicate or invalid source ID",
+        )?;
         source.development_wb = DevelopmentWhiteBalance::for_input(self.input);
         source.validate()?;
-        let id = SourceId(self.next_source_id);
-        let next = self
-            .next_source_id
-            .checked_add(1)
-            .ok_or_else(|| failure("source ID space exhausted"))?;
         source.id = id;
         self.sources.push(source);
-        self.next_source_id = next;
-        Ok(id)
+        Ok(())
     }
 
     pub fn reorder_photos(&mut self, order: &[SourceId]) -> Result<()> {
@@ -409,14 +419,10 @@ impl Project {
         exposure_multiplier(self.roll.exposure)?;
         self.rendering.validate()?;
 
-        require(self.next_source_id > 0, "invalid source ID allocator")?;
         let mut ids = HashSet::with_capacity(self.sources.len());
         for source in &self.sources {
             let id = source.id;
-            require(
-                id.0 > 0 && id.0 < self.next_source_id && ids.insert(id),
-                "duplicate/invalid source ID allocator",
-            )?;
+            require(id.0 > 0 && ids.insert(id), "duplicate or invalid source ID")?;
             source.validate()?;
         }
         Ok(())

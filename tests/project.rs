@@ -244,7 +244,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
     );
     let mut json: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let pointer = "/sources/0/adjustment_layers/layers/0/adjustment/photo";
+    let pointer = "/sources/0/adjustment_layers/0/adjustment/photo";
     let saved_photo = json.pointer(pointer).unwrap();
     assert_eq!(
         saved_photo["tone_colour_preservation"],
@@ -265,7 +265,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
     assert!(Project::load(&obsolete_path).is_err());
 
     for source in json["sources"].as_array_mut().unwrap() {
-        let fields = source["adjustment_layers"]["layers"][0]["adjustment"]["photo"]
+        let fields = source["adjustment_layers"][0]["adjustment"]["photo"]
             .as_object_mut()
             .unwrap();
         for name in [

@@ -60,7 +60,6 @@ fn layers() -> AdjustmentLayers {
             )
             .unwrap();
     }
-    layers.next_id = 30;
     layers
 }
 
@@ -248,14 +247,7 @@ fn persistence_preserves_valid_photo_grades_even_when_render_admission_rejects_t
         }
         let opened = Document::open(&path).unwrap();
         assert_eq!(opened.project, saved.project);
-        assert_eq!(
-            opened.project.sources[0]
-                .adjustment_layers
-                .as_ref()
-                .unwrap()
-                .next_id,
-            30
-        );
+        assert_eq!(opened.ids.next_layer(&opened.project.sources[0]), 3);
         let mut rejected = saved.clone();
         rejected.project.sources[0].adjustment_layers = Some(unsupported_locals());
         let before = rejected.project.clone();

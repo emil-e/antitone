@@ -101,6 +101,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         .source_mut(id)
         .unwrap()
         .adjustment_layers = Some(layers);
+    editor.document.seed_fixture_ids(id);
     editor.document.visit.canvas.last_layout = Some((
         editor.document.visit.canvas.viewport.layout(
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
@@ -182,7 +183,6 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
             .as_mut()
             .unwrap();
         layers.layers[0].name = "Renamed".into();
-        layers.next_id += 1;
         editor.source_exposure = 2.;
         editor.document.visit.canvas.viewport.zoom = Some(3.);
         editor.document.set_target(OutputTarget::Srgb);
@@ -372,7 +372,6 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
         let (mut editor, device, _) = fixture().await;
         let id = editor.document.visit.current_source.unwrap();
         let mut other = editor.document.state.project.source(id).unwrap().clone();
-        other.id = SourceId(editor.document.state.project.next_source_id);
         other.path = "offscreen.ARW".into();
         let mut layers = AdjustmentLayers::default();
         let mut adjustment = local(1.);
@@ -407,8 +406,7 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
             )
             .is_err()
         );
-        editor.document.state.project.sources.push(other.clone());
-        editor.document.state.project.next_source_id += 1;
+        let other_id = editor.document.state.project.add_source(other).unwrap();
         let mut expected = editor.document.state.project.clone();
         let dmin = editor.dmin().unwrap() * 1.1;
         let dmax = editor.dmax().unwrap() * 0.9;
@@ -433,7 +431,7 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
                 Some(&device),
                 editor.input(),
                 editor.document.project.roll,
-                editor.document.state.project.source(other.id).unwrap()
+                editor.document.state.project.source(other_id).unwrap()
             )
             .is_err(),
             "the offscreen layer still cannot render"

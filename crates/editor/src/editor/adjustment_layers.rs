@@ -281,20 +281,26 @@ impl Editor {
                     Target::Layer(id) => Some(id),
                     Target::None => None,
                 };
-                let mut created = None;
-                self.edit_adjustment_layers(|layers| {
-                    created = Some(layers.add_above(
-                        above,
-                        format!("Global {}", layers.next_id),
-                        crate::adjustment_layers::AdjustmentLayer::global(
-                            AdjustmentLayerSettings::default(),
-                        ),
-                    )?);
+                (|| {
+                    let id = self
+                        .document
+                        .ids
+                        .layer(self.document.project.source(source)?)?;
+                    self.edit_adjustment_layers(|layers| {
+                        layers.insert_above(
+                            above,
+                            crate::project::AdjustmentLayerRecord {
+                                id,
+                                name: format!("Global {}", id.0),
+                                adjustment: crate::adjustment_layers::AdjustmentLayer::global(
+                                    AdjustmentLayerSettings::default(),
+                                ),
+                            },
+                        )
+                    })?;
+                    self.select_adjustment_layer(Target::Layer(id));
                     Ok(())
-                })
-                .map(|()| {
-                    self.select_adjustment_layer(Target::Layer(created.unwrap()));
-                })
+                })()
             }
             Action::Edit(id) => {
                 if self.mask_target() == Some(id) {

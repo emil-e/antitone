@@ -78,7 +78,7 @@ fn released_edits_dirty_the_document_but_selection_drafts_and_noops_do_not() {
             assert!(e.dust_repairs(source).is_none());
             assert_ne!(e.document.state.project, changed);
             let set = &e.document.state.project.source(source).unwrap().repairs;
-            assert_eq!(serde_json::to_value(set).unwrap()["next_id"], 2);
+            assert_eq!(serde_json::to_value(set).unwrap(), serde_json::json!([]));
         });
     });
 }

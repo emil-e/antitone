@@ -31,7 +31,7 @@ fn local_records() -> AdjustmentLayers {
             )
             .unwrap();
     }
-    layers.next_id = 50;
+    layers.layers.last_mut().unwrap().id = crate::project::AdjustmentLayerId(49);
     layers
 }
 
@@ -64,6 +64,7 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         .source_mut(first)
         .unwrap()
         .adjustment_layers = Some(local_records());
+    editor.document.seed_fixture_ids(first);
     for (name, ordered) in [("offscreen.ARW", true), ("retired.ARW", false)] {
         let mut source = editor.document.state.project.source(first).unwrap().clone();
         source.id = SourceId(0);
@@ -121,15 +122,7 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
                 layers.layers[0].adjustment.mask,
                 AdjustmentLayerCoverage::Global {}
             );
-            assert_eq!(layers.next_id, 51);
-            let mut next = layers.clone();
-            let id = next
-                .add(
-                    "New after Analyze".into(),
-                    local_records().layers[0].adjustment,
-                )
-                .unwrap();
-            assert_eq!(id.0, 51);
+            assert_eq!(candidate.ids.next_layer(&source), 51);
             source.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment
                 .photo = prior.adjustment_layers.as_ref().unwrap().layers[0]
@@ -261,6 +254,9 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
             .source_mut(editor.document.visit.current_source.unwrap())
             .unwrap()
             .adjustment_layers = Some(local_records());
+        editor
+            .document
+            .seed_fixture_ids(editor.document.visit.current_source.unwrap());
         let settings_before = editor.photo_settings();
         let before = editor.document.state.project.clone();
         let request = capture_request(&editor);
@@ -296,7 +292,7 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
                 layers.layers[0].adjustment.mask,
                 AdjustmentLayerCoverage::Global {}
             );
-            assert_eq!(layers.next_id, 51);
+            assert_eq!(editor.document.ids.next_layer(source), 51);
             assert_eq!(
                 editor.adjustment_layer_target(),
                 adjustment_layers::Target::Layer(crate::project::AdjustmentLayerId(50))

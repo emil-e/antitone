@@ -87,21 +87,11 @@ pub struct Repair {
     pub offset: [i32; 2],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
+#[cfg_attr(feature = "project", serde(transparent))]
 pub struct RepairSet {
-    next_id: u64,
     repairs: Vec<Repair>,
-}
-
-impl Default for RepairSet {
-    fn default() -> Self {
-        Self {
-            next_id: 1,
-            repairs: Vec::new(),
-        }
-    }
 }
 
 impl RepairSet {
@@ -110,14 +100,11 @@ impl RepairSet {
     }
 
     pub fn validate(&self, active: SourceRegion) -> Result<(), Error> {
-        if self.next_id == 0 {
-            return Err(Error::InvalidParameter("invalid repair ID allocator"));
-        }
         active.validate()?;
         let mut ids = std::collections::HashSet::new();
         for repair in &self.repairs {
-            if repair.id.0 == 0 || repair.id.0 >= self.next_id || !ids.insert(repair.id) {
-                return Err(Error::InvalidParameter("invalid repair ID allocator"));
+            if repair.id.0 == 0 || !ids.insert(repair.id) {
+                return Err(Error::InvalidParameter("duplicate or invalid repair ID"));
             }
             repair.support.validate()?;
             let [x, y] = repair.support.origin();
@@ -146,31 +133,42 @@ impl RepairSet {
         Ok(())
     }
 
-    /// Reset accepted repairs without reusing any previously allocated identity.
     pub fn clear(&mut self) {
         self.repairs.clear();
     }
 
+    /// Add to a standalone repair set. The editor supplies IDs from its live document instead.
     pub fn insert(
         &mut self,
         support: SupportMask,
         origin: RepairOrigin,
         offset: [i32; 2],
     ) -> Result<RepairId, Error> {
-        self.require_independent(&support, None)?;
-        let id = RepairId(self.next_id);
-        let next = self
-            .next_id
-            .checked_add(1)
-            .ok_or(Error::InvalidParameter("repair ID space exhausted"))?;
-        self.repairs.push(Repair {
+        let id = RepairId(
+            self.repairs
+                .iter()
+                .map(|repair| repair.id.0)
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or(Error::InvalidParameter("repair ID space exhausted"))?,
+        );
+        self.add(Repair {
             id,
             origin,
             support,
             offset,
-        });
-        self.next_id = next;
+        })?;
         Ok(id)
+    }
+
+    pub fn add(&mut self, repair: Repair) -> Result<(), Error> {
+        if repair.id.0 == 0 || self.repairs.iter().any(|existing| existing.id == repair.id) {
+            return Err(Error::InvalidParameter("duplicate or invalid repair ID"));
+        }
+        self.require_independent(&repair.support, None)?;
+        self.repairs.push(repair);
+        Ok(())
     }
 
     pub fn remove(&mut self, id: RepairId) -> Result<Repair, Error> {

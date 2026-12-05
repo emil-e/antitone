@@ -322,10 +322,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         app.read(|e| {
-            assert_eq!(
-                e.document.state.project.sources[1].id, removed_id,
-                "exercise actual numeric ID reuse"
-            )
+            assert!(e.document.state.project.sources[1].id.0 > removed_id.0);
         });
         app.enter(|e, cx| e.load(replacement.path().to_owned(), cx));
         app.run_until(Duration::from_secs(15), |e| {

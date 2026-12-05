@@ -176,13 +176,18 @@ fn proposed_document(
     *balance = proposal.negative.balance;
     candidate.project.roll = proposal.roll;
     for (source, photo) in candidate.project.sources.iter_mut().zip(proposal.photos) {
+        let id = candidate.ids.layer(source)?;
         let layers = source
             .adjustment_layers
             .get_or_insert_with(Default::default);
         layers.layers.clear();
-        layers.add(
-            "Global".into(),
-            crate::adjustment_layers::AdjustmentLayer::global(photo),
+        layers.insert_above(
+            None,
+            crate::project::AdjustmentLayerRecord {
+                id,
+                name: "Global".into(),
+                adjustment: crate::adjustment_layers::AdjustmentLayer::global(photo),
+            },
         )?;
     }
     Ok(candidate)

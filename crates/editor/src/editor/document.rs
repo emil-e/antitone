@@ -12,6 +12,7 @@ use std::{
 };
 
 pub(super) use crate::source::open_source;
+mod ids;
 type Result<T, E = Error> = std::result::Result<T, E>;
 
 fn failure(error: impl std::fmt::Display) -> Error {
@@ -21,6 +22,7 @@ fn failure(error: impl std::fmt::Display) -> Error {
 #[derive(Clone)]
 pub(super) struct Document {
     pub project: super::editing::ProjectVersion,
+    pub(super) ids: ids::Ids,
     pub path: Option<PathBuf>,
     pub spatial_metadata: Arc<crate::spatial_metadata::Metadata>,
     pub exposure_metadata: Arc<crate::exposure_metadata::Metadata>,
@@ -41,6 +43,7 @@ impl Default for Document {
         Self {
             saved: project.clone(),
             project,
+            ids: Default::default(),
             path: None,
             spatial_metadata: Arc::default(),
             exposure_metadata: Arc::default(),
@@ -56,6 +59,11 @@ impl Default for Document {
 
 #[cfg(test)]
 impl Document {
+    /// Seed the allocator when a test installs synthetic records directly.
+    pub(super) fn seed_fixture_ids(&self, source: SourceId) {
+        self.ids.registered(self.project.source(source).unwrap());
+    }
+
     /// Register a fixture with its declared development.
     pub fn register_with_development(
         &mut self,
@@ -306,10 +314,12 @@ impl Document {
         let path = absolute(path)?;
         let mut project = Project::load(&path)?;
         let exposure_metadata = crate::exposure_metadata::Metadata::take_from_project(&mut project);
+        let ids = ids::Ids::opened(&project);
         let project = super::editing::ProjectVersion::from(project);
         let mut document = Self {
             saved: project.clone(),
             project,
+            ids,
             path: Some(path),
             spatial_metadata: Arc::default(),
             exposure_metadata: Arc::new(exposure_metadata),
@@ -381,7 +391,9 @@ impl Document {
     }
 
     pub fn register(&mut self, source: Source) -> Result<SourceId> {
-        let id = self.project.add_source(source)?;
+        let id = self.ids.source(&self.project)?;
+        self.project.add_source_with_id(id, source)?;
+        self.ids.registered(self.project.source(id)?);
         let path = self.source_path(id)?;
         self.source_files.insert(
             id,

@@ -181,9 +181,8 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     assert_ne!(graded.neutral, project.image_recipe(id).unwrap().neutral);
     project.input = original_gamma;
     let mut metadata = serde_json::to_value(&project).unwrap();
-    metadata["sources"][0]["repairs"]["repairs"][0]["id"] = 4.into();
-    metadata["sources"][0]["repairs"]["repairs"][0]["origin"] = "detected".into();
-    metadata["sources"][0]["repairs"]["next_id"] = 9.into();
+    metadata["sources"][0]["repairs"][0]["id"] = 4.into();
+    metadata["sources"][0]["repairs"][0]["origin"] = "detected".into();
     let metadata: Project = serde_json::from_value(metadata).unwrap();
     let captured_metadata = metadata.image_recipe(id).unwrap();
     assert_ne!(graded, captured_metadata);

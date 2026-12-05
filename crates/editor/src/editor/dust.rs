@@ -1980,14 +1980,20 @@ impl Editor {
             .map_err(|error| error.to_string())?;
         let repair = transaction
             .update(|project| -> Result<RepairId, Error> {
-                let repairs = &mut project.source_mut(source)?.repairs;
-                match stroke.target() {
-                    Some(target) => {
-                        repairs.set_support(target, stroke.support.clone())?;
-                        repairs.set_offset(target, offset)?;
-                        Ok(target)
-                    }
-                    None => repairs.insert(stroke.support.clone(), RepairOrigin::Manual, offset),
+                let photo = project.source_mut(source)?;
+                if let Some(target) = stroke.target() {
+                    photo.repairs.set_support(target, stroke.support.clone())?;
+                    photo.repairs.set_offset(target, offset)?;
+                    Ok(target)
+                } else {
+                    let id = self.document.ids.repair(photo)?;
+                    photo.repairs.add(crate::dust_repair::Repair {
+                        id,
+                        origin: RepairOrigin::Manual,
+                        support: stroke.support.clone(),
+                        offset,
+                    })?;
+                    Ok(id)
                 }
             })
             .map_err(|error| error.to_string())?;

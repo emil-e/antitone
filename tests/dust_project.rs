@@ -52,7 +52,7 @@ fn with_repairs() -> (Project, SourceId) {
 }
 
 #[test]
-fn exact_instructions_survive_single_file_roundtrip_and_deleted_ids_are_not_reused() {
+fn exact_instructions_and_empty_repair_arrays_roundtrip() {
     let (project, id) = with_repairs();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("dust.antitone");
@@ -62,9 +62,9 @@ fn exact_instructions_survive_single_file_roundtrip_and_deleted_ids_are_not_reus
 
     let wire = serde_json::to_value(&loaded).unwrap();
     let stored = &wire["sources"][0]["repairs"];
-    assert_eq!(stored["next_id"], 3);
-    assert!(stored.get("last_id").is_none());
-    let repair = &stored["repairs"][0];
+    let repairs = stored.as_array().unwrap();
+    assert_eq!(repairs.len(), 2);
+    let repair = &repairs[0];
     assert!(repair.get("enabled").is_none());
     assert_eq!(repair["offset"], json!([64, 0]));
     let support = &repair["support"];
@@ -74,11 +74,11 @@ fn exact_instructions_survive_single_file_roundtrip_and_deleted_ids_are_not_reus
     assert!(support.get("bits").is_none());
 
     let set = &mut loaded.source_mut(id).unwrap().repairs;
-    let removed = set.remove(RepairId(1)).unwrap();
+    let removed = set.remove(RepairId(2)).unwrap();
     let replacement = set
         .insert(removed.support, removed.origin, removed.offset)
         .unwrap();
-    assert_eq!(replacement, RepairId(3));
+    assert_eq!(replacement, RepairId(2));
     set.clear();
     loaded.save(&path, Save::Replace).unwrap();
     let mut reopened = Project::load(&path).unwrap();
@@ -92,7 +92,7 @@ fn exact_instructions_survive_single_file_roundtrip_and_deleted_ids_are_not_reus
             [64, 0],
         )
         .unwrap();
-    assert_eq!(next, RepairId(4));
+    assert_eq!(next, RepairId(1));
     serde_json::to_value(&reopened).unwrap();
 }
 
@@ -107,61 +107,29 @@ fn malformed_repairs_reject_without_replacing_an_existing_file() {
     let baseline = serde_json::to_value(&project).unwrap();
     let changes = [
         ("/schema", json!(5)),
-        ("/sources/0/repairs/next_id", json!(0)),
-        ("/sources/0/repairs/next_id", json!(2)),
-        ("/sources/0/repairs/repairs/0/id", json!(0)),
-        ("/sources/0/repairs/repairs/1/id", json!(1)),
-        ("/sources/0/repairs/repairs/0/support/runs", json!([])),
-        ("/sources/0/repairs/repairs/0/support/runs", json!([[1, 0]])),
+        ("/sources/0/repairs/0/id", json!(0)),
+        ("/sources/0/repairs/1/id", json!(1)),
+        ("/sources/0/repairs/0/support/runs", json!([])),
+        ("/sources/0/repairs/0/support/runs", json!([[1, 0]])),
+        ("/sources/0/repairs/0/support/runs", json!([[1, 2], [2, 2]])),
+        ("/sources/0/repairs/0/support/runs", json!([[1, 2], [3, 1]])),
+        ("/sources/0/repairs/0/support/runs", json!([[4, 1], [1, 1]])),
+        ("/sources/0/repairs/0/support/runs", json!([[11, 2]])),
+        ("/sources/0/repairs/0/support/runs", json!([[1, u32::MAX]])),
+        ("/sources/0/repairs/0/support/size", json!([u32::MAX, 2])),
+        ("/sources/0/repairs/0/support/size", json!([513, 512])),
+        ("/sources/0/repairs/0/support/origin", json!([u32::MAX, 1])),
+        ("/sources/0/repairs/0/support/origin", json!([0, 0])),
+        ("/sources/0/repairs/1/support/origin", json!([60, 60])),
+        ("/sources/0/repairs/1/offset", json!([0, 0])),
+        ("/sources/0/repairs/1/offset", json!([-1000, 0])),
+        ("/sources/0/repairs/0/origin", json!("future_detector")),
         (
-            "/sources/0/repairs/repairs/0/support/runs",
-            json!([[1, 2], [2, 2]]),
-        ),
-        (
-            "/sources/0/repairs/repairs/0/support/runs",
-            json!([[1, 2], [3, 1]]),
-        ),
-        (
-            "/sources/0/repairs/repairs/0/support/runs",
-            json!([[4, 1], [1, 1]]),
-        ),
-        (
-            "/sources/0/repairs/repairs/0/support/runs",
-            json!([[11, 2]]),
-        ),
-        (
-            "/sources/0/repairs/repairs/0/support/runs",
-            json!([[1, u32::MAX]]),
-        ),
-        (
-            "/sources/0/repairs/repairs/0/support/size",
-            json!([u32::MAX, 2]),
-        ),
-        (
-            "/sources/0/repairs/repairs/0/support/size",
-            json!([513, 512]),
-        ),
-        (
-            "/sources/0/repairs/repairs/0/support/origin",
-            json!([u32::MAX, 1]),
-        ),
-        ("/sources/0/repairs/repairs/0/support/origin", json!([0, 0])),
-        (
-            "/sources/0/repairs/repairs/1/support/origin",
-            json!([60, 60]),
-        ),
-        ("/sources/0/repairs/repairs/1/offset", json!([0, 0])),
-        ("/sources/0/repairs/repairs/1/offset", json!([-1000, 0])),
-        (
-            "/sources/0/repairs/repairs/0/origin",
-            json!("future_detector"),
-        ),
-        (
-            "/sources/0/repairs/repairs/0/support",
+            "/sources/0/repairs/0/support",
             json!({"origin": [20, 20], "size": [300, 300], "runs": [[0, 65537]]}),
         ),
-        ("/sources/0/repairs/repairs/0/support/size", json!([0, 3])),
-        ("/sources/0/repairs/repairs/0/offset", json!({"unknown": 1})),
+        ("/sources/0/repairs/0/support/size", json!([0, 3])),
+        ("/sources/0/repairs/0/offset", json!({"unknown": 1})),
     ];
 
     for (pointer, value) in changes {
@@ -186,9 +154,8 @@ fn all_repair_fields_are_required_and_unknown_fields_reject() {
     let baseline = serde_json::to_value(&project).unwrap();
     for pointer in [
         "/sources/0",
-        "/sources/0/repairs",
-        "/sources/0/repairs/repairs/0",
-        "/sources/0/repairs/repairs/0/support",
+        "/sources/0/repairs/0",
+        "/sources/0/repairs/0/support",
     ] {
         let object = baseline.pointer(pointer).unwrap().as_object().unwrap();
         let required: Vec<_> = if pointer == "/sources/0" {
@@ -231,13 +198,14 @@ fn legacy_enabled_and_last_id_are_not_accepted_in_current_projects() {
     let path = directory.path().join("obsolete.antitone");
 
     let mut enabled = wire.clone();
-    enabled["sources"][0]["repairs"]["repairs"][0]["enabled"] = json!(false);
+    enabled["sources"][0]["repairs"][0]["enabled"] = json!(false);
     std::fs::write(&path, serde_json::to_vec(&enabled).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
 
-    let repairs = wire["sources"][0]["repairs"].as_object_mut().unwrap();
-    repairs.remove("next_id");
-    repairs.insert("last_id".into(), json!(2));
+    wire["sources"][0]["repairs"] = json!({
+        "last_id": 2,
+        "repairs": wire["sources"][0]["repairs"]
+    });
     std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
 }
@@ -262,7 +230,7 @@ fn schema_five_reports_unsupported_schema_instead_of_missing_repair_state() {
 fn exhausted_allocator_is_retained_but_cannot_wrap_or_reuse_an_id() {
     let (project, id) = with_repairs();
     let mut wire = serde_json::to_value(&project).unwrap();
-    wire["sources"][0]["repairs"]["next_id"] = json!(u64::MAX);
+    wire["sources"][0]["repairs"][1]["id"] = json!(u64::MAX);
     let mut loaded: Project = serde_json::from_value(wire).unwrap();
     serde_json::to_value(&loaded).unwrap();
     let before = loaded.clone();

@@ -13,27 +13,16 @@ pub struct AdjustmentLayerRecord {
     pub adjustment: AdjustmentLayer,
 }
 
-/// Source-owned processing order and non-reusing identity allocator.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Source-owned processing order.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct AdjustmentLayers {
-    pub next_id: u64,
     pub layers: Vec<AdjustmentLayerRecord>,
-}
-
-impl Default for AdjustmentLayers {
-    fn default() -> Self {
-        Self {
-            next_id: 1,
-            layers: Vec::new(),
-        }
-    }
 }
 
 impl AdjustmentLayers {
     pub fn with_global(photo: AdjustmentLayerSettings) -> Self {
         Self {
-            next_id: 2,
             layers: vec![AdjustmentLayerRecord {
                 id: AdjustmentLayerId(1),
                 name: "Global".into(),
@@ -43,12 +32,11 @@ impl AdjustmentLayers {
     }
 
     pub fn validate(&self) -> Result<()> {
-        require(self.next_id > 0, "invalid adjustment-layer ID allocator")?;
         let mut ids = HashSet::new();
         for record in &self.layers {
             require(
-                record.id.0 > 0 && record.id.0 < self.next_id && ids.insert(record.id),
-                "duplicate/invalid adjustment-layer ID allocator",
+                record.id.0 > 0 && ids.insert(record.id),
+                "duplicate or invalid adjustment-layer ID",
             )?;
             require(
                 !record.name.trim().is_empty(),
@@ -59,31 +47,34 @@ impl AdjustmentLayers {
         Ok(())
     }
 
+    /// Add to a standalone stack. The editor supplies IDs from its live document instead.
     pub fn add(&mut self, name: String, adjustment: AdjustmentLayer) -> Result<AdjustmentLayerId> {
-        self.validate()?;
-        require(!name.trim().is_empty(), "empty adjustment-layer name")?;
-        adjustment.validate()?;
-        let id = AdjustmentLayerId(self.next_id);
-        let next = self
-            .next_id
-            .checked_add(1)
-            .ok_or_else(|| failure("adjustment-layer ID space exhausted"))?;
-        self.layers.push(AdjustmentLayerRecord {
-            id,
-            name,
-            adjustment,
-        });
-        self.next_id = next;
+        let id = AdjustmentLayerId(
+            self.layers
+                .iter()
+                .map(|record| record.id.0)
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| failure("adjustment-layer ID space exhausted"))?,
+        );
+        self.insert_above(
+            None,
+            AdjustmentLayerRecord {
+                id,
+                name,
+                adjustment,
+            },
+        )?;
         Ok(id)
     }
 
-    /// Stored order is bottom to top; creation inserts immediately above the selection.
-    pub fn add_above(
+    /// Stored order is bottom to top; insert immediately above the selected layer.
+    pub fn insert_above(
         &mut self,
         above: Option<AdjustmentLayerId>,
-        name: String,
-        adjustment: AdjustmentLayer,
-    ) -> Result<AdjustmentLayerId> {
+        record: AdjustmentLayerRecord,
+    ) -> Result<()> {
         let index = above
             .map(|id| {
                 self.layers
@@ -94,10 +85,17 @@ impl AdjustmentLayers {
             })
             .transpose()?
             .unwrap_or(self.layers.len());
-        let id = self.add(name, adjustment)?;
-        let record = self.layers.pop().expect("just added layer");
+        require(
+            record.id.0 > 0 && !self.layers.iter().any(|existing| existing.id == record.id),
+            "duplicate or invalid adjustment-layer ID",
+        )?;
+        require(
+            !record.name.trim().is_empty(),
+            "empty adjustment-layer name",
+        )?;
+        record.adjustment.validate()?;
         self.layers.insert(index, record);
-        Ok(id)
+        Ok(())
     }
 
     pub fn remove(&mut self, id: AdjustmentLayerId) -> Result<()> {

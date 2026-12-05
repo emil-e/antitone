@@ -280,6 +280,10 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .unwrap()
             .clone();
         let id = records.layers[0].id;
+        let next_id = editor
+            .document
+            .ids
+            .next_layer(editor.document.project.source(source).unwrap());
         let input = editor
             .validated_positive_recipe(
                 editor.document.project.input,
@@ -305,7 +309,13 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .adjustment_layers
             .as_ref()
             .unwrap();
-        assert_eq!(accepted.next_id, records.next_id);
+        assert_eq!(
+            editor
+                .document
+                .ids
+                .next_layer(editor.document.project.source(source).unwrap()),
+            next_id
+        );
         assert_eq!(accepted.layers[0].id, id);
         assert_eq!(
             accepted.layers[0].adjustment.photo,

@@ -42,7 +42,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
-        ("/schema", serde_json::json!(39)),
+        ("/schema", serde_json::json!(40)),
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
             "/input/interpretation/dmin",
@@ -60,7 +60,6 @@ fn loading_validates_records_and_cross_record_identity() {
         ),
         ("/sources/0/path", serde_json::json!("")),
         ("/sources/1/id", serde_json::json!(1)),
-        ("/next_source_id", serde_json::json!(2)),
     ] {
         let mut malformed = encoded.clone();
         *malformed.pointer_mut(pointer).unwrap() = value;
@@ -74,11 +73,29 @@ fn loading_validates_records_and_cross_record_identity() {
 }
 
 #[test]
-fn saved_stage_settings_have_no_per_stage_contract_tags() {
+fn the_project_stores_records_without_an_allocator() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let mut live = project();
+    let source = live.sources[1].clone();
+    live.remove_from_filmstrip(source.id).unwrap();
+    live.save(&path, Save::New).unwrap();
+    let mut reopened = Project::load(&path).unwrap();
+    assert_eq!(live, reopened);
+
+    assert_eq!(reopened.add_source(source).unwrap(), SourceId(2));
+
+    let mut wire: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(wire.get("next_source_id").is_none());
+    wire["next_source_id"] = serde_json::json!(3);
+    std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
+}
+
+#[test]
+fn saved_texture_settings_have_no_per_stage_contract_tags() {
     let mut project = project();
-    project.sources[0].adjustment_layers = Some(antitone::project::AdjustmentLayers::with_global(
-        Default::default(),
-    ));
     project.rendering.grain.enabled = true;
     project.rendering.halation.enabled = true;
     let directory = tempfile::tempdir().unwrap();
@@ -89,14 +106,6 @@ fn saved_stage_settings_have_no_per_stage_contract_tags() {
     let obsolete = directory.path().join("obsolete-stage-tag.antitone");
 
     for (pointer, retired_tag) in [
-        (
-            "/sources/0/repairs",
-            "ungraded-ap1-boundary-ranked-offset-v2",
-        ),
-        (
-            "/sources/0/adjustment_layers",
-            "ap1-ordered-adjustment-layers-smoothstep-source-v1",
-        ),
         ("/rendering/grain", "frame-mtf-grain-gaussian-rgb-v4"),
         (
             "/rendering/halation",
