@@ -1,9 +1,7 @@
 #![cfg(feature = "project")]
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
-    adjustment_layers::{
-        AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline, CONTRACT,
-    },
+    adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     geometry::SourcePoint,
     processing::{Calibration, DEFAULT_GAMMA, InputSettings, Pipeline, Response, RollSettings},
     project::{AdjustmentLayerId, AdjustmentLayers, Project, Save, Source, SourceId},
@@ -151,7 +149,6 @@ fn source_owned_local_records_roundtrip_exactly_without_recomputing_masks() {
         .find(|source| source["id"] == id.0)
         .unwrap();
     let layers = source["adjustment_layers"].as_object().unwrap();
-    assert_eq!(layers["contract"], CONTRACT);
     assert_eq!(layers["layers"][0]["adjustment"]["mask"]["type"], "radial");
 }
 
@@ -220,10 +217,6 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
     let saved_bytes = std::fs::read(&path).unwrap();
     let malformed = directory.path().join("malformed-layer.antitone");
     for (pointer, bad) in [
-        (
-            "/sources/0/adjustment_layers/contract",
-            serde_json::json!("unknown-contract"),
-        ),
         ("/sources/0/adjustment_layers/next_id", serde_json::json!(0)),
         (
             "/sources/0/adjustment_layers/layers/0/id",
@@ -286,7 +279,7 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
             "accepted unknown field at {pointer}"
         );
     }
-    for key in ["contract", "next_id", "layers"] {
+    for key in ["next_id", "layers"] {
         let mut json = original.clone();
         json["sources"][0]["adjustment_layers"]
             .as_object_mut()

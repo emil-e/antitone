@@ -97,7 +97,7 @@ fn exact_instructions_survive_single_file_roundtrip_and_deleted_ids_are_not_reus
 }
 
 #[test]
-fn malformed_and_unsupported_repairs_reject_without_replacing_an_existing_file() {
+fn malformed_repairs_reject_without_replacing_an_existing_file() {
     let (project, _) = with_repairs();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("accepted.antitone");
@@ -107,11 +107,6 @@ fn malformed_and_unsupported_repairs_reject_without_replacing_an_existing_file()
     let baseline = serde_json::to_value(&project).unwrap();
     let changes = [
         ("/schema", json!(5)),
-        ("/sources/0/repairs/contract", json!("future-healer")),
-        (
-            "/sources/0/repairs/contract",
-            json!("graded-ap1-boundary-ranked-score10-grow4-v1"),
-        ),
         ("/sources/0/repairs/next_id", json!(0)),
         ("/sources/0/repairs/next_id", json!(2)),
         ("/sources/0/repairs/repairs/0/id", json!(0)),

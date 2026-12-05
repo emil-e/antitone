@@ -24,7 +24,7 @@ pub use json::Save;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 37;
+pub const SCHEMA_VERSION: u32 = 38;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -197,7 +197,9 @@ impl Rendering {
         }
     }
 
-    fn validate_look_slots(&self) -> Result<()> {
+    fn validate(&self) -> Result<()> {
+        self.grain.validate()?;
+        self.halation.validate()?;
         require(
             self.lut
                 .as_ref()
@@ -386,7 +388,7 @@ impl Project {
         }
         self.roll.wb.validate_roll_wb()?;
         exposure_multiplier(self.roll.exposure)?;
-        self.rendering.validate_look_slots()?;
+        self.rendering.validate()?;
 
         require(self.next_source_id > 0, "invalid source ID allocator")?;
         let mut ids = HashSet::with_capacity(self.sources.len());
@@ -434,9 +436,6 @@ impl Project {
         #[cfg(test)] observer: Option<&WriteObserver>,
     ) -> Result<()> {
         self.validate_file()?;
-        // Their wire codecs already validate these values on read.
-        self.rendering.grain.validate()?;
-        self.rendering.halation.validate()?;
 
         let parent = path
             .parent()

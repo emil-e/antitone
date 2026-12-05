@@ -42,7 +42,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
-        ("/schema", serde_json::json!(36)),
+        ("/schema", serde_json::json!(37)),
         ("/processing_model", serde_json::json!(0)),
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
@@ -75,6 +75,47 @@ fn loading_validates_records_and_cross_record_identity() {
 }
 
 #[test]
+fn saved_stage_settings_have_no_per_stage_contract_tags() {
+    let mut project = project();
+    project.sources[0].adjustment_layers = Some(antitone::project::AdjustmentLayers::with_global(
+        Default::default(),
+    ));
+    project.rendering.grain.enabled = true;
+    project.rendering.halation.enabled = true;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("stages.antitone");
+    project.save(&path, Save::New).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), project);
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let obsolete = directory.path().join("obsolete-stage-tag.antitone");
+
+    for (pointer, retired_tag) in [
+        (
+            "/sources/0/repairs",
+            "ungraded-ap1-boundary-ranked-offset-v2",
+        ),
+        (
+            "/sources/0/adjustment_layers",
+            "ap1-ordered-adjustment-layers-smoothstep-source-v1",
+        ),
+        ("/rendering/grain", "frame-mtf-grain-gaussian-rgb-v4"),
+        (
+            "/rendering/halation",
+            "ap1-positive-redistribution-gaussian-crop-v1",
+        ),
+    ] {
+        assert!(
+            json.pointer(pointer).unwrap().get("contract").is_none(),
+            "{pointer}"
+        );
+        let mut bad = json.clone();
+        bad.pointer_mut(pointer).unwrap()["contract"] = retired_tag.into();
+        std::fs::write(&obsolete, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(Project::load(&obsolete).is_err(), "{pointer}");
+    }
+}
+
+#[test]
 fn invalid_records_cannot_replace_a_saved_project() {
     let project = project();
     let directory = tempfile::tempdir().unwrap();
@@ -82,6 +123,16 @@ fn invalid_records_cannot_replace_a_saved_project() {
     project.save(&path, Save::New).unwrap();
     let accepted = std::fs::read(&path).unwrap();
     for malformed in [
+        {
+            let mut p = project.clone();
+            p.rendering.grain.amount = 0.21;
+            p
+        },
+        {
+            let mut p = project.clone();
+            p.rendering.halation.strength = 1.1;
+            p
+        },
         {
             let mut p = project.clone();
             p.roll.exposure = f64::NAN;

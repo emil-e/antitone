@@ -1,5 +1,5 @@
 use super::*;
-use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerSnapshot, CONTRACT};
+use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerSnapshot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -17,7 +17,6 @@ pub struct AdjustmentLayerRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdjustmentLayers {
-    pub contract: String,
     pub next_id: u64,
     pub layers: Vec<AdjustmentLayerRecord>,
 }
@@ -25,7 +24,6 @@ pub struct AdjustmentLayers {
 impl Default for AdjustmentLayers {
     fn default() -> Self {
         Self {
-            contract: CONTRACT.into(),
             next_id: 1,
             layers: Vec::new(),
         }
@@ -35,7 +33,6 @@ impl Default for AdjustmentLayers {
 impl AdjustmentLayers {
     pub fn with_global(photo: AdjustmentLayerSettings) -> Self {
         Self {
-            contract: CONTRACT.into(),
             next_id: 2,
             layers: vec![AdjustmentLayerRecord {
                 id: AdjustmentLayerId(1),
@@ -46,10 +43,6 @@ impl AdjustmentLayers {
     }
 
     pub fn validate(&self) -> Result<()> {
-        require(
-            self.contract == CONTRACT,
-            "unsupported adjustment-layer contract",
-        )?;
         require(self.next_id > 0, "invalid adjustment-layer ID allocator")?;
         let mut ids = HashSet::new();
         for record in &self.layers {

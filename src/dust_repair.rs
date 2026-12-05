@@ -61,8 +61,6 @@ pub use support::{
     validate_offset,
 };
 
-pub const REPAIR_CONTRACT: &str = "ungraded-ap1-boundary-ranked-offset-v2";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 pub struct RepairId(pub u64);
@@ -93,7 +91,6 @@ pub struct Repair {
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct RepairSet {
-    contract: String,
     next_id: u64,
     repairs: Vec<Repair>,
 }
@@ -101,7 +98,6 @@ pub struct RepairSet {
 impl Default for RepairSet {
     fn default() -> Self {
         Self {
-            contract: REPAIR_CONTRACT.into(),
             next_id: 1,
             repairs: Vec::new(),
         }
@@ -114,10 +110,6 @@ impl RepairSet {
     }
 
     pub fn validate(&self, active: SourceRegion) -> Result<(), Error> {
-        if self.contract != REPAIR_CONTRACT {
-            return Err(Error::InvalidParameter("unsupported repair contract"));
-        }
-
         if self.next_id == 0 {
             return Err(Error::InvalidParameter("invalid repair ID allocator"));
         }

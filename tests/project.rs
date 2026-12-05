@@ -312,7 +312,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
 
 mod grain {
     use antitone::{
-        grain::{CONTRACT, GrainPreset, GrainSettings},
+        grain::{GrainPreset, GrainSettings},
         project::{Project, Save},
     };
 
@@ -350,25 +350,13 @@ mod grain {
     }
 
     #[test]
-    fn unsupported_or_malformed_film_settings_reject_instead_of_silently_changing_appearance() {
+    fn malformed_grain_settings_reject_even_when_disabled() {
         let mut project = Project::default();
         project.rendering.grain = GrainPreset::ThirtyFiveMm.settings();
         let value = serde_json::to_value(&project).unwrap();
-        assert_eq!(value["rendering"]["grain"]["contract"], CONTRACT);
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("invalid-grain.antitone");
         for (key, bad_value) in [
-            ("contract", serde_json::json!("future-grain-v999")),
-            (
-                "contract",
-                serde_json::json!("source-mtf-grain-gaussian-rgb-v1"),
-            ),
-            (
-                "contract",
-                serde_json::json!("frame-mtf-grain-gaussian-rgb-v2"),
-            ),
-            (
-                "contract",
-                serde_json::json!("frame-mtf-grain-gaussian-rgb-v3"),
-            ),
             ("image_sigma", serde_json::json!(0.)),
             ("extra", serde_json::json!(1)),
             ("size", serde_json::json!(0.)),
@@ -377,17 +365,12 @@ mod grain {
             ("amount", serde_json::Value::Null),
         ] {
             let mut bad = value.clone();
+            bad["rendering"]["grain"]["enabled"] = false.into();
             bad["rendering"]["grain"][key] = bad_value;
-            assert!(serde_json::from_value::<Project>(bad).is_err(), "{key}");
+            std::fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+            assert!(Project::load(&path).is_err(), "{key}");
         }
-        for missing in [
-            "contract",
-            "amount",
-            "size",
-            "image_sigma",
-            "colour",
-            "enabled",
-        ] {
+        for missing in ["amount", "size", "image_sigma", "colour", "enabled"] {
             let mut bad = value.clone();
             bad["rendering"]["grain"]
                 .as_object_mut()
@@ -400,18 +383,13 @@ mod grain {
         }
         project.rendering.grain.enabled = false;
         project.rendering.grain.amount = f64::NAN;
-        let directory = tempfile::tempdir().unwrap();
-        assert!(
-            project
-                .save(&directory.path().join("invalid-grain.antitone"), Save::New)
-                .is_err()
-        );
+        assert!(project.save(&path, Save::Replace).is_err());
     }
 }
 
 mod halation {
     use antitone::{
-        halation::{CONTRACT, HalationSettings},
+        halation::HalationSettings,
         project::{Project, Save},
     };
 
@@ -452,16 +430,16 @@ mod halation {
     }
 
     #[test]
-    fn malformed_or_unknown_contract_rejects_even_when_disabled() {
+    fn malformed_halation_settings_reject_even_when_disabled() {
         let mut project = Project::default();
         project.rendering.halation = HalationSettings {
             enabled: true,
             ..Default::default()
         };
         let value = serde_json::to_value(&project).unwrap();
-        assert_eq!(value["rendering"]["halation"]["contract"], CONTRACT);
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("invalid-halo.antitone");
         for (key, invalid) in [
-            ("contract", serde_json::json!("future-halo-v99")),
             ("extra", serde_json::json!(1)),
             ("size", serde_json::json!(0.)),
             ("strength", serde_json::json!(-0.1)),
@@ -471,9 +449,10 @@ mod halation {
             let mut bad = value.clone();
             bad["rendering"]["halation"]["enabled"] = false.into();
             bad["rendering"]["halation"][key] = invalid;
-            assert!(serde_json::from_value::<Project>(bad).is_err(), "{key}");
+            std::fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+            assert!(Project::load(&path).is_err(), "{key}");
         }
-        for key in ["contract", "enabled", "size", "strength"] {
+        for key in ["enabled", "size", "strength"] {
             let mut bad = value.clone();
             bad["rendering"]["halation"]
                 .as_object_mut()
@@ -486,12 +465,7 @@ mod halation {
         }
         project.rendering.halation.enabled = false;
         project.rendering.halation.size = f64::NAN;
-        let directory = tempfile::tempdir().unwrap();
-        assert!(
-            project
-                .save(&directory.path().join("invalid-halo.antitone"), Save::New)
-                .is_err()
-        );
+        assert!(project.save(&path, Save::Replace).is_err());
     }
 }
 

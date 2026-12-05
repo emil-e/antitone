@@ -88,8 +88,6 @@ impl AdjustmentLayerSettings {
     }
 }
 
-pub const CONTRACT: &str = "ap1-ordered-adjustment-layers-smoothstep-source-v1";
-
 /// Analytic coverage in original developed-source pixel-edge coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]

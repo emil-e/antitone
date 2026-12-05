@@ -7,14 +7,10 @@ pub const DEFAULT_STRENGTH: f64 = 0.54;
 pub const MIN_SIZE: f64 = 0.01;
 pub const MAX_SIZE: f64 = 0.50;
 pub const MAX_STRENGTH: f64 = 1.;
-pub const CONTRACT: &str = "ap1-positive-redistribution-gaussian-crop-v1";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(
-    feature = "project",
-    serde(try_from = "SavedSettings", into = "SavedSettings")
-)]
+#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct HalationSettings {
     pub enabled: bool,
     /// Gaussian sigma as a percentage of the accepted crop's shorter side.
@@ -69,42 +65,5 @@ impl HalationSettings {
             sigma: self.size / 100. * f64::from(extent),
             strength: self.strength,
         }))
-    }
-}
-
-#[cfg(feature = "project")]
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SavedSettings {
-    contract: String,
-    enabled: bool,
-    size: f64,
-    strength: f64,
-}
-#[cfg(feature = "project")]
-impl From<HalationSettings> for SavedSettings {
-    fn from(value: HalationSettings) -> Self {
-        Self {
-            contract: CONTRACT.into(),
-            enabled: value.enabled,
-            size: value.size,
-            strength: value.strength,
-        }
-    }
-}
-#[cfg(feature = "project")]
-impl TryFrom<SavedSettings> for HalationSettings {
-    type Error = Error;
-    fn try_from(saved: SavedSettings) -> Result<Self, Error> {
-        if saved.contract != CONTRACT {
-            return Err(Error::InvalidParameter("unsupported halation contract"));
-        }
-        let settings = Self {
-            enabled: saved.enabled,
-            size: saved.size,
-            strength: saved.strength,
-        };
-        settings.validate()?;
-        Ok(settings)
     }
 }

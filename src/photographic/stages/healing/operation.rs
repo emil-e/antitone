@@ -2,12 +2,14 @@
 use crate::evaluation::*;
 use crate::{
     Error,
-    dust_repair::{Ap1, BaseImage, Execution, REPAIR_CONTRACT, Repair, SupportMask},
+    dust_repair::{Ap1, BaseImage, Execution, Repair, SupportMask},
     geometry::SourceRegion,
 };
 use std::sync::Arc;
 
 use super::solver::{evaluate_image, input_regions};
+
+const HEALING_KERNEL: &str = "ungraded-ap1-boundary-ranked-offset-v2";
 
 #[cfg(test)]
 pub(crate) mod kernel_observation;
@@ -94,7 +96,7 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
                     .into_iter()
                     .map(|region| base.request(region)?.read(region))
                     .collect::<Result<Vec<_>, _>>()?,
-                value::Operation::cpu(REPAIR_CONTRACT, identity, kernel),
+                value::Operation::cpu(HEALING_KERNEL, identity, kernel),
             )
         }
         Err(_) => (
@@ -147,7 +149,7 @@ struct HealingIdentity {
 impl Heal {
     fn identity(&self) -> HealingIdentity {
         HealingIdentity {
-            contract: REPAIR_CONTRACT,
+            contract: HEALING_KERNEL,
             support: self.repair.support.clone(),
             offset: self.repair.offset,
             active: self.active,
