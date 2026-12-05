@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive a shared direct-paper exposure matrix from the authored calibration paths."""
+"""Fit the shared direct-paper matrices to contrast-matched ACES colours."""
 
 import argparse
 import hashlib
@@ -16,6 +16,7 @@ import numpy as np
 import PyOpenColorIO as ocio
 import scipy
 from scipy.optimize import least_squares, minimize
+from scipy.spatial import cKDTree
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets/spektrafilm"
@@ -24,6 +25,7 @@ BENCHMARK = LOOKS / "direct-paper-calibration.json"
 PARAMETERS = LOOKS / "direct-paper.json"
 TOE = LOOKS / "reference-negative.json"
 REQUIREMENTS = Path(__file__).with_name("direct-paper-requirements.txt")
+PROBES = ROOT / "tests/fixtures/spektrafilm/paper-bake.json"
 # AP1 luminance row used to construct equal-luminance inputs.
 AP1_Y = np.array([0.2722287168, 0.6740817658, 0.0536895174])
 OFF_DIAGONAL = ~np.eye(3, dtype=bool)
@@ -135,7 +137,7 @@ class Paper:
         self.display = display
         self.driver = driver
 
-    def density_to_lab(self, density):
+    def density_to_encoded(self, density):
         position = np.clip((density - self.low) / (self.high - self.low), 0, 1) * (self.size - 1)
         start = np.clip(position.astype(int) - 1, 0, self.size - 4)
         x = position - start
@@ -148,17 +150,25 @@ class Paper:
         block = self.table[
             index[:, 0, :, None, None], index[:, 1, None, :, None], index[:, 2, None, None, :]
         ]
-        carrier = np.einsum(
+        return np.einsum(
             "nijkc,ni,nj,nk->nc", block, weights[:, 0], weights[:, 1], weights[:, 2], optimize=False
         )
-        return self.display.lab(decode(carrier))
 
-    def render(self, inputs, exposure_matrix):
-        h = self.gray + self.driver.offsets(inputs, exposure_matrix)
+    def density_to_lab(self, density):
+        return self.display.lab(decode(self.density_to_encoded(density)))
+
+    def render_encoded(self, inputs, exposure_matrix, log_exposure_matrix):
+        offsets = self.driver.offsets(inputs, exposure_matrix)
+        h = self.gray + offsets @ log_exposure_matrix.T
         density = np.stack(
             [np.interp(h[:, i], self.axis, self.curves[:, i]) for i in range(3)], axis=1
         )
-        return self.density_to_lab(density)
+        return self.density_to_encoded(density)
+
+    def render(self, inputs, exposure_matrix, log_exposure_matrix=IDENTITY):
+        return self.display.lab(
+            decode(self.render_encoded(inputs, exposure_matrix, log_exposure_matrix))
+        )
 
     def reference_curve(self, grid, neutral_inverse):
         physical = self.render(decode(gray(grid)), IDENTITY)[:, 0]
@@ -178,99 +188,161 @@ class Paper:
         # Apply one contrast curve independently, without transferring neutral tint.
         return self.display.lab(decode(np.interp(encode(x), self.contrast_grid, self.contrast)))
 
-    def reachable(self, targets, inset, tolerance):
-        span = self.high - self.low
-        preceding = np.full(3, 0.5)
+
+class Gamut:
+    """Search the represented density cube in L*/C*, without choosing a hue."""
+
+    def __init__(self, paper):
+        self.paper = paper
+        self.span = paper.high - paper.low
+        axis = np.linspace(0, 1, 17)
+        self.nodes = np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), axis=-1).reshape(-1, 3)
+        self.tree = cKDTree(self.lightness_chroma(self.nodes))
+
+    def lightness_chroma(self, fraction):
+        return lightness_chroma(self.paper.density_to_lab(self.paper.low + fraction * self.span))
+
+    def reachable(self, targets, tolerance):
+        preceding = None
         keep = []
-        for target in targets:
-            best = np.inf
-            for start in (preceding, np.full(3, 0.5), np.full(3, 0.2), np.full(3, 0.8)):
+        step = 0.0004 * np.eye(3)
+
+        def jacobian(fraction):
+            high = np.minimum(fraction + step, 1)
+            low = np.maximum(fraction - step, 0)
+            dy = self.lightness_chroma(high) - self.lightness_chroma(low)
+            return (dy / (high - low).diagonal()[:, None]).T
+
+        for target in lightness_chroma(targets):
+            nearest = self.tree.query(target, k=20)[1]
+            # Start from distinct neighborhoods of the density cube.
+            _, distinct = np.unique(
+                (self.nodes[nearest] * 5).astype(int), axis=0, return_index=True
+            )
+            seeds = list(self.nodes[nearest[np.sort(distinct)[:4]]])
+            if preceding is not None:
+                seeds.append(preceding)
+            error = np.inf
+            for start in seeds:
                 fit = least_squares(
-                    lambda x: self.density_to_lab((self.low + x * span)[None, :])[0] - target,
-                    np.clip(start, inset, 1 - inset),
-                    bounds=(inset, 1 - inset),
-                    diff_step=0.003,
-                    max_nfev=90,
+                    lambda x: self.lightness_chroma(x[None, :])[0] - target,
+                    np.clip(start, 1e-5, 1 - 1e-5),
+                    jac=jacobian,
+                    bounds=(0, 1),
+                    max_nfev=36,
+                    ftol=3e-6,
+                    gtol=3e-6,
+                    xtol=3e-6,
                 )
-                error = np.linalg.norm(fit.fun)
-                if error < best:
-                    best, preceding = error, fit.x
-                if best < tolerance:
+                residual = np.linalg.norm(fit.fun)
+                if residual < error:
+                    error, preceding = residual, fit.x
+                if error < tolerance:
                     break
-            keep.append(best < tolerance)
-        return np.asarray(keep, dtype=bool)
+            keep.append(error < tolerance)
+        return np.asarray(keep)
 
 
 def paths(anchor, config):
-    rgb = np.array(anchor["ap1_ratios"])
+    rgb = np.array(anchor["ap1_ratios"], dtype=float)
     rgb *= anchor["Y"] / (rgb @ AP1_Y)
     neutral = np.full(3, anchor["Y"])
     delta = rgb - neutral
-    yield neutral + np.linspace(0, 1, config["colour_steps"])[:, None] * delta, 0
+    # The invariant neutral endpoint would dilute the colour error.
+    yield neutral + np.linspace(0, 1, config["colour_steps"])[1:, None] * delta
 
     color = neutral + anchor.get("exposure_chroma_fraction", 1) * delta
     center_ev = anchor.get("center_ev", 0)
     ev = np.linspace(center_ev - 1, center_ev + 1, config["exposure_steps"])
-    yield color * 2 ** ev[:, None], len(ev) // 2
+    yield color * 2 ** ev[:, None]
 
 
-def target(paper, x):
-    n = gray(x @ AP1_Y)
-    baseline = paper.render(n, IDENTITY)
-    paper_ab = (paper.render(x, IDENTITY) - baseline)[:, 1:]
-    delta = paper.reference(x) - paper.reference(n)
-    paper_c = np.linalg.norm(paper_ab, axis=1, keepdims=True)
-    ref_c = np.linalg.norm(delta[:, 1:], axis=1, keepdims=True)
-    # A zero paper departure has no hue; fall back to the reference direction.
-    direction = np.divide(paper_ab, paper_c, where=paper_c > 1e-8, out=np.zeros_like(paper_ab))
-    delta[:, 1:] = np.where(paper_c > 1e-8, ref_c * direction, delta[:, 1:])
-    return baseline + delta, ref_c[:, 0]
+def inputs(config, split):
+    suite = {
+        family: np.concatenate([path for anchor in anchors for path in paths(anchor, config)])
+        for family, anchors in config[f"{split}_anchors"].items()
+    }
+    dark = config[f"{split}_dark"]
+    # Sample the equal-Y plane, including positive-Y colours with signed AP1 channels.
+    axes = np.linalg.svd(AP1_Y[None, :])[2][1:, :]
+    phase = (np.arange(8) + dark["phase_offset"]) * (2 * np.pi / 8)
+    directions = np.column_stack([np.cos(phase), np.sin(phase)]) @ axes
+    directions /= -directions.min(axis=1, keepdims=True)
+    rgb = np.asarray(
+        [
+            y * (1 + strength * direction)
+            for y in dark["luminances"]
+            for direction in directions
+            for strength in dark["chroma_fractions"]
+        ]
+    )
+    suite["dark colours"] = rgb[np.all(rgb >= decode(-0.5), axis=1)]
+    return suite
 
 
-def contiguous_segment(keep, center):
-    if not keep[center]:
-        return slice(0, 0)
-
-    lo = hi = center
-    while lo > 0 and keep[lo - 1]:
-        lo -= 1
-    while hi + 1 < len(keep) and keep[hi + 1]:
-        hi += 1
-    # The grey endpoint of a colour path is invariant and doesn't count toward its score.
-    return slice(max(lo, 1) if center == 0 else lo, hi + 1)
+def lightness_chroma(lab):
+    return np.column_stack((lab[:, 0], np.linalg.norm(lab[:, 1:], axis=1)))
 
 
-def make_suite(config, papers, split, media, *, max_chroma_per_lightness=None):
-    suite, counts = {}, {}
-    for family, anchors in config[f"{split}_anchors"].items():
-        samples, coverage = [], []
-        for key in media:
-            paper = papers[key]
-            for anchor in anchors:
-                for path, center in paths(anchor, config):
-                    aim, chroma = target(paper, path)
-                    keep = paper.reachable(
-                        aim, config["density_inset"], config["reachable_delta_e76"]
-                    )
-                    if max_chroma_per_lightness is not None:
-                        keep &= chroma <= max_chroma_per_lightness * aim[:, 0]
-                    segment = contiguous_segment(keep, center)
-                    retained = path[segment]
-                    coverage.append(len(retained))
-                    if len(retained):
-                        samples.append((paper, retained, aim[segment]))
-        if not samples:
-            raise ValueError(f"empty {split} family: {family}")
-        suite[family] = samples
-        counts[family] = coverage
-    return suite, counts
+def eligible(paper, tolerance, inputs_by_family):
+    gamut = Gamut(paper)
+    result = {}
+    for key, rgb in inputs_by_family.items():
+        aim = paper.reference(rgb)
+        keep = gamut.reachable(aim, tolerance)
+        result[key] = (rgb[keep], aim[keep], len(rgb))
+    return result
 
 
-def errors(a, cases):
-    return np.mean([np.mean((p.render(x, a) - aim) ** 2, axis=0) for p, x, aim in cases], axis=0)
+def make_suites(config, papers):
+    samples = {split: inputs(config, split) for split in ("fitting", "holdout")}
+    measured = {}
+    for key, paper in papers.items():
+        cases = {
+            (split, family): rgb
+            for split, families in samples.items()
+            if key in config[f"{split}_media"]
+            for family, rgb in families.items()
+        }
+        if cases:
+            measured[key] = eligible(paper, config["reachable_delta_lc"], cases)
+
+    suites, coverage = {}, {}
+    for split, families in samples.items():
+        suites[split], coverage[split] = {}, {}
+        for family in families:
+            cases, counts = [], {}
+            for key in config[f"{split}_media"]:
+                retained, aim, total = measured[key][split, family]
+                counts[key] = {"eligible": len(retained), "total": total}
+                if len(retained):
+                    cases.append((papers[key], retained, aim))
+            if not cases:
+                raise ValueError(f"empty {split} family: {family}")
+            suites[split][family] = cases
+            coverage[split][family] = counts
+    return suites, coverage
 
 
-def calibrate(config, parameters):
+def squared_errors(rendered, target):
+    lightness, chroma = lightness_chroma(rendered).T
+    aim_lightness, aim_chroma = lightness_chroma(target).T
+    aim_ab = target[:, 1:]
+    direction = np.divide(
+        aim_ab, aim_chroma[:, None], where=aim_chroma[:, None] > 1e-8, out=np.zeros_like(aim_ab)
+    )
+    # The hue term is the part of squared a*b* error not explained by chroma.
+    hue = np.maximum(2 * aim_chroma * (chroma - (rendered[:, 1:] * direction).sum(axis=1)), 0.0)
+    return np.stack([(lightness - aim_lightness) ** 2, (chroma - aim_chroma) ** 2, hue], axis=1)
+
+
+def errors(a, b, cases):
+    return np.mean(
+        [np.mean(squared_errors(p.render(x, a, b), aim), axis=0) for p, x, aim in cases], axis=0
+    )
+
+
+def paper_models(config, parameters):
     display = Display(config["reference"])
     driver = Driver(parameters)
     catalog = json.loads(zlib.decompress((ASSETS / "catalog.json.z").read_bytes()))
@@ -286,56 +358,49 @@ def calibrate(config, parameters):
     y, index = np.unique(np.maximum.accumulate(levels), return_index=True)
     neutral_match = {key: p.reference_curve(grid, (y, codes[index])) for key, p in papers.items()}
 
-    fitting, counts = make_suite(
-        config,
-        papers,
-        "fitting",
-        config["fitting_media"],
-        max_chroma_per_lightness=config["fitting_max_chroma_per_lightness"],
-    )
-    weights = np.array([config["lightness_residual_weight"] ** 2, 1, 1])
+    return papers, neutral_match
+
+
+def calibrate(config, parameters):
+    papers, neutral_match = paper_models(config, parameters)
+    suites, coverage = make_suites(config, papers)
+    weights = np.asarray(config["squared_error_weights"])
 
     def objective(q):
-        return np.mean([errors(matrix(q), cases) @ weights for cases in fitting.values()])
+        a, b = matrix(q[:6]), matrix(q[6:])
+        return np.mean([errors(a, b, cases) @ weights for cases in suites["fitting"].values()])
 
     rng = np.random.default_rng(76)
-    seeds = [IDENTITY] + [IDENTITY + rng.normal(0, 0.12, (3, 3)) for _ in range(4)]
+    seeds = [np.zeros(12)] + list(rng.normal(0, 0.12, (4, 12)))
     results = [
         minimize(
-            objective,
-            start[OFF_DIAGONAL],
-            method="SLSQP",
-            options={"eps": 1e-4, "ftol": 1e-7, "maxiter": 160},
+            objective, start, method="SLSQP", options={"eps": 1e-4, "ftol": 1e-5, "maxiter": 160}
         )
         for start in seeds
     ]
     converged = [r for r in results if r.success and np.isfinite(r.fun)]
     if not converged:
-        raise ValueError("no converged exposure-matrix fit")
+        raise ValueError("no converged direct-paper fit")
     best = min(converged, key=lambda r: r.fun)
-    fitted = matrix(best.x)
-    holdout, holdout_counts = make_suite(config, papers, "holdout", config["holdout_media"])
+    a, b = matrix(best.x[:6]), matrix(best.x[6:])
 
-    def report(suite, coverage):
-        rows = {}
-        score = []
-        for family, cases in suite.items():
-            lightness, red_green, yellow_blue = errors(fitted, cases)
-            opponent = red_green + yellow_blue
-            weighted = lightness * weights[0] + opponent
-            score.append(weighted)
-            rows[family] = {
-                "L_rms": float(np.sqrt(lightness)),
-                "opponent_rms": float(np.sqrt(opponent)),
-                "weighted_rms": float(np.sqrt(weighted)),
-                "points_per_path": coverage[family],
-            }
-        return {"weighted_rms": float(np.sqrt(np.mean(score))), "families": rows}
+    def report(suite, counts):
+        by_family = {family: errors(a, b, cases) for family, cases in suite.items()}
+        return {
+            "weighted_rms": float(np.sqrt(np.mean(list(by_family.values()), axis=0) @ weights)),
+            "families": {
+                name: {"L_C_hue_rms": np.sqrt(values).tolist(), "coverage": counts[name]}
+                for name, values in by_family.items()
+            },
+        }
 
-    candidate = {**parameters, "off_diagonal": best.x.reshape(3, 2).tolist()}
+    candidate = {
+        **parameters,
+        "exposure_off_diagonal": best.x[:6].reshape(3, 2).tolist(),
+        "log_exposure_off_diagonal": best.x[6:].reshape(3, 2).tolist(),
+    }
     measured = {
-        "fitting": report(fitting, counts),
-        "holdout": report(holdout, holdout_counts),
+        **{split: report(suite, coverage[split]) for split, suite in suites.items()},
         "solver_results": [
             {"converged": bool(r.success), "loss": float(r.fun) if np.isfinite(r.fun) else None}
             for r in results
@@ -350,12 +415,50 @@ def calibrate(config, parameters):
     return candidate, measured
 
 
+def baked_probes(config, parameters):
+    """Independent tetrahedral sampling of the 65³ paper carrier at off-grid probes."""
+    papers, _ = paper_models(config, parameters)
+    rgb = np.asarray(config["bake_probes"], dtype=np.float32)
+    start = -0.5
+    end = start + (encode(0.18) - start) * (64 / 38)
+    position = (
+        np.clip(
+            (encode(rgb.astype(float)).astype(np.float32) - start)
+            / (np.float32(end) - np.float32(start)),
+            0,
+            1,
+        )
+        * 64
+    )
+    cell = np.minimum(position.astype(int), 63)
+    fractions = position - cell
+    axes = np.argsort(-fractions, axis=1, kind="stable")
+    steps = np.cumsum(np.eye(3, dtype=int)[axes], axis=1)
+    corners = np.concatenate((cell[:, None, :], cell[:, None, :] + steps), axis=1)
+    samples = decode(start + corners.reshape(-1, 3) * ((end - start) / 64))
+    levels = np.column_stack(
+        (np.ones(len(rgb)), np.take_along_axis(fractions, axes, axis=1), np.zeros(len(rgb)))
+    )
+    weights = -np.diff(levels, axis=1)
+    a = matrix(np.ravel(parameters["exposure_off_diagonal"]))
+    b = matrix(np.ravel(parameters["log_exposure_off_diagonal"]))
+    values = {}
+    for key, paper in papers.items():
+        carrier = paper.render_encoded(samples, a, b).astype(np.float32).reshape(-1, 4, 3)
+        interpolated = np.einsum("ni,nic->nc", weights, carrier)
+        values[key] = {
+            "encoded_ap1": interpolated.tolist(),
+            "display_p3_lab": paper.display.lab(decode(interpolated)).tolist(),
+        }
+    return {"linear_ap1": config["bake_probes"], "papers": values}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--output", type=Path, help="fresh candidate directory inside .cache/")
     action.add_argument(
-        "--check", action="store_true", help="compare the fit with the checked-in matrix"
+        "--check", action="store_true", help="compare the fit with the checked-in matrices"
     )
     args = parser.parse_args()
     output = args.output.resolve() if args.output else None
@@ -374,13 +477,35 @@ def main():
     current = read(PARAMETERS)
     candidate, report = calibrate(config, current)
     report["environment"] = {"python": sys.version.split()[0], **versions}
-    maximum = np.max(abs(np.asarray(current["off_diagonal"]) - candidate["off_diagonal"]))
+    maximum = max(
+        np.max(np.abs(np.asarray(current[key]) - candidate[key]))
+        for key in ("exposure_off_diagonal", "log_exposure_off_diagonal")
+    )
     for name in ("fitting", "holdout"):
         print(f"{name}: weighted RMS {report[name]['weighted_rms']:.6f}")
     print(f"maximum coefficient change: {maximum:.8g}")
     if args.check:
         if maximum > 0.0005:
-            raise SystemExit("fit differs from the recorded exposure matrix")
+            raise SystemExit("fit differs from the recorded matrices")
+        actual, expected = baked_probes(config, current), read(PROBES)
+        np.testing.assert_array_equal(actual["linear_ap1"], expected["linear_ap1"])
+        if actual["papers"].keys() != expected["papers"].keys():
+            raise SystemExit("bake probes differ from the recorded paper catalogue")
+        for name, paper in actual["papers"].items():
+            np.testing.assert_allclose(
+                paper["encoded_ap1"],
+                expected["papers"][name]["encoded_ap1"],
+                atol=2e-6,
+                rtol=0,
+                err_msg=name,
+            )
+            np.testing.assert_allclose(
+                paper["display_p3_lab"],
+                expected["papers"][name]["display_p3_lab"],
+                atol=0.002,
+                rtol=0,
+                err_msg=name,
+            )
     else:
         output.mkdir(parents=True)
         (output / PARAMETERS.name).write_text(
@@ -388,6 +513,10 @@ def main():
         )
         (output / "fit-report.json").write_text(
             json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+        (output / PROBES.name).write_text(
+            json.dumps(baked_probes(config, candidate), indent=2, allow_nan=False) + "\n",
+            encoding="utf-8",
         )
 
 
