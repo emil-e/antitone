@@ -900,7 +900,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             let other_photo = other.adjustment_layers.as_ref().unwrap().layers[0]
                 .adjustment
                 .photo;
-            let other_id = editor.document.state.project.add_source(other).unwrap();
+            let other_id = editor.document.register(other).unwrap();
             editor.load("second.ARW".into(), cx);
             assert_eq!(editor.document.visit.current_source, Some(other_id));
             assert_eq!(editor.photo_settings(), other_photo);
