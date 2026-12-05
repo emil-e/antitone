@@ -8,10 +8,13 @@ fn source() -> Source {
     Source {
         capture_time: None,
         starting_ev: None,
-        development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
+
         id: SourceId(0),
         path: "test.ARW".into(),
-        white_balance: [1.; 4],
+        white_balance: Some(antitone::project::RecordedWhiteBalance {
+            mode: antitone::project::DevelopmentWhiteBalance::Unity,
+            gains: [1.; 4],
+        }),
 
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
@@ -153,9 +156,11 @@ fn digital(gain: f64) -> Project {
             id: SourceId(0),
             capture_time: None,
             starting_ev: None,
-            development_wb: antitone::project::DevelopmentWhiteBalance::AsShot,
             path: "source.arw".into(),
-            white_balance: [gain, 1., 1., 1.],
+            white_balance: Some(antitone::project::RecordedWhiteBalance {
+                mode: antitone::project::DevelopmentWhiteBalance::AsShot,
+                gains: [gain, 1., 1., 1.],
+            }),
 
             adjustment_layers: Some(AdjustmentLayers::with_global(
                 antitone::adjustment_layers::AdjustmentLayerSettings {
@@ -180,7 +185,8 @@ fn accepted_wb_roundtrips_without_capture_metadata_or_grade_changes() {
         let json = serde_json::to_string(&project).unwrap();
         assert!(!json.contains("pre_applied_wb"));
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&json).unwrap()["sources"][0]["white_balance"],
+            serde_json::from_str::<serde_json::Value>(&json).unwrap()["sources"][0]["white_balance"]
+                ["gains"],
             serde_json::json!([gain, 1., 1., 1.])
         );
         let loaded: Project = serde_json::from_str(&json).unwrap();
@@ -211,7 +217,7 @@ fn accepted_wb_requires_representable_gains_independent_of_decoder() {
         f64::MIN_POSITIVE,
     ] {
         let mut invalid = project.clone();
-        invalid.sources[0].white_balance[0] = value;
+        invalid.sources[0].white_balance.as_mut().unwrap().gains[0] = value;
         assert!(invalid.save(&path, Save::Replace).is_err(), "gain {value}");
     }
     for wb in [
@@ -221,12 +227,12 @@ fn accepted_wb_requires_representable_gains_independent_of_decoder() {
         [257., 1., 2., 1.],
     ] {
         let mut valid = project.clone();
-        valid.sources[0].white_balance = wb;
+        valid.sources[0].white_balance.as_mut().unwrap().gains = wb;
         valid.save(&path, Save::Replace).unwrap();
     }
     let mut negative = project;
     negative.input = InputSettings::default();
-    negative.sources[0].white_balance = [2., 1., 1., 1.];
+    negative.sources[0].white_balance.as_mut().unwrap().gains = [2., 1., 1., 1.];
     negative.save(&path, Save::Replace).unwrap();
     assert!(
         negative
@@ -238,7 +244,7 @@ fn accepted_wb_requires_representable_gains_independent_of_decoder() {
             .is_err(),
         "Negative intent must not relabel the recorded AsShot development"
     );
-    negative.sources[0].development_wb = DevelopmentWhiteBalance::Unity;
+    negative.sources[0].white_balance.as_mut().unwrap().mode = DevelopmentWhiteBalance::Unity;
     assert!(
         negative.save(&path, Save::Replace).is_err(),
         "a registered Unity baseline must contain actual unity WB"

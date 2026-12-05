@@ -33,6 +33,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
                 angle: 0.75,
                 sides: [Some(100.), Some(660.), Some(80.), Some(430.)],
             };
+            super::super::tests::inspect_fixture_headers(e);
             let metadata =
                 crate::editor::auto_crop::declared_picture_regions(&e.document, &geometry);
             publish_regions(e, metadata);
@@ -738,7 +739,7 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
             Composition::with_crop(
                 editor.document.state.fixture_area(record.id).into(),
                 before.orientation,
-                record.orientation,
+                record.orientation.unwrap_or_default(),
                 editor.auto_crop_preview(source).unwrap(),
             )
             .unwrap()

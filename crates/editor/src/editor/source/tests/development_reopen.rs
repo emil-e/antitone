@@ -11,6 +11,48 @@ use crate::{
 use glam::DVec3;
 
 #[test]
+fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_it() {
+    let raw = sony_fixture::source_oriented(sony_fixture::Order::Little, vec![], false, false, 6);
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let mut document = Document::default();
+    document
+        .import_with_progress(&[raw.path().into()], &Default::default(), |_, _| {})
+        .unwrap();
+    document.save(&path, Save::New).unwrap();
+    let mut opened = Project::load(&path).unwrap();
+    let id = opened.sources[0].id;
+    let row = opened.source(id).unwrap();
+    let mode = crate::project::DevelopmentWhiteBalance::for_input(&opened.input);
+    let capture = crate::development_metadata::Capture::for_source(
+        row,
+        raw.path(),
+        mode,
+        &Default::default(),
+    );
+    let development = pollster::block_on(capture.acquire()).unwrap();
+    let area = crate::geometry::SourceRegion::from(development.layout.active_area);
+    opened.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
+        [area.x + 8, area.y + 8, 24, 16].into(),
+    ));
+    assert!(matches!(
+        opened.image_recipe(id, area),
+        Err(Error::UnusableSample(
+            "photo orientation has not been acquired"
+        ))
+    ));
+    let composition = opened
+        .image_recipe_with_source(opened.source(id).unwrap(), capture, None)
+        .unwrap()
+        .composition;
+    assert_eq!(composition.size(), [16, 24]);
+
+    opened.source_mut(id).unwrap().orientation = Some(Default::default());
+    let recipe = opened.image_recipe(id, area).unwrap();
+    assert_eq!(recipe.composition.size(), [24, 16]);
+}
+
+#[test]
 fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() {
     let original =
         sony_fixture::source_with_as_shot(sony_fixture::Order::Little, vec![], [2, 1, 3]);
@@ -23,7 +65,7 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     document.import(std::slice::from_ref(&path)).unwrap();
     let id = document.project.sources[0].id;
     let record = document.project.source(id).unwrap();
-    assert_eq!(record.white_balance, [2., 1., 3., 1.]);
+    assert_eq!(record.white_balance.unwrap().gains, [2., 1., 3., 1.]);
     let project_path = directory.path().join("accepted.antitone");
     document.save(&project_path, Save::New).unwrap();
     let baseline = DevelopedSource::open(&path, None).unwrap();
@@ -47,7 +89,10 @@ fn reopen_and_cold_acquisition_keep_accepted_wb_when_as_shot_metadata_changes() 
     let opened = Document::open(&project_path).unwrap();
     assert!(!opened.dirty());
     let record = opened.project.source(id).unwrap().clone();
-    assert_eq!(record.white_balance, baseline.white_balance());
+    assert_eq!(
+        record.white_balance.unwrap().gains,
+        baseline.white_balance()
+    );
     let loader = source_loading::SourceLoader::new();
     // No runtime WB override: the accepted descriptor must be authoritative even on a cold load.
     let developed = Request {
@@ -74,7 +119,10 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
     let mut document = Document::default();
     document.import(std::slice::from_ref(&raw)).unwrap();
     let id = document.project.sources[0].id;
-    assert_eq!(document.project.sources[0].white_balance, [1.; 4]);
+    assert_eq!(
+        document.project.sources[0].white_balance.unwrap().gains,
+        [1.; 4]
+    );
     document.project.input = InputSettings::Digital {};
     let scope: DocumentScope = document.into();
     let ev = 1.25;
@@ -99,7 +147,7 @@ fn alternate_wb_resolves_again_from_raw_on_reopen_without_remetering_digital() {
         crate::project::DevelopmentWhiteBalance::AsShot
     );
     assert_eq!(&first.record.source, scope.project.source(id).unwrap());
-    assert_eq!(first.record.source.white_balance, [1.; 4]);
+    assert_eq!(first.record.source.white_balance.unwrap().gains, [1.; 4]);
     let path = directory.path().join("roll.antitone");
     scope.capture().save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -148,7 +196,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let path = dir.path().join("roll.antitone");
     document.save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(wire["sources"][0]["development_wb"], "as_shot");
+    assert_eq!(wire["sources"][0]["white_balance"]["mode"], "as_shot");
     assert!(wire["sources"][0].get("camera_to_ap1").is_none());
 
     std::fs::remove_file(&raw).unwrap();
@@ -331,7 +379,10 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                 context.source.layout().unwrap().active_area,
                 document.fixture_area(id)
             );
-            assert_eq!(context.source.white_balance(), record.white_balance);
+            assert_eq!(
+                context.source.white_balance(),
+                record.white_balance.unwrap().gains
+            );
             if digital {
                 assert_eq!(
                     developed.context.reference,

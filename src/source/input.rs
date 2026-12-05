@@ -186,10 +186,17 @@ impl Input {
 
     pub fn record(&self) -> Result<ResolvedSource, Error> {
         match &self.definition {
-            Definition::Photo(photo) => Ok(ResolvedSource {
-                source: photo.record.clone(),
-                development: photo.development.resolved()?.clone(),
-            }),
+            Definition::Photo(photo) => {
+                let development = photo.development.resolved()?.clone();
+                let mut source = photo.record.clone();
+                if let Some(initial) = photo.development.initial_photo() {
+                    initial.apply_to(&mut source);
+                }
+                Ok(ResolvedSource {
+                    source,
+                    development,
+                })
+            }
             Definition::Reference { header, .. } => header
                 .get()
                 .map(|(record, _)| record.clone())

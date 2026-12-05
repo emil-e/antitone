@@ -3,7 +3,7 @@
 use crate::scan::DevelopedSource;
 use crate::{
     Error,
-    project::{DevelopmentWhiteBalance, Source, SourceId},
+    project::{DevelopmentWhiteBalance, RecordedWhiteBalance, Source},
     raw::{Metadata, RawFile},
     source::{Development, ResolvedSource},
 };
@@ -54,21 +54,14 @@ fn source_record(
     metadata: &Metadata,
     development: Development,
 ) -> Result<ResolvedSource> {
-    let source = Source {
-        id: SourceId(0),
-        path,
-        capture_time: metadata.capture_time(),
-        starting_ev: None,
-        development_wb: development.mode,
-
-        white_balance: development.white_balance,
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-            Default::default(),
-        )),
-        repairs: Default::default(),
-        orientation: metadata.photo_orientation()?,
-        crop: None,
-    };
+    let mut source = Source::new(path);
+    source.capture_time = metadata.capture_time();
+    source.white_balance = Some(RecordedWhiteBalance {
+        mode: development.mode,
+        gains: development.white_balance,
+    });
+    let orientation = metadata.photo_orientation()?;
+    source.orientation = (!orientation.is_identity()).then_some(orientation);
     Ok(ResolvedSource {
         source,
         development,

@@ -87,6 +87,7 @@ impl Editor {
         let development = self.document.development_for(source, interpretation);
         let active = development.resolved()?.layout.active_area.into();
         source.repairs.require_area(active)?;
+        let orientation = development.orientation(source)?;
         let repairs = self
             .dust_recipe_repairs(source)
             .unwrap_or_else(|| source.repairs.repairs().to_vec());
@@ -104,7 +105,7 @@ impl Editor {
             composition: Composition::with_crop(
                 active,
                 project.orientation,
-                source.orientation,
+                orientation,
                 source.crop,
             )?,
             grain: project.rendering.grain,

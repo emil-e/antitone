@@ -23,7 +23,10 @@ fn attach_film(request: &mut Request, index: usize, boundaries: [Boundary; 4]) {
         .collect();
     let metadata = Metadata {
         groups: vec![Group {
-            white_balance: request.document.project.sources[0].white_balance,
+            white_balance: request.document.project.sources[0]
+                .white_balance
+                .unwrap()
+                .gains,
             common_size: CommonSize::fit(&sources),
             sources,
         }],

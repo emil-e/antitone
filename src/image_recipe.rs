@@ -93,7 +93,8 @@ impl ImageRecipe {
 
 impl Project {
     /// Capture accepted intent for a project without Film & paper.
-    /// Use `image_recipe_in` when the selected materials have been resolved.
+    /// For an uninspected photo without a saved orientation, acquire the header and
+    /// use `image_recipe_with_source`. Use `image_recipe_in` with prepared materials.
     pub fn image_recipe(
         &self,
         id: SourceId,
@@ -158,10 +159,10 @@ impl Project {
         development: crate::development_metadata::Capture,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
         film_and_paper: Option<Arc<crate::looks::LookAsset>>,
-
         active_area: SourceRegion,
     ) -> Result<ImageRecipe, Error> {
         source.repairs.require_area(active_area)?;
+        let orientation = development.orientation(source)?;
         Ok(ImageRecipe {
             neutral: SourceRecipe {
                 source: source.id,
@@ -176,7 +177,7 @@ impl Project {
             composition: Composition::with_crop(
                 active_area,
                 self.orientation,
-                source.orientation,
+                orientation,
                 source.crop,
             )?,
             grain: self.rendering.grain,

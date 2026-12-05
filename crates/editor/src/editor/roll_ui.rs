@@ -313,7 +313,10 @@ pub(super) fn tool_shelf(editor: &mut Editor, ui: &mut egui::Ui, cx: &UiContext<
                     "Analyze the roll to estimate a starting grade from reviewed sampling areas."
                 };
                 if ToolButton::tool(Icon::Analyze, "Analyze", help, analyzing)
-                    .enabled(editor.tool_start_available() && editor.selected_area().is_some())
+                    .enabled(
+                        editor.tool_start_available()
+                            && editor.document.visit.current_source.is_some(),
+                    )
                     .emphasized()
                     .show(ui)
                     .clicked()

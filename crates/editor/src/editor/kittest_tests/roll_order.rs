@@ -168,6 +168,11 @@ fn capture_sort_and_edge_scroll_use_the_same_displayed_ids() {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         let custom = h.read(|e| e.document.project.source_ids().collect::<Vec<_>>());
+        wait_for(&mut h, |e| {
+            e.document
+                .capture_time(e.document.project.source(custom[10]).unwrap())
+                .is_some()
+        });
         h.get_by_label("Sort photos").click();
         h.run_steps(3);
         h.get_by_label("Newest first").click();

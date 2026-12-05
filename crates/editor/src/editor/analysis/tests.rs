@@ -94,7 +94,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
                 .iter()
                 .all(|v| (v - expected).abs() <= 2. / 65535.)
         );
-        let accepted = editor.document.state.project.clone();
+        let accepted = crate::editor::tests::project_for_save(&editor.document.capture());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("authored-roll.antitone.json");
         editor = crate::editor::tests::complete_document_operation(
@@ -160,10 +160,13 @@ fn state() -> Editor {
             Source {
                 capture_time: None,
                 starting_ev: None,
-                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                 id: SourceId(0),
                 path: "scene.ARW".into(),
-                white_balance: [1.; 4],
+                white_balance: Some(crate::project::RecordedWhiteBalance {
+                    mode: crate::project::DevelopmentWhiteBalance::Unity,
+                    gains: [1.; 4],
+                }),
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),

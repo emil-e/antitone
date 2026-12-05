@@ -28,10 +28,13 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
             e.commit_project(edit).unwrap();
         });
         paint_until(&mut h, positive_ready);
-        let before = h.read(|e| e.document.state.project.clone());
+        let before = h.read(|e| crate::editor::tests::project_for_save(&e.document.capture()));
         let assert_grade = |e: &Editor| {
             assert_eq!(e.document.project.roll, before.roll);
-            assert_eq!(e.document.project.sources, before.sources);
+            assert_eq!(
+                crate::editor::tests::project_for_save(&e.document.capture()).sources,
+                before.sources
+            );
         };
         let directory = tempfile::tempdir().unwrap();
         let mut choices = Vec::new();
@@ -207,13 +210,16 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
             e.commit_project(edit).unwrap();
         });
         paint_until(&mut h, positive_ready);
-        let before = h.read(|e| e.document.state.project.clone());
+        let before = h.read(|e| crate::editor::tests::project_for_save(&e.document.capture()));
         let portra = Negative::from_id("kodak_portra_400").unwrap();
         let assert_state = |e: &Editor, negative, variant| {
             assert!(!e.dialogs.is_open());
             assert_eq!(e.document.project.input, before.input);
             assert_eq!(e.document.project.roll, before.roll);
-            assert_eq!(e.document.project.sources, before.sources);
+            assert_eq!(
+                crate::editor::tests::project_for_save(&e.document.capture()).sources,
+                before.sources
+            );
             assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
             assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
             assert_eq!(

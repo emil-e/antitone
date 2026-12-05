@@ -311,7 +311,7 @@ impl Editor {
             )?
             .clone();
         self.overlay_adjustment_layer_settings(&mut source, self.photo_settings());
-        source.orientation = self.photo_orientation();
+        source.orientation = Some(self.photo_orientation());
         source.crop = self.photo_crop();
         Ok(source)
     }

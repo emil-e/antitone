@@ -471,10 +471,13 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
             id: SourceId(0),
             capture_time: None,
             starting_ev: None,
-            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
+
             path: file.path().into(),
 
-            white_balance: first_development.white_balance,
+            white_balance: Some(antitone::project::RecordedWhiteBalance {
+                mode: antitone::project::DevelopmentWhiteBalance::Unity,
+                gains: first_development.white_balance,
+            }),
 
             orientation: Default::default(),
             crop: None,

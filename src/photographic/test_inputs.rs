@@ -433,10 +433,13 @@ mod tests {
             .add_source(Source {
                 capture_time: None,
                 starting_ev: None,
-                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                 id: SourceId(0),
                 path: "authored.dng".into(),
-                white_balance: [1.; 4],
+                white_balance: Some(crate::project::RecordedWhiteBalance {
+                    mode: crate::project::DevelopmentWhiteBalance::Unity,
+                    gains: [1.; 4],
+                }),
 
                 orientation: Default::default(),
                 crop: Some(crate::crop::Crop {

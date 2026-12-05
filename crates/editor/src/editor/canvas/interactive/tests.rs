@@ -22,9 +22,11 @@ pub(super) fn recipe(
         path: path.into(),
         capture_time: None,
         starting_ev: None,
-        development_wb: mode,
 
-        white_balance: development.white_balance,
+        white_balance: Some(crate::project::RecordedWhiteBalance {
+            mode: mode,
+            gains: development.white_balance,
+        }),
         orientation: Default::default(),
         crop: None,
         repairs: Default::default(),
@@ -32,6 +34,7 @@ pub(super) fn recipe(
     };
     let metadata = crate::development_metadata::Metadata {
         entries: vec![crate::development_metadata::Entry {
+            initial_photo: None,
             source: record.id,
             origin: path.to_owned(),
             development,

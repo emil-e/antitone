@@ -385,7 +385,9 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         stage(&mut harness, "Photo");
         enter_numeric(&mut harness, "Warmth", "0.1");
         harness.read(|editor| assert!(editor.document.dirty()));
-        let expected = harness.read(|editor| editor.document.state.project.clone());
+        harness.update(crate::editor::tests::inspect_fixture_headers);
+        let expected = harness
+            .read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         let pixel = working_pixel(&harness);
         save_existing_project(&mut harness);
         native_file_action(&mut harness, crate::platform::menu::Action::New);

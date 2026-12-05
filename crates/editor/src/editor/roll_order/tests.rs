@@ -40,6 +40,52 @@ fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
 }
 
 #[test]
+fn capture_sort_uses_dates_from_completed_headers_without_requesting_other_headers() {
+    let raw = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
+    let other = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
+    let mut document = Document::default();
+    document
+        .import_with_progress(
+            &[other.path().into(), raw.path().into()],
+            &Default::default(),
+            |_, _| {},
+        )
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let before = directory.path().join("before.antitone");
+    document.save(&before, crate::project::Save::New).unwrap();
+    let mut scope =
+        super::super::document_scope::DocumentScope::from(Document::open(&before).unwrap());
+    let [first, second] = scope.project.source_ids().collect::<Vec<_>>()[..] else {
+        panic!("two photos")
+    };
+    let waiting = scope.source_input(first).unwrap();
+    let dated = scope.source_input(second).unwrap();
+    scope.roll_order.sort = Sort::CaptureOldest;
+    assert_eq!(scope.displayed_order(), [first, second]);
+    pollster::block_on(dated.development().unwrap().acquire()).unwrap();
+    assert_eq!(scope.displayed_order(), [second, first]);
+    assert!(waiting.cached_key().is_none());
+    assert!(!scope.dirty());
+
+    let path = directory.path().join("roll.antitone");
+    scope
+        .capture()
+        .save(&path, crate::project::Save::New)
+        .unwrap();
+    let opened = Document::open(&path).unwrap();
+    assert_eq!(opened.project.source(first).unwrap().capture_time, None);
+    assert_eq!(
+        opened.project.source(second).unwrap().capture_time,
+        Some(20250102090000.try_into().unwrap())
+    );
+    assert_eq!(
+        opened.project.source_ids().collect::<Vec<_>>(),
+        [first, second]
+    );
+}
+
+#[test]
 fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_sequence() {
     let (mut editor, directory) =
         fixture(&["frame10.dng", "frame2.dng", "frame3.dng", "frame1.dng"]);

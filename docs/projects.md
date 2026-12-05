@@ -42,13 +42,13 @@ Each repair stores one donor offset, shared by its components, for healing on th
 
 ## Source interpretation and identity
 
-Each source stores `white_balance` (four gains) and `development_wb` (the WB policy, `unity` or `as_shot`). Negative requests unity WB; Digital requests the camera's as-shot WB. Acquisition uses the saved gains for the registered policy and resolves gains from the RAW for the other policy. The decoder supplies the camera-to-AP1 matrix for the requested development in either case. Recipes use that matrix for preview and export; the project does not store it.
+An inspected source can store `white_balance` with four `gains` and a `mode` (`unity` or `as_shot`). Negative requests unity WB; Digital requests as-shot WB. Acquisition uses the saved gains for their mode and reads the RAW for the other mode. The decoder supplies the camera-to-AP1 matrix for the requested development in either case. Recipes use that matrix for preview and export; the project does not store it.
 
 New projects start in Film negative, and Import preserves the selected mode and authored settings across batches. Both modes accept sources with independent camera models and matrices. A Film input stores its negative interpretation, roll-wide Noise Reduction and optional [flat-field correction](flat-field.md#save-the-accepted-result). Negative interpretation supplies shared RGB anchors. Consistent capture conditions make those shared choices photographically useful; the user chooses which photos to grade together.
 
 Switching stages accepts intent without reading RAWs or waiting for GPU resources. Switching to Digital requires confirmation when there are authored Film settings to discard, including an accepted correction. Shared grades, crops and repairs remain accepted. Each consumer acquires its captured photograph and interpretation; missing, corrupt or incompatible sources fail individually without rolling back the stage. Undo/Redo restores accepted settings and correction independently of source acquisition.
 
-The current format is **schema 45**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
+The current format is **schema 46**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
 
 [Acquired development](../src/source/development.rs) supplies the active rectangle and full raster dimensions, including embedded geometry correction. Preview and export bind crop, mask and repair coordinates to that raster. Edits that no longer fit fail at point of use; a decoder change can shift a source-coordinate edit even when it still fits. Cache identity uses acquired geometry, independently of project admission.
 
@@ -58,7 +58,9 @@ Registered RAWs are treated as immutable across sessions. Keep originals at thei
 
 ## Add photos
 
-[Import](../crates/editor/src/editor/files.rs) owns a scoped document edit while it inspects new RAW headers and validates the private batch. Acceptance adds one undo entry; failure leaves accepted state unchanged. Existing paths are ignored, including repeats within a batch. The source record keeps a valid Exif `DateTimeOriginal` when available, as camera-local time at second precision. Capture Time sorting then works even if the RAW goes missing. Adding photos leaves the active visit and its loading work in place. An empty document selects its first photo through ordinary nonblocking loading; subsequent pixel or GPU failures stay local to that photo.
+[Import](../crates/editor/src/editor/files.rs) adds paths and IDs in one undoable edit, ignoring duplicates without reading RAW headers. Adding photos leaves the active visit in place; an empty document selects its first photo through ordinary nonblocking loading. Unreadable photos keep their rows and report a failure when requested.
+
+The first successful header read supplies initial orientation, white balance and any valid Exif `DateTimeOriginal` (camera-local time to the second). These facts survive undo and redo of the import without adding an edit. Save includes what is known; uninspected photos can round-trip without those values. Capture Time uses dates already available and puts undated photos last; sorting does not read headers.
 
 ## Prepare before replacing
 

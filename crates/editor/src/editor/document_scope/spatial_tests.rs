@@ -39,7 +39,7 @@ fn metadata(document: &Document, inset: f64) -> Metadata {
     let value = Metadata {
         version: VERSION,
         groups: vec![Group {
-            white_balance: document.project.sources[0].white_balance,
+            white_balance: document.project.sources[0].white_balance.unwrap().gains,
             common_size: CommonSize::fit(&sources),
             sources,
         }],

@@ -41,6 +41,7 @@ pub(super) struct Resources {
 struct Camera {
     pixels: Arc<crate::scan::AnalysisInput>,
     camera_to_ap1: glam::DMat3,
+    orientation: crate::geometry::Orientation,
 }
 
 pub(super) struct Fit {
@@ -149,6 +150,10 @@ impl Fit {
             cameras.push(Camera {
                 camera_to_ap1: glam::DMat3::from_cols_array_2d(&camera.development().camera_to_ap1),
                 pixels: camera.pixels(),
+                orientation: physical
+                    .development()
+                    .expect("photograph request")
+                    .orientation(project.source(source)?)?,
             });
         }
 
@@ -457,7 +462,7 @@ impl Fit {
             height: hi[1] - lo[1] + 1,
         };
         let project = &self.request.document.project;
-        let photo = &project.sources[index];
+
         let sampler = CameraSampler::captured(
             &self.evaluation,
             &self.queue,
@@ -486,7 +491,7 @@ impl Fit {
                 height,
             },
             project.orientation,
-            photo.orientation,
+            self.cameras[index].orientation,
         )?;
         let [w, h] = orientation.size();
         let mut image = image::RgbImage::new(w, h);

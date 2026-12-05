@@ -93,13 +93,19 @@ impl ProjectFixture for Project {
     }
 
     fn white_balance(&self) -> Option<&[f64; 4]> {
-        self.sources.first().map(|source| &source.white_balance)
+        self.sources
+            .first()?
+            .white_balance
+            .as_ref()
+            .map(|wb| &wb.gains)
     }
 
     fn white_balance_mut(&mut self) -> Option<&mut [f64; 4]> {
         self.sources
-            .first_mut()
-            .map(|source| &mut source.white_balance)
+            .first_mut()?
+            .white_balance
+            .as_mut()
+            .map(|wb| &mut wb.gains)
     }
 }
 

@@ -171,7 +171,8 @@ fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_i
                 .unwrap()
         });
         harness.update(|editor| *editor.document = saved);
-        let project = harness.read(|editor| editor.document.state.project.clone());
+        let project = harness
+            .read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         open_project(&mut harness, path);
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| assert_eq!(editor.document.state.project, project));

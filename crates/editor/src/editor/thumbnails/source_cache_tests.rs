@@ -128,6 +128,8 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
                 .source(document.project.sources[0].id)
                 .unwrap()
                 .white_balance
+                .unwrap()
+                .gains
         );
         let before = document.cache.charges();
         let candidate = document.capture();

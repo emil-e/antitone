@@ -369,7 +369,9 @@ impl SourceKey {
         let development = crate::development_metadata::Capture::for_source(
             source,
             file.path(),
-            source.development_wb,
+            source
+                .white_balance
+                .map_or(crate::project::DevelopmentWhiteBalance::Unity, |wb| wb.mode),
             metadata,
         );
         Self {

@@ -219,7 +219,7 @@ fn prepare_source_scheduled(
     let input = crate::processing::InputInterpretation::default();
     let physical = match expected {
         Some(source) => {
-            if wb.is_some_and(|wb| wb != source.white_balance) {
+            if wb.is_some_and(|wb| source.white_balance.is_none_or(|saved| wb != saved.gains)) {
                 return Err(Error::Project(
                     "source WB differs from accepted development".into(),
                 ));

@@ -106,16 +106,19 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
     let source = crate::project::Source {
         capture_time: None,
         starting_ev: None,
-        development_wb: crate::project::DevelopmentWhiteBalance::AsShot,
+
         id: crate::project::SourceId(0),
         path: file.path().to_owned(),
 
-        white_balance: developed.white_balance(),
+        white_balance: Some(crate::project::RecordedWhiteBalance {
+            mode: crate::project::DevelopmentWhiteBalance::AsShot,
+            gains: developed.white_balance(),
+        }),
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
         repairs: Default::default(),
-        orientation: metadata.photo_orientation().unwrap(),
+        orientation: Some(metadata.photo_orientation().unwrap()),
         crop: None,
     };
     let id = project.add_source(source).unwrap();

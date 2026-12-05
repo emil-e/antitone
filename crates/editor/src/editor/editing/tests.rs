@@ -19,15 +19,11 @@ fn document_edits_share_admission_and_publish_registered_source_metadata_with_hi
             .unwrap()
             .clone();
         record.path = path.clone();
+        let area = document.fixture_area(record.id);
         let reference = document.register(record).unwrap();
         let record = document.project.source(reference).unwrap();
         let map = Arc::new(
-            crate::flat_field::FlatField::from_nodes(
-                document.fixture_area(record.id),
-                [2, 2],
-                vec![DVec3::ONE; 4],
-            )
-            .unwrap(),
+            crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::ONE; 4]).unwrap(),
         );
         let field = crate::flat_field::FlatFieldSettings::new(record.path.clone(), map);
         *document.project.input.flat_field_mut().unwrap() = Some(field);

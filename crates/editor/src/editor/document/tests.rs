@@ -130,10 +130,13 @@ fn fixture(directory: &Path) -> Document {
                 Source {
                     capture_time: None,
                     starting_ev: None,
-                    development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                     id: SourceId(0),
                     path,
-                    white_balance: [1.; 4],
+                    white_balance: Some(crate::project::RecordedWhiteBalance {
+                        mode: crate::project::DevelopmentWhiteBalance::Unity,
+                        gains: [1.; 4],
+                    }),
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
@@ -201,12 +204,14 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     )
     .unwrap();
     let mut document = Document::default();
-    let previews = document
+    document
         .import_with_progress(&[raw_path], &Default::default(), |_, _| {})
         .unwrap();
-    let mut document: crate::editor::document_scope::DocumentScope = document.into();
-    document.source_previews.extend(previews);
+    let document: crate::editor::document_scope::DocumentScope = document.into();
     let id = document.project.sources[0].id;
+    let header = document.source_input(id).unwrap().development().unwrap();
+    assert!(header.resolved().is_err());
+    pollster::block_on(header.acquire()).unwrap();
     let preview = document.source_preview(document.project.source(id).unwrap());
     assert_ne!(
         preview.transform(SourceWhiteBalance::AsShot),
@@ -215,7 +220,7 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     let project_directory = directory.path().join("projects");
     std::fs::create_dir(&project_directory).unwrap();
     let path = project_directory.join("first.antitone");
-    let mut saved = document.save(&path, Save::New).unwrap();
+    let mut saved = document.capture().save(&path, Save::New).unwrap();
     // Exercise a loaded project's relative locator, not just imported absolute paths.
     saved.project.source_mut(id).unwrap().path = PathBuf::from("../red.dng");
     saved.save(&path, Save::Replace).unwrap();
@@ -429,7 +434,7 @@ fn save_open_restores_accepted_development_wb_without_capture_metadata() {
         assert!(!json.contains("pre_applied_wb"));
         let payload: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(
-            payload["sources"][0]["white_balance"],
+            payload["sources"][0]["white_balance"]["gains"],
             serde_json::json!(expected)
         );
         let opened = Document::open(&path).unwrap();
@@ -441,7 +446,7 @@ fn save_open_restores_accepted_development_wb_without_capture_metadata() {
 }
 
 #[test]
-fn import_progress_counts_completed_requests_and_skips_duplicate_reads() {
+fn import_progress_counts_locator_requests_including_missing_and_duplicate_paths() {
     let raw = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
     let directory = tempfile::tempdir().unwrap();
@@ -466,16 +471,21 @@ fn import_progress_counts_completed_requests_and_skips_duplicate_reads() {
     std::fs::remove_file(&two).unwrap();
     assert_eq!(Document::open(&project).unwrap().project, saved.project);
     progress.clear();
+    let mut missing = Document::default();
+    missing
+        .import_with_progress(&[one, two], &Default::default(), |done, total| {
+            progress.push((done, total))
+        })
+        .unwrap();
+    assert_eq!(progress, [(0, 2), (1, 2), (2, 2)]);
+    assert_eq!(missing.project.sources.len(), 2);
     assert!(
-        Document::default()
-            .import_with_progress(
-                &[one, two],
-                &crate::cancellation::Cancellation::default(),
-                |done, total| progress.push((done, total))
-            )
-            .is_err()
+        missing
+            .project
+            .sources
+            .iter()
+            .all(|source| source.white_balance.is_none())
     );
-    assert_eq!(progress, [(0, 2), (1, 2)]);
 }
 
 #[test]
@@ -762,7 +772,12 @@ fn oriented_imports_seed_the_photo_composition_setting() {
         document.import(std::slice::from_ref(&path)).unwrap();
         let id = document.project.sources[0].id;
         assert_eq!(
-            document.project.source(id).unwrap().orientation,
+            document
+                .project
+                .source(id)
+                .unwrap()
+                .orientation
+                .unwrap_or_default(),
             seed,
             "orientation tag {tag}"
         );

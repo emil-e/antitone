@@ -88,10 +88,13 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
             Source {
                 capture_time: None,
                 starting_ev: None,
-                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                 id: SourceId(0),
                 path: path.clone(),
-                white_balance: [1.; 4],
+                white_balance: Some(crate::project::RecordedWhiteBalance {
+                    mode: crate::project::DevelopmentWhiteBalance::Unity,
+                    gains: [1.; 4],
+                }),
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -208,6 +211,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                     .source_mut(id)
                     .unwrap()
                     .orientation
+                    .get_or_insert_default()
                     .turn_clockwise();
                 editor.document.state.project.source_mut(id).unwrap().crop =
                     Some(Crop::from_region(Rect {

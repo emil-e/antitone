@@ -70,7 +70,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             assert_eq!(editor.photo_crop(), Some(crop));
             assert_eq!(editor.photo_settings().exposure, 0.75);
             let source = editor.document.project.source(selected).unwrap();
-            assert_eq!(source.orientation, orientation);
+            assert_eq!(source.orientation.unwrap_or_default(), orientation);
             assert_eq!(source.crop, Some(crop));
             assert_eq!(
                 source.adjustment_layers.as_ref().unwrap().layers[0]
@@ -522,7 +522,9 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
             let (view, captured) = app.enter(|e, cx| {
                 e.load(source_path, cx);
                 let view = e.visit_lifetime();
-                let captured = e.document.project.clone();
+                let expected = e.document.capture();
+                let mut captured = expected.project.clone();
+                expected.apply_acquired_facts(&mut captured);
                 e.save_project(path.clone(), crate::project::Save::New, None, cx);
                 assert!(e.document.write.pending());
                 e.document.project.roll.exposure = 0.5;

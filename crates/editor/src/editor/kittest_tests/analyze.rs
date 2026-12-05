@@ -562,7 +562,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
                         .read(|editor| editor.document.state.fixture_area(source.id))
                         .into(),
                     before.orientation,
-                    source.orientation,
+                    source.orientation.unwrap_or_default(),
                 )
                 .unwrap(),
                 "filmstrip review uses each photo's uncropped orientation"

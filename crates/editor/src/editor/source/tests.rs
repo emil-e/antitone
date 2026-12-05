@@ -161,11 +161,14 @@ fn incompatible_requests_reject_without_rewriting_document_authority() {
     let accepted = document.project.clone();
     let id = accepted.sources[0].id;
     let correct = accepted.source(id).unwrap();
-    let developed =
-        DevelopedSource::open(request.source.path(), Some(correct.white_balance)).unwrap();
+    let developed = DevelopedSource::open(
+        request.source.path(),
+        Some(correct.white_balance.unwrap().gains),
+    )
+    .unwrap();
     let mut conflicting = document.state.clone();
     let record = conflicting.project.source_mut(id).unwrap();
-    record.white_balance = [2., 1., 1., 1.];
+    record.white_balance.as_mut().unwrap().gains = [2., 1., 1., 1.];
     request.source = DocumentScope::from(conflicting).source_input(id).unwrap();
 
     let loader = source_loading::SourceLoader::new();

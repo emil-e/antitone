@@ -5,10 +5,13 @@ fn record(path: &str) -> Source {
     Source {
         capture_time: None,
         starting_ev: None,
-        development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
         id: SourceId(0),
         path: path.into(),
-        white_balance: [1.; 4],
+        white_balance: Some(crate::project::RecordedWhiteBalance {
+            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            gains: [1.; 4],
+        }),
 
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
@@ -516,6 +519,8 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
             });
             let directory = tempfile::tempdir().unwrap();
             let accepted = app.read(|e| e.document.state.project.clone());
+            let persisted =
+                app.read(|e| crate::editor::tests::project_for_save(&e.document.capture()));
             app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
             app.run_until(Duration::from_secs(60), |e| !e.interaction_blocked());
             app.read(|e| {
@@ -563,7 +568,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     && !e.document.visit.source.pending()
             });
             app.read(|e| {
-                assert_eq!(e.document.state.project, accepted);
+                assert_eq!(e.document.state.project, persisted);
                 assert_eq!(
                     e.correction().prepared().unwrap().gpu.field().clone(),
                     settings.map

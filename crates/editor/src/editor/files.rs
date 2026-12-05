@@ -125,11 +125,10 @@ impl Editor {
         let progress = activity.reporter();
         self.document.importing = cx.spawn(move |cx| async move {
             let result = crate::background::run(move |cancelled| {
-                let previews =
-                    document.import_with_progress(&paths, &cancelled, |done, total| {
-                        progress.progress(done, total)
-                    })?;
-                Ok((document, previews))
+                document.import_with_progress(&paths, &cancelled, |done, total| {
+                    progress.progress(done, total)
+                })?;
+                Ok(document)
             })
             .await
             .map_err(|_| "Import worker panicked".to_owned())
@@ -140,7 +139,7 @@ impl Editor {
                 if !editor.owns_document_edit(&edit) {
                     return;
                 }
-                let (mut document, previews) = match result {
+                let mut document = match result {
                     Ok(result) => result,
                     Err(error) => {
                         editor.status = error;
@@ -154,7 +153,6 @@ impl Editor {
                 let mut edit = edit;
                 edit.replace_snapshot(Arc::new(document));
                 editor.commit_document(edit).expect("current import edit");
-                editor.document.source_previews.extend(previews);
                 editor.document.roll_selection.reconcile(
                     &editor.document.state.project,
                     editor.document.visit.current_source,

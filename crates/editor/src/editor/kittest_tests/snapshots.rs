@@ -23,6 +23,9 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
             let area = h.read(|editor| editor.selected_area().unwrap());
             let draft = tools::crop_draft(&mut h);
             assert_ne!(draft.size, [area.width, area.height]);
+            h.update(crate::editor::tests::inspect_fixture_headers);
+            let persisted =
+                h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
             save_existing_project(&mut h);
             h.read(|editor| {
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
@@ -83,7 +86,7 @@ fn native_save_and_export_capture_accepted_crop_without_closing_or_applying_the_
                 assert!(editor.document.dirty());
                 let written =
                     crate::project::Project::load(editor.document.path.as_ref().unwrap()).unwrap();
-                assert_eq!(written, accepted);
+                assert_eq!(written, persisted);
             });
         });
     }
@@ -102,6 +105,9 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
             h.get_by_label("Add radial").click();
             h.step();
             h.read(|editor| assert!(editor.creating_mask() && !editor.mask_dragging()));
+            h.update(crate::editor::tests::inspect_fixture_headers);
+            let persisted =
+                h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
             save_existing_project(&mut h);
             h.read(|editor| assert!(editor.creating_mask()));
             native_file_action(&mut h, Action::Export);
@@ -142,7 +148,7 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
                 assert!(editor.document.dirty());
                 assert_eq!(
                     crate::project::Project::load(editor.document.path.as_ref().unwrap()).unwrap(),
-                    accepted
+                    persisted
                 );
             });
         });

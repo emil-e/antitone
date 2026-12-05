@@ -146,7 +146,41 @@ pub(super) struct DocumentScope {
 
 impl DocumentScope {
     pub(super) fn displayed_order(&self) -> Vec<SourceId> {
-        self.roll_order.sort.ids(&self.state.project)
+        self.roll_order
+            .sort
+            .ids_by(&self.state.project, |source| self.capture_time(source))
+    }
+
+    fn initial_photo(
+        &self,
+        source: &crate::project::Source,
+    ) -> Option<crate::development_metadata::InitialPhoto> {
+        if source.white_balance.is_some() {
+            return None;
+        }
+        let origin = self.state.exposure_origin(source.id)?;
+        self.initialization
+            .developments
+            .initial_photo(source.id, &origin)
+    }
+
+    pub(super) fn capture_time(
+        &self,
+        source: &crate::project::Source,
+    ) -> Option<crate::project::CaptureTime> {
+        source
+            .capture_time
+            .or_else(|| self.initial_photo(source)?.capture_time)
+    }
+
+    pub(super) fn photo_orientation_for(
+        &self,
+        source: &crate::project::Source,
+    ) -> crate::geometry::Orientation {
+        source
+            .orientation
+            .or_else(|| self.initial_photo(source).map(|header| header.orientation))
+            .unwrap_or_default()
     }
 
     pub(super) fn active_index(&self) -> Option<usize> {

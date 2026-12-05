@@ -27,12 +27,6 @@ impl SourcePreviews {
             self.entries.push((key, preview));
         }
     }
-
-    pub fn extend(&mut self, other: Self) {
-        for (key, preview) in other.entries {
-            self.insert(key, preview);
-        }
-    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

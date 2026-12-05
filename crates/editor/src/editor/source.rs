@@ -579,7 +579,8 @@ impl Editor {
                         &mut record.source,
                         self.photo_settings(),
                     );
-                    record.source.orientation = self.photo_orientation();
+                    let orientation = self.photo_orientation();
+                    record.source.orientation = (!orientation.is_identity()).then_some(orientation);
                     record.source.crop = self.photo_crop();
                     match self.document.register_resolved(record) {
                         Ok(id) => self.document.visit.current_source = Some(id),

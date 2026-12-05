@@ -42,10 +42,13 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
         Source {
             capture_time: None,
             starting_ev: None,
-            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
+
             id: SourceId(0),
             path: name.into(),
-            white_balance: [1.; 4],
+            white_balance: Some(antitone::project::RecordedWhiteBalance {
+                mode: antitone::project::DevelopmentWhiteBalance::Unity,
+                gains: [1.; 4],
+            }),
 
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 AdjustmentLayerSettings::default(),
@@ -118,8 +121,11 @@ fn source_saves_wb_without_decoder_facts() {
     let current = serde_json::to_value(&project).unwrap();
     let source = &current["sources"][0];
 
-    assert_eq!(source["development_wb"], "unity");
-    assert_eq!(source["white_balance"], serde_json::json!([1., 1., 1., 1.]));
+    assert_eq!(source["white_balance"]["mode"], "unity");
+    assert_eq!(
+        source["white_balance"]["gains"],
+        serde_json::json!([1., 1., 1., 1.])
+    );
     assert!(source.get("active_area").is_none());
     assert!(source.get("layout").is_none());
     assert!(source.get("development").is_none());
@@ -506,16 +512,13 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
         turns: QuarterTurns::Three,
         ..Default::default()
     };
-    project.source_mut(one).unwrap().orientation = photo;
+    project.source_mut(one).unwrap().orientation = Some(photo);
     project.sources.reverse();
     project.save(&path, Save::Replace).unwrap();
     let restored = Project::load(&path).unwrap();
     assert_eq!(restored, project);
-    assert_eq!(restored.source(one).unwrap().orientation, photo);
-    assert_eq!(
-        restored.source(two).unwrap().orientation,
-        Orientation::default()
-    );
+    assert_eq!(restored.source(one).unwrap().orientation, Some(photo));
+    assert_eq!(restored.source(two).unwrap().orientation, None);
     assert_eq!(
         (
             restored.roll,
@@ -1105,10 +1108,12 @@ fn mixed_source(path: &str, red_gain: f64) -> Source {
     Source {
         capture_time: None,
         starting_ev: None,
-        development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
         id: SourceId(0),
         path,
-        white_balance: [red_gain, 1., 1., 1.],
+        white_balance: Some(antitone::project::RecordedWhiteBalance {
+            mode: antitone::project::DevelopmentWhiteBalance::Unity,
+            gains: [red_gain, 1., 1., 1.],
+        }),
 
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             AdjustmentLayerSettings::default(),
@@ -1140,7 +1145,7 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
         .unwrap();
 
     assert_eq!(
-        project.source(second).unwrap().white_balance,
+        project.source(second).unwrap().white_balance.unwrap().gains,
         [2.1, 1., 1., 1.]
     );
     let recipe = project

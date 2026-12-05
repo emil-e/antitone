@@ -239,11 +239,14 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
                 .add_source(Source {
                     capture_time: None,
                     starting_ev: None,
-                    development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
+
                     id: SourceId(0),
                     path: fixture(name),
 
-                    white_balance: development.white_balance,
+                    white_balance: Some(antitone::project::RecordedWhiteBalance {
+                        mode: antitone::project::DevelopmentWhiteBalance::Unity,
+                        gains: development.white_balance,
+                    }),
                     adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),

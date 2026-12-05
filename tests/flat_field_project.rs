@@ -26,10 +26,13 @@ fn fixture() -> Project {
     let source = Source {
         capture_time: None,
         starting_ev: None,
-        development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
+
         id: SourceId(0),
         path: "photo.ARW".into(),
-        white_balance: [1.; 4],
+        white_balance: Some(antitone::project::RecordedWhiteBalance {
+            mode: antitone::project::DevelopmentWhiteBalance::Unity,
+            gains: [1.; 4],
+        }),
 
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             AdjustmentLayerSettings::default(),
@@ -83,8 +86,14 @@ fn map_roundtrip_is_exact_and_does_not_require_reference_file_or_resample_rgb() 
     let calibration = project.calibration().unwrap();
     project.orientation.turn_clockwise();
     project.orientation.flip_horizontal = true;
-    project.sources[0].orientation.turn_counterclockwise();
-    project.sources[0].orientation.flip_vertical = true;
+    project.sources[0]
+        .orientation
+        .get_or_insert_default()
+        .turn_counterclockwise();
+    project.sources[0]
+        .orientation
+        .get_or_insert_default()
+        .flip_vertical = true;
     project.sources[0].crop = Some(antitone::crop::Crop {
         center: [412., 312.],
         size: [420, 310],
@@ -143,7 +152,7 @@ fn map_and_development_validate_independently() {
         .reference_name = "reference.ARW".into();
     changed.save(&path, Save::New).unwrap();
     changed = project.clone();
-    changed.sources[0].white_balance[0] = 2.;
+    changed.sources[0].white_balance.as_mut().unwrap().gains[0] = 2.;
     assert!(changed.save(&path, Save::Replace).is_err());
     changed = project.clone();
     changed

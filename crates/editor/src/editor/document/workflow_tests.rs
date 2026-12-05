@@ -224,8 +224,14 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                     record.development.layout.active_area,
                     prepared.source.layout().unwrap().active_area
                 );
-                assert_eq!(record.development.white_balance, expected.white_balance);
-                assert_eq!(prepared.source.white_balance(), expected.white_balance);
+                assert_eq!(
+                    record.development.white_balance,
+                    expected.white_balance.unwrap().gains
+                );
+                assert_eq!(
+                    prepared.source.white_balance(),
+                    expected.white_balance.unwrap().gains
+                );
             }
             app.read(|e| {
                 assert_eq!(e.document.project.sources, baseline);
@@ -438,6 +444,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let source = ready.record.clone().source;
         let metadata = crate::development_metadata::Metadata {
             entries: vec![crate::development_metadata::Entry {
+                initial_photo: None,
                 source: source.id,
                 origin: ready.developed.path().to_owned(),
                 development: ready.record.development.clone(),

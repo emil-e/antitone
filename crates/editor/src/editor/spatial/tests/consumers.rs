@@ -41,7 +41,7 @@ pub(super) fn declared(editor: &Editor) -> Metadata {
     let metadata = Metadata {
         version: VERSION,
         groups: vec![Group {
-            white_balance: editor.document.state.project.sources[0].white_balance,
+            white_balance: sources[0].input.development.white_balance,
             common_size: CommonSize::fit(&sources),
             sources,
         }],

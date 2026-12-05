@@ -74,7 +74,10 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
             .all(|value| (value - 3000. / 4031.).abs() <= 2. / 65535.)
     );
     assert_eq!(
-        outcome.document.project.sources[0].development_wb,
+        outcome.document.project.sources[0]
+            .white_balance
+            .unwrap()
+            .mode,
         crate::project::DevelopmentWhiteBalance::AsShot
     );
     assert_eq!(developments.load(Ordering::Relaxed), requests_before_fit);
@@ -196,15 +199,15 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         document.project.input = InputSettings::Digital {};
         document.import(&paths[1..]).unwrap();
         assert_eq!(
-            document.project.sources[0].development_wb,
+            document.project.sources[0].white_balance.unwrap().mode,
             crate::project::DevelopmentWhiteBalance::Unity
         );
         assert_eq!(
-            document.project.sources[1].development_wb,
+            document.project.sources[1].white_balance.unwrap().mode,
             crate::project::DevelopmentWhiteBalance::AsShot
         );
         assert_ne!(
-            document.project.sources[1].white_balance,
+            document.project.sources[1].white_balance.unwrap().gains,
             crate::project::UNITY_WB
         );
         document.project.input = request.document.project.input.clone();
@@ -301,8 +304,8 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         assert_eq!(request.document.project, before);
         for (after, before) in outcome.document.project.sources.iter().zip(&before.sources) {
             assert_eq!(
-                (after.id, &after.path, after.development_wb),
-                (before.id, &before.path, before.development_wb)
+                (after.id, &after.path, after.white_balance.unwrap().mode),
+                (before.id, &before.path, before.white_balance.unwrap().mode)
             );
         }
         scheduler.close();

@@ -182,7 +182,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 DevelopmentWhiteBalance::AsShot
             );
             assert_eq!(
-                ready.record.source.development_wb,
+                ready.record.source.white_balance.unwrap().mode,
                 DevelopmentWhiteBalance::Unity,
                 "switching input must not overwrite the saved WB policy"
             );

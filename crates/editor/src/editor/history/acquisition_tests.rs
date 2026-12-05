@@ -84,6 +84,7 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                 .source_mut(id)
                 .unwrap()
                 .orientation
+                .get_or_insert_default()
                 .turn_clockwise();
             editor.document.project.roll.exposure = value;
             editor.record_edit(before, "Photo orientation", Some(id));

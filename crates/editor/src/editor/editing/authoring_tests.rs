@@ -141,7 +141,7 @@ fn authoring_ignores_unrenderable_layers_and_can_remove_them() {
                     editor.input(),
                     editor.document.project.roll,
                     editor.document.project.source(source).unwrap(),
-                    editor.document.state.fixture_area(source),
+                    editor.document.state.fixture_area(current),
                 )
                 .is_err()
             );

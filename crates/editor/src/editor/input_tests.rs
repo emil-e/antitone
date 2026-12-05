@@ -70,15 +70,7 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
             let opened = Document::open(saved.path.as_ref().unwrap()).unwrap();
             assert_eq!(opened.project, saved.project);
             assert!(!opened.dirty());
-            assert!(
-                opened
-                    .image_recipe(selected)
-                    .unwrap()
-                    .neutral
-                    .source_development
-                    .resolved()
-                    .is_err()
-            );
+            assert!(opened.image_recipe(selected).is_err());
         });
         app.run_until(Duration::from_secs(5), |editor| {
             !editor.document.visit.source.pending()
@@ -257,15 +249,7 @@ fn acquisition_shares_lazy_wb_in_session_and_resolves_again_after_reopen() {
         .unwrap();
     let reopened = Document::open(saved.path.as_ref().unwrap()).unwrap();
     assert!(!reopened.dirty());
-    assert!(
-        reopened
-            .image_recipe(id)
-            .unwrap()
-            .neutral
-            .source_development
-            .resolved()
-            .is_err()
-    );
+    assert!(reopened.image_recipe(id).is_err());
     std::fs::copy(changed.path(), &path).unwrap();
     let changed_default = DevelopedSource::open(&path, None).unwrap();
     assert_ne!(

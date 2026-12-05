@@ -13,10 +13,13 @@ fn fixture(directory: &Path) -> PathBuf {
         .add_source(Source {
             capture_time: None,
             starting_ev: None,
-            development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
             id: SourceId(0),
             path: "unavailable.ARW".into(),
-            white_balance: [1.; 4],
+            white_balance: Some(crate::project::RecordedWhiteBalance {
+                mode: crate::project::DevelopmentWhiteBalance::Unity,
+                gains: [1.; 4],
+            }),
 
             repairs: Default::default(),
             adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(

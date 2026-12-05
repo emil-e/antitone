@@ -337,6 +337,8 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
             assert_eq!(*editor.document.spatial.ready(), *ready);
             assert_eq!(editor.document.state.project, accepted);
         });
+        let persisted =
+            app.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         app.enter(|editor, cx| {
             editor.guard_transition(crate::editor::files::Transition::Open(path.clone()), cx);
         });
@@ -344,7 +346,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
         app.read(|editor| {
             assert!(!editor.dialogs.is_open(), "{}", editor.status);
             assert!(editor.document.spatial.ready().groups.is_empty());
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.state.project, persisted);
         });
         app.enter(|editor, cx| {
             auto_crop::start_review(
@@ -375,7 +377,7 @@ fn reopening_discards_session_support_and_regenerates_framing_on_demand() {
                     .flat_map(|g| &g.sources)
                     .all(|s| s.sampling_areas().ready())
             );
-            assert_eq!(editor.document.state.project, accepted);
+            assert_eq!(editor.document.state.project, persisted);
             assert!(!editor.document.dirty());
         });
     });

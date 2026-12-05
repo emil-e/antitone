@@ -32,7 +32,7 @@ impl Input {
         let record = Source {
             capture_time: None,
             starting_ev: None,
-            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
+
             id: SourceId(1),
             path: file.path().into(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
@@ -42,7 +42,10 @@ impl Input {
             crop: None,
             orientation: Default::default(),
 
-            white_balance: development.white_balance,
+            white_balance: Some(antitone::project::RecordedWhiteBalance {
+                mode: development.mode,
+                gains: development.white_balance,
+            }),
         };
         let record = antitone::source::ResolvedSource {
             source: record,

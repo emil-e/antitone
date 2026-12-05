@@ -64,10 +64,13 @@ fn record(path: &Path, scan: &DevelopedSource) -> antitone::source::ResolvedSour
         id: SourceId(0),
         capture_time: None,
         starting_ev: None,
-        development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
+
         path: path.into(),
 
-        white_balance: development.white_balance,
+        white_balance: Some(antitone::project::RecordedWhiteBalance {
+            mode: antitone::project::DevelopmentWhiteBalance::Unity,
+            gains: development.white_balance,
+        }),
 
         repairs: Default::default(),
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
@@ -303,7 +306,7 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
     serde_json::to_value(&loaded).unwrap();
     let reopened = DevelopedSource::open(
         &loaded.source(id).unwrap().path,
-        Some(loaded.source(id).unwrap().white_balance),
+        loaded.source(id).unwrap().white_balance.map(|wb| wb.gains),
     )
     .unwrap();
     assert_eq!(reopened.area(), scan.area());
@@ -328,7 +331,13 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
     assert_ne!(stale, key);
     assert!(store.get(&stale).is_none());
     assert!(store.publish_source(stale, scan.clone()).is_err());
-    old_project.source_mut(id).unwrap().white_balance = wrong.white_balance;
+    old_project
+        .source_mut(id)
+        .unwrap()
+        .white_balance
+        .as_mut()
+        .unwrap()
+        .gains = wrong.white_balance;
     assert!(
         old_project
             .image_recipe(id, reopened.area().into())
@@ -511,7 +520,7 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
         )
         .unwrap();
         assert_eq!(reopened.area(), area);
-        assert_eq!(observed.white_balance, source.white_balance);
+        assert_eq!(observed.white_balance, source.white_balance.unwrap().gains);
         assert_eq!(
             reopened
                 .camera_image()

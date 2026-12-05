@@ -59,7 +59,17 @@ fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
 fn document_install_releases_removed_inputs_but_jobs_keep_their_own_snapshots() {
     let mut editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let id = editor.document.project.sources[1].id;
-    let input = crate::editor::tests::camera_input(&editor.document, id);
+    let physical = editor.document.source_input(id).unwrap();
+    let loader = crate::source::SourceLoader::new();
+    let input = pollster::block_on(physical.camera_samples(
+        &loader,
+        None,
+        &crate::cancellation::Cancellation::default(),
+    ))
+    .unwrap()
+    .unwrap()
+    .pixels();
+    loader.close();
     let weak = Arc::downgrade(&input);
     let bytes = input.retained_bytes();
     let captured = editor.document.capture();

@@ -223,10 +223,7 @@ impl Editor {
     }
 
     pub(super) fn analysis_request(&mut self) -> Option<Request> {
-        if self.interaction_blocked()
-            || self.selected_area().is_none()
-            || self.document.project.sources.is_empty()
-        {
+        if self.interaction_blocked() || self.document.project.sources.is_empty() {
             return None;
         }
         Some(Request {
@@ -378,7 +375,7 @@ impl tool::Tool for AnalyzeTool {
                 enabled: !editor.interaction_blocked()
                     && !self.fitting()
                     && self.review.is_some()
-                    && editor.selected_area().is_some(),
+                    && editor.document.visit.current_source.is_some(),
             }),
             warning,
             help: "Drag to draw or move the picture area; drag its edges or corners to resize.\nAnalyze uses the available samples and applies a shared grade to the whole roll.",
@@ -784,7 +781,7 @@ impl AnalyzeTool {
         editor: &mut Editor,
         _cx: &UiContext<'_, Editor>,
     ) {
-        if editor.interaction_blocked() || editor.selected_area().is_none() || self.fitting() {
+        if editor.interaction_blocked() || self.fitting() {
             return;
         }
         let Some(review) = &self.review.as_ref() else {

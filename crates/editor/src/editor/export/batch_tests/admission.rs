@@ -140,7 +140,7 @@ fn cold_export_binds_the_captured_framing_after_acquisition() {
     let id = editor.document.visit.current_source.unwrap();
     let source = editor.document.project.source_mut(id).unwrap();
     source.crop = Some(crate::crop::Crop::from_region([200, 200, 24, 16].into()));
-    source.orientation.turn_clockwise();
+    source.orientation.get_or_insert_default().turn_clockwise();
     editor
         .document
         .state

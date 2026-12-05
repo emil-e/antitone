@@ -54,11 +54,13 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
         .add_source(Source {
             capture_time: None,
             starting_ev: None,
-            development_wb: crate::project::DevelopmentWhiteBalance::Unity,
             id: SourceId(0),
             path: scan.path().to_owned(),
 
-            white_balance: source_development.white_balance,
+            white_balance: Some(crate::project::RecordedWhiteBalance {
+                mode: crate::project::DevelopmentWhiteBalance::Unity,
+                gains: source_development.white_balance,
+            }),
 
             orientation: Default::default(),
             crop: Some(crate::crop::Crop {
@@ -359,7 +361,13 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
     let mut stale_project = project.clone();
-    stale_project.source_mut(id).unwrap().white_balance[0] *= 2.;
+    stale_project
+        .source_mut(id)
+        .unwrap()
+        .white_balance
+        .as_mut()
+        .unwrap()
+        .gains[0] *= 2.;
     let stale = stale_project.image_recipe(id, scan.area().into()).unwrap();
     assert!(
         write(
@@ -466,11 +474,14 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
             .add_source(Source {
                 capture_time: None,
                 starting_ev: None,
-                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                 id: SourceId(0),
                 path: file.path().into(),
 
-                white_balance: scan.white_balance(),
+                white_balance: Some(crate::project::RecordedWhiteBalance {
+                    mode: crate::project::DevelopmentWhiteBalance::Unity,
+                    gains: scan.white_balance(),
+                }),
                 adjustment_layers: None,
                 repairs: Default::default(),
                 orientation: Default::default(),

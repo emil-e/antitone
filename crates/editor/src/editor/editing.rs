@@ -417,20 +417,21 @@ impl Editor {
             .visit
             .current_source
             .and_then(|id| project.source(id).ok())
-            .map(|source| source.orientation)
+            .map(|source| self.document.photo_orientation_for(source))
             .unwrap_or_default()
     }
 
     #[cfg(test)]
     pub(super) fn photo_orientation_mut(&mut self) -> &mut Orientation {
         let id = self.document.visit.current_source.expect("selected photo");
-        &mut self
-            .document
+        let orientation = self.photo_orientation();
+        self.document
             .state
             .project
             .source_mut(id)
             .expect("selected source")
             .orientation
+            .get_or_insert(orientation)
     }
 
     pub(super) fn editing(&self) -> bool {
@@ -515,7 +516,8 @@ impl Editor {
         edit: impl FnOnce(&mut Orientation, &mut Option<Crop>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let mut draft = self.edit_photo(label)?;
-        let mut orientation = self.photo_orientation();
+        let before_orientation = self.photo_orientation();
+        let mut orientation = before_orientation;
         let mut crop = self.photo_crop();
         edit(&mut orientation, &mut crop)?;
         if let Some(candidate) = crop {
@@ -532,7 +534,7 @@ impl Editor {
                 ))?;
             candidate.region(area)?;
         }
-        if orientation == self.photo_orientation() && crop == self.photo_crop() {
+        if orientation == before_orientation && crop == self.photo_crop() {
             return Ok(());
         }
         let source = self
@@ -542,7 +544,9 @@ impl Editor {
             .expect("current edit source");
         draft.update(|project| {
             let source = project.source_mut(source).expect("current edit source");
-            source.orientation = orientation;
+            if orientation != before_orientation {
+                source.orientation = Some(orientation);
+            }
             source.crop = crop;
         });
         self.commit_project(draft)?;

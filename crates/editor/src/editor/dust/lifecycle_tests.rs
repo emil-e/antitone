@@ -63,7 +63,14 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     let source = e.document.visit.current_source.unwrap();
     let mut other = e.document.project.source(source).unwrap().clone();
     other.path = "other-dust-photo.dng".into();
-    let other = e.document.project.add_source(other).unwrap();
+    let development = e.document.source_key(source).unwrap().development().clone();
+    let other = e
+        .document
+        .register_resolved(crate::source::ResolvedSource {
+            source: other,
+            development,
+        })
+        .unwrap();
     let before = e.document.project.clone();
     let capture = |e: &Editor| {
         e.positive_recipe(e.input(), e.document.project.roll, e.photo_settings())

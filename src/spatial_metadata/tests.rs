@@ -35,11 +35,14 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
             .add_source(Source {
                 capture_time: None,
                 starting_ev: None,
-                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                 id: SourceId(0),
                 path: path.clone(),
 
-                white_balance: development.white_balance,
+                white_balance: Some(crate::project::RecordedWhiteBalance {
+                    mode: crate::project::DevelopmentWhiteBalance::Unity,
+                    gains: development.white_balance,
+                }),
 
                 repairs: Default::default(),
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
@@ -80,7 +83,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
     let metadata = Metadata {
         version: VERSION,
         groups: vec![Group {
-            white_balance: project.sources[0].white_balance,
+            white_balance: project.sources[0].white_balance.unwrap().gains,
             sources,
             common_size,
         }],

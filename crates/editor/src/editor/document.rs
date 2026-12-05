@@ -11,6 +11,7 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(test)]
 pub(super) use crate::source::open_source;
 mod ids;
 type Result<T, E = Error> = std::result::Result<T, E>;
@@ -87,7 +88,10 @@ impl Document {
         area: [u32; 4],
         white_balance: [f64; 4],
     ) -> Result<SourceId> {
-        source.white_balance = white_balance;
+        source.white_balance = Some(crate::project::RecordedWhiteBalance {
+            mode: crate::project::DevelopmentWhiteBalance::for_input(&self.project.input),
+            gains: white_balance,
+        });
         let development = crate::source::Development::synthetic(
             &source,
             area,
@@ -118,10 +122,12 @@ impl Document {
             .unwrap_or_else(|| crate::source::FileKey::from_locator(path))
     }
 
+    #[cfg(test)]
     pub fn source_key(&self, id: SourceId) -> Result<crate::source::SourceKey> {
         self.source_key_with(id, &Default::default())
     }
 
+    #[cfg(test)]
     pub fn source_key_with(
         &self,
         id: SourceId,
@@ -162,17 +168,6 @@ impl Document {
                     .unwrap_or_else(|_| old_parent.join(&*locator));
             }
         }
-    }
-
-    fn inspect_source(
-        path: &Path,
-        wb: Option<[f64; 4]>,
-    ) -> Result<(crate::source::ResolvedSource, crate::raw::SourcePreview)> {
-        let (source, raw) = open_source(path, wb)?;
-        let preview = raw
-            .metadata()
-            .source_preview(source.development.white_balance);
-        Ok((source, preview))
     }
 
     pub(super) fn image_recipe(&self, id: SourceId) -> Result<crate::image_recipe::ImageRecipe> {
@@ -354,14 +349,16 @@ impl Document {
         Ok(document)
     }
 
+    /// Prepare test fixtures that need already-inspected photos without running the editor.
     #[cfg(test)]
     pub fn import(&mut self, paths: &[PathBuf]) -> Result<()> {
-        self.import_with_progress(
-            paths,
-            &crate::cancellation::Cancellation::default(),
-            |_, _| {},
-        )
-        .map(|_| ())
+        for path in paths {
+            if self.find_source(path).is_none() {
+                let (photo, _) = open_source(path, self.project.acquisition_wb())?;
+                self.register_resolved(photo)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn import_with_progress(
@@ -369,25 +366,21 @@ impl Document {
         paths: &[PathBuf],
         cancelled: &crate::cancellation::Cancellation,
         mut progress: impl FnMut(usize, usize),
-    ) -> Result<super::viewer_ui::SourcePreviews> {
-        let mut previews = super::viewer_ui::SourcePreviews::default();
+    ) -> Result<()> {
         progress(0, paths.len());
         for (index, path) in paths.iter().enumerate() {
             if cancelled.is_cancelled() {
                 return Err(Error::Cancelled);
             }
             if self.find_source(path).is_none() {
-                let wb = self.project.acquisition_wb();
-                let (source, preview) = Self::inspect_source(path, wb)?;
-                let id = self.register_resolved(source)?;
-                previews.insert(self.source_key(id)?, preview);
+                self.register(Source::new(absolute(path)?))?;
             }
             progress(index + 1, paths.len());
         }
         if cancelled.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        Ok(previews)
+        Ok(())
     }
 
     pub fn register_resolved(&mut self, source: crate::source::ResolvedSource) -> Result<SourceId> {
@@ -411,6 +404,7 @@ impl Document {
             source,
             origin,
             development,
+            initial_photo: None,
         });
     }
 
@@ -461,7 +455,7 @@ impl Document {
 
         let metadata = self.ready_spatial_metadata();
         let mut snapshot = candidate.project.clone();
-        self.exposure_metadata.apply_to_project(&mut snapshot);
+        self.apply_acquired_facts(&mut snapshot);
         #[cfg(test)]
         if let Some(observer) = &self.write_observer {
             observer(super::save::WritePhase::BeforeWrite);
@@ -476,6 +470,18 @@ impl Document {
         candidate.path = Some(path);
         candidate.saved = candidate.project.clone();
         Ok(candidate)
+    }
+
+    pub(super) fn apply_acquired_facts(&self, project: &mut Project) {
+        for entry in &self.development_metadata.entries {
+            if let Some(initial) = entry.initial_photo
+                && self.exposure_origin(entry.source).as_ref() == Some(&entry.origin)
+                && let Ok(source) = project.source_mut(entry.source)
+            {
+                initial.apply_to(source);
+            }
+        }
+        self.exposure_metadata.apply_to_project(project);
     }
 }
 

@@ -624,7 +624,7 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
     let id = editor.document.visit.current_source.unwrap();
     assert_eq!(
         editor.document.project.source(id).unwrap().orientation,
-        editor.photo_orientation()
+        Some(editor.photo_orientation())
     );
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
     let crop = Crop {

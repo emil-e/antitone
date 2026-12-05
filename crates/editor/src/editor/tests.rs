@@ -143,10 +143,12 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
             crate::project::Source {
                 capture_time: None,
                 starting_ev: None,
-                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
-                white_balance: [1.; 4],
+                white_balance: Some(crate::project::RecordedWhiteBalance {
+                    mode: crate::project::DevelopmentWhiteBalance::Unity,
+                    gains: [1.; 4],
+                }),
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -198,8 +200,25 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
             "{}",
             editor.status
         );
+        inspect_fixture_headers(&mut editor);
     }
     editor
+}
+
+pub(super) fn inspect_fixture_headers(editor: &mut Editor) {
+    for id in editor.document.project.source_ids() {
+        let physical = editor.document.source_input(id).unwrap();
+        pollster::block_on(physical.development().unwrap().acquire()).unwrap();
+    }
+    let scope = &mut editor.document;
+    scope.state.capture_initialization(&scope.initialization);
+}
+
+/// The comparison baseline for file assertions, including facts known before Save.
+pub(super) fn project_for_save(document: &Document) -> super::editing::ProjectVersion {
+    let mut project = document.project.clone();
+    document.apply_acquired_facts(&mut project);
+    project
 }
 
 pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
@@ -627,16 +646,18 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
     let registration = Source {
         capture_time: None,
         starting_ev: None,
-        development_wb: crate::project::DevelopmentWhiteBalance::Unity,
         id: SourceId(0),
         path: "current.ARW".into(),
 
-        white_balance: development.white_balance,
+        white_balance: Some(crate::project::RecordedWhiteBalance {
+            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            gains: development.white_balance,
+        }),
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
         )),
         repairs: Default::default(),
-        orientation: editor.photo_orientation(),
+        orientation: Some(editor.photo_orientation()),
         crop: editor.photo_crop(),
     };
     let record = crate::source::ResolvedSource {
@@ -1755,7 +1776,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
                 .source(editor.document.visit.current_source.unwrap())
                 .unwrap()
                 .orientation,
-            editor.photo_orientation()
+            Some(editor.photo_orientation())
         );
     }
     assert!(editor.photo_orientation().is_identity());
@@ -2111,10 +2132,13 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
                 Source {
                     capture_time: None,
                     starting_ev: None,
-                    development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                     id: SourceId(0),
                     path: path.into(),
-                    white_balance: [1.; 4],
+                    white_balance: Some(crate::project::RecordedWhiteBalance {
+                        mode: crate::project::DevelopmentWhiteBalance::Unity,
+                        gains: [1.; 4],
+                    }),
 
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),

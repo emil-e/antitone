@@ -106,7 +106,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
                     .source(editor.document.visit.current_source.unwrap())
                     .unwrap()
                     .orientation,
-                orientation
+                Some(orientation)
             );
         });
     });

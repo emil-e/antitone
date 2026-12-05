@@ -112,61 +112,112 @@ fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
 }
 
 #[test]
-fn a_bad_addition_is_atomic_and_a_good_addition_keeps_the_current_visit() {
+fn mixed_addition_keeps_unreadable_rows_and_initializes_photos_on_demand() {
     let directory = tempfile::tempdir().unwrap();
     let first = copy_photo(directory.path(), "first.dng");
-    let second = copy_photo(directory.path(), "second.dng");
+    let second = crate::sony_fixture::source_oriented(
+        crate::sony_fixture::Order::Little,
+        vec![],
+        false,
+        false,
+        6,
+    );
     let bad = directory.path().join("bad.dng");
     std::fs::write(&bad, b"not a RAW file").unwrap();
-    let mut e = authored_fixture(&[first.to_str().unwrap()]);
-    e.document.visit.canvas.viewport.zoom = Some(1.375);
-    let before = e.document.project.clone();
-    let view = e.visit_lifetime();
-    let viewport = e.document.visit.canvas.viewport;
-    let pixels = e
-        .document
-        .visit
-        .canvas
-        .ready
-        .as_ref()
-        .unwrap()
-        .developed
-        .clone();
-    let selected = e.document.visit.current_source;
-    with_application(e, |app| {
-        app.enter(|e, cx| e.add_raws(vec![second.clone(), bad], cx));
+    let mut editor = authored_fixture(&[first.to_str().unwrap()]);
+    editor.document.visit.canvas.viewport.zoom = Some(1.375);
+    let view = editor.visit_lifetime();
+    let viewport = editor.document.visit.canvas.viewport;
+    let selected = editor.document.visit.current_source;
+    with_application(editor, |app| {
+        app.enter(|e, cx| {
+            e.add_raws(
+                vec![second.path().into(), bad.clone(), second.path().into()],
+                cx,
+            )
+        });
         wait(app);
-        app.read(|e| {
-            assert_eq!(e.document.project, before);
+        let id = app.read(|e| {
+            assert_eq!(e.document.project.sources.len(), 3);
             assert!(view.upgrade().is_some());
-            assert!(Arc::ptr_eq(
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed,
-                &pixels
-            ));
+            assert_eq!(e.document.visit.current_source, selected);
+            assert_eq!(e.document.visit.canvas.viewport, viewport);
+            let id = e.document.project.sources[1].id;
+            let source = e.document.project.source(id).unwrap();
+            assert!(source.white_balance.is_none() && source.orientation.is_none());
+            assert!(e.document.source_input(id).unwrap().cached_key().is_none());
+            let path = directory.path().join("before.antitone");
+            e.document
+                .capture()
+                .save(&path, crate::project::Save::New)
+                .unwrap();
+            let opened = Document::open(&path).unwrap();
+            assert_eq!(
+                opened.project.source_ids().collect::<Vec<_>>(),
+                e.document.project.source_ids().collect::<Vec<_>>()
+            );
+            assert_eq!(opened.project.source(id).unwrap(), source);
+            id
+        });
+        app.enter(|e, cx| e.browse_photo(id, cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            !e.document.visit.source.pending()
+        });
+        let initial = app.read(|e| {
+            assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Import photos")
             );
+            let initial = e.photo_orientation();
+            assert_eq!(initial.turns, crate::geometry::QuarterTurns::One);
+            initial
         });
-        app.enter(|e, cx| e.add_raws(vec![second.clone(), second], cx));
-        wait(app);
-        app.read(|e| {
-            assert_eq!(e.document.project.sources.len(), 2);
-            assert_eq!(
-                e.document.project.source(before.sources[0].id).unwrap(),
-                before.source(before.sources[0].id).unwrap()
-            );
-            assert_eq!(e.document.visit.current_source, selected);
-            assert!(view.upgrade().is_some());
-            assert_eq!(e.document.visit.canvas.viewport, viewport);
-            assert!(Arc::ptr_eq(
-                &e.document.visit.canvas.ready.as_ref().unwrap().developed,
-                &pixels
-            ));
-        });
+
         app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
-        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
-        app.read(|e| assert_eq!(e.document.project, before));
+        app.read(|e| assert_eq!(e.document.project.sources.len(), 1));
+        app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
+        app.read(|e| {
+            assert_eq!(e.document.project.sources.len(), 3);
+            assert_eq!(
+                e.document
+                    .photo_orientation_for(e.document.project.source(id).unwrap()),
+                initial
+            );
+            assert!(e.document.source_input(id).unwrap().cached_key().is_some());
+        });
+
+        app.enter(|e, cx| e.browse_photo(id, cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            !e.document.visit.source.pending()
+        });
+        app.update(|e| {
+            e.edit_photo_geometry("Photo orientation", |orientation, _| {
+                *orientation = Default::default();
+                Ok(())
+            })
+            .unwrap();
+            let path = directory.path().join("after.antitone");
+            e.document
+                .capture()
+                .save(&path, crate::project::Save::New)
+                .unwrap();
+            let opened = Document::open(&path).unwrap();
+            let saved = opened.project.source(id).unwrap();
+            assert!(saved.white_balance.is_some());
+            assert_eq!(saved.orientation, Some(Default::default()));
+            assert!(opened.project.sources[2].white_balance.is_none());
+        });
+
+        app.enter(|e, cx| e.browse_photo(e.document.project.sources[2].id, cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            !e.document.visit.source.pending()
+        });
+        app.read(|e| {
+            assert!(e.document.visit.canvas.ready.is_none());
+            assert!(e.status.contains("bad.dng"), "{}", e.status);
+            assert_eq!(e.document.project.sources.len(), 3);
+        });
     });
 }
 
@@ -415,7 +466,7 @@ fn import_acquisition_does_not_displace_another_edit_and_holds_authority_until_p
 }
 
 #[test]
-fn import_failure_success_and_duplicates_preserve_the_active_visit_and_private_tool_or_mask() {
+fn import_and_duplicates_preserve_the_active_visit_and_private_tool_or_mask() {
     for kind in 0..3 {
         let directory = tempfile::tempdir().unwrap();
         let first = copy_photo(directory.path(), "first.dng");
@@ -472,9 +523,9 @@ fn import_failure_success_and_duplicates_preserve_the_active_visit_and_private_t
                 app.update(|editor| editor.set_test_pick_region(Some(region)));
             }
             for (paths, count) in [
-                (vec![second.clone(), bad.clone()], 1),
-                (vec![second.clone()], 2),
-                (vec![second.clone()], 2),
+                (vec![second.clone(), bad.clone()], 3),
+                (vec![second.clone()], 3),
+                (vec![second.clone()], 3),
             ] {
                 let history = app
                     .read(|editor| editor.history_label(crate::editor::history::Direction::Undo));

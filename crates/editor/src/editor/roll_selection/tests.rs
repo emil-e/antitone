@@ -12,15 +12,18 @@ fn fixture(index: usize) -> Editor {
                 Source {
                     capture_time: None,
                     starting_ev: None,
-                    development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                     id: SourceId(0),
                     path: format!("photo-{index}.ARW").into(),
-                    white_balance: [1.; 4],
+                    white_balance: Some(crate::project::RecordedWhiteBalance {
+                        mode: crate::project::DevelopmentWhiteBalance::Unity,
+                        gains: [1.; 4],
+                    }),
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: Orientation::default(),
+                    orientation: None,
                     crop: None,
                 },
                 [0, 0, 900, 600],

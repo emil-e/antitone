@@ -191,7 +191,10 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
             e.document.accept_save(saved);
             assert_eq!(e.dust_render_state(), "Repairs");
             let reopened = Document::open(&path).unwrap();
-            assert_eq!(reopened.project, e.document.state.project);
+            assert_eq!(
+                reopened.project,
+                crate::editor::tests::project_for_save(&e.document.state)
+            );
             assert_eq!(
                 reopened
                     .project

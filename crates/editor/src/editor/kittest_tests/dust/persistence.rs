@@ -552,6 +552,8 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         h.run();
         h.read(|editor| assert!(!editor.document.files.pending()));
         h.read(|editor| assert_eq!(editor.document.state.project, expected));
+        let persisted =
+            h.read(|editor| crate::editor::tests::project_for_save(&editor.document.capture()));
         save_existing_project(&mut h);
         h.read(|editor| assert!(evaluated[0].same_definition(&editor.dust_images()[0])));
 
@@ -560,6 +562,7 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         h.read(|editor| assert!(editor.document.state.project.sources.is_empty()));
         open_project(&mut h, path.clone());
         wait_opened_photo(&mut h);
+        let expected = persisted;
         h.read(|editor| assert_eq!(editor.document.state.project, expected));
         h.read(|editor| assert!(!editor.document.dirty()));
         h.read(|editor| assert_eq!(editor.selected_dust_repair(), None));

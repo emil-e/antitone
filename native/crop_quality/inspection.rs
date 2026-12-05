@@ -91,7 +91,12 @@ fn capture(
     for (case_index, (case, original)) in cases.iter().zip(&originals).enumerate() {
         checkpoint()?;
         original.verify()?;
-        let wb = Some(case.project.source(case.spec.source)?.white_balance);
+        let wb = case
+            .project
+            .source(case.spec.source)?
+            .white_balance
+            .map(|wb| wb.gains)
+            .or(case.project.acquisition_wb());
         let scan = monitor.phase("crop-quality-original", || {
             let raw =
                 RawFile::open_with_wb(&original.captured.path, wb).map_err(|e| e.to_string())?;

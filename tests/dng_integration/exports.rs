@@ -57,9 +57,13 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     serde_json::to_value(&loaded).unwrap();
     let source = loaded.source(id).unwrap();
     let scan = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
-    let development = Development::from_developed(&scan, source.development_wb).unwrap();
+    let development =
+        Development::from_developed(&scan, source.white_balance.unwrap().mode).unwrap();
 
-    assert_eq!(development.white_balance, source.white_balance);
+    assert_eq!(
+        development.white_balance,
+        source.white_balance.unwrap().gains
+    );
     assert_eq!(development.layout, registered.development.layout);
     assert_eq!(
         development.camera_to_ap1,

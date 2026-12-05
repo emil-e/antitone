@@ -13,9 +13,11 @@ fn fixture() -> (Project, SourceId) {
             id: SourceId(0),
             capture_time: None,
             starting_ev: None,
-            development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: "negative.ARW".into(),
-            white_balance: [1.; 4],
+            white_balance: Some(antitone::project::RecordedWhiteBalance {
+                mode: antitone::project::DevelopmentWhiteBalance::Unity,
+                gains: [1.; 4],
+            }),
 
             repairs: RepairSet::default(),
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(

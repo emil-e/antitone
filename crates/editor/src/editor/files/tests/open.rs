@@ -103,8 +103,8 @@ fn reopened_edits_bind_to_the_current_decoder_rectangle() {
     let crop = crate::crop::Crop::from_region([24, 24, 32, 24].into());
     let source = saved.project.source_mut(id).unwrap();
     source.crop = Some(crop);
-    source.orientation.turn_clockwise();
-    let orientation = source.orientation;
+    source.orientation.get_or_insert_default().turn_clockwise();
+    let orientation = source.orientation.unwrap();
     let saved = saved
         .save(saved.path.as_ref().unwrap(), Save::Replace)
         .unwrap();

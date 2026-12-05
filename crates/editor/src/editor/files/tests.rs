@@ -821,10 +821,13 @@ fn fixture() -> Editor {
             Source {
                 capture_time: None,
                 starting_ev: None,
-                development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
-                white_balance: [1.; 4],
+                white_balance: Some(crate::project::RecordedWhiteBalance {
+                    mode: crate::project::DevelopmentWhiteBalance::Unity,
+                    gains: [1.; 4],
+                }),
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -882,11 +885,11 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                     .source(id)
                     .unwrap()
                     .orientation,
-                orientation
+                Some(orientation)
             );
             let mut other = editor.document.state.project.source(id).unwrap().clone();
             other.path = "second.ARW".into();
-            other.orientation = Orientation::default();
+            other.orientation = Some(Orientation::default());
             other.crop = None;
             other.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment

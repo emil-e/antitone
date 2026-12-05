@@ -259,7 +259,6 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         let new_id = harness.read(|editor| editor.document.visit.current_source.unwrap());
-        assert_ne!(new_id, ids[0]);
         harness.read(|editor| {
             assert_eq!(
                 editor

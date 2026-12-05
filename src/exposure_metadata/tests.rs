@@ -14,10 +14,13 @@ fn fixture(path: &std::path::Path) -> (Project, Metadata) {
         .add_source(Source {
             capture_time: None,
             starting_ev: None,
-            development_wb: DevelopmentWhiteBalance::AsShot,
+
             id: SourceId(0),
             path: path.to_owned(),
-            white_balance: [1.; 4],
+            white_balance: Some(crate::project::RecordedWhiteBalance {
+                mode: DevelopmentWhiteBalance::AsShot,
+                gains: [1.; 4],
+            }),
 
             adjustment_layers: None,
             repairs: Default::default(),
@@ -101,7 +104,7 @@ fn the_digital_baseline_follows_the_photo_across_development_and_input_changes()
     let id = project.sources[0].id;
     metadata.apply_to_project(&mut project);
     project.input = InputSettings::default();
-    project.sources[0].white_balance[0] = 1.1;
+    project.sources[0].white_balance.as_mut().unwrap().gains[0] = 1.1;
     assert_eq!(
         Metadata::take_from_project(&mut project).entries[0]
             .reference

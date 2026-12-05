@@ -61,7 +61,10 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 && !editor.document.visit.source.pending()
         });
         harness.update(|editor| {
-            assert_eq!(editor.document.state.project, saved.project);
+            assert_eq!(
+                editor.document.state.project,
+                crate::editor::tests::project_for_save(&saved)
+            );
             assert!(!editor.document.dirty());
             assert!(editor.correction().prepared().is_none() && editor.document.source);
             assert!(
@@ -123,7 +126,10 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 editor.document.visit.current_source,
                 Some(saved.project.sources[1].id)
             );
-            assert_eq!(editor.document.state.project, saved.project);
+            assert_eq!(
+                editor.document.state.project,
+                crate::editor::tests::project_for_save(&saved)
+            );
             assert!(
                 editor
                     .canvas_frame
@@ -180,7 +186,10 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
             assert!(!displayed.view().capture().is_inspection());
             assert!(displayed.view().capture().correction_map().is_none());
-            assert_eq!(editor.document.project, saved.project);
+            assert_eq!(
+                editor.document.project,
+                crate::editor::tests::project_for_save(&saved)
+            );
             assert!(!editor.document.dirty());
             assert!(
                 editor
@@ -226,7 +235,10 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
                 && editor.document.visit.working_view.error.is_some()
         });
         harness.read(|editor| {
-            assert_eq!(editor.document.project, saved.project);
+            assert_eq!(
+                editor.document.project,
+                crate::editor::tests::project_for_save(&saved)
+            );
             assert!(!editor.document.dirty());
             assert!(editor.correction().prepared().is_some());
             assert!(editor.correction().error().is_none());
@@ -261,7 +273,10 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
                 saved.project.input.flat_field().unwrap().map
             );
             assert!(editor.correction().prepared().is_some());
-            assert_eq!(editor.document.project, saved.project);
+            assert_eq!(
+                editor.document.project,
+                crate::editor::tests::project_for_save(&saved)
+            );
             assert!(!editor.document.dirty());
             assert!(
                 editor
@@ -1205,7 +1220,11 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| assert!(!editor.document.dirty(), "{}", editor.status));
         save_existing_project(&mut harness);
-        let saved = harness.read(|editor| editor.document.state.project.clone());
+        let (live, saved) = harness.read(|editor| {
+            let captured = editor.document.capture();
+            let saved = crate::editor::tests::project_for_save(&captured);
+            (captured.project, saved)
+        });
         stage(&mut harness, "Roll");
         harness
             .get_by_label("Reset Flat-field correction")
@@ -1215,9 +1234,11 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.step();
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| assert!(editor.correction().prepared().is_none()));
-        let mut cleared = saved.clone();
+        let mut cleared = live;
         *cleared.input.flat_field_mut().unwrap() = None;
         harness.read(|editor| assert_eq!(editor.document.state.project, cleared));
+        let mut cleared = saved.clone();
+        *cleared.input.flat_field_mut().unwrap() = None;
         open_project(
             &mut harness,
             directory.path().join("correction.antitone.json"),

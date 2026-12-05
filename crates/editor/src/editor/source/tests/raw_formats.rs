@@ -159,7 +159,10 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let document: DocumentScope = document.into();
             let id = document.project.sources[0].id;
             let expected = document.project.source(id).unwrap();
-            assert_eq!(expected.orientation, header.photo_orientation().unwrap());
+            assert_eq!(
+                expected.orientation.unwrap_or_default(),
+                header.photo_orientation().unwrap()
+            );
             let loader = source_loading::SourceLoader::new();
             let load = |document: &DocumentScope,
                         loader: &source_loading::SourceLoader,
@@ -204,8 +207,12 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             bases.push(pixels);
             let ready = developed.prepare_gpu(&renderer, &|| false).unwrap();
             assert!(ready.proxy.size().into_iter().all(|n| n > 0 && n <= 1024));
-            let composition =
-                Composition::new(scan.area(), Default::default(), expected.orientation).unwrap();
+            let composition = Composition::new(
+                scan.area(),
+                Default::default(),
+                expected.orientation.unwrap_or_default(),
+            )
+            .unwrap();
             let frame = FrameRaster::new(
                 composition,
                 FramePoint([0., 0.]),
@@ -298,7 +305,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let crop = Composition::with_crop(
                 area,
                 Default::default(),
-                expected.orientation,
+                expected.orientation.unwrap_or_default(),
                 Some(crate::crop::Crop {
                     center: [
                         f64::from(area.x) + f64::from(area.width) / 2.,

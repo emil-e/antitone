@@ -28,11 +28,14 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
     let registration = Source {
         capture_time: None,
         starting_ev: None,
-        development_wb: crate::project::DevelopmentWhiteBalance::Unity,
+
         id: SourceId(0),
         path: "local-fixture.ARW".into(),
 
-        white_balance: development.white_balance,
+        white_balance: Some(crate::project::RecordedWhiteBalance {
+            mode: crate::project::DevelopmentWhiteBalance::Unity,
+            gains: development.white_balance,
+        }),
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
         )),

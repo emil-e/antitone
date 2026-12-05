@@ -30,10 +30,13 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
         id: SourceId(0),
         capture_time: None,
         starting_ev: None,
-        development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
+
         path,
 
-        white_balance: development.white_balance,
+        white_balance: Some(antitone::project::RecordedWhiteBalance {
+            mode: antitone::project::DevelopmentWhiteBalance::Unity,
+            gains: development.white_balance,
+        }),
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
         )),

@@ -64,14 +64,15 @@ pub struct Development {
 impl Development {
     /// Describe synthetic camera samples whose raster ends at the active rectangle.
     pub fn synthetic(source: &Source, active_area: [u32; 4], camera_to_ap1: [[f64; 3]; 3]) -> Self {
+        let wb = source.white_balance.expect("fixture white balance");
         let active = SourceRegion::from(active_area);
         Self {
-            mode: source.development_wb,
+            mode: wb.mode,
             layout: SourceLayout {
                 dimensions: [active.right(), active.bottom()],
                 active_area,
             },
-            white_balance: source.white_balance,
+            white_balance: wb.gains,
             camera_to_ap1,
         }
     }

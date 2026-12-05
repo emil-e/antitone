@@ -29,10 +29,13 @@ fn photo() -> (Arc<DevelopedSource>, Project, SourceId, FrameRaster) {
             id: SourceId(0),
             path,
 
-            white_balance: developed.white_balance(),
+            white_balance: Some(crate::project::RecordedWhiteBalance {
+                mode: DevelopmentWhiteBalance::Unity,
+                gains: developed.white_balance(),
+            }),
             capture_time: None,
             starting_ev: None,
-            development_wb: DevelopmentWhiteBalance::Unity,
+
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
@@ -635,10 +638,13 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             id: SourceId(0),
             path: file.path().into(),
 
-            white_balance: scan.white_balance(),
+            white_balance: Some(crate::project::RecordedWhiteBalance {
+                mode: DevelopmentWhiteBalance::AsShot,
+                gains: scan.white_balance(),
+            }),
             capture_time: None,
             starting_ev: None,
-            development_wb: DevelopmentWhiteBalance::AsShot,
+
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),

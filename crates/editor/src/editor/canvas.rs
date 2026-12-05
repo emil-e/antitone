@@ -461,7 +461,7 @@ impl Editor {
         let photo_orientation = if self.document.visit.current_source == Some(source.id) {
             self.photo_orientation()
         } else {
-            source.orientation
+            self.document.photo_orientation_for(source)
         };
         let crop = if self.document.visit.current_source == Some(source.id) {
             self.photo_crop()

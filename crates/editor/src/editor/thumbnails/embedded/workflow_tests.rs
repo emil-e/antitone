@@ -107,7 +107,7 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
         let textures = app.read(|editor| {
             [first, second].map(|id| {
                 let source = editor.document.project.source(id).unwrap();
-                assert!(source.orientation.is_identity());
+                assert!(source.orientation.unwrap_or_default().is_identity());
                 let texture = editor
                     .document
                     .thumbnails
@@ -181,7 +181,7 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
                 project.orientation.turn_clockwise();
                 let area: Rect = editor.document.state.fixture_area(second).into();
                 let source = project.source_mut(second).unwrap();
-                source.orientation.flip_horizontal = true;
+                source.orientation.get_or_insert_default().flip_horizontal = true;
                 source.crop = Some(Crop::from_region(Rect {
                     width: area.width / 2,
                     ..area

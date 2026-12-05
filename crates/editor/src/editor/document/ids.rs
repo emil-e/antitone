@@ -116,8 +116,10 @@ mod tests {
             path: path.into(),
             capture_time: None,
 
-            development_wb: DevelopmentWhiteBalance::Unity,
-            white_balance: [1.; 4],
+            white_balance: Some(crate::project::RecordedWhiteBalance {
+                mode: DevelopmentWhiteBalance::Unity,
+                gains: [1.; 4],
+            }),
             starting_ev: None,
             repairs: Default::default(),
             adjustment_layers: None,
