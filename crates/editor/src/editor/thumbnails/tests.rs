@@ -273,7 +273,7 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
         .photo
         .exposure = 7.12345;
     document.project.roll.exposure = 1.5;
-    document.project.orientation.horizontal = true;
+    document.project.orientation.flip_horizontal = true;
     document.project.orientation.turn_clockwise();
     document
         .project

@@ -420,7 +420,7 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
         .sources
         .first()
         .map(|source| source.id);
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
     editor.photo_orientation_mut().turn_clockwise();
     let area = Rect {
         x: 12,
@@ -865,7 +865,7 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
         height: 79,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
     editor.document.visit.canvas.viewport.zoom = Some(2.);
     let context = egui::Context::default();
     for editing in [false, true] {
@@ -1297,7 +1297,7 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     };
     *editor.photo_crop_mut() = Some(crop);
     editor.document.project.orientation.turn_clockwise();
-    editor.photo_orientation_mut().flips.horizontal = true;
+    editor.photo_orientation_mut().flip_horizontal = true;
 
     let grade = (
         editor.document.project.roll,
@@ -1389,7 +1389,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         height: 90,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
 
     editor.document.source = false;
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
@@ -1460,7 +1460,7 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
         height: 79,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
 
     let recipe = editor
         .capture_output_photo(
@@ -1478,7 +1478,7 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
         (editor.document.project.roll, editor.photo_settings())
     );
     *editor.photo_crop_mut() = None;
-    *editor.photo_orientation_mut() = PhotoOrientation::default();
+    *editor.photo_orientation_mut() = Orientation::default();
     assert_eq!(composition.size(), [79, 127]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [326, 218]);
 }
@@ -1490,7 +1490,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
         app.enter(|editor, cx| {
             add_ready_fixture(editor);
             editor.photo_orientation_mut().turn_clockwise();
-            editor.document.project.orientation.horizontal = true;
+            editor.document.project.orientation.flip_horizontal = true;
             editor.document.project.orientation.turn_clockwise();
             let roll_orientation = editor.document.project.orientation;
             let composition = Composition::new(
@@ -1646,7 +1646,7 @@ fn export_holds_the_accepted_orientation_snapshot() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
 
     let recipe = editor
         .capture_output_photo(
@@ -1663,8 +1663,8 @@ fn export_holds_the_accepted_orientation_snapshot() {
         (roll, photo.layers()[0].photo),
         (editor.document.project.roll, editor.photo_settings())
     );
-    *editor.photo_orientation_mut() = PhotoOrientation::default();
-    editor.document.project.orientation = RollOrientation::default();
+    *editor.photo_orientation_mut() = Orientation::default();
+    editor.document.project.orientation = Orientation::default();
     assert_eq!(composition.size(), [576, 864]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [875, 582]);
 }
@@ -1785,10 +1785,10 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
             click_section_button(&mut editor, &context, section, label);
             let mut expected = before;
             match (section, label) {
-                ("Composition", "Flip horizontal") => expected.1.flips.horizontal ^= true,
-                ("Composition", _) => expected.1.flips.vertical ^= true,
-                (_, "Flip horizontal") => expected.0.horizontal ^= true,
-                _ => expected.0.vertical ^= true,
+                ("Composition", "Flip horizontal") => expected.1.flip_horizontal ^= true,
+                ("Composition", _) => expected.1.flip_vertical ^= true,
+                (_, "Flip horizontal") => expected.0.flip_horizontal ^= true,
+                _ => expected.0.flip_vertical ^= true,
             }
             assert_eq!(
                 (
@@ -1861,7 +1861,7 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
     use crate::geometry::QuarterTurns;
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
     editor.photo_orientation_mut().turn_counterclockwise();
     *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
         x: 200,
@@ -1905,10 +1905,10 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
             ],
         );
     }
-    let turned = RollOrientation {
+    let turned = Orientation {
         turns: QuarterTurns::One,
-        horizontal: false,
-        vertical: true,
+        flip_horizontal: false,
+        flip_vertical: true,
     };
     assert_eq!(editor.document.project.orientation, turned);
     assert_eq!(editor.document.state.project.orientation, turned);
@@ -2040,7 +2040,7 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
         height: 203,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
 
     editor.tab = 1;
     let grade = (
@@ -2059,7 +2059,7 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
     editor.hosted_action(tool::Action::Primary);
     assert_eq!(editor.photo_orientation(), orientation);
     assert!(editor.photo_crop().is_none());
-    assert!(editor.document.project.orientation.horizontal);
+    assert!(editor.document.project.orientation.flip_horizontal);
     assert_eq!(
         (
             editor.document.project.roll,

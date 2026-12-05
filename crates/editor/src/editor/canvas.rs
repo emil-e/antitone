@@ -304,8 +304,8 @@ fn preview_frame(
         // Crop artwork supplies the affine mapping; retain the source outside the draft frame.
         Composition::new(
             composition.area(),
-            RollOrientation::default(),
-            PhotoOrientation::default(),
+            Orientation::default(),
+            Orientation::default(),
         )?
     } else {
         composition

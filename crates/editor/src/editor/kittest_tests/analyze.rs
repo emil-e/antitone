@@ -216,7 +216,7 @@ fn exercise_analyze(
         dmax.get_or_insert(DVec3::new(0.008, 0.005, 0.002));
         editor.document.source = false;
         editor.document.project.orientation.turn_clockwise();
-        editor.photo_orientation_mut().flips.horizontal = true;
+        editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(
             Crop::from_region(picture)
                 .straightened(
@@ -528,7 +528,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         wait_opened_photo(&mut harness);
         harness.update(|editor| {
             editor.document.project.orientation.turn_clockwise();
-            editor.photo_orientation_mut().flips.horizontal = true;
+            editor.photo_orientation_mut().flip_horizontal = true;
             editor.photo_settings_mut().exposure = 1.25;
         });
 

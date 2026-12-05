@@ -856,10 +856,10 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 vibrance: 0.25,
                 ..AdjustmentLayerSettings::default()
             };
-            editor.document.project.orientation.horizontal = true;
+            editor.document.project.orientation.flip_horizontal = true;
             editor.document.project.orientation.turn_clockwise();
             editor.photo_orientation_mut().turn_clockwise();
-            editor.photo_orientation_mut().flips.vertical = true;
+            editor.photo_orientation_mut().flip_vertical = true;
             *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
                 x: 30,
                 y: 20,
@@ -886,7 +886,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             );
             let mut other = editor.document.state.project.source(id).unwrap().clone();
             other.path = "second.ARW".into();
-            other.orientation = PhotoOrientation::default();
+            other.orientation = Orientation::default();
             other.crop = None;
             other.adjustment_layers.as_mut().unwrap().layers[0]
                 .adjustment
@@ -917,7 +917,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             );
             editor.load("temporary-reference.ARW".into(), cx);
             assert_eq!(editor.photo_settings(), AdjustmentLayerSettings::default());
-            assert_eq!(editor.photo_orientation(), PhotoOrientation::default());
+            assert_eq!(editor.photo_orientation(), Orientation::default());
             assert!(editor.photo_crop().is_none());
             editor.load("fixture.ARW".into(), cx);
             assert_eq!(editor.photo_orientation(), orientation);

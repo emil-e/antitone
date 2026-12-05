@@ -521,7 +521,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
         adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
         export::{ExrPrecision, Overwrite},
         flat_field::FlatField,
-        geometry::{Composition, PhotoOrientation, RollOrientation},
+        geometry::{Composition, Orientation},
         photographic::stages::flat_field::GpuFlatField,
         processing::{Calibration, InputSettings, RollSettings},
         rendering::OutputTarget,
@@ -586,12 +586,8 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
             .collect(),
         )
         .unwrap();
-        let composition = Composition::new(
-            scan.area(),
-            RollOrientation::default(),
-            PhotoOrientation::default(),
-        )
-        .unwrap();
+        let composition =
+            Composition::new(scan.area(), Orientation::default(), Orientation::default()).unwrap();
         let input = InputSettings::negative((calibration).validate().unwrap());
         let scalar =
             AdjustmentLayerPipeline::new(input, roll, grade.clone(), scan.camera_to_ap1()).unwrap();
@@ -710,55 +706,29 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
 /// pixels are byte-identical to an unoriented development of the same sensor data.
 #[test]
 fn oriented_sources_seed_composition_and_keep_native_rasters() {
-    use antitone::geometry::{Flips, PhotoOrientation, QuarterTurns};
-    const MIRROR: Flips = Flips {
-        horizontal: true,
-        vertical: false,
+    use antitone::geometry::{
+        Orientation,
+        QuarterTurns::{One, Three, Two},
     };
-    for (orientation, seed) in [
-        (
-            3u16,
-            PhotoOrientation {
-                turns: QuarterTurns::Two,
-                flips: Flips::default(),
-            },
-        ),
-        (
-            5,
-            PhotoOrientation {
-                turns: QuarterTurns::One,
-                flips: MIRROR,
-            },
-        ),
-        (
-            6,
-            PhotoOrientation {
-                turns: QuarterTurns::One,
-                flips: Flips::default(),
-            },
-        ),
-        (
-            7,
-            PhotoOrientation {
-                turns: QuarterTurns::Three,
-                flips: MIRROR,
-            },
-        ),
-        (
-            8,
-            PhotoOrientation {
-                turns: QuarterTurns::Three,
-                flips: Flips::default(),
-            },
-        ),
+    for (orientation, turns, flip_horizontal) in [
+        (3u16, Two, false),
+        (5, One, true),
+        (6, One, false),
+        (7, Three, true),
+        (8, Three, false),
     ] {
+        let seed = Orientation {
+            turns,
+            flip_horizontal,
+            flip_vertical: false,
+        };
         for dng in [false, true] {
             let native = fixture::source(Order::Little, vec![], dng, false);
             let oriented = fixture::source_oriented(Order::Little, vec![], dng, false, orientation);
             let mut unrotated = RawFile::open(native.path()).unwrap();
             assert_eq!(
                 unrotated.metadata().photo_orientation().unwrap(),
-                PhotoOrientation::default()
+                Orientation::default()
             );
             let mut rotated = RawFile::open(oriented.path()).unwrap();
             assert_eq!(

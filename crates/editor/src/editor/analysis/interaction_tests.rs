@@ -355,7 +355,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                         height: 480,
                     },
                 ] {
-                    let mut roll = RollOrientation::default();
+                    let mut roll = Orientation::default();
                     roll.turn_clockwise();
                     let crop = crate::crop::Crop::from_region(Rect {
                         x: area.x + 4,
@@ -364,15 +364,14 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
                         height: area.height - 8,
                     });
                     let photograph =
-                        Composition::with_crop(area, roll, PhotoOrientation::default(), Some(crop))
+                        Composition::with_crop(area, roll, Orientation::default(), Some(crop))
                             .unwrap();
                     editor
                         .with_current_tool(|tool, _| {
                             for _ in 0..2 {
                                 assert_eq!(
                                     tool.composition(photograph),
-                                    Composition::new(area, roll, PhotoOrientation::default())
-                                        .unwrap()
+                                    Composition::new(area, roll, Orientation::default()).unwrap()
                                 );
                             }
                         })

@@ -237,9 +237,9 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     editor.set_dmax(Some(DVec3::splat(0.01)));
     editor.document.source = false;
     editor.document.project.orientation.turn_clockwise();
-    editor.document.project.orientation.horizontal = true;
+    editor.document.project.orientation.flip_horizontal = true;
     editor.photo_orientation_mut().turn_counterclockwise();
-    editor.photo_orientation_mut().flips.vertical = true;
+    editor.photo_orientation_mut().flip_vertical = true;
     *editor.photo_crop_mut() = Some(Crop {
         center: [400.25, 200.75],
         size: [300, 200],
@@ -321,12 +321,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     );
     assert_eq!(
         layout.composition,
-        Composition::new(
-            area,
-            RollOrientation::default(),
-            PhotoOrientation::default()
-        )
-        .unwrap()
+        Composition::new(area, Orientation::default(), Orientation::default()).unwrap()
     );
     assert_eq!(
         layout.frame_bounds(editor.test_pick_region().unwrap()),

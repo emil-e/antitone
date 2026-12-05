@@ -442,7 +442,7 @@ impl Fit {
         classifier: &mut semantic::Classifier,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<Option<Vec<bool>>, Error> {
-        use crate::geometry::{Orientation, SourcePoint};
+        use crate::geometry::{SourceOrientation, SourcePoint};
         if ids.len() < 256 {
             return Ok(Some(vec![true; ids.len()]));
         }
@@ -483,7 +483,7 @@ impl Fit {
             return Ok(None);
         };
         let [width, height] = size;
-        let orientation = Orientation::new(
+        let orientation = SourceOrientation::new(
             Rect {
                 x: 0,
                 y: 0,

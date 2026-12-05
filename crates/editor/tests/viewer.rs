@@ -455,10 +455,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
 #[test]
 fn oriented_presentation_matches_exact_source_pixel_mapping() {
     use antitone::crop::Crop;
-    use antitone::geometry::{
-        Composition, Flips, FramePoint, PhotoOrientation, QuarterTurns, RollOrientation,
-        SourceRegion,
-    };
+    use antitone::geometry::{Composition, FramePoint, Orientation, QuarterTurns, SourceRegion};
     pollster::block_on(async {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::METAL,
@@ -540,17 +537,15 @@ fn oriented_presentation_matches_exact_source_pixel_mapping() {
                                     for photo_vertical in [false, true] {
                                         let composition = Composition::with_crop(
                                             area,
-                                            RollOrientation {
+                                            Orientation {
                                                 turns: roll_turns,
-                                                horizontal: roll_horizontal,
-                                                vertical: roll_vertical,
+                                                flip_horizontal: roll_horizontal,
+                                                flip_vertical: roll_vertical,
                                             },
-                                            PhotoOrientation {
+                                            Orientation {
                                                 turns,
-                                                flips: Flips {
-                                                    horizontal: photo_horizontal,
-                                                    vertical: photo_vertical,
-                                                },
+                                                flip_horizontal: photo_horizontal,
+                                                flip_vertical: photo_vertical,
                                             },
                                             crop,
                                         )

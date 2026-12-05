@@ -4,9 +4,8 @@ use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::cache_observation as observation;
 use crate::crop::Crop;
 use crate::frame_raster::FrameRaster;
-use crate::geometry::PhotoOrientation;
+use crate::geometry::Orientation;
 use crate::geometry::QuarterTurns;
-use crate::geometry::RollOrientation;
 use crate::gpu_export::authored::Request;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
@@ -156,7 +155,7 @@ fn exercise(
         .into();
         let composition = Composition::with_crop(
             area,
-            RollOrientation {
+            Orientation {
                 turns: if rotated {
                     QuarterTurns::One
                 } else {
@@ -164,7 +163,7 @@ fn exercise(
                 },
                 ..Default::default()
             },
-            PhotoOrientation::default(),
+            Orientation::default(),
             rotated.then_some(Crop {
                 center: [
                     area.x as f64 + area.width as f64 / 2.,

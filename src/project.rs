@@ -3,7 +3,7 @@ use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::{
     Error, PROCESSING_MODEL_VERSION,
     crop::Crop,
-    geometry::{PhotoOrientation, RollOrientation, SourceRegion},
+    geometry::{Orientation, SourceRegion},
     looks::LookOrigin,
     photographic::stages::{grain::GrainSettings, halation::HalationSettings},
     processing::{
@@ -24,7 +24,7 @@ pub use json::Save;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 36;
+pub const SCHEMA_VERSION: u32 = 37;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -138,8 +138,8 @@ pub struct Source {
     pub repairs: crate::dust_repair::RepairSet,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjustment_layers: Option<AdjustmentLayers>,
-    #[serde(default, skip_serializing_if = "PhotoOrientation::is_identity")]
-    pub orientation: PhotoOrientation,
+    #[serde(default, skip_serializing_if = "Orientation::is_identity")]
+    pub orientation: Orientation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<Crop>,
 }
@@ -244,8 +244,8 @@ pub struct Project {
     pub roll: RollSettings,
     /// Input mode and its accepted interpretation and scan settings.
     pub input: InputSettings,
-    #[serde(default, skip_serializing_if = "RollOrientation::is_identity")]
-    pub orientation: RollOrientation,
+    #[serde(default, skip_serializing_if = "Orientation::is_identity")]
+    pub orientation: Orientation,
     pub rendering: Rendering,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flat_field: Option<FlatFieldSettings>,
@@ -260,7 +260,7 @@ impl Default for Project {
             sources: Vec::new(),
             input: InputSettings::default(),
             roll: RollSettings::default(),
-            orientation: RollOrientation::default(),
+            orientation: Orientation::default(),
             rendering: Rendering::default(),
             flat_field: None,
         }

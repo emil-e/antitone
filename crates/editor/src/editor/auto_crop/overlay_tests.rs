@@ -1,5 +1,5 @@
 use super::*;
-use crate::geometry::{Flips, QuarterTurns};
+use crate::geometry::QuarterTurns;
 
 #[test]
 fn margin_drag_uses_source_axes_through_all_turns_reflections_and_nonzero_origins() {
@@ -31,17 +31,15 @@ fn margin_drag_uses_source_axes_through_all_turns_reflections_and_nonzero_origin
                 ] {
                     let composition = Composition::new(
                         area,
-                        RollOrientation {
+                        Orientation {
                             turns,
-                            horizontal,
-                            vertical,
+                            flip_horizontal: horizontal,
+                            flip_vertical: vertical,
                         },
-                        PhotoOrientation {
+                        Orientation {
                             turns: photo_turns,
-                            flips: Flips {
-                                horizontal: vertical,
-                                vertical: horizontal,
-                            },
+                            flip_horizontal: vertical,
+                            flip_vertical: horizontal,
                         },
                     )
                     .unwrap();

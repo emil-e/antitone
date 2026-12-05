@@ -161,7 +161,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 // Cancel the documented +1 EV source-display baseline for the patch expectation.
                 e.source_exposure = -1.;
                 e.photo_orientation_mut().turn_clockwise();
-                e.document.project.orientation.horizontal = true;
+                e.document.project.orientation.flip_horizontal = true;
                 *e.photo_crop_mut() = Some(Crop {
                     center: [128., 96.],
                     size: [220, 140],
@@ -453,7 +453,7 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
                 if oriented {
                     harness.update(|editor| {
                         editor.document.project.orientation.turn_clockwise();
-                        editor.photo_orientation_mut().flips.horizontal = true;
+                        editor.photo_orientation_mut().flip_horizontal = true;
                     });
                     harness.step();
                 }

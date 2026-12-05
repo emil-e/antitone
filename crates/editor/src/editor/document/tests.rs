@@ -747,24 +747,22 @@ fn correction_provenance_can_be_imported_and_removed_as_an_independent_photo() {
 
 #[test]
 fn oriented_imports_seed_the_photo_composition_setting() {
-    use crate::geometry::{Flips, PhotoOrientation, QuarterTurns};
+    use crate::geometry::{Orientation, QuarterTurns};
     use crate::sony_fixture::{self, Order};
     for (tag, seed) in [
         (
             6u16,
-            PhotoOrientation {
+            Orientation {
                 turns: QuarterTurns::One,
-                flips: Flips::default(),
+                ..Default::default()
             },
         ),
         (
             5,
-            PhotoOrientation {
+            Orientation {
                 turns: QuarterTurns::One,
-                flips: Flips {
-                    horizontal: true,
-                    vertical: false,
-                },
+                flip_horizontal: true,
+                flip_vertical: false,
             },
         ),
     ] {

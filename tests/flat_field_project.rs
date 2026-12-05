@@ -78,9 +78,9 @@ fn map_roundtrip_is_exact_and_does_not_require_reference_file_or_resample_rgb() 
     let correction = project.flat_field().cloned();
     let calibration = project.calibration().unwrap();
     project.orientation.turn_clockwise();
-    project.orientation.horizontal = true;
+    project.orientation.flip_horizontal = true;
     project.sources[0].orientation.turn_counterclockwise();
-    project.sources[0].orientation.flips.vertical = true;
+    project.sources[0].orientation.flip_vertical = true;
     project.sources[0].crop = Some(antitone::crop::Crop {
         center: [412., 312.],
         size: [420, 310],

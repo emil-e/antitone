@@ -10,8 +10,7 @@ use crate::export::ExrPrecision;
 #[cfg(test)]
 use crate::export_fixture::Format as OutputFormat;
 use crate::geometry::Composition;
-use crate::geometry::PhotoOrientation;
-use crate::geometry::RollOrientation;
+use crate::geometry::Orientation;
 use crate::paint::ImagePaint;
 #[cfg(test)]
 use crate::photographic::stages::grain::{GrainPreset, GrainSettings};

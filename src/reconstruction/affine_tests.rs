@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     crop::Crop,
     frame_raster::FrameRaster,
-    geometry::{Composition, FramePoint, PhotoOrientation, RollOrientation, SourceRegion},
+    geometry::{Composition, FramePoint, Orientation, SourceRegion},
 };
 
 struct Pattern(Domain);
@@ -62,11 +62,11 @@ fn rotated_graph_footprints_match_scalar_coverage_across_output_blocks() {
         .unwrap();
         let composition = Composition::with_crop(
             area,
-            RollOrientation {
-                horizontal: true,
+            Orientation {
+                flip_horizontal: true,
                 ..Default::default()
             },
-            PhotoOrientation::default(),
+            Orientation::default(),
             Some(crop),
         )
         .unwrap();

@@ -496,15 +496,15 @@ mod halation {
 }
 
 #[test]
-fn orientation_roundtrip_keeps_legacy_identity_and_numerical_state() {
-    use antitone::geometry::{Flips, PhotoOrientation, QuarterTurns};
+fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
+    use antitone::geometry::{Orientation, QuarterTurns};
     let dir = tempfile::tempdir().unwrap();
     let (mut project, one, two) = fixture(dir.path());
     let path = dir.path().join("geometry.antitone.json");
     project.save(&path, Save::New).unwrap();
-    let legacy = std::fs::read_to_string(&path).unwrap();
-    assert!(!legacy.contains("orientation"));
-    assert!(!legacy.contains("crop"));
+    let identity = std::fs::read_to_string(&path).unwrap();
+    assert!(!identity.contains("orientation"));
+    assert!(!identity.contains("crop"));
     assert_eq!(Project::load(&path).unwrap(), project);
     let calibration = project.calibration().unwrap().unwrap();
     let numerical = (
@@ -521,17 +521,14 @@ fn orientation_roundtrip_keeps_legacy_identity_and_numerical_state() {
             .adjustment
             .photo,
     );
-    project.orientation = Flips {
-        horizontal: true,
-        vertical: false,
-    }
-    .into();
-    let photo = PhotoOrientation {
+    project.orientation = Orientation {
+        turns: QuarterTurns::One,
+        flip_horizontal: true,
+        flip_vertical: false,
+    };
+    let photo = Orientation {
         turns: QuarterTurns::Three,
-        flips: Flips {
-            horizontal: false,
-            vertical: true,
-        },
+        ..Default::default()
     };
     project.source_mut(one).unwrap().orientation = photo;
     project.sources.reverse();
@@ -541,7 +538,7 @@ fn orientation_roundtrip_keeps_legacy_identity_and_numerical_state() {
     assert_eq!(restored.source(one).unwrap().orientation, photo);
     assert_eq!(
         restored.source(two).unwrap().orientation,
-        PhotoOrientation::default()
+        Orientation::default()
     );
     assert_eq!(
         (
@@ -560,88 +557,57 @@ fn orientation_roundtrip_keeps_legacy_identity_and_numerical_state() {
         ),
         numerical
     );
-    let invalid = std::fs::read_to_string(&path)
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        value["orientation"],
+        serde_json::json!({"turns":"one","flip_horizontal":true,"flip_vertical":false})
+    );
+    let source = value["sources"]
+        .as_array()
         .unwrap()
-        .replace("three", "four");
-    std::fs::write(&path, invalid).unwrap();
-    assert!(Project::load(&path).is_err());
+        .iter()
+        .find(|source| source["id"] == one.0)
+        .unwrap();
+    assert_eq!(
+        source["orientation"],
+        serde_json::json!({"turns":"three","flip_horizontal":false,"flip_vertical":false})
+    );
+
+    let [x, y, _, height] = restored.source(one).unwrap().active_area;
+    let composition = restored.image_recipe(one).unwrap().composition;
+    // Roll transposes, then Photo turns counterclockwise: a vertical reflection.
+    // Reversing the operations would reflect horizontally instead.
+    assert_eq!(
+        composition.source_pixel([0, 0]).unwrap(),
+        [x, y + height - 1]
+    );
 }
 
 #[test]
-fn roll_turns_preserve_flip_only_documents_and_roundtrip_without_changing_photos_or_grade() {
-    use antitone::geometry::{Flips, QuarterTurns, RollOrientation};
+fn both_orientation_records_reject_old_and_invalid_shapes() {
     let dir = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(dir.path());
     let original = serde_json::to_value(&project).unwrap();
-    let path = dir.path().join("roll-turns.json");
-    for horizontal in [false, true] {
-        for vertical in [false, true] {
-            let legacy = serde_json::json!({"horizontal":horizontal,"vertical":vertical});
-            let mut value = original.clone();
-            value["orientation"] = legacy.clone();
-            std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-            let mut loaded = Project::load(&path).unwrap();
-            assert_eq!(
-                loaded.orientation,
-                RollOrientation {
-                    turns: QuarterTurns::Zero,
-                    horizontal,
-                    vertical
-                }
-            );
-            if horizontal || vertical {
-                assert_eq!(
-                    serde_json::to_value(&loaded).unwrap()["orientation"],
-                    legacy
-                );
-            } else {
-                assert!(
-                    serde_json::to_value(&loaded)
-                        .unwrap()
-                        .get("orientation")
-                        .is_none()
-                );
-            }
-            for turns in [
-                QuarterTurns::Zero,
-                QuarterTurns::One,
-                QuarterTurns::Two,
-                QuarterTurns::Three,
-            ] {
-                loaded.orientation.turns = turns;
-                loaded.save(&path, Save::Replace).unwrap();
-                assert_eq!(Project::load(&path).unwrap(), loaded);
-                let serialized = serde_json::to_value(&loaded).unwrap();
-                if turns != QuarterTurns::Zero {
-                    assert!(
-                        serde_json::from_value::<Flips>(serialized["orientation"].clone()).is_err()
-                    );
-                }
-                assert_eq!(loaded.sources, project.sources);
-                assert_eq!(
-                    (
-                        loaded.roll,
-                        loaded.calibration().unwrap().unwrap(),
-                        loaded.processing_model
-                    ),
-                    (
-                        project.roll,
-                        project.calibration().unwrap().unwrap(),
-                        project.processing_model
-                    )
-                );
-            }
-        }
-    }
+    let path = dir.path().join("invalid-orientation.antitone");
     for bad in [
-        serde_json::json!({"turns":"four","horizontal":false,"vertical":false}),
-        serde_json::json!({"turns":90,"horizontal":false,"vertical":false}),
-        serde_json::json!({"turns":"one","horizontal":false,"vertical":false,"extra":0}),
+        serde_json::json!({"turns":"one","horizontal":true,"vertical":false}),
+        serde_json::json!({"turns":"one","flips":{"horizontal":false,"vertical":true}}),
+        serde_json::json!({"turns":"four","flip_horizontal":false,"flip_vertical":false}),
+        serde_json::json!({"turns":90,"flip_horizontal":false,"flip_vertical":false}),
+        serde_json::json!({"turns":"one","flip_horizontal":false,"flip_vertical":false,"extra":0}),
+        serde_json::json!({"flip_horizontal":true,"flip_vertical":false}),
     ] {
-        let mut value = original.clone();
-        value["orientation"] = bad;
-        std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-        assert!(Project::load(&path).is_err());
+        for photo in [false, true] {
+            let mut value = original.clone();
+            let owner = if photo {
+                &mut value["sources"][0]
+            } else {
+                &mut value
+            };
+            owner["orientation"] = bad.clone();
+            std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+            assert!(Project::load(&path).is_err(), "photo={photo}, {bad}");
+        }
     }
 }
 

@@ -37,7 +37,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         editor.set_gamma(0.7);
         editor.photo_settings_mut().exposure = 0.75;
         editor.document.project.orientation.turn_clockwise();
-        editor.photo_orientation_mut().flips.horizontal = true;
+        editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(crate::crop::Crop {
             center: [256., 256.],
             size: [288, 288],
@@ -202,7 +202,7 @@ fn state() -> Editor {
         tint: -0.1,
     };
     editor.document.project.orientation.turn_clockwise();
-    editor.photo_orientation_mut().flips.horizontal = true;
+    editor.photo_orientation_mut().flip_horizontal = true;
     *editor.photo_crop_mut() = Some(crate::crop::Crop {
         center: [412., 312.],
         size: [600, 400],

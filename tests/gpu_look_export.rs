@@ -18,7 +18,7 @@ use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
     export::{ExrPrecision, Overwrite},
-    geometry::{Composition, PhotoOrientation, RollOrientation},
+    geometry::{Composition, Orientation},
     looks::{LookAsset, LookOrigin, Lut3D},
     processing::{Calibration, InputSettings, RollSettings},
     rendering::OutputTarget,
@@ -69,12 +69,8 @@ fn fixture() -> (
             AdjustmentLayerSettings::default(),
         )])
         .unwrap();
-    let composition = Composition::new(
-        scan.area(),
-        RollOrientation::default(),
-        PhotoOrientation::default(),
-    )
-    .unwrap();
+    let composition =
+        Composition::new(scan.area(), Orientation::default(), Orientation::default()).unwrap();
     (
         scan,
         calibration,

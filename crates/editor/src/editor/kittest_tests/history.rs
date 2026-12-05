@@ -901,7 +901,7 @@ fn completed_numeric_and_orientation_edits_have_independent_undo() {
         h.get_by_label("Turn right").click();
         h.step();
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 1.25));
-        h.read(|editor| assert_ne!(editor.photo_orientation(), PhotoOrientation::default()));
+        h.read(|editor| assert_ne!(editor.photo_orientation(), Orientation::default()));
         shortcut(&mut h, false);
         h.read(|editor| {
             assert_eq!(
@@ -910,7 +910,7 @@ fn completed_numeric_and_orientation_edits_have_independent_undo() {
                 "undo rotation must retain the committed numeric edit"
             )
         });
-        h.read(|editor| assert_eq!(editor.photo_orientation(), PhotoOrientation::default()));
+        h.read(|editor| assert_eq!(editor.photo_orientation(), Orientation::default()));
         shortcut(&mut h, false);
         h.read(|editor| assert_eq!(editor.document.state.project, initial));
     });

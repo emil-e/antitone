@@ -1,5 +1,5 @@
 use super::{
-    Editor, Error, RollOrientation, UiContext, auto_crop,
+    Editor, Error, Orientation, UiContext, auto_crop,
     ui::{self, SectionHeader},
 };
 use crate::{
@@ -237,37 +237,37 @@ pub(super) fn tool_shelf(editor: &mut Editor, ui: &mut egui::Ui, cx: &UiContext<
                 Icon::TurnLeft,
                 "Turn left",
                 "Turn the shared scan baseline 90° left.",
-                Orientation::Left,
+                OrientationAction::Left,
             ),
             (
                 Icon::TurnRight,
                 "Turn right",
                 "Turn the shared scan baseline 90° right.",
-                Orientation::Right,
+                OrientationAction::Right,
             ),
             (
                 Icon::FlipHorizontal,
                 "Flip horizontal",
                 "Flip all scans left/right.",
-                Orientation::Horizontal,
+                OrientationAction::Horizontal,
             ),
             (
                 Icon::FlipVertical,
                 "Flip vertical",
                 "Flip all scans top/bottom.",
-                Orientation::Vertical,
+                OrientationAction::Vertical,
             ),
             (
                 Icon::Reset,
                 "Reset scan orientation",
                 "Reset the shared scan orientation.",
-                Orientation::Reset,
+                OrientationAction::Reset,
             ),
         ] {
             if ToolButton::command(icon, name, help)
                 .enabled(
                     commands
-                        && (!matches!(action, Orientation::Reset)
+                        && (!matches!(action, OrientationAction::Reset)
                             || !editor.document.project.orientation.is_identity()),
                 )
                 .show(ui)
@@ -329,7 +329,7 @@ pub(super) fn tool_shelf(editor: &mut Editor, ui: &mut egui::Ui, cx: &UiContext<
     });
 }
 
-enum Orientation {
+enum OrientationAction {
     Left,
     Right,
     Horizontal,
@@ -337,15 +337,15 @@ enum Orientation {
     Reset,
 }
 
-fn apply_orientation(editor: &mut Editor, action: Orientation) {
+fn apply_orientation(editor: &mut Editor, action: OrientationAction) {
     let result = (|| -> Result<(), Error> {
         let mut draft = editor.edit_project("Roll orientation")?;
         draft.update(|project| match action {
-            Orientation::Left => project.orientation.turn_counterclockwise(),
-            Orientation::Right => project.orientation.turn_clockwise(),
-            Orientation::Horizontal => project.orientation.horizontal ^= true,
-            Orientation::Vertical => project.orientation.vertical ^= true,
-            Orientation::Reset => project.orientation = RollOrientation::default(),
+            OrientationAction::Left => project.orientation.turn_counterclockwise(),
+            OrientationAction::Right => project.orientation.turn_clockwise(),
+            OrientationAction::Horizontal => project.orientation.flip_horizontal ^= true,
+            OrientationAction::Vertical => project.orientation.flip_vertical ^= true,
+            OrientationAction::Reset => project.orientation = Orientation::default(),
         });
         editor.commit_project(draft)
     })();

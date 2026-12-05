@@ -24,7 +24,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
             e.photo_settings_mut().exposure = 0.5;
             e.document.source = false;
             e.document.project.orientation.turn_clockwise();
-            e.photo_orientation_mut().flips.horizontal = true;
+            e.photo_orientation_mut().flip_horizontal = true;
 
             // UI controls consume declared hypotheses; actual discovery/acquisition is
             // exercised by the authored spatial workflow cases, not this fixture.
@@ -558,9 +558,9 @@ fn roll_shelf_keeps_orientation_and_tools_fixed_and_preserves_photo_exceptions()
             click_action(&mut h, "Turn left");
             click_action(&mut h, "Flip horizontal");
             let mut expected = before;
-            expected.orientation = RollOrientation::default();
+            expected.orientation = Orientation::default();
             expected.orientation.turn_counterclockwise();
-            expected.orientation.horizontal = true;
+            expected.orientation.flip_horizontal = true;
             h.read(|editor| assert_eq!(editor.document.state.project, expected));
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
                 .scroll_to_me();

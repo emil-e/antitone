@@ -101,7 +101,7 @@ fn physical_view_underlay_paired_acquisition_keeps_each_original_footprint_and_c
             let composition = Composition::new(
                 scan.area(),
                 Default::default(),
-                crate::geometry::PhotoOrientation {
+                crate::geometry::Orientation {
                     turns: crate::geometry::QuarterTurns::One,
                     ..Default::default()
                 },
@@ -273,7 +273,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
                     Composition::new(
                         scan.area(),
                         Default::default(),
-                        crate::geometry::PhotoOrientation {
+                        crate::geometry::Orientation {
                             turns: crate::geometry::QuarterTurns::One,
                             ..Default::default()
                         },

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    geometry::{Composition, Flips, PhotoOrientation, QuarterTurns, RollOrientation},
+    geometry::{Composition, Orientation, QuarterTurns},
     scan_regions::PictureGeometry,
 };
 
@@ -152,17 +152,15 @@ fn mapped_frame_retains_angle_origin_and_content_through_every_turn_and_reflecti
             ] {
                 for horizontal in [false, true] {
                     for vertical in [false, true] {
-                        let roll = RollOrientation {
+                        let roll = Orientation {
                             turns: rt,
-                            horizontal,
-                            vertical,
+                            flip_horizontal: horizontal,
+                            flip_vertical: vertical,
                         };
-                        let photo = PhotoOrientation {
+                        let photo = Orientation {
                             turns: pt,
-                            flips: Flips {
-                                horizontal: vertical,
-                                vertical: horizontal,
-                            },
+                            flip_horizontal: vertical,
+                            flip_vertical: horizontal,
                         };
                         let composition =
                             Composition::with_crop(ACTIVE, roll, photo, Some(crop)).unwrap();

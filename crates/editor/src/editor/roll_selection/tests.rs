@@ -21,7 +21,7 @@ fn fixture(index: usize) -> Editor {
                         AdjustmentLayerSettings::default(),
                     )),
                     repairs: Default::default(),
-                    orientation: PhotoOrientation::default(),
+                    orientation: Orientation::default(),
                     crop: None,
                 },
                 [1.; 4],

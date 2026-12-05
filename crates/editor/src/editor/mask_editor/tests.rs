@@ -9,11 +9,11 @@ fn linear_gestures_inverse_map_composition_and_allow_off_image_geometry() {
         height: 1900,
     };
     for rotated in [false, true] {
-        let mut roll = RollOrientation::default();
-        let mut photo = PhotoOrientation::default();
+        let mut roll = Orientation::default();
+        let mut photo = Orientation::default();
         if rotated {
             roll.turn_clockwise();
-            photo.flips.horizontal = true;
+            photo.flip_horizontal = true;
         }
         let crop = Crop::from_region(area).straightened(area, 0.13).unwrap();
         let composition = Composition::with_crop(area, roll, photo, Some(crop)).unwrap();
@@ -225,12 +225,8 @@ fn inverse_mapping_keeps_subpixel_precision_at_large_source_origins() {
         width: 128,
         height: 96,
     };
-    let composition = Composition::new(
-        area,
-        RollOrientation::default(),
-        PhotoOrientation::default(),
-    )
-    .unwrap();
+    let composition =
+        Composition::new(area, Orientation::default(), Orientation::default()).unwrap();
     let layout = Viewport::default().layout_composition(
         egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.)),
         composition,

@@ -7,7 +7,7 @@ use crate::{
         AdjustmentLayerSnapshot,
     },
     frame_raster::FrameRaster,
-    geometry::{Composition, Flips, PhotoOrientation, QuarterTurns, RollOrientation, SourcePoint},
+    geometry::{Composition, Orientation, QuarterTurns, SourcePoint},
     photographic::stages::flat_field::GpuFlatField,
     processing::{Calibration, RollSettings},
     render_fixture::RenderFixture,
@@ -104,17 +104,15 @@ fn correction(scan: &DevelopedSource, enabled: bool) -> Option<Arc<crate::flat_f
 fn oriented_crop(scan: &Arc<DevelopedSource>, angle: f64) -> Composition {
     Composition::with_crop(
         scan.area(),
-        RollOrientation {
+        Orientation {
             turns: QuarterTurns::One,
-            horizontal: true,
+            flip_horizontal: true,
             ..Default::default()
         },
-        PhotoOrientation {
+        Orientation {
             turns: QuarterTurns::Two,
-            flips: Flips {
-                horizontal: false,
-                vertical: true,
-            },
+            flip_horizontal: false,
+            flip_vertical: true,
         },
         Some(crate::crop::Crop {
             center: [128., 96.],

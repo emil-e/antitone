@@ -147,7 +147,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
         harness.update(|editor| {
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
             editor.document.project.orientation.turn_clockwise();
-            editor.photo_orientation_mut().flips.horizontal = true;
+            editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() =
                 Some(Crop::from_region(area).straightened(area, 0.13).unwrap());
         });

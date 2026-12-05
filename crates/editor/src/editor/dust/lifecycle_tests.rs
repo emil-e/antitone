@@ -438,15 +438,13 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
     ] {
         let composition = Composition::with_crop(
             e.document.visit.canvas.ready.as_ref().unwrap().area,
-            RollOrientation {
+            Orientation {
                 turns,
                 ..Default::default()
             },
-            PhotoOrientation {
-                flips: crate::geometry::Flips {
-                    horizontal: true,
-                    vertical: false,
-                },
+            Orientation {
+                flip_horizontal: true,
+                flip_vertical: false,
                 ..Default::default()
             },
             Some(Crop {

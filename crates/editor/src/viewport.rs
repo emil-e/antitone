@@ -1,9 +1,7 @@
 use crate::{
     coverage::Coverage,
     frame_raster::FrameRaster,
-    geometry::{
-        Composition, FramePoint, PhotoOrientation, RollOrientation, SourcePoint, TextureMapping,
-    },
+    geometry::{Composition, FramePoint, Orientation, SourcePoint, TextureMapping},
     raw::Rect,
 };
 use egui::{Pos2, Vec2};
@@ -47,12 +45,8 @@ impl Viewport {
         area: Rect,
         pixels_per_point: f32,
     ) -> CanvasLayout {
-        let composition = Composition::new(
-            area,
-            RollOrientation::default(),
-            PhotoOrientation::default(),
-        )
-        .expect("viewport requires a valid active area");
+        let composition = Composition::new(area, Orientation::default(), Orientation::default())
+            .expect("viewport requires a valid active area");
         self.layout_composition(canvas, composition, pixels_per_point)
     }
 
@@ -519,7 +513,7 @@ fn source_rectangle(area: Rect, start: Pos2, end: Pos2) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::Flips;
+
     const AREA: Rect = Rect {
         x: 12,
         y: 12,
@@ -588,17 +582,15 @@ mod tests {
                 ] {
                     let composition = Composition::new(
                         AREA,
-                        RollOrientation {
-                            horizontal,
-                            vertical,
+                        Orientation {
+                            flip_horizontal: horizontal,
+                            flip_vertical: vertical,
                             turns: QuarterTurns::One,
                         },
-                        PhotoOrientation {
+                        Orientation {
                             turns,
-                            flips: Flips {
-                                horizontal: true,
-                                vertical: false,
-                            },
+                            flip_horizontal: true,
+                            flip_vertical: false,
                         },
                     )
                     .unwrap();
@@ -653,17 +645,15 @@ mod tests {
                     QuarterTurns::Two,
                     QuarterTurns::Three,
                 ] {
-                    let roll = RollOrientation {
-                        horizontal,
-                        vertical,
+                    let roll = Orientation {
+                        flip_horizontal: horizontal,
+                        flip_vertical: vertical,
                         turns: QuarterTurns::Three,
                     };
-                    let photo = PhotoOrientation {
+                    let photo = Orientation {
                         turns,
-                        flips: Flips {
-                            horizontal: true,
-                            vertical: false,
-                        },
+                        flip_horizontal: true,
+                        flip_vertical: false,
                     };
                     let crop = Crop::from_region(Rect {
                         x: AREA.x,
@@ -745,8 +735,8 @@ mod tests {
             .unwrap();
             let composition = Composition::with_crop(
                 AREA,
-                RollOrientation::default(),
-                PhotoOrientation::default(),
+                Orientation::default(),
+                Orientation::default(),
                 Some(crop),
             )
             .unwrap();

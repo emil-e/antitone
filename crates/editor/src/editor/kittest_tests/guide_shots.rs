@@ -99,7 +99,7 @@ fn documented_states_render() {
 
 struct CaptureRoll {
     scans: Vec<PathBuf>,
-    orientation: RollOrientation,
+    orientation: Orientation,
     guide_photo: usize,
     finished: Option<(PathBuf, usize)>,
 }
@@ -109,8 +109,8 @@ impl CaptureRoll {
         let Some(path) = std::env::var_os("ANTITONE_DOC_PROJECT").map(PathBuf::from) else {
             return Self {
                 scans: vec![fixture("roll-0.dng"), fixture("roll-1.dng")],
-                orientation: RollOrientation {
-                    vertical: true,
+                orientation: Orientation {
+                    flip_vertical: true,
                     ..Default::default()
                 },
                 guide_photo: 1,
@@ -182,7 +182,7 @@ fn click(harness: &mut Harness<'_, Editor>, label: &str) {
     frames(harness);
 }
 
-fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: RollOrientation) {
+fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: Orientation) {
     let turns: &[&str] = match orientation.turns {
         QuarterTurns::Zero => &[],
         QuarterTurns::One => &["Turn right"],
@@ -192,8 +192,8 @@ fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: RollOrientation) 
     for action in turns
         .iter()
         .copied()
-        .chain(orientation.horizontal.then_some("Flip horizontal"))
-        .chain(orientation.vertical.then_some("Flip vertical"))
+        .chain(orientation.flip_horizontal.then_some("Flip horizontal"))
+        .chain(orientation.flip_vertical.then_some("Flip vertical"))
     {
         click(harness, action);
     }

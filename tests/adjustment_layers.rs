@@ -6,10 +6,7 @@ use antitone::{
     },
     color::{AP1_TO_XYZ, BRADFORD, Balance, wb_matrix},
     crop::Crop,
-    geometry::{
-        Composition, Flips, PhotoOrientation, QuarterTurns, RollOrientation, SourcePoint,
-        SourceRaster, SourceRegion,
-    },
+    geometry::{Composition, Orientation, QuarterTurns, SourcePoint, SourceRaster, SourceRegion},
     photographic::Grade,
     processing::{Calibration, InvertedPixel, RollSettings},
 };
@@ -555,17 +552,15 @@ fn composition_coordinate_roundtrips_preserve_source_mask_coverage() {
             for angle in [0., 0.17] {
                 let composition = Composition::with_crop(
                     area,
-                    RollOrientation {
+                    Orientation {
                         turns,
-                        horizontal,
-                        vertical: false,
+                        flip_horizontal: horizontal,
+                        flip_vertical: false,
                     },
-                    PhotoOrientation {
+                    Orientation {
                         turns: QuarterTurns::One,
-                        flips: Flips {
-                            horizontal: false,
-                            vertical: true,
-                        },
+                        flip_horizontal: false,
+                        flip_vertical: true,
                     },
                     Some(Crop {
                         center: [140., 230.],

@@ -197,13 +197,13 @@ mod tests {
 
     #[test]
     fn output_grid_carries_oriented_source_coordinates_and_declared_pitch() {
-        use crate::geometry::{PhotoOrientation, QuarterTurns};
+        use crate::geometry::{Orientation, QuarterTurns};
         let composition = Composition::new(
             [11, 17, 9, 7].into(),
             Default::default(),
-            PhotoOrientation {
+            Orientation {
                 turns: QuarterTurns::One,
-                flips: Default::default(),
+                ..Default::default()
             },
         )
         .unwrap();

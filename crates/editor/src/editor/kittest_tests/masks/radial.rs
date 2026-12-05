@@ -141,7 +141,7 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
         harness.update(|editor| {
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
             editor.document.project.orientation.turn_clockwise();
-            editor.photo_orientation_mut().flips.horizontal = true;
+            editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() =
                 Some(Crop::from_region(area).straightened(area, 0.13).unwrap());
         });

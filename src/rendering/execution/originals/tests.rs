@@ -4,7 +4,7 @@ use crate::evaluation as e;
 use crate::photographic::stages::healing::{fixtures, operation as definition};
 use crate::{
     crop::Crop,
-    geometry::{PhotoOrientation, QuarterTurns, RollOrientation},
+    geometry::{Orientation, QuarterTurns},
 };
 use glam::DVec3;
 use std::sync::Arc;
@@ -12,11 +12,11 @@ use std::sync::Arc;
 fn composition(area: SourceRegion, angle: f64) -> Composition {
     Composition::with_crop(
         area,
-        RollOrientation {
+        Orientation {
             turns: QuarterTurns::One,
             ..Default::default()
         },
-        PhotoOrientation::default(),
+        Orientation::default(),
         Some(Crop {
             center: [
                 f64::from(area.x) + f64::from(area.width) / 2.,
@@ -218,11 +218,11 @@ fn straightened_sdr_block_keeps_a_nearly_zero_channel_encodable() {
     let area = SourceRegion::from([12, 12, 8640, 5760]);
     let composition = Composition::with_crop(
         area,
-        RollOrientation {
+        Orientation {
             turns: QuarterTurns::One,
             ..Default::default()
         },
-        PhotoOrientation::default(),
+        Orientation::default(),
         Some(Crop {
             center: [4332., 2892.],
             size: [8128, 5248],

@@ -348,14 +348,14 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
     for rotated in [false, true] {
         let composition = Composition::with_crop(
             scan.area(),
-            crate::geometry::RollOrientation {
+            crate::geometry::Orientation {
                 turns: if rotated {
                     crate::geometry::QuarterTurns::One
                 } else {
                     Default::default()
                 },
-                horizontal: rotated,
-                vertical: false,
+                flip_horizontal: rotated,
+                flip_vertical: false,
             },
             Default::default(),
             rotated.then_some(crate::crop::Crop {

@@ -291,7 +291,7 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
                     Composition::new(
                         scan.area(),
                         Default::default(),
-                        crate::geometry::PhotoOrientation {
+                        crate::geometry::Orientation {
                             turns: crate::geometry::QuarterTurns::One,
                             ..Default::default()
                         },

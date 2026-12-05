@@ -327,7 +327,7 @@ impl Editor {
             .crop
     }
 
-    pub(super) fn photo_orientation(&self) -> PhotoOrientation {
+    pub(super) fn photo_orientation(&self) -> Orientation {
         let project = self.document.project_snapshot();
         self.document
             .visit
@@ -338,7 +338,7 @@ impl Editor {
     }
 
     #[cfg(test)]
-    pub(super) fn photo_orientation_mut(&mut self) -> &mut PhotoOrientation {
+    pub(super) fn photo_orientation_mut(&mut self) -> &mut Orientation {
         let id = self.document.visit.current_source.expect("selected photo");
         &mut self
             .document
@@ -428,7 +428,7 @@ impl Editor {
     pub(super) fn edit_photo_geometry(
         &mut self,
         label: &'static str,
-        edit: impl FnOnce(&mut PhotoOrientation, &mut Option<Crop>) -> Result<(), Error>,
+        edit: impl FnOnce(&mut Orientation, &mut Option<Crop>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let mut draft = self.edit_photo(label)?;
         let mut orientation = self.photo_orientation();

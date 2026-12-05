@@ -7,12 +7,12 @@ fn layout(turns: usize, flipped: bool) -> CanvasLayout {
         width: 2300,
         height: 1900,
     };
-    let mut roll = RollOrientation::default();
+    let mut roll = Orientation::default();
     for _ in 0..turns {
         roll.turn_clockwise();
     }
-    let mut photo = PhotoOrientation::default();
-    photo.flips.horizontal = flipped;
+    let mut photo = Orientation::default();
+    photo.flip_horizontal = flipped;
     let crop = Crop::from_region(area).straightened(area, 0.13).unwrap();
     let composition = Composition::with_crop(area, roll, photo, Some(crop)).unwrap();
     Viewport::default().layout_composition(

@@ -299,7 +299,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             e.document.source = false;
             e.photo_settings_mut().exposure = 0.75;
             e.photo_orientation_mut().turn_clockwise();
-            e.document.project.orientation.horizontal = true;
+            e.document.project.orientation.flip_horizontal = true;
         });
         wait_for(&mut h, |e| e.document.visit.working_view.idle());
         h.event(egui::Event::PointerGone);
@@ -514,7 +514,7 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
                     tint: -0.05,
                 };
                 editor.photo_orientation_mut().turns = turns;
-                editor.document.project.orientation.horizontal = reflected;
+                editor.document.project.orientation.flip_horizontal = reflected;
             });
             stage(&mut harness, "Photo");
             harness
@@ -921,7 +921,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
             h.update(|editor| {
                 editor.document.source = false;
                 editor.photo_orientation_mut().turns = turns;
-                editor.document.project.orientation.horizontal = reflected;
+                editor.document.project.orientation.flip_horizontal = reflected;
             });
             stage(&mut h, "Photo");
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")
