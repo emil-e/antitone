@@ -1,6 +1,6 @@
 use super::*;
 use crate::adjustment_layers::AdjustmentLayerStack;
-use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use crate::geometry::SourcePoint;
 use crate::geometry::SourceRegion;
 use crate::numeric_fixture::NumericKey;
@@ -93,7 +93,7 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
     let repair = crate::dust_repair::Repair {
         id: crate::dust_repair::RepairId(1),
         origin: crate::dust_repair::RepairOrigin::Manual,
-        support: crate::dust_repair::SupportMask::new([32, 48], [16, 16], vec![true; 256]).unwrap(),
+        mask: crate::dust_repair::RepairMask::new([32, 48], [16, 16], vec![true; 256]).unwrap(),
         offset: [48, 0],
     };
     let evaluated =
@@ -528,7 +528,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([area.x + 20, area.y + 17], [12, 10], vec![true; 120]).unwrap(),
+        mask: RepairMask::new([area.x + 20, area.y + 17], [12, 10], vec![true; 120]).unwrap(),
         offset: [25, 18],
     };
     let repaired =
@@ -788,7 +788,7 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
     input.repairs = vec![Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([20, 20], [3, 3], vec![true; 9]).unwrap(),
+        mask: RepairMask::new([20, 20], [3, 3], vec![true; 9]).unwrap(),
         offset: [16, 0],
     }];
     let graph = |camera: &ProcessingSource| {
@@ -809,7 +809,7 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
         input.source_transform()
     );
     let alias = graph(&camera);
-    let support = SupportMask::new([30, 30], [2, 2], vec![true; 4]).unwrap();
+    let support = RepairMask::new([30, 30], [2, 2], vec![true; 4]).unwrap();
     let shared = crate::photographic::stages::healing::operation::compose_images(
         first.neutral.clone(),
         vec![(support.clone(), alias.unrepaired)],
@@ -889,7 +889,7 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
     let conflicting = crate::photographic::stages::healing::operation::compose_images(
         shared,
         vec![(
-            SupportMask::new([30, 30], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([30, 30], [2, 2], vec![true; 4]).unwrap(),
             other.unrepaired,
         )],
     )

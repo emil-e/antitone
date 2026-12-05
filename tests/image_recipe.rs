@@ -1,7 +1,7 @@
 #![cfg(feature = "project")]
 use antitone::{
     color::Balance,
-    dust_repair::{RepairOrigin, SupportMask},
+    dust_repair::{RepairMask, RepairOrigin},
     flat_field::FlatField,
     processing::{DEFAULT_GAMMA, InputSettings, Response},
     project::{FlatFieldSettings, Project, Save, Source, SourceId},
@@ -16,7 +16,7 @@ fn project() -> (Project, SourceId) {
                 dmax: Some(glam::DVec3::splat(0.02)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
         },
@@ -141,7 +141,7 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([120, 100], [1, 1], vec![true]).unwrap(),
+            RepairMask::new([120, 100], [1, 1], vec![true]).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )
@@ -332,7 +332,7 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([120, 100], [1, 1], vec![true]).unwrap(),
+            RepairMask::new([120, 100], [1, 1], vec![true]).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )

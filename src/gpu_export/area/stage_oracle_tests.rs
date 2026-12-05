@@ -3,7 +3,7 @@ use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::gpu_export::authored::{Request, write};
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
-    dust_repair::{Repair, RepairId, RepairOrigin, SupportMask},
+    dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
     geometry::SourcePoint,
     processing::{Calibration, InvertedPixel},
 };
@@ -84,8 +84,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([centre[0] - 8, centre[1] - 8], [16, 16], vec![true; 256])
-            .unwrap(),
+        mask: RepairMask::new([centre[0] - 8, centre[1] - 8], [16, 16], vec![true; 256]).unwrap(),
         offset: [64, 0],
     };
     // The scalar input is independent of GPU interpretation; healer fitting is shared.
@@ -177,7 +176,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
                 let working = cells
                     .iter()
                     .map(|(p, _)| {
-                        let value = if repair.support.contains(*p) {
+                        let value = if repair.mask.contains(*p) {
                             pipeline
                                 .grade_neutral(
                                     InvertedPixel {

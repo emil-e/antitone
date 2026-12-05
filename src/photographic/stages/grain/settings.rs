@@ -478,7 +478,7 @@ mod tests {
                 dmax: None,
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
         }

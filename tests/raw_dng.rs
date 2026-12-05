@@ -284,7 +284,7 @@ fn authored_raw_keeps_the_measured_anchors_and_libraw_matrix_agreement() {
             calibration,
             response: Response::film(),
             gamma,
-            balance: antitone::color::Balance::default(),
+            gamma_balance: antitone::color::Balance::default(),
         })
         .unwrap();
         assert!(

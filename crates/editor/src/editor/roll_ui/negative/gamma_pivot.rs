@@ -79,12 +79,15 @@ impl State {
 }
 
 pub(super) fn same_gamma(a: InputInterpretation, b: InputInterpretation) -> bool {
-    a.gamma() == b.gamma() && a.balance() == b.balance()
+    a.gamma() == b.gamma() && a.gamma_balance() == b.gamma_balance()
 }
 
 fn basis_input(mut input: InputInterpretation) -> InputInterpretation {
-    if let InputInterpretation::Film(FilmInterpretation::Negative { gamma, balance, .. }) =
-        &mut input
+    if let InputInterpretation::Film(FilmInterpretation::Negative {
+        gamma,
+        gamma_balance: balance,
+        ..
+    }) = &mut input
     {
         *gamma = crate::processing::DEFAULT_GAMMA;
         *balance = Balance::default();
@@ -217,7 +220,7 @@ impl Editor {
         response: ControlResponse,
         cx: &UiContext<'_, Self>,
     ) {
-        let gamma = (candidate.gamma(), candidate.balance());
+        let gamma = (candidate.gamma(), candidate.gamma_balance());
         let state = &mut self.document.gamma_pivot;
         let continuing = state.gesture(response).is_some();
         if let Some(pending) = &mut state.pending
@@ -303,11 +306,14 @@ impl Editor {
                         .edit_project("Gamma & balance")
                         .map_err(|error| error.to_string())?;
                     edit.update(|project| {
-                        if let Some(FilmInterpretation::Negative { gamma, balance, .. }) =
-                            project.input.film_interpretation_mut()
+                        if let Some(FilmInterpretation::Negative {
+                            gamma,
+                            gamma_balance: balance,
+                            ..
+                        }) = project.input.film_interpretation_mut()
                         {
                             *gamma = candidate.gamma();
-                            *balance = candidate.balance();
+                            *balance = candidate.gamma_balance();
                             project.roll.wb = wb;
                         }
                     });

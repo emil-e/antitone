@@ -121,7 +121,7 @@ fn cancelled_departure_or_failed_open_preserves_the_search_and_it_can_still_acce
             app.read(|editor| {
                 let repairs = editor.dust_repairs(stroke.source).unwrap().repairs();
                 assert_eq!(repairs.len(), count + 1);
-                assert_eq!(repairs.last().unwrap().support, stroke.support);
+                assert_eq!(repairs.last().unwrap().mask, stroke.mask);
                 assert_eq!(repairs.last().unwrap().offset, [20, 0]);
                 assert!(editor.document.dirty());
             });

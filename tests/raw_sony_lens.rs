@@ -459,7 +459,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
                 dmax: Some(DVec3::splat(0.01)),
                 response: antitone::processing::Response::film(),
                 gamma: antitone::processing::DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
         },

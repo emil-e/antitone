@@ -19,7 +19,7 @@ pub(super) fn prepare<'a>(
 }
 
 pub(super) struct SearchInput {
-    pub support: SupportMask,
+    pub mask: RepairMask,
     pub previous_offset: Option<[i32; 2]>,
     pub recipe: crate::image_recipe::ImageRecipe,
     pub context: source::Context,
@@ -49,7 +49,7 @@ pub(super) async fn stroke(input: SearchInput) -> Result<SearchOutcome, String> 
             prepare(&input.context, services, &input.recipe).map_err(|error| error.to_string())?;
         source
             .find_donor(
-                &input.support,
+                &input.mask,
                 input.previous_offset,
                 input.context.source.area(),
                 &|| cancelled.is_cancelled(),

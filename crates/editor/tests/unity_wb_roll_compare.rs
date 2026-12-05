@@ -108,7 +108,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         "unity: dmin={:?} dmax={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         un.calibration.dmin,
         un.calibration.dmax,
-        un.balance,
+        un.gamma_balance,
         unity.roll.wb,
         unity.roll.exposure,
         unity.photos.iter().map(|p| p.exposure).fold(0f64, f64::max)
@@ -117,7 +117,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         "as-shot: dmin={:?} dmax={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         an.calibration.dmin,
         an.calibration.dmax,
-        an.balance,
+        an.gamma_balance,
         as_shot.roll.wb,
         as_shot.roll.exposure,
         as_shot

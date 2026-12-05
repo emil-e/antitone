@@ -58,16 +58,16 @@ impl<'a> Source<'a> {
 
     pub fn find_donor(
         &mut self,
-        support: &super::SupportMask,
+        mask: &super::RepairMask,
         preferred: Option<[i32; 2]>,
         active: SourceRegion,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<super::SearchOutcome, Error> {
         super::search_image(
-            support,
+            mask,
             preferred,
             active,
-            &mut neighbourhood::Neighbourhood::new(self, support, active),
+            &mut neighbourhood::Neighbourhood::new(self, mask, active),
             std::time::Instant::now() + super::SEARCH_BUDGET,
             super::SEARCH_ACCEPTABLE_SCORE,
             &mut super::Execution { cancelled },
@@ -82,10 +82,10 @@ impl<'a> Source<'a> {
         let healed =
             crate::photographic::stages::healing::operation::healing_image(&self.image, repair)?;
         let point = repair
-            .support
+            .mask
             .selected_points()
             .next()
-            .expect("validated repair support is nonempty");
+            .expect("validated repair mask is nonempty");
         let region = evaluation::CellRegion::new(point.map(|v| v as i32), [1, 1]);
         let query = self.context.request(
             healed.clone(),

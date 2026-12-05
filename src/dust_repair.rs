@@ -33,7 +33,7 @@ pub(crate) const AUTOMATIC_PADDING: u32 = 128 + 4;
 mod base_image;
 pub(crate) mod context;
 mod defect;
-pub use defect::fit_defect_support;
+pub use defect::fit_defect_mask;
 #[cfg(all(
     feature = "gpu",
     feature = "raw",
@@ -50,14 +50,14 @@ pub use defect::fit_defect_support;
     )
 ))]
 pub mod image_source;
+mod mask;
 mod matching;
-mod support;
 pub use crate::photographic::stages::healing::{EvaluatedRepair, evaluate, heal_ranked};
 pub(crate) use base_image::BaseImage;
 pub use context::DonorMatch;
-use context::{NearSupport, SearchTarget, build_search_target};
-pub use support::{
-    SupportMask, donor_target, initial_offset, mask_within_budget, nearest_offset, offset_target,
+use context::{MaskProximity, SearchTarget, build_search_target};
+pub use mask::{
+    RepairMask, donor_target, initial_offset, mask_within_budget, nearest_offset, offset_target,
     validate_offset,
 };
 
@@ -82,7 +82,7 @@ pub enum RepairOrigin {
 pub struct Repair {
     pub id: RepairId,
     pub origin: RepairOrigin,
-    pub support: SupportMask,
+    pub mask: RepairMask,
     /// Donor translation shared by all components.
     pub offset: [i32; 2],
 }
@@ -106,28 +106,26 @@ impl RepairSet {
             if repair.id.0 == 0 || !ids.insert(repair.id) {
                 return Err(Error::InvalidParameter("duplicate or invalid repair ID"));
             }
-            repair.support.validate()?;
-            let [x, y] = repair.support.origin();
-            let [width, height] = repair.support.size();
+            repair.mask.validate()?;
+            let [x, y] = repair.mask.origin();
+            let [width, height] = repair.mask.size();
             if !active.contains_region(SourceRegion {
                 x,
                 y,
                 width,
                 height,
             }) {
-                return Err(Error::InvalidParameter(
-                    "repair support is outside the source",
-                ));
+                return Err(Error::InvalidParameter("repair mask is outside the source"));
             }
-            validate_offset(repair.offset, &repair.support, active)?;
+            validate_offset(repair.offset, &repair.mask, active)?;
         }
 
         for (index, repair) in self.repairs.iter().enumerate() {
             if self.repairs[..index]
                 .iter()
-                .any(|other| other.support.intersects(&repair.support))
+                .any(|other| other.mask.intersects(&repair.mask))
             {
-                return Err(Error::InvalidParameter("repair supports overlap"));
+                return Err(Error::InvalidParameter("repair masks overlap"));
             }
         }
         Ok(())
@@ -140,7 +138,7 @@ impl RepairSet {
     /// Add to a standalone repair set. The editor supplies IDs from its live document instead.
     pub fn insert(
         &mut self,
-        support: SupportMask,
+        mask: RepairMask,
         origin: RepairOrigin,
         offset: [i32; 2],
     ) -> Result<RepairId, Error> {
@@ -156,7 +154,7 @@ impl RepairSet {
         self.add(Repair {
             id,
             origin,
-            support,
+            mask,
             offset,
         })?;
         Ok(id)
@@ -166,7 +164,7 @@ impl RepairSet {
         if repair.id.0 == 0 || self.repairs.iter().any(|existing| existing.id == repair.id) {
             return Err(Error::InvalidParameter("duplicate or invalid repair ID"));
         }
-        self.require_independent(&repair.support, None)?;
+        self.require_independent(&repair.mask, None)?;
         self.repairs.push(repair);
         Ok(())
     }
@@ -185,9 +183,9 @@ impl RepairSet {
         Ok(())
     }
 
-    pub fn set_support(&mut self, id: RepairId, support: SupportMask) -> Result<(), Error> {
-        self.require_independent(&support, Some(id))?;
-        self.repair_mut(id)?.support = support;
+    pub fn set_mask(&mut self, id: RepairId, mask: RepairMask) -> Result<(), Error> {
+        self.require_independent(&mask, Some(id))?;
+        self.repair_mut(id)?.mask = mask;
         Ok(())
     }
 
@@ -200,15 +198,15 @@ impl RepairSet {
 
     fn require_independent(
         &self,
-        support: &SupportMask,
+        mask: &RepairMask,
         except: Option<RepairId>,
     ) -> Result<(), Error> {
         if self
             .repairs
             .iter()
-            .any(|repair| Some(repair.id) != except && repair.support.intersects(support))
+            .any(|repair| Some(repair.id) != except && repair.mask.intersects(mask))
         {
-            return Err(Error::InvalidParameter("repair supports overlap"));
+            return Err(Error::InvalidParameter("repair masks overlap"));
         }
         Ok(())
     }
@@ -226,7 +224,7 @@ pub enum SearchOutcome {
 /// ceiling includes pixel acquisition and scoring, not just candidate admission.
 #[allow(dead_code)]
 pub(crate) fn search_donor(
-    support: &SupportMask,
+    mask: &RepairMask,
     preferred: Option<[i32; 2]>,
     active: SourceRegion,
     base: &mut impl FnMut([u32; 2]) -> Result<Ap1, Error>,
@@ -235,12 +233,12 @@ pub(crate) fn search_donor(
     execution: &mut Execution<'_>,
 ) -> Result<SearchOutcome, Error> {
     search_image(
-        support, preferred, active, base, deadline, threshold, execution,
+        mask, preferred, active, base, deadline, threshold, execution,
     )
 }
 
 pub(crate) fn search_image(
-    support: &SupportMask,
+    mask: &RepairMask,
     preferred: Option<[i32; 2]>,
     active: SourceRegion,
     base: &mut impl BaseImage,
@@ -252,22 +250,20 @@ pub(crate) fn search_image(
         return Ok(SearchOutcome::Cancelled);
     }
     active.validate()?;
-    support.validate()?;
-    let [x, y] = support.origin();
-    let [width, height] = support.size();
+    mask.validate()?;
+    let [x, y] = mask.origin();
+    let [width, height] = mask.size();
     if !active.contains_region(SourceRegion {
         x,
         y,
         width,
         height,
     }) {
-        return Err(Error::InvalidParameter(
-            "repair support is outside the source",
-        ));
+        return Err(Error::InvalidParameter("repair mask is outside the source"));
     }
     let fallback = preferred
-        .filter(|offset| validate_offset(*offset, support, active).is_ok())
-        .or_else(|| initial_offset(support, active));
+        .filter(|offset| validate_offset(*offset, mask, active).is_ok())
+        .or_else(|| initial_offset(mask, active));
     if (execution.cancelled)() {
         return Ok(SearchOutcome::Cancelled);
     }
@@ -284,8 +280,8 @@ pub(crate) fn search_image(
     let broad_deadline =
         Instant::now() + deadline.saturating_duration_since(Instant::now()) * 2 / 3;
     let mut targets = Vec::new();
-    for group in support.grouped_supports() {
-        if let Some(target) = build_search_target(support, &group, active, base, &mut bounded)? {
+    for group in mask.grouped_masks() {
+        if let Some(target) = build_search_target(mask, &group, active, base, &mut bounded)? {
             targets.push(target);
         }
         if stopped() {
@@ -306,9 +302,9 @@ pub(crate) fn search_image(
             SearchOutcome::Candidate(fallback)
         });
     };
-    let near = NearSupport::new(support);
-    let footprint = support::RequiredFootprint::new(support);
-    let target = donor_target(support, active)?;
+    let near = MaskProximity::new(mask);
+    let footprint = mask::RequiredFootprint::new(mask);
+    let target = donor_target(mask, active)?;
     let minimum = [
         active.x as i32 - target.x as i32,
         active.y as i32 - target.y as i32,
@@ -325,11 +321,11 @@ pub(crate) fn search_image(
             }
             if !(0..2).all(|axis| offset[axis] >= minimum[axis] && offset[axis] <= maximum[axis])
                 || !seen.insert(offset)
-                || !footprint.clear(support, offset)
+                || !footprint.clear(mask, offset)
             {
                 return Ok(true);
             }
-            let Some(score) = matcher.score(support, &near, offset, base, &mut bounded)? else {
+            let Some(score) = matcher.score(mask, &near, offset, base, &mut bounded)? else {
                 return Ok(false);
             };
             candidates.push((score, offset));
@@ -343,12 +339,12 @@ pub(crate) fn search_image(
             SearchOutcome::Candidate(fallback)
         });
     }
-    let span = support.size.iter().copied().max().unwrap() as i32 + 2;
+    let span = mask.size.iter().copied().max().unwrap() as i32 + 2;
     let mut local = Vec::new();
     let local_deadline = Instant::now() + Duration::from_millis(30);
     let local_stopped = || stopped() || Instant::now() >= local_deadline;
     let mut valid = 0usize;
-    support::visit_offsets(support, active, &local_stopped, |offset| {
+    mask::visit_offsets(mask, active, &local_stopped, |offset| {
         valid += 1;
         if valid <= 64 || valid.is_multiple_of(8) {
             local.push(offset);
@@ -356,7 +352,7 @@ pub(crate) fn search_image(
         local.len() < 256
     });
     let mut schedule = vec![fallback];
-    schedule.extend(matcher.proposals(support, &stopped));
+    schedule.extend(matcher.proposals(mask, &stopped));
     // Probe both close donors and separated directions before spending the rest
     // on a spatial grid. A long stroke can need a translation larger than 128.
     for radius in [span, 8, 16, 32, 64, 96, 128] {

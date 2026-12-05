@@ -267,7 +267,7 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
                 shoulder: 0.,
             },
             gamma: 1.,
-            balance: Default::default(),
+            gamma_balance: Default::default(),
         },
         noise_reduction: Default::default(),
     };

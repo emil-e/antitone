@@ -97,7 +97,7 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
                     dmax: Some(calibration.dmax),
                     response,
                     gamma: DEFAULT_GAMMA,
-                    balance: Balance::default(),
+                    gamma_balance: Balance::default(),
                 },
                 noise_reduction: Default::default(),
             };
@@ -230,7 +230,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 dmax: Some(calibration.dmax),
                 response: Response::film(),
                 gamma: 0.65,
-                balance: Balance {
+                gamma_balance: Balance {
                     warmth: 0.2,
                     tint: -0.1,
                 },
@@ -276,7 +276,7 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                     dmax: Some(calibration.dmax),
                     response,
                     gamma: 0.65,
-                    balance: Balance {
+                    gamma_balance: Balance {
                         warmth: 0.2,
                         tint: -0.1,
                     },

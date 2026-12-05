@@ -763,7 +763,7 @@ fn history_idle_navigation_and_cancelled_input_preserve_repair_bearing_versions(
         h.update(|e| {
             let source = e.document.visit.current_source.unwrap();
             let repairs = e.dust_repairs_mut(source);
-            let support = crate::dust_repair::SupportMask::new(
+            let support = crate::dust_repair::RepairMask::new(
                 [128, 128],
                 [64, 64],
                 (0..4096).map(|index| index % 2 == 0).collect(),
@@ -963,8 +963,7 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
             source
                 .repairs
                 .insert(
-                    crate::dust_repair::SupportMask::new([100, 100], [2, 2], vec![true; 4])
-                        .unwrap(),
+                    crate::dust_repair::RepairMask::new([100, 100], [2, 2], vec![true; 4]).unwrap(),
                     crate::dust_repair::RepairOrigin::Manual,
                     [64, 0],
                 )

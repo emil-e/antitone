@@ -393,7 +393,7 @@ impl Editor {
                 dmax: None,
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
         };
@@ -488,10 +488,14 @@ impl Editor {
     }
 
     #[cfg(test)]
-    fn balance(&self) -> Balance {
+    fn gamma_balance(&self) -> Balance {
         match self.document.project.input {
             InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+                interpretation:
+                    crate::processing::FilmInterpretation::Negative {
+                        gamma_balance: balance,
+                        ..
+                    },
                 ..
             } => balance,
             InputSettings::Digital => Balance::default(),
@@ -501,7 +505,11 @@ impl Editor {
     #[cfg(test)]
     fn set_balance(&mut self, value: Balance) {
         if let InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+            interpretation:
+                crate::processing::FilmInterpretation::Negative {
+                    gamma_balance: balance,
+                    ..
+                },
             ..
         } = self.negative_mut()
         {
@@ -543,7 +551,7 @@ impl Editor {
                     dmax: None,
                     response: crate::processing::Response::film(),
                     gamma: crate::processing::DEFAULT_GAMMA,
-                    balance: Balance::default(),
+                    gamma_balance: Balance::default(),
                 },
                 noise_reduction: Default::default(),
             };

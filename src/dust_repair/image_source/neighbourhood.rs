@@ -10,7 +10,7 @@ pub(super) struct Neighbourhood<'a, 'b> {
 impl<'a, 'b> Neighbourhood<'a, 'b> {
     pub(super) fn new(
         source: &'a mut Source<'b>,
-        support: &crate::dust_repair::SupportMask,
+        support: &crate::dust_repair::RepairMask,
         active: SourceRegion,
     ) -> Self {
         let [x, y] = support.origin();

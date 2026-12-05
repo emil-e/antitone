@@ -564,9 +564,8 @@ fn write_reference(
         }
         samples += 1;
         let sample = camera([x, y])?;
-        let value = if let Some(repair) = repairs
-            .iter()
-            .find(|repair| repair.support().contains([x, y]))
+        let value = if let Some(repair) =
+            repairs.iter().find(|repair| repair.mask().contains([x, y]))
         {
             let mut pixel = crate::processing::InputPipeline::new(input, matrix)?.apply(sample)?;
             pixel.rgb = glam::DVec3::from_array(repair.pixel([x, y], [0.; 3]).map(f64::from));

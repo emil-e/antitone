@@ -143,8 +143,8 @@ fn evaluate_cached(
         return Ok(None);
     }
     let key = [
-        negative.balance.warmth.to_bits(),
-        negative.balance.tint.to_bits(),
+        negative.gamma_balance.warmth.to_bits(),
+        negative.gamma_balance.tint.to_bits(),
     ];
     if let Some(&score) = scores.get(&key) {
         return Ok(Some(score));
@@ -182,8 +182,8 @@ fn search(
                     continue;
                 }
                 let balance = Balance {
-                    warmth: base.balance.warmth + step * dx,
-                    tint: base.balance.tint + step * dy,
+                    warmth: base.gamma_balance.warmth + step * dx,
+                    tint: base.gamma_balance.tint + step * dy,
                 };
                 if balance.warmth.abs().max(balance.tint.abs()) > 1. {
                     continue;
@@ -192,7 +192,10 @@ fn search(
                 if evaluations > 4096 {
                     return Err(Error::UnusableSample("gamma drift search did not converge"));
                 }
-                let candidate = NegativeInput { balance, ..base };
+                let candidate = NegativeInput {
+                    gamma_balance: balance,
+                    ..base
+                };
                 let value =
                     match evaluate_cached(candidate, matrices, bands, model, cancelled, scores) {
                         Ok(Some(value)) => value,
@@ -211,7 +214,7 @@ fn search(
             step *= 0.5;
         }
     }
-    Ok(Some((best.balance, score)))
+    Ok(Some((best.gamma_balance, score)))
 }
 
 #[cfg(test)]
@@ -238,7 +241,7 @@ pub(super) fn fit_with_model(
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Option<Balance>, Error> {
     let initial = NegativeInput {
-        balance: Balance::default(),
+        gamma_balance: Balance::default(),
         ..negative
     };
     let Some(bands) = bands(initial, matrices, points, model, cancelled)? else {
@@ -247,7 +250,7 @@ pub(super) fn fit_with_model(
     let spans = (negative.calibration.dmin / negative.calibration.dmax).ln();
     let xy = opponent_coordinates((spans / (spans.x * spans.y * spans.z).cbrt()).ln());
     let seeds = [
-        negative.balance,
+        negative.gamma_balance,
         Balance::default(),
         Balance {
             warmth: xy.x,
@@ -265,7 +268,7 @@ pub(super) fn fit_with_model(
         }
         let (candidate, value) = match search(
             NegativeInput {
-                balance: seed,
+                gamma_balance: seed,
                 ..negative
             },
             matrices,
@@ -336,7 +339,7 @@ mod tests {
                 shoulder: 0.,
             },
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         };
         let points = vec![
             (0..90)
@@ -355,7 +358,7 @@ mod tests {
         let candidates = [
             negative,
             NegativeInput {
-                balance: Balance {
+                gamma_balance: Balance {
                     warmth: 0.2,
                     tint: 0.1,
                 },
@@ -431,13 +434,13 @@ mod tests {
                     shoulder: 0.,
                 },
                 gamma: DEFAULT_GAMMA,
-                balance,
+                gamma_balance: balance,
             };
             // Equal channel spans make the anchor and zero starts identical.
             let mut reference = Count(0);
             let bands = bands(
                 NegativeInput {
-                    balance: Balance::default(),
+                    gamma_balance: Balance::default(),
                     ..negative
                 },
                 &[DMat3::IDENTITY],
@@ -455,7 +458,7 @@ mod tests {
             for seed in starts {
                 let result = search(
                     NegativeInput {
-                        balance: seed,
+                        gamma_balance: seed,
                         ..negative
                     },
                     &[DMat3::IDENTITY],
@@ -500,7 +503,7 @@ mod tests {
             calibration: cal,
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance {
+            gamma_balance: Balance {
                 warmth: -0.35,
                 tint: 0.09,
             },
@@ -547,11 +550,11 @@ mod tests {
                 .collect();
             for current in [
                 NegativeInput {
-                    balance: Balance::default(),
+                    gamma_balance: Balance::default(),
                     ..truth
                 },
                 NegativeInput {
-                    balance: Balance {
+                    gamma_balance: Balance {
                         warmth: 0.3,
                         tint: -0.2,
                     },
@@ -561,8 +564,8 @@ mod tests {
                 let fitted = fit(current, &matrices, &points, &mut || false)
                     .unwrap()
                     .unwrap();
-                assert!((fitted.warmth - truth.balance.warmth).abs() < 2e-6);
-                assert!((fitted.tint - truth.balance.tint).abs() < 2e-6);
+                assert!((fitted.warmth - truth.gamma_balance.warmth).abs() < 2e-6);
+                assert!((fitted.tint - truth.gamma_balance.tint).abs() < 2e-6);
             }
         }
     }
@@ -580,7 +583,7 @@ mod tests {
             calibration: cal,
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         };
         let points = vec![
             (0..90)
@@ -607,7 +610,7 @@ mod tests {
             calibration: cal,
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         };
         let groups: Bands = [1., -1.]
             .into_iter()

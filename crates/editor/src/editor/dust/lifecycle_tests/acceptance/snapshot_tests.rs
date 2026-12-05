@@ -23,7 +23,7 @@ fn authored_editor() -> Editor {
         .add(crate::dust_repair::Repair {
             id,
             origin: RepairOrigin::Manual,
-            support: SupportMask::new([60, 110], [3, 3], vec![true; 9]).unwrap(),
+            mask: RepairMask::new([60, 110], [3, 3], vec![true; 9]).unwrap(),
             offset: [30, 0],
         })
         .unwrap();
@@ -116,7 +116,7 @@ fn save_as_during_a_real_search_writes_only_capture_and_preserves_publication_on
                 );
                 let repairs = editor.dust_repairs(stroke.source).unwrap().repairs();
                 assert_eq!(repairs.len(), 2);
-                assert_eq!(repairs[1].support, stroke.support);
+                assert_eq!(repairs[1].mask, stroke.mask);
                 assert_eq!(repairs[1].offset, [20, 0]);
                 assert!(editor.document.dirty());
                 assert_eq!(

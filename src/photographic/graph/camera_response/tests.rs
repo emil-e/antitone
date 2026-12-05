@@ -41,7 +41,7 @@ fn native_response_preserves_finite_zero_light_and_signed_values() {
         },
         gamma: 0.125,
         response: Response::film(),
-        balance: Default::default(),
+        gamma_balance: Default::default(),
     };
     let base = negative.calibration.dmin.x as f32;
     let pixels = vec![
@@ -144,7 +144,7 @@ fn classifier_endpoint_applies_the_provisional_grade_then_srgb_without_a_rendere
         },
         gamma: 0.65,
         response: Response::film(),
-        balance: Default::default(),
+        gamma_balance: Default::default(),
     };
     let camera = [
         DVec3::new(0.32, 0.40, 0.51),

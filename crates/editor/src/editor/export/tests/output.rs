@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{RepairOrigin, SupportMask};
+use crate::dust_repair::{RepairMask, RepairOrigin};
 use crate::editor::*;
 use tiff::decoder::{Decoder, DecodingResult};
 
@@ -307,7 +307,7 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             .unwrap()
             .repairs
             .insert(
-                SupportMask::new(
+                RepairMask::new(
                     [area.x + area.width / 2, area.y + area.height / 2],
                     [3, 3],
                     vec![true; 9],

@@ -84,8 +84,8 @@ impl ImageRecipe {
                 .repairs
                 .iter()
                 .map(|repair| {
-                    repair.support.retained_bytes()
-                        - std::mem::size_of::<crate::dust_repair::SupportMask>()
+                    repair.mask.retained_bytes()
+                        - std::mem::size_of::<crate::dust_repair::RepairMask>()
                 })
                 .sum::<usize>()
     }

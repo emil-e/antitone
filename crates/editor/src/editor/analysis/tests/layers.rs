@@ -89,14 +89,14 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
     let before = editor.document.state.project.clone();
     let mut analyzed = proposal(&editor.document);
     analyzed.roll.exposure = 0.5;
-    analyzed.negative.balance.warmth = 0.21;
+    analyzed.negative.gamma_balance.warmth = 0.21;
     let fitted = analyzed.negative;
     let candidate = proposed_document(&editor.document, analyzed).unwrap();
     assert_eq!(editor.document.state.project, before);
     assert_eq!(candidate.project.roll.exposure, 0.5);
     let negative = candidate.project.input.negative_input().unwrap();
     assert_eq!(negative.calibration, fitted.calibration);
-    assert_eq!(negative.balance, fitted.balance);
+    assert_eq!(negative.gamma_balance, fitted.gamma_balance);
     assert_eq!(negative.gamma, 0.83);
     assert_eq!(negative.response.toe, 1.4);
     assert_eq!(

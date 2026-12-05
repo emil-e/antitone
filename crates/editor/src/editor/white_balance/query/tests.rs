@@ -199,7 +199,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
             dmax: Some(dmax),
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         },
         noise_reduction: Default::default(),
     };

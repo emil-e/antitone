@@ -700,7 +700,7 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
                 .unwrap()
                 .repairs
                 .insert(
-                    crate::dust_repair::SupportMask::new(
+                    crate::dust_repair::RepairMask::new(
                         [area.x + 64, area.y + 64],
                         [3, 3],
                         vec![true; 9],

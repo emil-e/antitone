@@ -7,7 +7,7 @@ fn healing_extreme_signed_context_remains_finite_without_range_preflight() {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
         offset: [21, 0],
-        support: SupportMask::new([60, 60], [5, 5], vec![true; 25]).unwrap(),
+        mask: RepairMask::new([60, 60], [5, 5], vec![true; 25]).unwrap(),
     };
     let evaluated = evaluate(&repair, active([128, 128]), |point| {
         let value = if point[0] < 64 { 8e37 } else { -8e37 };
@@ -93,12 +93,12 @@ fn evaluate_uses_the_stored_offset_and_places_the_donor_once() {
     let size = [128, 128];
     let image = gradient(size);
     let active = active(size);
-    let support = SupportMask::new([40, 40], [20, 20], vec![true; 400]).unwrap();
+    let support = RepairMask::new([40, 40], [20, 20], vec![true; 400]).unwrap();
     let offset = nearest_offset(&support, active).unwrap();
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: support.clone(),
+        mask: support.clone(),
         offset,
     };
     let evaluated = evaluate(&repair, active, |[x, y]| {

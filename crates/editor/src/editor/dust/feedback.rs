@@ -171,7 +171,7 @@ mod tests {
             editor
                 .dust_repairs_mut(source)
                 .insert(
-                    SupportMask::new([x, 50], [3, 3], vec![true; 9]).unwrap(),
+                    RepairMask::new([x, 50], [3, 3], vec![true; 9]).unwrap(),
                     RepairOrigin::Manual,
                     [30, 0],
                 )
@@ -199,7 +199,7 @@ mod tests {
         changed.repairs[0].offset[0] += 1;
         assert!(state.repair(&changed, &changed.repairs[0]) == RepairFeedback::Pending);
         let mut changed = recipe.clone();
-        changed.repairs[0].support = SupportMask::new(
+        changed.repairs[0].mask = RepairMask::new(
             [50, 50],
             [3, 3],
             vec![false, true, true, true, true, true, true, true, true],

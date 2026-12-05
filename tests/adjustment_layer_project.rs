@@ -335,7 +335,7 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
             dmax: Some(calibration.dmax),
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Default::default(),
+            gamma_balance: Default::default(),
         },
         noise_reduction: Default::default(),
     };

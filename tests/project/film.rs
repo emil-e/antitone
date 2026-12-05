@@ -17,7 +17,7 @@ fn project() -> Project {
                 dmax: Some(DVec3::new(0.008061, 0.003409, 0.001442)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
         },
@@ -80,6 +80,40 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
 }
 
 #[test]
+fn film_gamma_balance_roundtrips_under_its_own_key() {
+    let mut film = project();
+    let gamma_balance = Balance {
+        warmth: -0.375,
+        tint: 0.625,
+    };
+    let Some(antitone::processing::FilmInterpretation::Negative {
+        gamma_balance: stored,
+        ..
+    }) = film.input.film_interpretation_mut()
+    else {
+        panic!("expected a negative interpretation");
+    };
+    *stored = gamma_balance;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("film.antitone");
+    film.save(&path, Save::New).unwrap();
+    assert_eq!(
+        Project::load(&path).unwrap().input.gamma_balance(),
+        gamma_balance
+    );
+
+    let mut wire: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let negative = wire["input"]["interpretation"].as_object_mut().unwrap();
+    let saved = negative.remove("gamma_balance").unwrap();
+    assert_eq!(saved, serde_json::json!({"warmth": -0.375, "tint": 0.625}));
+    negative.insert("balance".into(), saved);
+    std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
+}
+
+#[test]
 fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combinations() {
     let mut p = project();
     let directory = tempfile::tempdir().unwrap();
@@ -89,7 +123,7 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
             antitone::processing::FilmInterpretation::Negative {
                 response,
                 gamma,
-                balance,
+                gamma_balance: balance,
                 ..
             },
         ..
@@ -108,7 +142,7 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
             antitone::processing::FilmInterpretation::Negative {
                 response,
                 gamma,
-                balance,
+                gamma_balance: balance,
                 ..
             },
         ..
@@ -126,7 +160,12 @@ fn project_validation_checks_controls_without_rejecting_low_gamma_shoulder_combi
     }
     p.save(&path, Save::New).unwrap();
     if let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, balance, .. },
+        interpretation:
+            antitone::processing::FilmInterpretation::Negative {
+                gamma,
+                gamma_balance: balance,
+                ..
+            },
         ..
     } = &mut p.input
     {

@@ -56,8 +56,8 @@ impl<'a> Matcher<'a> {
 
     pub(super) fn score(
         &self,
-        support: &SupportMask,
-        near: &NearSupport,
+        mask: &RepairMask,
+        near: &MaskProximity,
         offset: [i32; 2],
         base: &mut impl BaseImage,
         execution: &mut Execution<'_>,
@@ -87,7 +87,7 @@ impl<'a> Matcher<'a> {
                     target.origin[1] as i32 + (index / width) as i32 + offset[1],
                 ];
                 if target.known[index]
-                    && !support.contains([donor_point[0] as u32, donor_point[1] as u32])
+                    && !mask.contains([donor_point[0] as u32, donor_point[1] as u32])
                 {
                     let weight = target.weights[index];
                     color_weight += weight;
@@ -133,11 +133,7 @@ impl<'a> Matcher<'a> {
         }))
     }
 
-    pub(super) fn proposals(
-        &self,
-        support: &SupportMask,
-        stopped: &dyn Fn() -> bool,
-    ) -> Vec<[i32; 2]> {
+    pub(super) fn proposals(&self, mask: &RepairMask, stopped: &dyn Fn() -> bool) -> Vec<[i32; 2]> {
         if stopped() {
             return Vec::new();
         }
@@ -149,7 +145,7 @@ impl<'a> Matcher<'a> {
         directions.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut offsets = Vec::new();
         for (_, [tx, ty]) in directions.into_iter().take(3) {
-            let [width, height] = support.size();
+            let [width, height] = mask.size();
             // Start beyond a bounding-box separation, then probe nearby normal
             // offsets for integer-grid alignment. Ordinary geometry checks still
             // decide which of these proposals are valid.

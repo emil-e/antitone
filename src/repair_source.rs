@@ -40,7 +40,7 @@ mod tests {
     use super::*;
     use crate::scan::DevelopedSource;
     use crate::{
-        dust_repair::{RepairId, RepairOrigin, SupportMask},
+        dust_repair::{RepairId, RepairMask, RepairOrigin},
         processing::{Calibration, InputSettings, Pipeline, RollSettings},
     };
     use glam::DVec3;
@@ -52,7 +52,7 @@ mod tests {
         let repair = Repair {
             id: RepairId(1),
             origin: RepairOrigin::Manual,
-            support: SupportMask::new([10, 10], [13, 13], vec![true; 13 * 13]).unwrap(),
+            mask: RepairMask::new([10, 10], [13, 13], vec![true; 13 * 13]).unwrap(),
             offset: [31, 31],
         };
         let negative: InputSettings = Calibration {

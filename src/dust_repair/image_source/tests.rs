@@ -133,7 +133,7 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         }
 
         let mask =
-            crate::dust_repair::SupportMask::new([region.x + 3, region.y + 2], [1, 1], vec![true])
+            crate::dust_repair::RepairMask::new([region.x + 3, region.y + 2], [1, 1], vec![true])
                 .unwrap();
         let mut local = neighbourhood::Neighbourhood::new(&mut source, &mask, area);
         assert_eq!(
@@ -272,7 +272,7 @@ fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
         Err(Error::NumericalOverflow)
     ));
     let support =
-        crate::dust_repair::SupportMask::new([region.x, region.y], [2, 2], vec![true; 4]).unwrap();
+        crate::dust_repair::RepairMask::new([region.x, region.y], [2, 2], vec![true; 4]).unwrap();
     let mut source = neighbourhood::Neighbourhood::new(&mut source, &support, scan.area());
     assert_eq!(
         source
@@ -314,7 +314,7 @@ fn repair_inputs_accept_developed_zero_and_native_white() {
 
 #[test]
 fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output() {
-    use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+    use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let file = crate::dng_fixture::Fixture {
         side: 192,
@@ -340,7 +340,7 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
     recipe.repairs = vec![Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([66, 86], [9, 9], vec![true; 81]).unwrap(),
+        mask: RepairMask::new([66, 86], [9, 9], vec![true; 81]).unwrap(),
         offset: [40, 0],
     }];
     let recipe_reference = recipe.neutral.reference.clone();
@@ -386,8 +386,8 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
     );
 
     // A previously accepted but unsolvable repair cannot prevent searching its unrepaired input.
-    recipe.repairs[0].support =
-        SupportMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap();
+    recipe.repairs[0].mask =
+        RepairMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap();
     recipe.repairs[0].offset = [30, 0];
     let edge = SourceRegion::from([scan.area().x, scan.area().y, 3, 3]);
     let values = Source::from_recipe(None, renderer.evaluation(), &queue, &scan, &recipe)

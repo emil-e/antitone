@@ -42,7 +42,7 @@ impl Hash for Interpretation {
                         dmax,
                         response,
                         gamma,
-                        balance,
+                        gamma_balance: balance,
                         ..
                     },
                 ) = program.input()

@@ -108,7 +108,7 @@ fn negative(gamma: f64) -> NegativeInput {
             shoulder: 0.,
         },
         gamma,
-        balance: Balance::default(),
+        gamma_balance: Balance::default(),
     }
 }
 

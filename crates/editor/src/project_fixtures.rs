@@ -60,7 +60,11 @@ impl ProjectFixture for Project {
 
     fn set_balance(&mut self, value: Balance) {
         if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { balance, .. },
+            interpretation:
+                crate::processing::FilmInterpretation::Negative {
+                    gamma_balance: balance,
+                    ..
+                },
             ..
         } = negative_mut(self)
         {
@@ -109,7 +113,7 @@ fn negative_mut(project: &mut Project) -> &mut crate::processing::InputSettings 
             dmax: None,
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
-            balance: crate::color::Balance::default(),
+            gamma_balance: crate::color::Balance::default(),
         },
         noise_reduction: Default::default(),
     };

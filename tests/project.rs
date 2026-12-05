@@ -29,7 +29,7 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
                 )),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
         },
@@ -57,7 +57,11 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
     let dmin_source_id = project.add_source(source("dmin.ARW")).unwrap();
     let dmax_source_id = project.add_source(source("dmax.ARW")).unwrap();
     if let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { balance, .. },
+        interpretation:
+            antitone::processing::FilmInterpretation::Negative {
+                gamma_balance: balance,
+                ..
+            },
         ..
     } = &mut project.input
     {
@@ -1006,7 +1010,11 @@ fn extended_white_balance_roundtrips_only_at_roll_scope() {
         .photo
         .wb = Balance::default();
     let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { balance, .. },
+        interpretation:
+            antitone::processing::FilmInterpretation::Negative {
+                gamma_balance: balance,
+                ..
+            },
         ..
     } = &mut project.input
     else {
@@ -1049,7 +1057,7 @@ fn malformed_source_records_and_rgb_references_are_rejected() {
                 dmax: None,
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
         };

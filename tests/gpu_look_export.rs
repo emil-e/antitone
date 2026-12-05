@@ -106,11 +106,11 @@ fn repairs(
     Vec<antitone::dust_repair::Repair>,
     Vec<Arc<antitone::dust_repair::EvaluatedRepair>>,
 ) {
-    use antitone::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+    use antitone::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
+        mask: RepairMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
         offset: [-64, 0],
     };
     let input = InputSettings::negative(calibration.validate().unwrap());
@@ -209,9 +209,8 @@ fn compare_tiff(repaired: bool, asset: Arc<LookAsset>) {
             target,
             Overwrite::Confirmed,
             |x, y| {
-                let value = if let Some(repair) = repairs
-                    .iter()
-                    .find(|repair| repair.support().contains([x, y]))
+                let value = if let Some(repair) =
+                    repairs.iter().find(|repair| repair.mask().contains([x, y]))
                 {
                     pipeline
                         .grade_neutral(

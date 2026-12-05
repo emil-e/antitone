@@ -143,7 +143,7 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
                         crate::processing::FilmInterpretation::Negative {
                             gamma,
                             response,
-                            balance,
+                            gamma_balance: balance,
                             ..
                         },
                     ..

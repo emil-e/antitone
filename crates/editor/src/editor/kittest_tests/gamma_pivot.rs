@@ -159,7 +159,7 @@ fn extended_roll_wb_edit_changes_the_measured_roll_prefix() {
                 "{}",
                 editor.status
             );
-            assert_eq!(editor.balance(), Balance::default());
+            assert_eq!(editor.gamma_balance(), Balance::default());
         });
         let after = roll_colour(&h, patch);
         assert!((after.x / before.x - (-1.25_f64 / 2_f64.sqrt()).exp()).abs() < 1e-5);
@@ -618,7 +618,7 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
                 editor.document.project.input.gamma(),
                 crate::processing::DEFAULT_GAMMA
             );
-            assert_eq!(editor.balance(), Balance::default());
+            assert_eq!(editor.gamma_balance(), Balance::default());
             assert_ne!(editor.document.project.roll.wb, wheel.roll.wb);
             editor.document.state.project.clone()
         });
@@ -712,7 +712,7 @@ fn hiding_gamma_controls_preserves_their_independent_calculation() {
             assert!(editor.document.gamma_pivot.calculating());
             assert_ne!(
                 editor.document.gamma_pivot.requested_gamma().unwrap(),
-                (before.input.gamma(), before.input.balance())
+                (before.input.gamma(), before.input.gamma_balance())
             );
             assert_eq!(editor.document.project_snapshot().input, before.input);
             assert_eq!(editor.document.project_snapshot().roll, before.roll);

@@ -315,7 +315,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 .unwrap()
                 .repairs
                 .insert(
-                    crate::dust_repair::SupportMask::new([155, 91], [10, 10], vec![true; 100])
+                    crate::dust_repair::RepairMask::new([155, 91], [10, 10], vec![true; 100])
                         .unwrap(),
                     crate::dust_repair::RepairOrigin::Manual,
                     [0, 64],

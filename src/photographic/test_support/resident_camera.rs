@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 #[test]
 fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundaries() {
-    use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+    use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let context = renderer.evaluation();
     context.set_retention_limit(0);
@@ -80,8 +80,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
             let repair = Repair {
                 id: RepairId(1),
                 origin: RepairOrigin::Manual,
-                support: SupportMask::new([region.x + 4, region.y + 4], [3, 3], vec![true; 9])
-                    .unwrap(),
+                mask: RepairMask::new([region.x + 4, region.y + 4], [3, 3], vec![true; 9]).unwrap(),
                 offset: [16, 0],
             };
             Arc::new(

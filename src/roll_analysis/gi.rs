@@ -192,7 +192,10 @@ fn refine_from<S: AsRef<SpatialSamples>>(
     else {
         return Ok(None);
     };
-    let negative = NegativeInput { balance, ..initial };
+    let negative = NegativeInput {
+        gamma_balance: balance,
+        ..initial
+    };
     let mut corrections = Vec::new();
     for (index, selected_gamma) in points.iter().enumerate() {
         let Some(samples) = image(index, cancelled)? else {
@@ -254,7 +257,7 @@ fn refine_from<S: AsRef<SpatialSamples>>(
     for (statistics, count) in proposal.frames.iter_mut().zip(counts) {
         statistics.exposure_samples = count;
     }
-    proposal.negative.balance = negative.balance;
+    proposal.negative.gamma_balance = negative.gamma_balance;
     Ok((!cancelled()).then_some(proposal))
 }
 

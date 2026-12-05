@@ -90,7 +90,7 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
     for case in 0..6 {
         let mut proposal = proposal(&fit);
         match case {
-            0 => proposal.negative.balance.warmth = f64::NAN,
+            0 => proposal.negative.gamma_balance.warmth = f64::NAN,
             1 => proposal.negative.calibration.dmax = proposal.negative.calibration.dmin,
             2 => {
                 proposal.photos.pop();

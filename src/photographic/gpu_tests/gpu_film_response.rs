@@ -18,7 +18,7 @@ fn negative(cal: Calibration, response: Response, gamma: f64, balance: Balance) 
         calibration: cal,
         response,
         gamma,
-        balance,
+        gamma_balance: balance,
     }
 }
 

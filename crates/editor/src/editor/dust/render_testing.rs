@@ -52,8 +52,8 @@ pub(super) fn repaired_pixels(
     )
     .unwrap();
 
-    let [x, y] = repair.support.origin();
-    let [width, height] = repair.support.size();
+    let [x, y] = repair.mask.origin();
+    let [width, height] = repair.mask.size();
     let bounds = CellRegion::try_from([x, y, width, height]).unwrap();
     let query = context
         .request(
@@ -86,7 +86,7 @@ pub(super) fn repaired_pixels(
         .unwrap();
 
     repair
-        .support
+        .mask
         .selected_points()
         .map(|point| {
             let value = values[bounds.index(point.map(|v| v as i32))];
@@ -123,8 +123,8 @@ impl Image {
             && self.repair == other.repair
     }
 
-    pub fn support(&self) -> &SupportMask {
-        &self.repair.support
+    pub fn mask(&self) -> &RepairMask {
+        &self.repair.mask
     }
 
     // Readback waits for the GPU; call outside an Editor/Harness borrow.

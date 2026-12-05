@@ -19,7 +19,7 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
                 dmax: Some(glam::DVec3::splat(128. / 4031.)),
                 response: antitone::processing::Response::film(),
                 gamma: antitone::processing::DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
         },

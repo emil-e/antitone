@@ -46,7 +46,7 @@ fn editor() -> Editor {
         .add(crate::dust_repair::Repair {
             id,
             origin: RepairOrigin::Manual,
-            support: SupportMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
+            mask: RepairMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
             offset: [30, 0],
         })
         .unwrap();
@@ -126,8 +126,8 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
         .pixels
         .insert([54, 50]);
     let mask = capture(&e);
-    assert!(mask.repairs[0].support.contains([54, 50]));
-    assert!(!accepted.repairs[0].support.contains([54, 50]));
+    assert!(mask.repairs[0].mask.contains([54, 50]));
+    assert!(!accepted.repairs[0].mask.contains([54, 50]));
     assert_eq!(
         donor.repairs[0].offset,
         [64, 0],
@@ -229,7 +229,7 @@ fn held_dust_stroke_keeps_painting_past_512_source_pixels_until_primary_release(
         app.read(|e| {
             let repairs = e.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 1);
-            assert!(repairs[0].support.contains([750, 200]));
+            assert!(repairs[0].mask.contains([750, 200]));
             assert_ne!(e.document.state.project, project);
             assert!(e.document.dirty());
         });
@@ -406,7 +406,7 @@ fn dust_cursor_matches_selection_paint_and_donor_action_precedence() {
     let other = e
         .dust_repairs_mut(source)
         .insert(
-            SupportMask::new([80, 50], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([80, 50], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )
@@ -428,7 +428,7 @@ fn dust_cursor_matches_selection_paint_and_donor_action_precedence() {
 #[test]
 fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
     let mut e = editor();
-    let support = SupportMask::new(
+    let support = RepairMask::new(
         [50, 50],
         [7, 5],
         (0..35)
@@ -467,7 +467,7 @@ fn repair_outline_fast_rejection_keeps_exact_hits_under_rotation_and_zoom() {
                 composition,
                 1.,
             );
-            let segments = support_boundary_segments(&support);
+            let segments = mask_boundary_segments(&support);
             for point in segments
                 .iter()
                 .flat_map(|segment| segment.iter())
@@ -615,14 +615,14 @@ fn photo_widget_accepts_exposure_edits_without_discarding_authored_repairs() {
 fn disconnected_supports_share_the_stored_translation_before_evaluation_and_after_drag() {
     let mut e = editor();
     let source = e.document.visit.current_source.unwrap();
-    let support = SupportMask::new(
+    let support = RepairMask::new(
         [50, 50],
         [31, 3],
         (0..93).map(|i| i % 31 < 3 || i % 31 >= 28).collect(),
     )
     .unwrap();
     e.dust_repairs_mut(source)
-        .set_support(RepairId(1), support.clone())
+        .set_mask(RepairId(1), support.clone())
         .unwrap();
     e.dust_repairs_mut(source)
         .set_offset(RepairId(1), [64, 0])
@@ -632,7 +632,7 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
     let regions = e.dust_donor_regions();
     let presented = regions
         .iter()
-        .flat_map(|region| region.support.selected_points())
+        .flat_map(|region| region.mask.selected_points())
         .collect::<BTreeSet<_>>();
     assert_eq!(presented, support.selected_points().collect());
     let composition = Composition::new(
@@ -652,7 +652,7 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
     }
     let point = screen_source_point(geometry, [143., 51.]);
     let hit = e.dust_donor_hit(geometry, point).unwrap();
-    assert!(hit.support.contains([78, 50]));
+    assert!(hit.mask.contains([78, 50]));
     e.begin_dust_donor_drag(geometry, point);
     assert_eq!(e.document.dust_donor_draft().unwrap().offset, [64, 0]);
     e.drag_dust_donor(geometry, screen_source_point(geometry, [145., 52.]));
@@ -686,7 +686,7 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
     assert_ne!(e.dust_signature(), Some(before));
     e.set_gamma(crate::processing::DEFAULT_GAMMA);
     assert_eq!(e.dust_signature(), Some(before));
-    let mut balance = e.balance();
+    let mut balance = e.gamma_balance();
     balance.warmth = 0.05;
     e.set_balance(balance);
     assert_ne!(e.dust_signature(), Some(before));

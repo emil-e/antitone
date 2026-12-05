@@ -137,7 +137,7 @@ fn unrepresentable_anchor_spans_keep_the_incoming_balance_without_clamping() {
         dmin: base,
         dmax: dense,
     });
-    input.balance = Balance {
+    input.gamma_balance = Balance {
         warmth: 0.25,
         tint: 0.05,
     };
@@ -149,5 +149,5 @@ fn unrepresentable_anchor_spans_keep_the_incoming_balance_without_clamping() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(result.negative.balance, input.balance);
+    assert_eq!(result.negative.gamma_balance, input.gamma_balance);
 }

@@ -120,7 +120,7 @@ fn ready_output(view: &PreparedView) -> Image<ImageLayout> {
 
 #[test]
 fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
-    use crate::dust_repair::{RepairOrigin, SupportMask};
+    use crate::dust_repair::{RepairMask, RepairOrigin};
 
     let (device, queue) = crate::gpu::test_device();
     let looks = Arc::new(Looks::new(&device));
@@ -135,7 +135,7 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
                 .unwrap()
                 .repairs
                 .insert(
-                    SupportMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
+                    RepairMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
                     RepairOrigin::Manual,
                     [-56, 0],
                 )
@@ -495,7 +495,7 @@ fn a_busy_navigation_composite_holds_its_raster_until_completion() {
 fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     use crate::rendering::preview::readback::image_pixels;
     use crate::{
-        dust_repair::{RepairOrigin, SupportMask},
+        dust_repair::{RepairMask, RepairOrigin},
         looks::LookAsset,
     };
 
@@ -509,7 +509,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([90, 30], [2, 2], vec![true; 4]).unwrap(),
             RepairOrigin::Manual,
             [-56, 0],
         )

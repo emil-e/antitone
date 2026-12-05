@@ -109,11 +109,11 @@ impl Review {
             .ok_or("No selected scan")?;
         let active = editor.selected_area().ok_or("Missing source geometry")?;
         let composition = editor.normal_canvas_composition(active);
-        let supports = editor
+        let masks = editor
             .dust_repairs(source)
             .into_iter()
             .flat_map(|s| s.repairs())
-            .map(|r| r.support.clone())
+            .map(|r| r.mask.clone())
             .collect::<Vec<_>>();
         let source_context = editor.capture_source_context()?;
         let services = editor
@@ -184,7 +184,7 @@ impl Review {
                             {
                                 return Err("Invalid detector patch".into());
                             }
-                            if supports.iter().any(|s| s.contains(p.point)) {
+                            if masks.iter().any(|s| s.contains(p.point)) {
                                 continue;
                             }
                             candidates.push(Candidate {
@@ -413,7 +413,7 @@ impl Review {
                                 continue;
                             }
                             let compact =
-                                crate::dust_repair::fit_defect_support(active, p, |[x, y]| {
+                                crate::dust_repair::fit_defect_mask(active, p, |[x, y]| {
                                     camera.pixel(x, y).map_or(f32::NAN, |rgb| {
                                         rgb.to_array()
                                             .iter()
@@ -422,19 +422,18 @@ impl Review {
                                             / 3.
                                     })
                                 });
-                            let Some(support) = compact else {
+                            let Some(mask) = compact else {
                                 batch
                                     .notes
                                     .push(format!("#{rank}: no bounded defect shape"));
                                 continue;
                             };
-                            match donors
-                                .find_donor(&support, None, active, &|| cancel.is_cancelled())
+                            match donors.find_donor(&mask, None, active, &|| cancel.is_cancelled())
                             {
                                 Ok(SearchOutcome::Candidate(offset)) => {
-                                    validate_dust_offset(offset, &support, active)
+                                    validate_dust_offset(offset, &mask, active)
                                         .map_err(|e| e.to_string())?;
-                                    batch.repairs.push((rank, support, offset));
+                                    batch.repairs.push((rank, mask, offset));
                                 }
                                 Ok(SearchOutcome::Cancelled) => return Err("Cancelled".into()),
                                 Ok(SearchOutcome::Impossible) => {
@@ -491,7 +490,7 @@ impl Review {
 
 #[derive(Default)]
 struct Batch {
-    repairs: Vec<(usize, SupportMask, [i32; 2])>,
+    repairs: Vec<(usize, RepairMask, [i32; 2])>,
     notes: Vec<String>,
 }
 impl Batch {
@@ -503,12 +502,12 @@ impl Batch {
                 .map_err(|e| e.to_string())?;
             tx.update(|project| -> Result<(), Error> {
                 let photo = project.source_mut(source)?;
-                for (rank, support, offset) in self.repairs {
+                for (rank, mask, offset) in self.repairs {
                     if photo
                         .repairs
                         .repairs()
                         .iter()
-                        .any(|r| r.support.intersects(&support))
+                        .any(|r| r.mask.intersects(&mask))
                     {
                         self.notes.push(format!("#{rank}: overlaps another repair"));
                         continue;
@@ -517,7 +516,7 @@ impl Batch {
                     photo.repairs.add(crate::dust_repair::Repair {
                         id,
                         origin: RepairOrigin::Detected,
-                        support,
+                        mask,
                         offset,
                     })?;
                     count += 1;

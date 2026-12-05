@@ -64,7 +64,7 @@ mod tests {
                 shoulder: 0.,
             },
             gamma: curve.gamma,
-            balance: Default::default(),
+            gamma_balance: Default::default(),
         })
         .unwrap();
         for stops in -24..=24 {

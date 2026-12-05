@@ -21,7 +21,7 @@ fn neg(cal: Calibration, gamma: f64, balance: Balance) -> NegativeInput {
             shoulder: 0.,
         },
         gamma,
-        balance,
+        gamma_balance: balance,
     }
 }
 
@@ -36,7 +36,7 @@ fn inp(cal: Calibration, gamma: f64, balance: Balance) -> InputSettings {
                 shoulder: 0.,
             },
             gamma,
-            balance,
+            gamma_balance: balance,
         },
         noise_reduction: Default::default(),
     }
@@ -54,7 +54,7 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
                 dmax: anchors.1,
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
         };
@@ -84,7 +84,7 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
                     dmax: anchors.1,
                     response,
                     gamma,
-                    balance,
+                    gamma_balance: balance,
                 },
                 noise_reduction: Default::default(),
             };

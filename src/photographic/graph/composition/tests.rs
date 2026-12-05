@@ -84,7 +84,7 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
                 shoulder: 0.,
             },
             gamma: 1.,
-            balance: Default::default(),
+            gamma_balance: Default::default(),
         },
         noise_reduction: Default::default(),
     };
@@ -551,7 +551,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     use crate::{
         acquisition::camera::SourceGeometry,
-        dust_repair::{RepairOrigin, SupportMask},
+        dust_repair::{RepairMask, RepairOrigin},
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital);
@@ -560,7 +560,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     source
         .repairs
         .insert(
-            SupportMask::new([16, 16], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([16, 16], [2, 2], vec![true; 4]).unwrap(),
             RepairOrigin::Manual,
             [24, 0],
         )

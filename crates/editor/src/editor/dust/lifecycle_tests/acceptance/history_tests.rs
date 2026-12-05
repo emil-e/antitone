@@ -20,7 +20,7 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
                         .add(crate::dust_repair::Repair {
                             id: target,
                             origin: RepairOrigin::Manual,
-                            support: SupportMask::new([80, 80], [3, 3], vec![true; 9]).unwrap(),
+                            mask: RepairMask::new([80, 80], [3, 3], vec![true; 9]).unwrap(),
                             offset: [20, 0],
                         })
                         .unwrap();
@@ -62,7 +62,7 @@ fn held_mask_erase_and_donor_gestures_cannot_rebind_after_undo() {
                     .unwrap()
                     .repairs()
                     .iter()
-                    .find(|repair| repair.support.origin() == [110, 80])
+                    .find(|repair| repair.mask.origin() == [110, 80])
                     .unwrap();
                 assert!(repair.id.0 > target.0, "Undo must not reissue A's ID");
                 assert_eq!(

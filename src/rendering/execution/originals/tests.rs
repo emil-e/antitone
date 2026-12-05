@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{Repair, RepairId, RepairOrigin, SupportMask};
+use crate::dust_repair::{Repair, RepairId, RepairMask, RepairOrigin};
 use crate::evaluation as e;
 use crate::photographic::stages::healing::{fixtures, operation as definition};
 use crate::{
@@ -664,7 +664,7 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new(
+        mask: RepairMask::new(
             [start + 126, start + 32],
             [3, 3],
             vec![true, false, true, false, true, false, true, false, true],
@@ -749,7 +749,7 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
                 start + origin[0] + index as u32 % 128,
                 start + origin[1] + index as u32 / 128,
             ];
-            if evaluated.support().contains(point) {
+            if evaluated.mask().contains(point) {
                 repaired_count += 1;
                 let expected = evaluated.pixel(point, [0.; 3]);
                 for c in 0..3 {

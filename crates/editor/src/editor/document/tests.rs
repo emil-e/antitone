@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     adjustment_layers::AdjustmentLayerSettings,
     color::Balance,
-    dust_repair::{RepairId, RepairOrigin, SupportMask},
+    dust_repair::{RepairId, RepairMask, RepairOrigin},
     scan::DevelopedSource,
 };
 
@@ -910,7 +910,7 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                         dmin,
                         dmax,
                         gamma,
-                        balance,
+                        gamma_balance: balance,
                         response,
                         ..
                     },
@@ -1063,14 +1063,14 @@ fn authored_repairs_are_deleted_with_their_photo_and_reimport_starts_clean() {
     let set = &mut document.project.source_mut(one).unwrap().repairs;
     let id = set
         .insert(
-            SupportMask::new([90, 30], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([90, 30], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )
         .unwrap();
     let deleted = set
         .insert(
-            SupportMask::new([30, 90], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([30, 90], [2, 2], vec![true; 4]).unwrap(),
             RepairOrigin::Manual,
             [50, 0],
         )
@@ -1121,7 +1121,7 @@ fn authored_repairs_are_deleted_with_their_photo_and_reimport_starts_clean() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([30, 90], [2, 2], vec![true; 4]).unwrap(),
+            RepairMask::new([30, 90], [2, 2], vec![true; 4]).unwrap(),
             RepairOrigin::Manual,
             [50, 0],
         )

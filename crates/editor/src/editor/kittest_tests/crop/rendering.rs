@@ -32,7 +32,7 @@ fn proxy_then_rendering(repaired: bool) {
                     .unwrap()
                     .repairs
                     .insert(
-                        crate::dust_repair::SupportMask::new([90, 30], [2, 2], vec![true; 4])
+                        crate::dust_repair::RepairMask::new([90, 30], [2, 2], vec![true; 4])
                             .unwrap(),
                         crate::dust_repair::RepairOrigin::Manual,
                         [-39, 0],

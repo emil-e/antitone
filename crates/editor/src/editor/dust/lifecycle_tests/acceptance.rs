@@ -100,7 +100,7 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
             stroke
         });
         let call = gate.next(app);
-        assert_eq!(call.input.support, stroke.support);
+        assert_eq!(call.input.mask, stroke.mask);
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
         app.read(|e| {
@@ -110,7 +110,7 @@ fn pending_stroke_has_no_donor_or_saved_instruction_then_accepts_only_the_search
                 .repairs()
                 .last()
                 .unwrap();
-            assert_eq!(stored.support, stroke.support);
+            assert_eq!(stored.mask, stroke.mask);
             assert_eq!(stored.offset, [20, 0]);
             let region = &e.dust_donor_regions()[0];
             assert_eq!(region.donor.x as i32 - region.target.x as i32, 20);
@@ -198,7 +198,7 @@ fn changed_support_keeps_the_previous_instruction_until_search_finishes() {
         settled(app);
         app.read(|e| {
             let changed = &e.dust_repairs(source).unwrap().repairs()[0];
-            assert!(changed.support.contains([53, 50]));
+            assert!(changed.mask.contains([53, 50]));
             assert_eq!(changed.offset, [40, 0]);
             assert_eq!(changed.id, previous.id);
         });
@@ -223,7 +223,7 @@ fn starting_another_edit_cannot_discard_a_released_pending_mask() {
         app.read(|e| {
             assert!(
                 e.dust_repairs(source).unwrap().repairs()[0]
-                    .support
+                    .mask
                     .contains([53, 50])
             )
         });
@@ -399,8 +399,8 @@ fn pending_strokes_complete_independently_without_overriding_manual_selection() 
             assert_eq!(e.selected_dust_repair(), Some(RepairId(1)));
             let repairs = e.dust_repairs(a.source).unwrap().repairs();
             assert_eq!(repairs.len(), 3);
-            assert!(repairs.iter().any(|r| r.support == a.support));
-            assert!(repairs.iter().any(|r| r.support == b.support));
+            assert!(repairs.iter().any(|r| r.mask == a.mask));
+            assert!(repairs.iter().any(|r| r.mask == b.mask));
         });
     });
 }
@@ -421,15 +421,15 @@ fn older_search_can_accept_its_repair_but_cannot_steal_selection_from_a_newer_st
         settled(app);
         app.read(|e| {
             let repairs = e.dust_repairs(a.source).unwrap().repairs();
-            assert!(repairs.iter().any(|r| r.support == a.support));
+            assert!(repairs.iter().any(|r| r.mask == a.mask));
             assert_eq!(e.selected_dust_repair(), selected);
             assert_eq!(
                 repairs
                     .iter()
                     .find(|r| Some(r.id) == selected)
                     .unwrap()
-                    .support,
-                b.support
+                    .mask,
+                b.mask
             );
         });
     });
@@ -540,7 +540,7 @@ fn accepted_graph_work_survives_ending_dust_or_replacing_it_with_crop() {
         let source = e.document.visit.current_source.unwrap();
         e.dust_repairs_mut(source)
             .insert(
-                SupportMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
+                RepairMask::new([50, 50], [3, 3], vec![true; 9]).unwrap(),
                 RepairOrigin::Manual,
                 [30, 0],
             )
@@ -621,7 +621,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     for origin in [[50, 50], [100, 80]] {
         e.dust_repairs_mut(source)
             .insert(
-                SupportMask::new(origin, [3, 3], vec![true; 9]).unwrap(),
+                RepairMask::new(origin, [3, 3], vec![true; 9]).unwrap(),
                 RepairOrigin::Manual,
                 [30, 0],
             )
@@ -847,7 +847,7 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
         app.read(|e| {
             let repairs = e.dust_repairs(old).unwrap().repairs();
             assert_eq!(repairs.len(), 1);
-            assert_eq!(repairs[0].support, stroke.support);
+            assert_eq!(repairs[0].mask, stroke.mask);
             assert!(e.dust_repairs(other).is_none());
         });
     });
@@ -870,8 +870,8 @@ fn real_search_authors_a_donor_before_dust_reports_a_nonfatal_failed_heal() {
                 e.status
             );
             assert_eq!(
-                e.dust_repairs(stroke.source).unwrap().repairs()[0].support,
-                stroke.support
+                e.dust_repairs(stroke.source).unwrap().repairs()[0].mask,
+                stroke.mask
             );
             assert!(!e.dust_donor_regions().is_empty());
         });

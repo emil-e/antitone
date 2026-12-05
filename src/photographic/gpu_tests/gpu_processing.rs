@@ -20,7 +20,7 @@ fn negative(cal: Calibration, gamma: f64, balance: Balance) -> NegativeInput {
         calibration: cal,
         response: Response::film(),
         gamma,
-        balance,
+        gamma_balance: balance,
     }
 }
 

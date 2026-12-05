@@ -39,7 +39,7 @@ fn authored_directions(directions: &[DVec3]) -> AuthoredRoll {
             shoulder: 0.,
         },
         gamma: DEFAULT_GAMMA,
-        balance: Balance {
+        gamma_balance: Balance {
             warmth: -0.25,
             tint: 0.07,
         },
@@ -80,7 +80,7 @@ fn authored_directions(directions: &[DVec3]) -> AuthoredRoll {
 fn seed(negative: NegativeInput, count: usize) -> Proposal {
     Proposal {
         negative: NegativeInput {
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
             ..negative
         },
         roll: RollSettings {
@@ -302,7 +302,7 @@ fn one_pass_recovers_authored_shared_curves_and_refreshes_only_shared_wb_and_exp
     let result = refine(&frames, &refs, seed(truth, 3), &mut model, &mut || false)
         .unwrap()
         .unwrap();
-    let balance = result.negative.balance;
+    let balance = result.negative.gamma_balance;
     assert_eq!(
         model.raster_reads.len(),
         6,
@@ -315,9 +315,9 @@ fn one_pass_recovers_authored_shared_curves_and_refreshes_only_shared_wb_and_exp
     );
     assert!(model.raster_reads[3..].iter().all(|g| *g == balance));
     assert!(
-        (balance.warmth - truth.balance.warmth)
+        (balance.warmth - truth.gamma_balance.warmth)
             .abs()
-            .max((balance.tint - truth.balance.tint).abs())
+            .max((balance.tint - truth.gamma_balance.tint).abs())
             < 2e-5
     );
     assert!(
@@ -516,7 +516,7 @@ impl ForwardModel for Observed {
         consume: &mut dyn FnMut(usize, DVec3) -> Result<(), Error>,
     ) -> Result<bool, Error> {
         if points.len() == 128 * 96 {
-            self.raster_reads.push(negative.balance);
+            self.raster_reads.push(negative.gamma_balance);
             if self.fail_final && self.raster_reads.len() > 3 {
                 return Err(Error::UnusableSample("authored final response failure"));
             }

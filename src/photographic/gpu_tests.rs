@@ -354,7 +354,7 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                 shoulder: 0.,
             },
             gamma: 1.,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         });
         let pixels = [[0.9_f32, 0.015, 0.11, 0.], [0.04, 0.3, 0.21, 0.]]
             .map(|p| [p[0] * 65535., p[1] * 65535., p[2] * 65535., 0.]);

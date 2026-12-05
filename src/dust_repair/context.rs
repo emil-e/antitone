@@ -1,8 +1,6 @@
 //! Original-cell crops and context metrics shared by donor search and fixed-donor healing.
 
-use super::{
-    Ap1, BaseImage, CONTEXT_PADDING, Execution, SupportMask, base_image, dilate, distance,
-};
+use super::{Ap1, BaseImage, CONTEXT_PADDING, Execution, RepairMask, base_image, dilate, distance};
 use crate::{Error, geometry::SourceRegion};
 
 #[allow(dead_code)]
@@ -27,7 +25,7 @@ pub(crate) struct TargetLayout {
     has_exterior: bool,
 }
 
-pub(crate) fn target_region(group: &SupportMask, active: SourceRegion) -> Option<TargetLayout> {
+pub(crate) fn target_region(group: &RepairMask, active: SourceRegion) -> Option<TargetLayout> {
     let points = group.selected_points().collect::<Vec<_>>();
     let min_x = points.iter().map(|p| p[0]).min()?;
     let max_x = points.iter().map(|p| p[0]).max()?;
@@ -70,8 +68,8 @@ pub(crate) fn fetch_crop(
 #[allow(clippy::too_many_arguments)]
 #[allow(dead_code)]
 pub(crate) fn build_search_target(
-    support: &SupportMask,
-    group: &SupportMask,
+    repair_mask: &RepairMask,
+    group: &RepairMask,
     active: SourceRegion,
     base: &mut impl BaseImage,
     execution: &mut Execution<'_>,
@@ -92,7 +90,7 @@ pub(crate) fn build_search_target(
         for x in 0..width {
             let point = [x0 + x as u32, y0 + y as u32];
             let index = y * width + x;
-            let masked = support.contains(point);
+            let masked = repair_mask.contains(point);
             mask[index] = masked;
             local[index] = group.contains(point);
             known[index] = !masked;
@@ -206,25 +204,25 @@ pub(crate) fn build_search_target(
     }))
 }
 
-pub(crate) struct NearSupport {
+pub(crate) struct MaskProximity {
     origin: [i32; 2],
     size: [usize; 2],
     bits: Vec<bool>,
 }
 
-impl NearSupport {
-    pub(crate) fn new(support: &SupportMask) -> Self {
-        let width = support.size[0] as usize + 8;
-        let height = support.size[1] as usize + 8;
+impl MaskProximity {
+    pub(crate) fn new(mask: &RepairMask) -> Self {
+        let width = mask.size[0] as usize + 8;
+        let height = mask.size[1] as usize + 8;
         let mut bits = vec![false; width * height];
-        for [x, y] in support.selected_points() {
-            let local_x = (x - support.origin[0]) as usize + 4;
-            let local_y = (y - support.origin[1]) as usize + 4;
+        for [x, y] in mask.selected_points() {
+            let local_x = (x - mask.origin[0]) as usize + 4;
+            let local_y = (y - mask.origin[1]) as usize + 4;
             bits[local_y * width + local_x] = true;
         }
         let bits = dilate(&bits, width, height, 4);
         Self {
-            origin: [support.origin[0] as i32 - 4, support.origin[1] as i32 - 4],
+            origin: [mask.origin[0] as i32 - 4, mask.origin[1] as i32 - 4],
             size: [width, height],
             bits,
         }
@@ -244,8 +242,8 @@ impl NearSupport {
 #[allow(clippy::needless_range_loop)]
 fn crop_errors(
     target: &SearchTarget,
-    support: &SupportMask,
-    near: &NearSupport,
+    mask: &RepairMask,
+    near: &MaskProximity,
     offset: [i32; 2],
     donor: &[Ap1],
     donor_gradients: &[[f32; 6]],
@@ -263,10 +261,10 @@ fn crop_errors(
             target.origin[1] as i32 + local_y as i32 + offset[1],
         ];
         let weight = target.weights[index];
-        let donor_is_support = donor_point[0] >= 0
+        let donor_is_masked = donor_point[0] >= 0
             && donor_point[1] >= 0
-            && support.contains([donor_point[0] as u32, donor_point[1] as u32]);
-        if target.known[index] && !donor_is_support {
+            && mask.contains([donor_point[0] as u32, donor_point[1] as u32]);
+        if target.known[index] && !donor_is_masked {
             color_weight += weight;
             for channel in 0..3 {
                 let a = (f64::from(target.image[index][channel]) - target.center[channel])
@@ -300,8 +298,8 @@ pub struct DonorMatch {
 
 pub(crate) fn describe_donor(
     target: &SearchTarget,
-    support: &SupportMask,
-    near: &NearSupport,
+    mask: &RepairMask,
+    near: &MaskProximity,
     offset: [i32; 2],
     donor: &[Ap1],
     execution: &mut Execution<'_>,
@@ -310,7 +308,7 @@ pub(crate) fn describe_donor(
     let smooth = gaussian_blur(donor, width, height, execution.cancelled)?;
     let donor_gradients = sobel(&smooth, width, height, execution.cancelled)?;
     let (color_error, color_weight, gradient_error, gradient_weight) =
-        crop_errors(target, support, near, offset, donor, &donor_gradients);
+        crop_errors(target, mask, near, offset, donor, &donor_gradients);
     let color = if color_weight > 0. {
         0.75 * color_error / (color_weight * 3.)
     } else {
@@ -335,10 +333,10 @@ pub(crate) fn describe_donor(
                 target.origin[0] as i32 + x as i32 + offset[0],
                 target.origin[1] as i32 + y as i32 + offset[1],
             ];
-            let donor_is_support = donor_point[0] >= 0
+            let donor_is_masked = donor_point[0] >= 0
                 && donor_point[1] >= 0
-                && support.contains([donor_point[0] as u32, donor_point[1] as u32]);
-            if target.known[index] && !donor_is_support {
+                && mask.contains([donor_point[0] as u32, donor_point[1] as u32]);
+            if target.known[index] && !donor_is_masked {
                 paired_context_pixels += 1;
                 for (target, donor) in target.image[index].into_iter().zip(donor[index]) {
                     context_error += (f64::from(target) - f64::from(donor)).powi(2);

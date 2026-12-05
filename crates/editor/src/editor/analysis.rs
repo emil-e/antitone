@@ -168,12 +168,12 @@ fn proposed_document(
     let crate::processing::FilmInterpretation::Negative {
         dmin,
         dmax,
-        balance,
+        gamma_balance: balance,
         ..
     } = interpretation;
     *dmin = Some(proposal.negative.calibration.dmin);
     *dmax = Some(proposal.negative.calibration.dmax);
-    *balance = proposal.negative.balance;
+    *balance = proposal.negative.gamma_balance;
     candidate.project.roll = proposal.roll;
     for (source, photo) in candidate.project.sources.iter_mut().zip(proposal.photos) {
         let id = candidate.ids.layer(source)?;

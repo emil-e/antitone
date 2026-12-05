@@ -225,7 +225,7 @@ pub(crate) fn estimate_with_model(
     let InputInterpretation::Film(FilmInterpretation::Negative {
         response,
         gamma,
-        balance,
+        gamma_balance: balance,
         ..
     }) = current.into()
     else {
@@ -240,11 +240,11 @@ pub(crate) fn estimate_with_model(
         calibration,
         response,
         gamma,
-        balance,
+        gamma_balance: balance,
     };
     current.channel_gammas()?;
     let initial = NegativeInput {
-        balance: Balance::default(),
+        gamma_balance: Balance::default(),
         ..current
     };
     let picture_batch = SampleBatch::new(frames.iter().map(|frame| frame.picture));
@@ -295,7 +295,7 @@ pub(crate) fn estimate_with_model(
     };
     let negative = NegativeInput {
         calibration,
-        balance,
+        gamma_balance: balance,
         ..initial
     };
     let selected_batch = SampleBatch::new(selected.iter().map(Vec::as_slice));

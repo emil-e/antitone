@@ -1,7 +1,7 @@
 #![cfg(feature = "project")]
 
 use antitone::{
-    dust_repair::{RepairId, RepairOrigin, RepairSet, SupportMask, evaluate, nearest_offset},
+    dust_repair::{RepairId, RepairMask, RepairOrigin, RepairSet, evaluate, nearest_offset},
     project::{Project, Save, Source, SourceId},
 };
 use serde_json::json;
@@ -37,13 +37,13 @@ fn with_repairs() -> (Project, SourceId) {
         false, true, false, false, true, true, false, false, false, false, false, true,
     ];
     set.insert(
-        SupportMask::new([60, 60], [4, 3], bits).unwrap(),
+        RepairMask::new([60, 60], [4, 3], bits).unwrap(),
         RepairOrigin::Manual,
         [64, 0],
     )
     .unwrap();
     set.insert(
-        SupportMask::new([150, 60], [2, 2], vec![true; 4]).unwrap(),
+        RepairMask::new([150, 60], [2, 2], vec![true; 4]).unwrap(),
         RepairOrigin::Detected,
         [-40, 30],
     )
@@ -60,23 +60,31 @@ fn exact_instructions_and_empty_repair_arrays_roundtrip() {
     let mut loaded = Project::load(&path).unwrap();
     assert_eq!(loaded, project);
 
-    let wire = serde_json::to_value(&loaded).unwrap();
+    let mut wire: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let stored = &wire["sources"][0]["repairs"];
     let repairs = stored.as_array().unwrap();
     assert_eq!(repairs.len(), 2);
     let repair = &repairs[0];
     assert!(repair.get("enabled").is_none());
     assert_eq!(repair["offset"], json!([64, 0]));
-    let support = &repair["support"];
-    assert_eq!(support["runs"], json!([[1, 1], [4, 2], [11, 1]]));
-    assert_eq!(support["origin"], json!([60, 60]));
-    assert_eq!(support["size"], json!([4, 3]));
-    assert!(support.get("bits").is_none());
+    let mask = &repair["mask"];
+    assert_eq!(mask["runs"], json!([[1, 1], [4, 2], [11, 1]]));
+    assert_eq!(mask["origin"], json!([60, 60]));
+    assert_eq!(mask["size"], json!([4, 3]));
+    assert!(mask.get("bits").is_none());
+
+    let repair = wire["sources"][0]["repairs"][0].as_object_mut().unwrap();
+    let mask = repair.remove("mask").unwrap();
+    repair.insert("support".into(), mask);
+    let legacy = directory.path().join("legacy-repair.antitone");
+    std::fs::write(&legacy, serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert!(Project::load(&legacy).is_err());
 
     let set = &mut loaded.source_mut(id).unwrap().repairs;
     let removed = set.remove(RepairId(2)).unwrap();
     let replacement = set
-        .insert(removed.support, removed.origin, removed.offset)
+        .insert(removed.mask, removed.origin, removed.offset)
         .unwrap();
     assert_eq!(replacement, RepairId(2));
     set.clear();
@@ -87,7 +95,7 @@ fn exact_instructions_and_empty_repair_arrays_roundtrip() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([60, 60], [1, 1], vec![true]).unwrap(),
+            RepairMask::new([60, 60], [1, 1], vec![true]).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )
@@ -109,26 +117,26 @@ fn malformed_repairs_reject_without_replacing_an_existing_file() {
         ("/schema", json!(5)),
         ("/sources/0/repairs/0/id", json!(0)),
         ("/sources/0/repairs/1/id", json!(1)),
-        ("/sources/0/repairs/0/support/runs", json!([])),
-        ("/sources/0/repairs/0/support/runs", json!([[1, 0]])),
-        ("/sources/0/repairs/0/support/runs", json!([[1, 2], [2, 2]])),
-        ("/sources/0/repairs/0/support/runs", json!([[1, 2], [3, 1]])),
-        ("/sources/0/repairs/0/support/runs", json!([[4, 1], [1, 1]])),
-        ("/sources/0/repairs/0/support/runs", json!([[11, 2]])),
-        ("/sources/0/repairs/0/support/runs", json!([[1, u32::MAX]])),
-        ("/sources/0/repairs/0/support/size", json!([u32::MAX, 2])),
-        ("/sources/0/repairs/0/support/size", json!([513, 512])),
-        ("/sources/0/repairs/0/support/origin", json!([u32::MAX, 1])),
-        ("/sources/0/repairs/0/support/origin", json!([0, 0])),
-        ("/sources/0/repairs/1/support/origin", json!([60, 60])),
+        ("/sources/0/repairs/0/mask/runs", json!([])),
+        ("/sources/0/repairs/0/mask/runs", json!([[1, 0]])),
+        ("/sources/0/repairs/0/mask/runs", json!([[1, 2], [2, 2]])),
+        ("/sources/0/repairs/0/mask/runs", json!([[1, 2], [3, 1]])),
+        ("/sources/0/repairs/0/mask/runs", json!([[4, 1], [1, 1]])),
+        ("/sources/0/repairs/0/mask/runs", json!([[11, 2]])),
+        ("/sources/0/repairs/0/mask/runs", json!([[1, u32::MAX]])),
+        ("/sources/0/repairs/0/mask/size", json!([u32::MAX, 2])),
+        ("/sources/0/repairs/0/mask/size", json!([513, 512])),
+        ("/sources/0/repairs/0/mask/origin", json!([u32::MAX, 1])),
+        ("/sources/0/repairs/0/mask/origin", json!([0, 0])),
+        ("/sources/0/repairs/1/mask/origin", json!([60, 60])),
         ("/sources/0/repairs/1/offset", json!([0, 0])),
         ("/sources/0/repairs/1/offset", json!([-1000, 0])),
         ("/sources/0/repairs/0/origin", json!("future_detector")),
         (
-            "/sources/0/repairs/0/support",
+            "/sources/0/repairs/0/mask",
             json!({"origin": [20, 20], "size": [300, 300], "runs": [[0, 65537]]}),
         ),
-        ("/sources/0/repairs/0/support/size", json!([0, 3])),
+        ("/sources/0/repairs/0/mask/size", json!([0, 3])),
         ("/sources/0/repairs/0/offset", json!({"unknown": 1})),
     ];
 
@@ -155,7 +163,7 @@ fn all_repair_fields_are_required_and_unknown_fields_reject() {
     for pointer in [
         "/sources/0",
         "/sources/0/repairs/0",
-        "/sources/0/repairs/0/support",
+        "/sources/0/repairs/0/mask",
     ] {
         let object = baseline.pointer(pointer).unwrap().as_object().unwrap();
         let required: Vec<_> = if pointer == "/sources/0" {
@@ -240,7 +248,7 @@ fn exhausted_allocator_is_retained_but_cannot_wrap_or_reuse_an_id() {
             .unwrap()
             .repairs
             .insert(
-                SupportMask::new([300, 60], [1, 1], vec![true]).unwrap(),
+                RepairMask::new([300, 60], [1, 1], vec![true]).unwrap(),
                 RepairOrigin::Manual,
                 [64, 0]
             )
@@ -300,7 +308,7 @@ fn uneven_36_photo_roll_with_fragmented_masks_saves_beyond_the_former_eight_mib_
             let bits = (0..128 * 128)
                 .map(|i| (i % 128 + i / 128) % 2 == 0)
                 .collect();
-            let support = SupportMask::new(
+            let support = RepairMask::new(
                 [20 + (index % 3) * 140, 20 + (index / 3) * 140],
                 [128, 128],
                 bits,
@@ -317,7 +325,7 @@ fn uneven_36_photo_roll_with_fragmented_masks_saves_beyond_the_former_eight_mib_
 
     let dusty = &mut project.sources[3];
     for index in 0..3000 {
-        let support = SupportMask::new(
+        let support = RepairMask::new(
             [20 + (index % 80) * 10, 20 + (index / 80) * 10],
             [1, 1],
             vec![true],

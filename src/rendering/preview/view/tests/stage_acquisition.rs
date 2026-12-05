@@ -3,7 +3,7 @@ use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
     adjustment_layers::AdjustmentLayerSnapshot,
-    dust_repair::{Repair, RepairId, RepairOrigin, SupportMask},
+    dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
     photographic::stages::grain::{GrainPreset, GrainSettings},
     processing::InputPipeline,
 };
@@ -286,7 +286,7 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
                 id: RepairId(1),
                 origin: RepairOrigin::Manual,
                 offset: [32, 0],
-                support: SupportMask::new(point, [3, 3], vec![true; 9]).unwrap(),
+                mask: RepairMask::new(point, [3, 3], vec![true; 9]).unwrap(),
             };
             let evaluated = Arc::new(
                 crate::dust_repair::evaluate(&repair, scan.area(), |_| Ok([1.5, -0.2, 0.3]))
@@ -318,7 +318,7 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
             )
             .unwrap();
             if !at_source_edge {
-                assert!(evaluated.support().selected_points().all(|p| {
+                assert!(evaluated.mask().selected_points().all(|p| {
                     frame
                         .composition
                         .source_to_frame(crate::geometry::SourcePoint(

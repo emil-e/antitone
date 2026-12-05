@@ -41,7 +41,7 @@ impl DustyPhoto {
         Repair {
             id: RepairId(u64::from(index) + 1),
             origin: RepairOrigin::Manual,
-            support: SupportMask::new(
+            mask: RepairMask::new(
                 [x - 1, y - 1],
                 [3, 3],
                 vec![false, true, false, true, true, true, false, true, false],

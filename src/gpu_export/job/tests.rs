@@ -19,7 +19,7 @@ fn fixture_render(format: Format, renderer: &crate::render_fixture::RenderFixtur
     .unwrap()
 }
 use crate::{
-    dust_repair::{RepairOrigin, SupportMask},
+    dust_repair::{RepairMask, RepairOrigin},
     photographic::test_inputs::AuthoredPhotograph,
     project::{Project, Source, SourceId},
     scan::DevelopedSource,
@@ -42,7 +42,7 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
                 dmax: Some(DVec3::splat(0.02)),
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
         },
@@ -237,7 +237,7 @@ fn film_mtf_requests_a_failed_repair_outside_the_crop() {
     source
         .repairs
         .insert(
-            SupportMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap(),
+            RepairMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap(),
             RepairOrigin::Manual,
             [30, 0],
         )
@@ -275,7 +275,7 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new(
+            RepairMask::new(
                 [a.x + a.width / 2, a.y + a.height / 2],
                 [3, 3],
                 vec![true; 9],
@@ -291,7 +291,7 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([a.x, a.y], [16, 16], bits).unwrap(),
+            RepairMask::new([a.x, a.y], [16, 16], bits).unwrap(),
             RepairOrigin::Manual,
             [64, 0],
         )
@@ -396,7 +396,7 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new(p, [1, 1], vec![true]).unwrap(),
+            RepairMask::new(p, [1, 1], vec![true]).unwrap(),
             RepairOrigin::Manual,
             [32, 0],
         )
@@ -478,7 +478,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
             .unwrap()
             .repairs
             .insert(
-                SupportMask::new([31, 31], [3, 3], vec![true; 9]).unwrap(),
+                RepairMask::new([31, 31], [3, 3], vec![true; 9]).unwrap(),
                 RepairOrigin::Manual,
                 [-16, 0],
             )
@@ -560,7 +560,7 @@ fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
     source
         .repairs
         .insert(
-            SupportMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([scan.area().x, scan.area().y], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [32, 0],
         )

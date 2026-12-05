@@ -177,7 +177,7 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
                 assert!(
                     repairs
                         .iter()
-                        .any(|r| r.origin == RepairOrigin::Detected && r.support.contains(point))
+                        .any(|r| r.origin == RepairOrigin::Detected && r.mask.contains(point))
                 );
             }
             let (first, second) = (repairs[0].id, repairs[1].clone());

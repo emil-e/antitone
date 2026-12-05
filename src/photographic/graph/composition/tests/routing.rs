@@ -4,7 +4,7 @@ use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::rendering::OutputTarget;
 use crate::{
-    dust_repair::{RepairOrigin, SupportMask},
+    dust_repair::{RepairMask, RepairOrigin},
     photographic::stages::denoise::DenoiseSettings,
     processing::InputSettings,
 };
@@ -514,7 +514,7 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     record
         .repairs
         .insert(
-            SupportMask::new([5, 4], [5, 5], vec![true; 25]).unwrap(),
+            RepairMask::new([5, 4], [5, 5], vec![true; 25]).unwrap(),
             RepairOrigin::Manual,
             [48, 0],
         )

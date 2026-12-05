@@ -9,7 +9,7 @@ use std::sync::Mutex;
 fn a_native_window_keeps_single_cell_stripes_at_either_phase_through_orientation() {
     use super::{read_pixels, streaming::fixture, test_context};
     use crate::{
-        geometry::{Composition, PhotoOrientation, QuarterTurns, SourcePoint},
+        geometry::{Composition, Orientation, QuarterTurns, SourcePoint},
         rendering::original_sample_window,
     };
 
@@ -26,7 +26,7 @@ fn a_native_window_keeps_single_cell_stripes_at_either_phase_through_orientation
             let composition = Composition::new(
                 [0, 0, size[0], size[1]].into(),
                 Default::default(),
-                PhotoOrientation {
+                Orientation {
                     turns,
                     ..Default::default()
                 },

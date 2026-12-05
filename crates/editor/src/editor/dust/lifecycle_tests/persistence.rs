@@ -95,9 +95,9 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
                     bits[y * 7 + x] = true;
                 }
             }
-            let support = SupportMask::new([48, 48], [7, 7], bits).unwrap();
+            let support = RepairMask::new([48, 48], [7, 7], bits).unwrap();
             e.dust_repairs_mut(source)
-                .set_support(RepairId(1), support.clone())
+                .set_mask(RepairId(1), support.clone())
                 .unwrap();
             let path = directory.path().join("margins.antitone");
             *e.document = e.document.save(&path, crate::project::Save::New).unwrap();
@@ -123,10 +123,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
                 e.document.visit.canvas.original.continuation(),
                 reference_revision
             );
-            assert_eq!(
-                e.dust_repairs(source).unwrap().repairs()[0].support,
-                support
-            );
+            assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].mask, support);
             assert_eq!(
                 e.positive_recipe(
                     e.input(),
@@ -147,7 +144,7 @@ fn saves_preserve_instructions_while_failed_repairs_fall_back_silently() {
     let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
     e.dust_repairs_mut(source)
         .insert(
-            SupportMask::new([active.x, active.y], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([active.x, active.y], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [30, 0],
         )

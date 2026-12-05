@@ -63,7 +63,10 @@ pub(super) fn roll_balance(
     let patch = samples.mean(samples.camera_light()?, cancelled)?;
     let gamma = span_balance(calibration.dmin, patch)?;
     let crate::processing::InputInterpretation::Film(
-        crate::processing::FilmInterpretation::Negative { balance, .. },
+        crate::processing::FilmInterpretation::Negative {
+            gamma_balance: balance,
+            ..
+        },
     ) = &mut recipe.neutral.input
     else {
         unreachable!("only a negative has calibration")

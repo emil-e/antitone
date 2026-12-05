@@ -30,7 +30,7 @@ fn project() -> Project {
                 dmax: Some(DVec3::splat(0.01)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
         },

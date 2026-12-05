@@ -12,7 +12,7 @@ fn negative() -> NegativeInput {
             dmax: DVec3::new(0.017, 0.0052, 0.0029),
         },
         gamma: 0.6,
-        balance: Balance::default(),
+        gamma_balance: Balance::default(),
         response: Response::film(),
     }
 }
@@ -65,7 +65,7 @@ fn response_batches_keep_sample_order_signed_hdr_values_and_reuse_parameterized_
     );
     let programs = context.compiled_program_count();
     let changed = NegativeInput {
-        balance: Balance {
+        gamma_balance: Balance {
             warmth: 0.1,
             tint: -0.05,
         },
@@ -158,7 +158,7 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
             },
             gamma: 0.6,
             response: Response::film(),
-            balance: Balance {
+            gamma_balance: Balance {
                 warmth: 0.3,
                 tint: -0.2,
             },
@@ -170,8 +170,8 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
             .unwrap();
         assert_eq!(actual.negative.calibration, reference.negative.calibration);
         assert_eq!(actual.frames, reference.frames);
-        let actual_balance = actual.negative.balance;
-        let reference_balance = reference.negative.balance;
+        let actual_balance = actual.negative.gamma_balance;
+        let reference_balance = reference.negative.gamma_balance;
 
         assert!(
             reference_balance.warmth.abs() + reference_balance.tint.abs() > 0.01,

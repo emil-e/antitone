@@ -97,7 +97,7 @@ pub(super) fn negative(gamma: f64) -> InputSettings {
             dmax: Some(calibration.dmax),
             response: crate::processing::Response::film(),
             gamma,
-            balance: crate::color::Balance::default(),
+            gamma_balance: crate::color::Balance::default(),
         },
         noise_reduction: Default::default(),
     }

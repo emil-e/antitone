@@ -5,7 +5,7 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::{
     adjustment_layers::AdjustmentLayerSnapshot,
     color::{Balance, wb_matrix},
-    dust_repair::{Repair, RepairId, RepairOrigin, SupportMask},
+    dust_repair::{Repair, RepairId, RepairMask, RepairOrigin},
     photographic::stages::healing::fixtures::{self, Replacement},
     processing::{NegativeInput, Response},
 };
@@ -17,12 +17,12 @@ fn repaired(
     let scalar =
         crate::processing::Pipeline::new(calibration(), roll, scan.camera_to_ap1()).unwrap();
     let support =
-        SupportMask::new([124, 40], [9, 9], (0..81).map(|i| i % 3 != 0).collect()).unwrap();
+        RepairMask::new([124, 40], [9, 9], (0..81).map(|i| i % 3 != 0).collect()).unwrap();
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
         offset: [-50, 50],
-        support,
+        mask: support,
     };
     let evaluated = Arc::new(
         crate::dust_repair::evaluate(&repair, scan.area(), |p| {
@@ -300,7 +300,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             Composition::new(area, Default::default(), Default::default()).unwrap(),
         )
         .unwrap();
-        let support = SupportMask::new([32, 32], [5, 5], vec![true; 25]).unwrap();
+        let support = RepairMask::new([32, 32], [5, 5], vec![true; 25]).unwrap();
         let values = (0..64 * 48)
             .map(|i| {
                 let point = [area.x + i % 64, area.y + i / 64];
@@ -315,7 +315,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             id: RepairId(1),
             origin: RepairOrigin::Manual,
             offset: [20, 0],
-            support,
+            mask: support,
         };
         let evaluated = Arc::new(
             crate::dust_repair::evaluate(&repair, area, |p| {
@@ -335,7 +335,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             filter_authored_repairs(&device, &queue, original_source.clone(), reduced, &patches);
         let reduced_values = read(&device, &queue, filtered.pixels());
         let mut alternative = values.clone();
-        for p in evaluated.support().selected_points() {
+        for p in evaluated.mask().selected_points() {
             alternative[((p[1] - area.y) * area.width + p[0] - area.x) as usize] =
                 [-1e20, 1e-20, 1e20, 11.];
         }
@@ -381,7 +381,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             calibration: calibration(),
             response: Response::film(),
             gamma: 0.65,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         };
         let roll = RollSettings::default();
         let mut input: AuthoredPhotograph = Arc::new(
@@ -410,7 +410,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
         );
         for (i, (pixel, base)) in actual.iter().zip(&values).enumerate() {
             let point = [area.x + i as u32 % 64, area.y + i as u32 / 64];
-            if evaluated.support().contains(point) {
+            if evaluated.mask().contains(point) {
                 let expected = evaluated.pixel(point, [0.; 3]);
                 assert!(pixel[0] < 0. && pixel[2] > 1.);
                 for c in 0..3 {
@@ -508,7 +508,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 let mut repaired = false;
                 for (p, w) in footprint.pixels(scan.area()).unwrap() {
                     let base = scalar.apply(scan.pixel(p[0], p[1]).unwrap()).unwrap().rgb;
-                    if evaluated.support().contains(p) {
+                    if evaluated.mask().contains(p) {
                         expected +=
                             DVec3::from_array(evaluated.pixel(p, [0.; 3]).map(f64::from)) * w;
                         repaired = true;
@@ -633,13 +633,13 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
             id: RepairId(1),
             origin: RepairOrigin::Manual,
             offset: [-50, 50],
-            support: first[0].0.clone(),
+            mask: first[0].0.clone(),
         };
         let second = Repair {
             id: RepairId(2),
             origin: RepairOrigin::Manual,
             offset: [-60, 60],
-            support: SupportMask::new([134, 45], [3, 3], vec![true; 9]).unwrap(),
+            mask: RepairMask::new([134, 45], [3, 3], vec![true; 9]).unwrap(),
         };
         let mut frame = frame(&scan);
         frame.output = [31, 23];
@@ -701,7 +701,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
             let influenced = footprint
                 .pixels(scan.area())
                 .unwrap()
-                .any(|(p, _)| second.support.contains(p));
+                .any(|(p, _)| second.mask.contains(p));
             if !influenced {
                 assert_eq!(pixel.map(f32::to_bits), baseline[i].map(f32::to_bits));
                 if one_pixels[i].map(f32::to_bits) != baseline[i].map(f32::to_bits) {
@@ -742,7 +742,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
             "removing the first repair must restore its effective, independent samples"
         );
         let mut shrunk = second;
-        shrunk.support = SupportMask::new([135, 46], [1, 1], vec![true]).unwrap();
+        shrunk.mask = RepairMask::new([135, 46], [1, 1], vec![true]).unwrap();
         let updated = build(vec![shrunk.clone()], false).unwrap().unwrap();
         let actual = read(&device, &queue, updated.pixels());
         let evaluated = crate::dust_repair::evaluate(&shrunk, scan.area(), |point| {
@@ -759,7 +759,7 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
             let contains = footprint
                 .pixels(scan.area())
                 .unwrap()
-                .any(|(p, _)| shrunk.support.contains(p));
+                .any(|(p, _)| shrunk.mask.contains(p));
             if !contains {
                 assert_eq!(pixel.map(f32::to_bits), baseline[i].map(f32::to_bits));
             } else {
@@ -868,7 +868,7 @@ fn original_reference_repairs_are_pre_grade_and_leave_other_rendered_pixels_bit_
                 scan.area().x + (i as u32) % scan.area().width,
                 scan.area().y + (i as u32) / scan.area().width,
             ];
-            if !evaluated.support().contains(point) {
+            if !evaluated.mask().contains(point) {
                 assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
             }
         }

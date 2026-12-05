@@ -2039,7 +2039,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
                 dmax: None,
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
-                balance: Default::default(),
+                gamma_balance: Default::default(),
             },
             noise_reduction: Default::default(),
         };

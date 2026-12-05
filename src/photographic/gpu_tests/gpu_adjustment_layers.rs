@@ -466,7 +466,7 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
                 dmax: Some(calibration().dmax),
                 response: Response::film(),
                 gamma,
-                balance: Balance::default(),
+                gamma_balance: Balance::default(),
             },
             noise_reduction: Default::default(),
         };
@@ -977,7 +977,7 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
             dmax: Some(calibration().dmax),
             response: Response::film(),
             gamma: 0.65,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         },
         noise_reduction: Default::default(),
     };

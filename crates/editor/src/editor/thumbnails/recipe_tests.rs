@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{RepairOrigin, SupportMask, nearest_offset};
+use crate::dust_repair::{RepairMask, RepairOrigin, nearest_offset};
 use crate::photographic::parameters::ProcessingParameters;
 
 #[cfg(target_os = "macos")]
@@ -255,7 +255,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([120, 60], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([120, 60], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [-64, 0],
         )
@@ -286,7 +286,7 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
         .unwrap()
         .repairs
         .insert(
-            SupportMask::new([120, 60], [3, 3], vec![true; 9]).unwrap(),
+            RepairMask::new([120, 60], [3, 3], vec![true; 9]).unwrap(),
             RepairOrigin::Manual,
             [-64, 0],
         )
@@ -874,7 +874,7 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
     let area: crate::geometry::SourceRegion =
         document.project.source(id).unwrap().active_area.into();
     let clean_key = tests::key(&document, id);
-    let support = SupportMask::new([area.x + 20, area.y + 20], [8, 8], vec![true; 64]).unwrap();
+    let support = RepairMask::new([area.x + 20, area.y + 20], [8, 8], vec![true; 64]).unwrap();
     let offset = nearest_offset(&support, area).unwrap();
     document
         .project

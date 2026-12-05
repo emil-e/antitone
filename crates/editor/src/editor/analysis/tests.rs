@@ -812,7 +812,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
         println!(
             "Feedback roll: shared opening recovered from later frame, Dmin={:?} Dmax={dmax:?} balance={:?} EV={}",
             editor.dmin(),
-            editor.balance(),
+            editor.gamma_balance(),
             editor.document.project.roll.exposure
         );
     });

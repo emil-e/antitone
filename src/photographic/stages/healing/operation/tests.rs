@@ -65,7 +65,7 @@ fn repair(point: [u32; 2], offset: [i32; 2]) -> Repair {
     Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([point[0] - 1, point[1] - 1], [3, 3], bits).unwrap(),
+        mask: RepairMask::new([point[0] - 1, point[1] - 1], [3, 3], bits).unwrap(),
         offset,
     }
 }
@@ -170,7 +170,7 @@ fn separated_groups_in_one_repair_keep_their_target_and_donor_crops() {
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([31, 31], [18, 3], bits).unwrap(),
+        mask: RepairMask::new([31, 31], [18, 3], bits).unwrap(),
         offset: [32, 0],
     };
     let healed = compose(base(Default::default()), &[repair]).unwrap();
@@ -235,7 +235,7 @@ fn a_failed_edge_repair_preserves_selected_unselected_and_distant_pixels() {
     let edge = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([0, 0], [16, 16], bits).unwrap(),
+        mask: RepairMask::new([0, 0], [16, 16], bits).unwrap(),
         offset: [32, 0],
     };
     let input = base(Default::default());
@@ -274,7 +274,7 @@ fn failed_edge_repairs_fall_back_inside_rotated_and_exterior_footprints() {
     let edge = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support: SupportMask::new([0, 0], [1, 1], vec![true]).unwrap(),
+        mask: RepairMask::new([0, 0], [1, 1], vec![true]).unwrap(),
         offset: [32, 0],
     };
     let healed = compose(plate.clone(), &[edge]).unwrap();

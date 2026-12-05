@@ -3,8 +3,8 @@
 #[cfg(feature = "gpu")]
 use crate::dust_repair::context::target_region;
 use crate::dust_repair::{
-    Ap1, BaseImage, DonorMatch, Execution, Repair, RepairId, RepairOrigin, SupportMask,
-    context::{NearSupport, SearchTarget, build_search_target, describe_donor, fetch_crop},
+    Ap1, BaseImage, DonorMatch, Execution, Repair, RepairId, RepairMask, RepairOrigin,
+    context::{MaskProximity, SearchTarget, build_search_target, describe_donor, fetch_crop},
     validate_offset,
 };
 use crate::{Error, geometry::SourceRegion};
@@ -12,7 +12,7 @@ use crate::{Error, geometry::SourceRegion};
 #[derive(Clone, Debug, PartialEq)]
 pub struct EvaluatedRepair {
     pub id: RepairId,
-    support: SupportMask,
+    mask: RepairMask,
     pub donors: Vec<DonorMatch>,
     values: Vec<Ap1>,
 }
@@ -20,28 +20,27 @@ pub struct EvaluatedRepair {
 impl EvaluatedRepair {
     /// Explicit immutable result payload, excluding allocator bookkeeping and shared ownership.
     pub fn retained_bytes(&self) -> usize {
-        std::mem::size_of::<Self>() + self.support.retained_bytes()
-            - std::mem::size_of::<SupportMask>()
+        std::mem::size_of::<Self>() + self.mask.retained_bytes() - std::mem::size_of::<RepairMask>()
             + self.values.capacity() * std::mem::size_of::<Ap1>()
             + self.donors.capacity() * std::mem::size_of::<DonorMatch>()
     }
 
-    pub fn support(&self) -> &SupportMask {
-        &self.support
+    pub fn mask(&self) -> &RepairMask {
+        &self.mask
     }
 
     pub fn pixels(&self) -> impl Iterator<Item = ([u32; 2], Ap1)> + '_ {
-        self.support
+        self.mask
             .selected_points()
             .map(|point| (point, self.pixel(point, [0.; 3])))
     }
 
     pub fn pixel(&self, point: [u32; 2], base: Ap1) -> Ap1 {
-        if !self.support.contains(point) {
+        if !self.mask.contains(point) {
             return base;
         }
-        let [x, y] = self.support.origin();
-        let [width, _] = self.support.size();
+        let [x, y] = self.mask.origin();
+        let [width, _] = self.mask.size();
         let index = ((point[1] - y) * width + point[0] - x) as usize;
         self.values[index]
     }
@@ -77,38 +76,32 @@ pub(crate) fn evaluate_image(
         return Ok(None);
     }
     active.validate()?;
-    let [support_x, support_y] = repair.support.origin();
-    let [support_width, support_height] = repair.support.size();
-    let support_right = support_x
-        .checked_add(support_width)
-        .ok_or(Error::InvalidParameter(
-            "repair support coordinates overflow",
-        ))?;
-    let support_bottom = support_y
-        .checked_add(support_height)
-        .ok_or(Error::InvalidParameter(
-            "repair support coordinates overflow",
-        ))?;
-    if support_x < active.x
-        || support_y < active.y
-        || support_right > active.x + active.width
-        || support_bottom > active.y + active.height
+    let [mask_x, mask_y] = repair.mask.origin();
+    let [mask_width, mask_height] = repair.mask.size();
+    let mask_right = mask_x
+        .checked_add(mask_width)
+        .ok_or(Error::InvalidParameter("repair mask coordinates overflow"))?;
+    let mask_bottom = mask_y
+        .checked_add(mask_height)
+        .ok_or(Error::InvalidParameter("repair mask coordinates overflow"))?;
+    if mask_x < active.x
+        || mask_y < active.y
+        || mask_right > active.x + active.width
+        || mask_bottom > active.y + active.height
     {
-        return Err(Error::InvalidParameter(
-            "repair support is outside the source",
-        ));
+        return Err(Error::InvalidParameter("repair mask is outside the source"));
     }
-    repair.support.validate()?;
-    validate_offset(repair.offset, &repair.support, active)?;
-    let near = NearSupport::new(&repair.support);
-    let groups = repair.support.grouped_supports();
-    let mut values = vec![[0.; 3]; (support_width * support_height) as usize];
+    repair.mask.validate()?;
+    validate_offset(repair.offset, &repair.mask, active)?;
+    let near = MaskProximity::new(&repair.mask);
+    let groups = repair.mask.grouped_masks();
+    let mut values = vec![[0.; 3]; (mask_width * mask_height) as usize];
     let mut donors = Vec::new();
     for group in &groups {
         if (execution.cancelled)() {
             return Ok(None);
         }
-        let Some(target) = build_search_target(&repair.support, group, active, base, execution)?
+        let Some(target) = build_search_target(&repair.mask, group, active, base, execution)?
         else {
             continue;
         };
@@ -117,7 +110,7 @@ pub(crate) fn evaluate_image(
             return Ok(None);
         };
         let Some((donor_match, component)) = heal_crop(
-            &repair.support,
+            &repair.mask,
             &near,
             &target,
             &donor,
@@ -137,7 +130,7 @@ pub(crate) fn evaluate_image(
     }
     Ok(Some(EvaluatedRepair {
         id: repair.id,
-        support: repair.support.clone(),
+        mask: repair.mask.clone(),
         donors,
         values,
     }))
@@ -147,8 +140,8 @@ type HealedComponent = (DonorMatch, Vec<(usize, Ap1)>);
 
 #[allow(clippy::needless_range_loop)]
 fn heal_crop(
-    support: &SupportMask,
-    near: &NearSupport,
+    mask: &RepairMask,
+    near: &MaskProximity,
     target: &SearchTarget,
     donor: &[Ap1],
     offset: [i32; 2],
@@ -171,18 +164,17 @@ fn heal_crop(
     if (execution.cancelled)() {
         return Ok(None);
     }
-    let [support_x, support_y] = support.origin();
-    let [support_width, _] = support.size();
+    let [mask_x, mask_y] = mask.origin();
+    let [mask_width, _] = mask.size();
     let mut component = Vec::new();
     for y in 0..height {
         for x in 0..width {
             let index = y * width + x;
             if target.local[index] {
                 let point = [target.origin[0] + x as u32, target.origin[1] + y as u32];
-                let support_index =
-                    ((point[1] - support_y) * support_width + point[0] - support_x) as usize;
+                let mask_index = ((point[1] - mask_y) * mask_width + point[0] - mask_x) as usize;
                 component.push((
-                    support_index,
+                    mask_index,
                     std::array::from_fn(|channel| {
                         donor[index][channel] + correction[index][channel]
                     }),
@@ -190,7 +182,7 @@ fn heal_crop(
             }
         }
     }
-    let Some(donor_match) = describe_donor(target, support, near, offset, donor, execution) else {
+    let Some(donor_match) = describe_donor(target, mask, near, offset, donor, execution) else {
         return Ok(None);
     };
     Ok(Some((donor_match, component)))
@@ -205,11 +197,11 @@ pub fn heal_ranked(
     if !mask.iter().any(|hidden| *hidden) {
         return Ok((image.to_vec(), Vec::new()));
     }
-    let support = SupportMask::new([0, 0], size, mask.to_vec())?;
+    let repair_mask = RepairMask::new([0, 0], size, mask.to_vec())?;
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        support,
+        mask: repair_mask,
         offset,
     };
     let active = SourceRegion {
@@ -241,22 +233,20 @@ pub(crate) fn input_regions(
     active: SourceRegion,
 ) -> Result<Vec<SourceRegion>, Error> {
     active.validate()?;
-    repair.support.validate()?;
-    let [x, y] = repair.support.origin();
-    let [width, height] = repair.support.size();
+    repair.mask.validate()?;
+    let [x, y] = repair.mask.origin();
+    let [width, height] = repair.mask.size();
     if !active.contains_region(SourceRegion {
         x,
         y,
         width,
         height,
     }) {
-        return Err(Error::InvalidParameter(
-            "repair support is outside the source",
-        ));
+        return Err(Error::InvalidParameter("repair mask is outside the source"));
     }
-    validate_offset(repair.offset, &repair.support, active)?;
+    validate_offset(repair.offset, &repair.mask, active)?;
     let mut regions = Vec::new();
-    for group in repair.support.grouped_supports() {
+    for group in repair.mask.grouped_masks() {
         if let Some(layout) = target_region(&group, active) {
             let target = layout.region;
             let donor = SourceRegion {

@@ -2478,7 +2478,7 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
     click_section_reset(&mut editor, &context, "Gamma & balance");
     assert_eq!(editor.response(), shape);
     assert_eq!(editor.gamma(), crate::processing::DEFAULT_GAMMA);
-    assert_eq!(editor.balance(), Balance::default());
+    assert_eq!(editor.gamma_balance(), Balance::default());
     assert_eq!(editor.document.project.roll.exposure, 2.);
     assert_eq!(editor.photo_settings(), photo);
 
@@ -2491,11 +2491,11 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
     // balance-only gesture, exercised by the control tests.
     click_section_reset(&mut editor, &context, "Gamma & balance");
     assert_eq!(editor.gamma(), crate::processing::DEFAULT_GAMMA);
-    assert_eq!(editor.balance(), Balance::default());
+    assert_eq!(editor.gamma_balance(), Balance::default());
 
     click_section_reset(&mut editor, &context, "Toe & shoulder");
     assert_eq!(editor.response(), crate::processing::Response::film());
-    assert_eq!(editor.balance(), Balance::default());
+    assert_eq!(editor.gamma_balance(), Balance::default());
     assert_eq!(editor.document.project.roll.exposure, 2.);
     assert_eq!(editor.photo_settings(), photo);
 
@@ -2603,7 +2603,7 @@ fn digital_can_be_selected_after_an_empty_negative_import_failure() {
             dmax: None,
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         },
         noise_reduction: Default::default(),
     };

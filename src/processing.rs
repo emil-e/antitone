@@ -129,7 +129,7 @@ pub struct NegativeInput {
     pub calibration: Calibration,
     pub response: Response,
     pub gamma: f64,
-    pub balance: Balance,
+    pub gamma_balance: Balance,
 }
 
 impl From<Calibration> for NegativeInput {
@@ -139,21 +139,21 @@ impl From<Calibration> for NegativeInput {
             calibration,
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         }
     }
 }
 
 impl NegativeInput {
     pub fn channel_gammas(self) -> Result<DVec3, Error> {
-        negative_channel_gammas(self.response, self.gamma, self.balance)
+        negative_channel_gammas(self.response, self.gamma, self.gamma_balance)
     }
 }
 
 fn negative_channel_gammas(
     response: Response,
     gamma: f64,
-    balance: Balance,
+    gamma_balance: Balance,
 ) -> Result<DVec3, Error> {
     response.shape()?;
     if !gamma.is_finite() || !(MIN_GAMMA..=MAX_GAMMA).contains(&gamma) {
@@ -161,7 +161,7 @@ fn negative_channel_gammas(
             "global gamma must be within 0.1..3",
         ));
     }
-    Ok(balance.offsets()?.exp() * gamma)
+    Ok(gamma_balance.offsets()?.exp() * gamma)
 }
 
 /// Controls that interpret camera light transmitted through film.
@@ -178,7 +178,7 @@ pub enum FilmInterpretation {
         dmax: Option<DVec3>,
         response: Response,
         gamma: f64,
-        balance: Balance,
+        gamma_balance: Balance,
     },
 }
 
@@ -196,9 +196,9 @@ impl InputInterpretation {
             Self::Film(FilmInterpretation::Negative {
                 response,
                 gamma,
-                balance,
+                gamma_balance,
                 ..
-            }) => negative_channel_gammas(response, gamma, balance).map(|_| ()),
+            }) => negative_channel_gammas(response, gamma, gamma_balance).map(|_| ()),
             Self::Digital => Ok(()),
         }
     }
@@ -215,7 +215,7 @@ impl InputInterpretation {
             dmax: Some(calibration.dmax),
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         })
     }
 
@@ -240,13 +240,13 @@ impl InputInterpretation {
             Self::Film(FilmInterpretation::Negative {
                 response,
                 gamma,
-                balance,
+                gamma_balance,
                 ..
             }) => Some(NegativeInput {
                 calibration: self.calibration()?,
                 response: *response,
                 gamma: *gamma,
-                balance: *balance,
+                gamma_balance: *gamma_balance,
             }),
             Self::Digital => None,
         }
@@ -310,10 +310,10 @@ impl InputInterpretation {
         }
     }
 
-    /// The interpretation balance (Digital is already a positive: neutral).
-    pub fn balance(&self) -> Balance {
+    /// Per-channel gamma balance (neutral for Digital).
+    pub fn gamma_balance(&self) -> Balance {
         match self {
-            Self::Film(FilmInterpretation::Negative { balance, .. }) => *balance,
+            Self::Film(FilmInterpretation::Negative { gamma_balance, .. }) => *gamma_balance,
             Self::Digital => Balance::default(),
         }
     }
@@ -342,7 +342,7 @@ impl From<NegativeInput> for FilmInterpretation {
             dmax: Some(negative.calibration.dmax),
             response: negative.response,
             gamma: negative.gamma,
-            balance: negative.balance,
+            gamma_balance: negative.gamma_balance,
         }
     }
 }
@@ -366,7 +366,7 @@ impl Default for FilmInterpretation {
             dmax: None,
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
-            balance: Balance::default(),
+            gamma_balance: Balance::default(),
         }
     }
 }
@@ -470,8 +470,8 @@ impl InputSettings {
         self.interpretation().gamma()
     }
 
-    pub fn balance(&self) -> Balance {
-        self.interpretation().balance()
+    pub fn gamma_balance(&self) -> Balance {
+        self.interpretation().gamma_balance()
     }
 
     pub fn development_wb(&self) -> Option<[f64; 4]> {

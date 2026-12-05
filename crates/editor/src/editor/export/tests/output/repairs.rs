@@ -1,5 +1,5 @@
 use super::*;
-use crate::dust_repair::{RepairOrigin, SupportMask};
+use crate::dust_repair::{RepairMask, RepairOrigin};
 use crate::working_precision;
 
 fn exr_pixels(path: &std::path::Path, precision: ExrPrecision) -> Vec<[f64; 3]> {
@@ -33,11 +33,11 @@ fn exr_pixels(path: &std::path::Path, precision: ExrPrecision) -> Vec<[f64; 3]> 
     pixels
 }
 
-fn edge_border(area: Rect) -> SupportMask {
+fn edge_border(area: Rect) -> RepairMask {
     // A source-edge block cannot satisfy the biharmonic exterior. It is inside
     // the active area, so the repair instruction validates, but a crop inside
     // the source has no coverage of it.
-    SupportMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap()
+    RepairMask::new([area.x, area.y], [16, 16], vec![true; 256]).unwrap()
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             .unwrap()
             .repairs
             .insert(
-                SupportMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
+                RepairMask::new([126, 62], [5, 5], vec![true; 25]).unwrap(),
                 RepairOrigin::Manual,
                 [-64, 0],
             )
