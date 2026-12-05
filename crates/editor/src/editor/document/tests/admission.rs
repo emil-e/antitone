@@ -191,7 +191,6 @@ fn correction_retains_calibration_and_project_integrity_checks_processing_choice
     document.project.set_flat_field(Some(settings));
     assert_eq!(Some(calibration), document.project.calibration().unwrap());
     serde_json::to_value(&document.project).unwrap();
-    let before = document.project.clone();
     document.project.white_balance_mut().unwrap()[0] = 2.;
     assert!(
         document
@@ -200,13 +199,6 @@ fn correction_retains_calibration_and_project_integrity_checks_processing_choice
                 Save::New
             )
             .is_err()
-    );
-    document.project = before;
-    let mut incompatible = serde_json::to_value(&document.project).unwrap();
-    incompatible["processing_model"] = 3.into();
-    assert!(
-        serde_json::from_value::<Project>(incompatible).is_err(),
-        "metadata integrity must retain strict model/runtime compatibility"
     );
 }
 

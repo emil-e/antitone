@@ -31,30 +31,10 @@ fn negative(project: &Project) -> &InputSettings {
 }
 
 #[test]
-fn ap0_project_schemas_and_models_reject_without_reinterpreting_calibration() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("old.antitone.json");
-    for model in [2, 3] {
-        let mut value = serde_json::to_value(project()).unwrap();
-        value["schema"] = 3.into();
-        value["processing_model"] = model.into();
-        std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-        assert!(Project::load(&path).is_err());
-        let mut incompatible = serde_json::to_value(project()).unwrap();
-        incompatible["processing_model"] = model.into();
-        assert!(serde_json::from_value::<Project>(incompatible).is_err());
-    }
-}
-
-#[test]
 fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shape() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("film.antitone.json");
     let mut film = project();
-    assert_eq!(
-        serde_json::to_value(&film).unwrap()["processing_model"],
-        antitone::PROCESSING_MODEL_VERSION
-    );
     assert_eq!(
         match negative(&film) {
             InputSettings::Film {

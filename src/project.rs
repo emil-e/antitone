@@ -1,7 +1,7 @@
 //! Saved project records and their file boundary.
 use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::{
-    Error, PROCESSING_MODEL_VERSION,
+    Error,
     crop::Crop,
     geometry::{Orientation, SourceRegion},
     looks::LookOrigin,
@@ -25,47 +25,32 @@ mod lut;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 39;
+pub const SCHEMA_VERSION: u32 = 40;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct ProcessingModel;
-
-// A version marker has no editable runtime value.
-macro_rules! version_marker {
-    ($kind:ty, $version:expr, $message:literal) => {
-        impl Serialize for $kind {
-            fn serialize<S: serde::Serializer>(
-                &self,
-                serializer: S,
-            ) -> std::result::Result<S::Ok, S::Error> {
-                serializer.serialize_u32($version)
-            }
-        }
-
-        impl<'de> Deserialize<'de> for $kind {
-            fn deserialize<D: serde::Deserializer<'de>>(
-                deserializer: D,
-            ) -> std::result::Result<Self, D::Error> {
-                if u32::deserialize(deserializer)? != $version {
-                    return Err(serde::de::Error::custom($message));
-                }
-                Ok(Self)
-            }
-        }
-    };
+impl Serialize for SchemaVersion {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_u32(SCHEMA_VERSION)
+    }
 }
 
-version_marker!(SchemaVersion, SCHEMA_VERSION, "unsupported project schema");
-version_marker!(
-    ProcessingModel,
-    PROCESSING_MODEL_VERSION,
-    "unsupported processing model; no automatic migration"
-);
+impl<'de> Deserialize<'de> for SchemaVersion {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        if u32::deserialize(deserializer)? != SCHEMA_VERSION {
+            return Err(serde::de::Error::custom("unsupported project schema"));
+        }
+        Ok(Self)
+    }
+}
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -275,7 +260,6 @@ pub use adjustment_layers::{AdjustmentLayerId, AdjustmentLayerRecord, Adjustment
 #[serde(deny_unknown_fields)]
 pub struct Project {
     pub schema: SchemaVersion,
-    pub processing_model: ProcessingModel,
     pub next_source_id: u64,
     /// Registered sources in custom filmstrip order.
     pub sources: Vec<Source>,
@@ -293,7 +277,6 @@ impl Default for Project {
     fn default() -> Self {
         Self {
             schema: SchemaVersion,
-            processing_model: ProcessingModel,
             next_source_id: 1,
             sources: Vec::new(),
             input: InputSettings::default(),

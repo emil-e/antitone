@@ -773,10 +773,6 @@ fn references_are_rgb_only_and_survive_removal_of_all_source_records() {
     let calibration = project.calibration().unwrap();
     let mut value = serde_json::to_value(&project).unwrap();
     assert_eq!(value["schema"], antitone::project::SCHEMA_VERSION);
-    assert_eq!(
-        value["processing_model"],
-        antitone::PROCESSING_MODEL_VERSION
-    );
     assert!(value["sources"][0].get("fingerprint").is_none());
     assert_eq!(
         value["input"]["interpretation"]["dmin"],
@@ -901,7 +897,7 @@ fn changed_photo_bytes_do_not_change_saved_state_or_invalidate_calibration() {
 }
 
 #[test]
-fn source_locators_preserve_calibration_while_unknown_models_reject() {
+fn source_locator_changes_preserve_calibration() {
     let dir = tempfile::tempdir().unwrap();
     let (mut project, dmin_source_id, _) = fixture(dir.path());
     let calibration = project.calibration().unwrap();
@@ -910,21 +906,27 @@ fn source_locators_preserve_calibration_while_unknown_models_reject() {
     project.source_mut(dmin_source_id).unwrap().path = moved.clone();
     assert_eq!(project.source(dmin_source_id).unwrap().path, moved);
     assert_eq!(project.calibration().unwrap(), calibration);
-    let mut incompatible = serde_json::to_value(&project).unwrap();
-    incompatible["processing_model"] = (antitone::PROCESSING_MODEL_VERSION + 1).into();
-    assert!(serde_json::from_value::<Project>(incompatible).is_err());
 }
 
 #[test]
-fn prior_processing_models_are_rejected_instead_of_reinterpreting_saved_grades() {
+fn the_schema_is_the_only_project_version() {
     let dir = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(dir.path());
-    let mut encoded = serde_json::to_value(&project).unwrap();
-    encoded["processing_model"] = (antitone::PROCESSING_MODEL_VERSION - 1).into();
-    let path = dir.path().join("prior-model.antitone");
+    let path = dir.path().join("roll.antitone");
+    project.save(&path, Save::New).unwrap();
+    let mut encoded: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(encoded["schema"], antitone::project::SCHEMA_VERSION);
+    assert!(encoded.get("processing_model").is_none());
+    assert_eq!(Project::load(&path).unwrap(), project);
+
+    encoded["processing_model"] = 8.into();
     std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
     let error = Project::load(&path).unwrap_err().to_string();
-    assert!(error.contains("unsupported processing model"), "{error}");
+    assert!(
+        error.contains("unknown field `processing_model`"),
+        "{error}"
+    );
 }
 
 #[test]

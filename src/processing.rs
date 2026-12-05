@@ -318,11 +318,6 @@ impl InputInterpretation {
         }
     }
 
-    /// The processing-model version this interpretation maps to.
-    pub fn processing_model(&self) -> u32 {
-        crate::PROCESSING_MODEL_VERSION
-    }
-
     /// The same input stage over a source-refined calibration (Digital ignores it).
     pub fn with_calibration(&self, calibration: Calibration) -> Self {
         let mut input = *self;
@@ -481,10 +476,6 @@ impl InputSettings {
 
     pub fn development_wb(&self) -> Option<[f64; 4]> {
         self.interpretation().development_wb()
-    }
-
-    pub fn processing_model(&self) -> u32 {
-        self.interpretation().processing_model()
     }
 
     #[cfg(all(test, any(feature = "raw", feature = "project")))]

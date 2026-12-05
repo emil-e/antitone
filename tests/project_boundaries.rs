@@ -42,8 +42,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
-        ("/schema", serde_json::json!(38)),
-        ("/processing_model", serde_json::json!(0)),
+        ("/schema", serde_json::json!(39)),
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
             "/input/interpretation/dmin",

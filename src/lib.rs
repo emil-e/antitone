@@ -204,8 +204,6 @@ mod spatial_observation;
 #[cfg(all(test, feature = "gpu"))]
 mod shader_validation_tests;
 
-pub const PROCESSING_MODEL_VERSION: u32 = 8;
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
     InvalidParameter(&'static str),
