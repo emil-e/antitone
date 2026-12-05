@@ -22,11 +22,11 @@ The `rendering` record stores the display target, coupled grain/image-MTF, indep
 
 ## Save colour treatment choices
 
-The optional `lut` and `film_and_paper` treatments execute in that order. An imported LUT retains its name, grid size, domain and RGB float32 samples (little-endian, zlib-compressed and base64-encoded). A moved or deleted `.cube` cannot affect the saved LUT.
+The optional imported `lut` and generated `look` execute in that order. An imported LUT retains its name, grid size, domain and RGB float32 samples (little-endian, zlib-compressed and base64-encoded). A moved or deleted `.cube` cannot affect the saved LUT.
 
-Film & paper saves its label and material IDs, including the selected negative and paper or Frontier variant. Open prepares the current catalogue treatment off the UI thread, reusing a compatible bake when available. Model updates can change the appearance without changing the saved selection. An unavailable treatment stays in the project; the editor warns and previews without it. Display export requires choosing an available treatment or resetting the section. Scene-linear export bypasses both colour treatments.
+The `look` record (Film & paper in the editor) saves a fallback name and an explicit model. Photochemical stores a paper and optional negative; without a negative it prints directly from the positive. Frontier stores a scanner variant and optional colour negative; without one it uses Frontier's positive-input path. Open prepares the current catalogue treatment off the UI thread, reusing a compatible bake when available. Model updates can change the appearance without changing the saved selection. An unavailable treatment stays in the project; the editor warns and previews without it. Display export requires choosing an available treatment or resetting the section. Scene-linear export bypasses both colour treatments.
 
-Baked Film & paper samples, preparation failures, the imported-LUT session list and GPU resources are working data. Preparing saved materials does not dirty the project or enter history.
+Baked Film & paper samples, preparation failures, the imported-LUT session list and GPU resources are working data. Preparing saved materials does not dirty the project or enter history. [Standalone diagnostic LUTs](../src/looks/storage.rs) keep upstream attribution alongside their samples; the [bake cache](../src/looks/cache.rs) keys numeric results by model, provider revision, generator and grid.
 
 ## Source-owned adjustment layers
 
@@ -48,7 +48,7 @@ New projects start in Film negative, and Import preserves the selected mode and 
 
 Switching stages accepts intent without reading RAWs or waiting for GPU resources. Switching to Digital requires confirmation when there are authored Film settings to discard, including an accepted correction. Shared grades, crops and repairs remain accepted. Each consumer acquires its captured photograph and interpretation; missing, corrupt or incompatible sources fail individually without rolling back the stage. Undo/Redo restores accepted settings and correction independently of source acquisition.
 
-The current format is **schema 43**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
+The current format is **schema 44**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
 
 Reproducibility is best effort. [Source inspection](../src/source/development.rs) reads the RAW's expected output layout, including embedded geometry correction. Acquisition checks that the active rectangle matches what the project saved and validates the current decoder's camera conversion. Full raster dimensions belong to the acquired development and cache identity; a change in padding outside the active rectangle does not prevent cold acquisition. [Disk thumbnail cache invalidation](native-development.md#reusing-native-builds) is independent of project admission.
 

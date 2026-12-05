@@ -53,10 +53,9 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
     for (name, selection) in routes {
         harness.enter(|e, cx| match selection {
             None => e.clear_film_and_paper(),
-            Some(selection) => e.select_look(
-                super::super::super::look::Source::Photochemical(selection),
-                cx,
-            ),
+            Some(selection) => {
+                e.select_look(super::super::super::look::Source::Materials(selection), cx)
+            }
         });
         wait_for_with_timeout(harness, Duration::from_secs(600), |e| {
             e.document.film_and_paper.pending.is_none()
@@ -72,11 +71,8 @@ pub(super) fn capture_demo(harness: &mut Harness<'_, Editor>, directory: &Path, 
             assert_eq!(e.document.project.input, input);
             assert_eq!(e.document.project.rendering.grain, grain);
             assert_eq!(
-                e.document
-                    .project
-                    .film_and_paper_asset()
-                    .map(|asset| asset.origin().clone()),
-                selection.map(MaterialSelection::origin),
+                e.document.project.prepared_materials(),
+                selection,
                 "requested {name} material was not accepted",
             );
             assert!(!e.dialogs.is_open());
@@ -155,7 +151,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         };
         harness.enter(|e, cx| {
             e.select_look(
-                super::super::super::look::Source::Photochemical(colour.into()),
+                super::super::super::look::Source::Materials(colour.into()),
                 cx,
             )
         });
@@ -165,10 +161,7 @@ fn supplied_digital_photograph_renders_and_saves_the_same_component_routes() {
         settle_view(&mut harness);
         harness.read(|e| {
             assert!(!e.dialogs.is_open());
-            assert_eq!(
-                e.document.project.film_and_paper_asset().unwrap().origin(),
-                &colour.origin()
-            );
+            assert_eq!(e.document.project.prepared_materials(), Some(colour.into()));
         });
         harness
             .get_by_role_and_label(egui::accesskit::Role::CheckBox, "Enable")

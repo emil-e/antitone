@@ -23,7 +23,7 @@ fn documented_states_render() {
         orient_roll(&mut harness, roll.orientation);
         harness.read(|editor| {
             assert!(editor.calibration().is_none());
-            assert!(editor.document.project.rendering.film_and_paper.is_none());
+            assert!(editor.document.project.rendering.look.is_none());
         });
         wait_for_with_timeout(&mut harness, WAIT, |e| {
             !e.document.visit.working_view.updating
@@ -267,7 +267,7 @@ fn select_paper(harness: &mut Harness<'_, Editor>, paper: Paper) {
             .document
             .project
             .rendering
-            .film_and_paper
+            .look
             .as_ref()
             .expect("paper applied");
         assert_eq!(asset.name, paper.name());

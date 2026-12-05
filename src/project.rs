@@ -4,7 +4,6 @@ use crate::{
     Error,
     crop::Crop,
     geometry::{Orientation, SourceRegion},
-    looks::LookOrigin,
     photographic::stages::{grain::GrainSettings, halation::HalationSettings},
     processing::{
         Calibration, FilmInterpretation, InputSettings, RollSettings, exposure_multiplier,
@@ -25,7 +24,7 @@ mod lut;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 43;
+pub const SCHEMA_VERSION: u32 = 44;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -163,32 +162,35 @@ impl Source {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FilmAndPaper {
+pub struct Look {
+    /// Display name retained for a treatment that the current catalogue cannot resolve.
     pub name: String,
-    pub selection: MaterialIds,
+    pub model: LookModel,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum MaterialIds {
+pub enum LookModel {
+    /// Without a negative, expose the paper directly from the positive image.
     Photochemical {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         negative: Option<String>,
         paper: String,
     },
-    Renderer {
+    /// Without a negative, use the scanner model's positive-input path.
+    Frontier {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         negative: Option<String>,
-        renderer: String,
+        variant: String,
     },
 }
 
-impl FilmAndPaper {
+impl Look {
     fn validate(&self) -> Result<()> {
         crate::looks::validate_name(&self.name)?;
-        let (negative, medium) = match &self.selection {
-            MaterialIds::Photochemical { negative, paper } => (negative, paper),
-            MaterialIds::Renderer { negative, renderer } => (negative, renderer),
+        let (negative, medium) = match &self.model {
+            LookModel::Photochemical { negative, paper } => (negative, paper),
+            LookModel::Frontier { negative, variant } => (negative, variant),
         };
         use crate::looks::valid_material_id;
         require(
@@ -209,31 +211,25 @@ pub struct Rendering {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "lut")]
     pub lut: Option<std::sync::Arc<crate::looks::LookAsset>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub film_and_paper: Option<FilmAndPaper>,
+    pub look: Option<Look>,
 }
 
 impl Rendering {
     pub fn luts(
         &self,
-        film_and_paper: Option<std::sync::Arc<crate::looks::LookAsset>>,
+        prepared_look: Option<std::sync::Arc<crate::looks::LookAsset>>,
     ) -> crate::looks::LutChain {
         crate::looks::LutChain {
             lut: self.lut.clone(),
-            film_and_paper,
+            film_and_paper: prepared_look,
         }
     }
 
     fn validate(&self) -> Result<()> {
         self.grain.validate()?;
         self.halation.validate()?;
-        require(
-            self.lut
-                .as_ref()
-                .is_none_or(|asset| matches!(asset.origin(), LookOrigin::Imported)),
-            "LUT slot requires an imported asset",
-        )?;
-        if let Some(materials) = &self.film_and_paper {
-            materials.validate()?;
+        if let Some(look) = &self.look {
+            look.validate()?;
         }
         Ok(())
     }
@@ -246,7 +242,7 @@ impl Default for Rendering {
             grain: Default::default(),
             halation: Default::default(),
             lut: None,
-            film_and_paper: None,
+            look: None,
         }
     }
 }

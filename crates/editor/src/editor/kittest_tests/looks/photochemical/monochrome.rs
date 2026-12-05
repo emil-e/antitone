@@ -14,6 +14,13 @@ fn open_component(h: &mut Harness<'_, Editor>, label: &str) {
     h.step();
 }
 
+fn prepared_bw(editor: &Editor) -> Option<BwSelection> {
+    match editor.document.project.prepared_materials()? {
+        material::Selection::Monochrome(selection) => Some(selection),
+        _ => None,
+    }
+}
+
 #[test]
 fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_choices() {
     fixture_editor(|mut h, _| {
@@ -22,13 +29,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
         let input = h.read(|e| e.document.project.input.clone());
         choose_component(&mut h, "Paper", paper.name());
         let selected = h.read(|e| {
-            let asset = e
-                .document
-                .project
-                .rendering
-                .film_and_paper
-                .as_ref()
-                .unwrap();
+            let asset = e.document.project.rendering.look.as_ref().unwrap();
             assert_eq!(
                 asset.resolve().unwrap(),
                 material::Selection::Monochrome(paper.into())
@@ -52,10 +53,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.dialogs.is_open() && !e.document.dirty()));
         assert_eq!(
-            crate::project::Project::load(&path)
-                .unwrap()
-                .rendering
-                .film_and_paper,
+            crate::project::Project::load(&path).unwrap().rendering.look,
             Some(selected.clone())
         );
         let export = |h: &mut Harness<'_, Editor>, path: PathBuf| {
@@ -72,7 +70,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
         let treated = directory.path().join("paper.tif");
         export(&mut h, treated.clone());
         choose_component(&mut h, "Paper", "None");
-        h.read(|e| assert!(e.document.project.rendering.film_and_paper.is_none()));
+        h.read(|e| assert!(e.document.project.rendering.look.is_none()));
         let bypassed = directory.path().join("bypassed.tif");
         export(&mut h, bypassed.clone());
         assert_ne!(
@@ -87,12 +85,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
             !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
         });
         paint_until(&mut h, positive_ready);
-        h.read(|e| {
-            assert_eq!(
-                e.document.project.rendering.film_and_paper.as_ref(),
-                Some(&selected)
-            )
-        });
+        h.read(|e| assert_eq!(e.document.project.rendering.look.as_ref(), Some(&selected)));
         if let Some(output) = std::env::var_os("ANTITONE_UI_CAPTURE") {
             let folder = PathBuf::from(output);
             std::fs::create_dir_all(&folder).unwrap();
@@ -112,10 +105,7 @@ fn named_bw_paper_prepares_persists_exports_and_only_admits_supported_material_c
         h.key_press(egui::Key::Escape);
         h.step();
         h.read(|e| {
-            let s = material::Selection::from_origin(
-                e.document.project.film_and_paper_asset().unwrap().origin(),
-            )
-            .unwrap();
+            let s = e.document.project.prepared_materials().unwrap();
             assert_eq!(
                 s.negative(),
                 Negative::from_id("kodak_portra_400").map(Into::into)
@@ -132,9 +122,8 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         let first = BwNegative::from_id("kodak_tmax_100_d76_7m30s").unwrap();
         choose_component(&mut h, "Negative", first.name());
         h.read(|e| {
-            let asset = e.document.project.film_and_paper_asset().unwrap();
             assert_eq!(
-                BwSelection::from_origin(asset.origin()),
+                prepared_bw(e),
                 Some(BwSelection {
                     negative: Some(first),
                     paper: MonochromePaper::default(),
@@ -159,13 +148,13 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
                 choose_component(&mut h, "Negative", negative.name());
                 h.read(|e| {
                     assert!(!e.dialogs.is_open());
-                    let asset = e.document.project.film_and_paper_asset().unwrap();
+
                     let selection = BwSelection {
                         negative: Some(negative),
                         paper,
                     };
-                    assert_eq!(BwSelection::from_origin(asset.origin()), Some(selection));
-                    assert_eq!(asset.origin(), &selection.origin());
+                    assert_eq!(prepared_bw(e), Some(selection));
+
                     assert_eq!(e.document.project.input, input);
                     assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
                     assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
@@ -184,32 +173,24 @@ fn bw_negative_and_paper_select_independently_and_other_families_stay_reachable(
         choose_component(&mut h, "Paper", persisted.paper.name());
         choose_component(&mut h, "Negative", persisted.negative.unwrap().name());
         h.read(|e| {
-            let asset = e.document.project.film_and_paper_asset().unwrap();
-            assert_eq!(BwSelection::from_origin(asset.origin()), Some(persisted));
+            assert_eq!(prepared_bw(e), Some(persisted));
         });
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("bw-negative-and-paper.antitone");
-        let selected = h.read(|e| e.document.project.rendering.film_and_paper.clone().unwrap());
+        let selected = h.read(|e| e.document.project.rendering.look.clone().unwrap());
         h.enter(|e, cx| e.save_project(path.clone(), crate::project::Save::New, None, cx));
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.dialogs.is_open() && !e.document.dirty()));
         assert_eq!(
-            crate::project::Project::load(&path)
-                .unwrap()
-                .rendering
-                .film_and_paper,
+            crate::project::Project::load(&path).unwrap().rendering.look,
             Some(selected)
         );
         choose_component(&mut h, "Negative", "None");
         h.read(|e| {
-            let asset = e.document.project.film_and_paper_asset().unwrap();
-            assert_eq!(
-                BwSelection::from_origin(asset.origin()).unwrap().negative,
-                None
-            );
+            assert_eq!(prepared_bw(e).unwrap().negative, None);
         });
         choose_component(&mut h, "Paper", "None");
-        h.read(|e| assert!(e.document.project.rendering.film_and_paper.is_none()));
+        h.read(|e| assert!(e.document.project.rendering.look.is_none()));
         // A positive colour control rules out a universally disabled catalogue.
         choose_component(&mut h, "Negative", "Kodak Portra 400");
         open_component(&mut h, "Negative");
@@ -290,11 +271,7 @@ fn negative_family_switch_confirms_default_paper_as_one_undoable_edit_and_cancel
             let output = &e.document.project.rendering;
             assert_eq!(output.lut.as_ref(), Some(&imported));
             assert_eq!(
-                e.document
-                    .project
-                    .film_and_paper_asset()
-                    .as_ref()
-                    .and_then(|asset| Selection::from_origin(asset.origin())),
+                prepared_colour(e),
                 Some(Selection {
                     negative: Negative::from_id("kodak_portra_400"),
                     paper: Paper::default()
@@ -313,9 +290,7 @@ fn negative_family_switch_confirms_default_paper_as_one_undoable_edit_and_cancel
         confirm_switch(&mut h);
         h.read(|e| {
             assert_eq!(
-                BwSelection::from_origin(
-                    e.document.project.film_and_paper_asset().unwrap().origin()
-                ),
+                prepared_bw(e),
                 Some(BwSelection {
                     negative: Some(negative),
                     paper: MonochromePaper::default()
@@ -347,14 +322,7 @@ fn paper_family_switch_clears_the_negative_only_after_confirmation_and_keeps_the
         });
         choose_component(&mut h, "Paper", bw_paper.name());
         confirm_switch(&mut h);
-        h.read(|e| {
-            assert_eq!(
-                BwSelection::from_origin(
-                    e.document.project.film_and_paper_asset().unwrap().origin()
-                ),
-                Some(bw_paper.into())
-            )
-        });
+        h.read(|e| assert_eq!(prepared_bw(e), Some(bw_paper.into())));
         let negative = BwNegative::from_id("kodak_trix_400_d76_8m").unwrap();
         choose_component(&mut h, "Negative", negative.name());
         let colour_paper = Paper::from_id("kodak_2383").unwrap();
@@ -362,7 +330,7 @@ fn paper_family_switch_clears_the_negative_only_after_confirmation_and_keeps_the
         confirm_switch(&mut h);
         h.read(|e| {
             assert_eq!(
-                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin()),
+                prepared_colour(e),
                 Some(Selection {
                     negative: None,
                     paper: colour_paper

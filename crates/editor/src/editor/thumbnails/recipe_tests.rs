@@ -270,7 +270,7 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
 
 #[test]
 fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let (device, queue) = gpu();
     let mut thumbnails = Thumbnails::with_disk(
         device.clone(),
@@ -299,7 +299,7 @@ fn thumbnail_looks_apply_to_proxy_pixels_even_when_the_document_has_dust() {
     });
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
     document.project.rendering.lut = Some(Arc::new(
-        LookAsset::new("Card look".into(), LookOrigin::Imported, lut.clone()).unwrap(),
+        LookAsset::new("Card look".into(), lut.clone()).unwrap(),
     ));
     let key = tests::key(&document, id);
     let looked = complete(&mut thumbnails, &document, key.clone()).unwrap();
@@ -631,11 +631,11 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
 
 #[test]
 fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identity() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let mut document: crate::editor::document_scope::DocumentScope = tests::fixture().into();
     document.project.set_dmin(Some([0.8; 3]));
     document.project.set_dmax(Some([0.02; 3]));
-    let asset = |lut| Arc::new(LookAsset::new("Shared".into(), LookOrigin::Imported, lut).unwrap());
+    let asset = |lut| Arc::new(LookAsset::new("Shared".into(), lut).unwrap());
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
     document.project.rendering.lut = Some(asset(lut.clone()));
     // Failed entries still retain their recipe's CPU look, but no GPU LUT.
@@ -764,7 +764,7 @@ fn assert_document_cards_finish(show_selected: bool) {
 
 #[test]
 fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_browsing() {
-    use crate::looks::{LookAsset, LookOrigin, Lut3D};
+    use crate::looks::{LookAsset, Lut3D};
     let (device, queue) = gpu();
     let mut thumbnails = Thumbnails::with_disk(
         device.clone(),
@@ -795,7 +795,6 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     document.project.rendering.lut = Some(Arc::new(
         LookAsset::new(
             "Shared roll look".into(),
-            LookOrigin::Imported,
             Arc::new(
                 Lut3D::new(
                     129,

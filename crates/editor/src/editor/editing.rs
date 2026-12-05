@@ -21,7 +21,7 @@ pub(in crate::editor) struct ProjectVersion {
 
 #[derive(Clone, Debug)]
 struct PreparedFilmAndPaper {
-    selection: crate::project::MaterialIds,
+    model: crate::project::LookModel,
     result: Result<Arc<crate::looks::LookAsset>, Arc<str>>,
 }
 
@@ -47,9 +47,9 @@ impl ProjectVersion {
         &mut self,
         result: Result<Arc<crate::looks::LookAsset>, String>,
     ) {
-        self.film_and_paper = self.rendering.film_and_paper.as_ref().map(|record| {
+        self.film_and_paper = self.rendering.look.as_ref().map(|record| {
             Arc::new(PreparedFilmAndPaper {
-                selection: record.selection.clone(),
+                model: record.model.clone(),
                 result: result.map_err(Into::into),
             })
         });
@@ -57,25 +57,25 @@ impl ProjectVersion {
 
     pub(super) fn set_film_and_paper(
         &mut self,
-        choice: Option<(crate::project::FilmAndPaper, Arc<crate::looks::LookAsset>)>,
+        choice: Option<(crate::project::Look, Arc<crate::looks::LookAsset>)>,
     ) {
         match choice {
             Some((record, asset)) => {
-                self.rendering.film_and_paper = Some(record);
+                self.rendering.look = Some(record);
                 self.record_film_and_paper(Ok(asset));
             }
             None => {
-                self.rendering.film_and_paper = None;
+                self.rendering.look = None;
                 self.film_and_paper = None;
             }
         }
     }
 
     fn prepared_film_and_paper(&self) -> Option<&PreparedFilmAndPaper> {
-        let materials = self.rendering.film_and_paper.as_ref()?;
+        let materials = self.rendering.look.as_ref()?;
         self.film_and_paper
             .as_deref()
-            .filter(|prepared| prepared.selection == materials.selection)
+            .filter(|prepared| prepared.model == materials.model)
     }
 
     pub(super) fn film_and_paper_asset(&self) -> Option<Arc<crate::looks::LookAsset>> {
@@ -86,12 +86,18 @@ impl ProjectVersion {
             .cloned()
     }
 
+    #[cfg(test)]
+    pub(super) fn prepared_materials(&self) -> Option<crate::looks::material::Selection> {
+        self.prepared_film_and_paper()?.result.as_ref().ok()?;
+        self.rendering.look.as_ref()?.resolve().ok()
+    }
+
     pub(super) fn luts(&self) -> crate::looks::LutChain {
         self.rendering.luts(self.film_and_paper_asset())
     }
 
     pub(super) fn unavailable_film_and_paper(&self) -> Option<&str> {
-        self.rendering.film_and_paper.as_ref()?;
+        self.rendering.look.as_ref()?;
         match self.prepared_film_and_paper() {
             Some(prepared) => prepared.result.as_ref().err().map(AsRef::as_ref),
             None => Some("The selected Film & paper treatment has not been prepared."),

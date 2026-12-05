@@ -42,11 +42,13 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
                 assert!(!e.dialogs.is_open());
                 let asset = e.document.project.film_and_paper_asset().unwrap();
                 assert_eq!(
-                    FrontierSelection::from_origin(asset.origin()),
-                    Some(FrontierSelection {
-                        negative: None,
-                        variant
-                    })
+                    e.document.project.prepared_materials(),
+                    Some(crate::looks::material::Selection::Frontier(
+                        FrontierSelection {
+                            negative: None,
+                            variant
+                        }
+                    ))
                 );
                 assert_eq!(asset.lut().size(), crate::looks::authoring::DEFAULT_GRID);
                 assert_eq!(e.document.project.input, before.input);
@@ -54,7 +56,7 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
                 assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
                 assert_grade(e);
                 ids.push(asset.id());
-                choices.push(e.document.project.rendering.film_and_paper.clone().unwrap());
+                choices.push(e.document.project.rendering.look.clone().unwrap());
             });
             h.event(egui::Event::PointerGone);
             h.step();
@@ -70,19 +72,13 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            assert_eq!(
-                e.document.project.rendering.film_and_paper,
-                Some(choices[0].clone())
-            );
+            assert_eq!(e.document.project.rendering.look, Some(choices[0].clone()));
             assert_grade(e);
         });
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Redo, cx));
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            assert_eq!(
-                e.document.project.rendering.film_and_paper,
-                Some(choices[1].clone())
-            );
+            assert_eq!(e.document.project.rendering.look, Some(choices[1].clone()));
             assert_grade(e);
         });
         choose_component(
@@ -95,10 +91,7 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         );
         h.read(|e| {
             assert!(e.dialogs.is_open() && e.document.film_and_paper.pending.is_none());
-            assert_eq!(
-                e.document.project.rendering.film_and_paper,
-                Some(choices[1].clone())
-            );
+            assert_eq!(e.document.project.rendering.look, Some(choices[1].clone()));
             assert_grade(e);
         });
         h.key_press(egui::Key::Escape);
@@ -106,7 +99,7 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         h.read(|e| {
             assert!(
                 !e.dialogs.is_open()
-                    && e.document.project.rendering.film_and_paper == Some(choices[1].clone())
+                    && e.document.project.rendering.look == Some(choices[1].clone())
             );
             assert_grade(e);
         });
@@ -115,10 +108,7 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.dialogs.is_open() && !e.document.dirty()));
         assert_eq!(
-            crate::project::Project::load(&path)
-                .unwrap()
-                .rendering
-                .film_and_paper,
+            crate::project::Project::load(&path).unwrap().rendering.look,
             Some(choices[1].clone())
         );
 
@@ -152,10 +142,7 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         });
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            assert_eq!(
-                e.document.project.rendering.film_and_paper,
-                Some(choices[1].clone())
-            );
+            assert_eq!(e.document.project.rendering.look, Some(choices[1].clone()));
             assert_grade(e);
         });
         assert_eq!(export(&mut h, "reopened.tif"), treated);
@@ -199,7 +186,6 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         let imported = Arc::new(
             crate::looks::LookAsset::new(
                 "Authored identity".into(),
-                crate::looks::LookOrigin::Imported,
                 Arc::new(crate::looks::Lut3D::new(2, [-0.5; 3], [1.1; 3], nodes).unwrap()),
             )
             .unwrap(),
@@ -231,10 +217,10 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
             assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
             assert_eq!(e.document.project.rendering.grain, before.rendering.grain);
             assert_eq!(
-                FrontierSelection::from_origin(
-                    e.document.project.film_and_paper_asset().unwrap().origin()
-                ),
-                Some(FrontierSelection { negative, variant })
+                e.document.project.prepared_materials(),
+                Some(crate::looks::material::Selection::Frontier(
+                    FrontierSelection { negative, variant }
+                ))
             );
         };
         choose_component(&mut h, "Negative", portra.name());
@@ -245,7 +231,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         save_capture(&h.render().unwrap(), "frontier-negative-a");
         let (a, a_id) = h.read(|e| {
             (
-                e.document.project.rendering.film_and_paper.clone().unwrap(),
+                e.document.project.rendering.look.clone().unwrap(),
                 e.document.project.film_and_paper_asset().unwrap().id(),
             )
         });
@@ -256,7 +242,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         save_capture(&h.render().unwrap(), "frontier-negative-b");
         let (b, b_id) = h.read(|e| {
             (
-                e.document.project.rendering.film_and_paper.clone().unwrap(),
+                e.document.project.rendering.look.clone().unwrap(),
                 e.document.project.film_and_paper_asset().unwrap().id(),
             )
         });
@@ -281,17 +267,12 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
                 "d291a5d512263f1759ae2145925060263dc12973fe04f31571363cd5045de849"
             );
         });
-        let none = h.read(|e| e.document.project.rendering.film_and_paper.clone());
+        let none = h.read(|e| e.document.project.rendering.look.clone());
         choose_component(&mut h, "Negative", portra.name());
-        h.read(|e| {
-            assert_eq!(
-                e.document.project.rendering.film_and_paper.as_ref(),
-                Some(&b)
-            )
-        });
+        h.read(|e| assert_eq!(e.document.project.rendering.look.as_ref(), Some(&b)));
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Undo, cx));
         paint_until(&mut h, positive_ready);
-        h.read(|e| assert_eq!(e.document.project.rendering.film_and_paper, none));
+        h.read(|e| assert_eq!(e.document.project.rendering.look, none));
         h.enter(|e, cx| e.restore_history(crate::editor::history::Direction::Redo, cx));
         paint_until(&mut h, positive_ready);
         h.read(|e| assert_state(e, Some(portra), Variant::B));
@@ -306,10 +287,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         );
         h.read(|e| {
             assert!(e.dialogs.is_open() && e.document.film_and_paper.pending.is_none());
-            assert_eq!(
-                e.document.project.rendering.film_and_paper.as_ref(),
-                Some(&b)
-            );
+            assert_eq!(e.document.project.rendering.look.as_ref(), Some(&b));
         });
         h.key_press(egui::Key::Escape);
         h.step();
@@ -323,7 +301,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.dialogs.is_open() && !e.document.dirty()));
         let saved = crate::project::Project::load(&path).unwrap();
-        assert_eq!(saved.rendering.film_and_paper.as_ref(), Some(&a));
+        assert_eq!(saved.rendering.look.as_ref(), Some(&a));
         assert_eq!(saved.rendering.lut, before.rendering.lut);
         let export = |h: &mut Harness<'_, Editor>, name: &str| {
             let output = directory.path().join(name);
@@ -345,7 +323,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         h.step();
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            assert!(e.document.project.rendering.film_and_paper.is_none());
+            assert!(e.document.project.rendering.look.is_none());
             assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
         });
         assert_ne!(export(&mut h, "bypassed.tif"), treated);
@@ -358,10 +336,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         paint_until(&mut h, positive_ready);
         h.read(|e| {
             assert_state(e, Some(portra), Variant::A);
-            assert_eq!(
-                e.document.project.rendering.film_and_paper.as_ref(),
-                Some(&a)
-            );
+            assert_eq!(e.document.project.rendering.look.as_ref(), Some(&a));
             assert!(e.document.film_and_paper.pending.is_none());
         });
         assert_eq!(export(&mut h, "reopened.tif"), treated);

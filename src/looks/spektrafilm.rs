@@ -5,7 +5,7 @@
 //! See assets/spektrafilm/LICENSE-code.txt. Evaluated profiles/tables are
 //! CC BY-SA 4.0; see LICENSE-data.txt and CHANGELOG.txt in that directory.
 //! The direct-paper driver and application/LUT plumbing are Antitone additions.
-use super::{LookAsset, LookOrigin, failure, require};
+use super::{LookAsset, failure, require, storage::Provenance};
 use crate::Error;
 use glam::{DMat3, DVec3};
 use std::sync::{
@@ -75,25 +75,18 @@ impl Selection {
             |n| format!("{} · {}", n.name(), self.paper.name()),
         )
     }
-    pub fn origin(self) -> LookOrigin {
-        LookOrigin::Photochemical {
+    pub(super) fn fingerprint(self) -> &'static str {
+        fingerprint(self.negative.is_none())
+    }
+
+    pub fn provenance(self) -> Provenance {
+        Provenance::Photochemical {
             negative: self.negative.map(|v| v.id().into()),
             paper: self.paper.id().into(),
             revision: REVISION.into(),
-            generator: fingerprint(self.negative.is_none()).into(),
+            generator: self.fingerprint().into(),
             attribution: ATTRIBUTION.into(),
         }
-    }
-    /// Historic numeric assets still load if their source IDs are no longer in the catalogue.
-    /// They are not regenerated on open or reclassified as current data.
-    pub fn from_origin(origin: &LookOrigin) -> Option<Self> {
-        let LookOrigin::Photochemical {
-            negative, paper, ..
-        } = origin
-        else {
-            return None;
-        };
-        Self::from_ids(negative.as_deref(), paper)
     }
 
     pub(super) fn from_ids(negative: Option<&str>, paper: &str) -> Option<Self> {
@@ -275,13 +268,9 @@ impl Model {
         Ok(value)
     }
     pub fn bake(&self, size: u32, cancel: &AtomicBool) -> Result<LookAsset, Error> {
-        super::authoring::bake(
-            self.selection.name(),
-            self.selection.origin(),
-            size,
-            cancel,
-            &|rgb| self.encoded(rgb),
-        )
+        super::authoring::bake(self.selection.name(), size, cancel, &|rgb| {
+            self.encoded(rgb)
+        })
     }
 }
 

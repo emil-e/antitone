@@ -2,7 +2,7 @@ use super::*;
 #[cfg(test)]
 use crate::looks::spektrafilm::Selection;
 use crate::looks::{
-    LookAsset, LookOrigin,
+    LookAsset,
     authoring::DEFAULT_GRID,
     cache::Cache,
     material::{self, Selection as MaterialSelection},
@@ -37,7 +37,7 @@ mod workflow_tests;
 
 #[derive(Clone)]
 pub(super) enum Source {
-    Photochemical(MaterialSelection),
+    Materials(MaterialSelection),
     Imported(PathBuf),
     Loaded(Arc<LookAsset>),
 }
@@ -50,7 +50,7 @@ enum Slot {
 impl Source {
     fn slot(&self) -> Slot {
         match self {
-            Self::Photochemical(_) => Slot::FilmAndPaper,
+            Self::Materials(_) => Slot::FilmAndPaper,
             _ => Slot::Lut,
         }
     }
@@ -59,7 +59,7 @@ impl Slot {
     fn has_value(self, project: &crate::project::Project) -> bool {
         match self {
             Self::Lut => project.rendering.lut.is_some(),
-            Self::FilmAndPaper => project.rendering.film_and_paper.is_some(),
+            Self::FilmAndPaper => project.rendering.look.is_some(),
         }
     }
 
@@ -158,12 +158,12 @@ pub(super) async fn restore_materials(
     project: &mut super::editing::ProjectVersion,
     services: Option<Services>,
 ) {
-    let Some(record) = project.rendering.film_and_paper.as_ref() else {
+    let Some(record) = project.rendering.look.as_ref() else {
         return;
     };
     let result = match (record.resolve(), services) {
         (Ok(selection), Some(services)) => services
-            .prepare(Source::Photochemical(selection))
+            .prepare(Source::Materials(selection))
             .await
             .and_then(|asset| {
                 asset.ok_or_else(|| "Film & paper preparation was cancelled.".into())
@@ -185,33 +185,15 @@ pub(super) fn prepare_asset(
     }
     let asset = match source {
         Source::Loaded(asset) => asset.as_ref().clone(),
-        Source::Photochemical(selection) => {
-            let cached =
-                cache.and_then(
-                    |cache| match cache.load_photochemical(selection, DEFAULT_GRID) {
-                        Ok(asset) => asset,
-                        Err(error) => {
-                            log::warn!(error = error.to_string().as_str(); "lut_cache_ignored");
-                            None
-                        }
-                    },
-                );
-            match cached {
-                Some(asset) => asset,
-                None => {
-                    let result = selection.bake(DEFAULT_GRID, cancel);
-                    let asset = match result {
-                        Ok(asset) => asset,
-                        Err(_) if cancel.load(Ordering::Relaxed) => return Ok(None),
-                        Err(error) => return Err(error),
-                    };
-                    if let Some(cache) = cache
-                        && let Err(error) = cache.store_photochemical(selection, &asset)
-                    {
-                        log::warn!(error = error.to_string().as_str(); "lut_cache_write_failed");
-                    }
-                    asset
-                }
+        Source::Materials(selection) => {
+            let result = match cache {
+                Some(cache) => cache.prepare(selection, DEFAULT_GRID, cancel),
+                None => selection.bake(DEFAULT_GRID, cancel),
+            };
+            match result {
+                Ok(asset) => asset,
+                Err(_) if cancel.load(Ordering::Relaxed) => return Ok(None),
+                Err(error) => return Err(error),
             }
         }
         Source::Imported(path) => {
@@ -285,7 +267,7 @@ impl Editor {
             ),
         );
         let selection = match &source {
-            Source::Photochemical(selection) => Some(*selection),
+            Source::Materials(selection) => Some(*selection),
             _ => None,
         };
         #[cfg(test)]

@@ -8,7 +8,7 @@ fn accepted_bw(e: &mut Editor) {
         paper: Default::default(),
     };
     let project = &mut e.document.state.project;
-    project.rendering.film_and_paper = Some(MaterialSelection::Monochrome(selection).record());
+    project.rendering.look = Some(MaterialSelection::Monochrome(selection).record());
     project.record_film_and_paper(Ok(Arc::new(
         crate::looks::monochrome::Model::new(selection)
             .bake(3, &AtomicBool::new(false))
@@ -149,14 +149,14 @@ fn document_replacement_retires_the_continuation_but_not_the_unanswered_dialog()
                 e.document.film_and_paper.confirmation.is_none()
                     && e.document.film_and_paper.pending.is_none()
             );
-            assert!(e.document.project.rendering.film_and_paper.is_none());
+            assert!(e.document.project.rendering.look.is_none());
             assert!(e.dialogs.is_open());
         });
         app.update(|e| e.dialogs.answer_for_test("Switch materials"));
         app.pump();
         app.read(|e| {
             assert!(!e.dialogs.is_open() && e.document.film_and_paper.pending.is_none());
-            assert!(e.document.project.rendering.film_and_paper.is_none());
+            assert!(e.document.project.rendering.look.is_none());
         });
     });
     scheduler.close();

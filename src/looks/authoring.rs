@@ -1,5 +1,5 @@
 //! Shared preparation boundary: provider models become self-contained numeric LUTs.
-use super::{LookAsset, LookOrigin};
+use super::LookAsset;
 use crate::Error;
 use crate::photographic::stages::look;
 use glam::DVec3;
@@ -9,13 +9,12 @@ use std::sync::atomic::AtomicBool;
 /// Provider definitions are not needed to execute the sampled treatment.
 pub fn bake(
     name: String,
-    origin: LookOrigin,
     size: u32,
     cancel: &AtomicBool,
     evaluate_encoded_ap1: &(impl Fn(DVec3) -> Result<DVec3, Error> + Sync),
 ) -> Result<LookAsset, Error> {
     let lut = super::sampling::bake(size, cancel, evaluate_encoded_ap1)?;
-    LookAsset::new(name, origin, lut)
+    LookAsset::new(name, lut)
 }
 
 pub const DEFAULT_GRID: u32 = 65;
@@ -30,19 +29,10 @@ pub fn domain_max() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::looks::{LookId, material};
-    use std::sync::Arc;
+    use crate::looks::LookId;
 
     #[test]
     fn an_unregistered_provider_can_prepare_a_sampled_treatment() {
-        let origin = LookOrigin::Renderer {
-            renderer: "authored_test_provider".into(),
-            negative: None,
-            revision: "a".repeat(64),
-            generator: "test-affine-v1".into(),
-            attribution: "Authored test function".into(),
-        };
-        assert_eq!(material::Selection::from_origin(&origin), None);
         let response = |rgb: DVec3| {
             let q = rgb.map(look::encode);
             Ok(DVec3::new(
@@ -53,7 +43,6 @@ mod tests {
         };
         let asset = bake(
             "Independent provider".into(),
-            origin,
             5,
             &AtomicBool::new(false),
             &response,
@@ -73,12 +62,7 @@ mod tests {
                     < 1e-7
             );
         }
-        let imported = LookAsset::new(
-            "Same numbers".into(),
-            LookOrigin::Imported,
-            asset.lut().clone(),
-        )
-        .unwrap();
+        let imported = LookAsset::new("Same numbers".into(), asset.lut().clone()).unwrap();
         assert_eq!(imported.id(), id);
         assert_eq!(imported.lut().nodes(), asset.lut().nodes());
     }

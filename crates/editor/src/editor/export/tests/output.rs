@@ -320,7 +320,6 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
         let look = Arc::new(
             crate::looks::LookAsset::new(
                 "Worker capture".into(),
-                crate::looks::LookOrigin::Imported,
                 Arc::new(
                     crate::looks::Lut3D::new(
                         2,

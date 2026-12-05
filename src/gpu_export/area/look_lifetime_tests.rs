@@ -43,7 +43,6 @@ fn cold_job_retains_one_look_across_source_sizes_and_releases_it_on_success_or_s
     let look = Arc::new(
         crate::looks::LookAsset::new(
             "Lifetime fixture".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(
                     2,

@@ -25,7 +25,7 @@ fn execute(
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot},
     crop::Crop,
-    looks::{LookAsset, LookOrigin, Lut3D},
+    looks::{LookAsset, Lut3D},
     processing::InputSettings,
 };
 use std::{cell::Cell, path::Path};
@@ -42,7 +42,6 @@ fn look() -> Arc<LookAsset> {
     Arc::new(
         LookAsset::new(
             "output reference fixture".into(),
-            LookOrigin::Imported,
             Arc::new(
                 Lut3D::new(
                     2,

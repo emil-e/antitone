@@ -98,7 +98,6 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     let asset = Arc::new(
         crate::looks::LookAsset::new(
             "Stage oracle".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(
                     2,

@@ -1,5 +1,5 @@
 //! Project LUTs use the file's fixed working space, sampling rules and encoding.
-use crate::looks::{LookAsset, LookOrigin, decode_lut, encode_samples};
+use crate::looks::{LookAsset, decode_lut, encode_samples};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
@@ -18,9 +18,6 @@ pub(super) fn serialize<S: Serializer>(
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     let encode = |asset: &LookAsset| -> Result<ImportedLut, S::Error> {
-        if asset.origin() != &LookOrigin::Imported {
-            return Err(serde::ser::Error::custom("expected an imported LUT"));
-        }
         let lut = asset.lut();
         let (domain_min, domain_max) = lut.domain();
         Ok(ImportedLut {
@@ -48,7 +45,7 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(
             stored.domain_max,
             &stored.samples,
         )?;
-        LookAsset::new(stored.name, LookOrigin::Imported, lut).map(Arc::new)
+        LookAsset::new(stored.name, lut).map(Arc::new)
     };
     Option::<ImportedLut>::deserialize(deserializer)?
         .map(decode)

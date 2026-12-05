@@ -694,7 +694,7 @@ fn native_history_actions_cannot_interrupt_a_held_slider_or_an_open_popup() {
 #[test]
 fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() {
     use crate::{
-        looks::{LookAsset, LookOrigin, Lut3D},
+        looks::{LookAsset, Lut3D},
         platform::menu::Action,
     };
     setup(|mut h| {
@@ -710,7 +710,6 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
         let chosen = Arc::new(
             LookAsset::new(
                 "History look".into(),
-                LookOrigin::Imported,
                 Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
             )
             .unwrap(),

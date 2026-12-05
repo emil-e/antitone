@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    looks::{LookAsset, LookOrigin, Lut3D},
+    looks::{LookAsset, Lut3D},
     ocio::CpuRenderer,
     processing::Pipeline,
 };
@@ -195,7 +195,6 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     let look = Arc::new(
         LookAsset::new(
             "Proxy look".into(),
-            LookOrigin::Imported,
             Arc::new(
                 Lut3D::new(
                     2,

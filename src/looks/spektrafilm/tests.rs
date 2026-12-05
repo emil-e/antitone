@@ -107,7 +107,7 @@ fn source_evaluated_catalogue_has_every_selectable_pair_and_preserves_identity()
     for paper in Paper::all() {
         for negative in [None, Some(Negative::from_id("kodak_portra_400").unwrap())] {
             let s = Selection { negative, paper };
-            assert_eq!(Selection::from_origin(&s.origin()), Some(s));
+            assert_eq!(s.provenance().recorded_selection(), Some(s.into()));
         }
     }
 }

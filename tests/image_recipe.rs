@@ -325,7 +325,7 @@ fn emulation_resolves_from_the_captured_crop_not_its_source_bounds_or_orientatio
 
 #[test]
 fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs() {
-    use antitone::looks::{LookAsset, LookOrigin, Lut3D};
+    use antitone::looks::{LookAsset, Lut3D};
     use std::sync::Arc;
     let (mut project, id) = project();
     project
@@ -341,7 +341,7 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
     let none = project.image_recipe(id).unwrap();
     let lut = Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
     project.rendering.lut = Some(Arc::new(
-        LookAsset::new("First".into(), LookOrigin::Imported, lut.clone()).unwrap(),
+        LookAsset::new("First".into(), lut.clone()).unwrap(),
     ));
     let looked = project.image_recipe(id).unwrap();
     assert_ne!(none, looked);
@@ -349,7 +349,7 @@ fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs
     assert_eq!(none.repairs, looked.repairs);
     assert!(looked.retained_bytes() >= none.retained_bytes() + lut.byte_len());
     project.rendering.lut = Some(Arc::new(
-        LookAsset::new("Renamed".into(), LookOrigin::Imported, lut.clone()).unwrap(),
+        LookAsset::new("Renamed".into(), lut.clone()).unwrap(),
     ));
     assert_eq!(looked, project.image_recipe(id).unwrap());
     project.rendering.lut = None;

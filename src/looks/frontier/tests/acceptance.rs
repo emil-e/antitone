@@ -54,8 +54,9 @@ fn prepared_frontier_preserves_the_accepted_appearance() {
         let selection = Selection { negative, variant };
         let model = Model::new(selection, &cancel).unwrap();
         let actual = model.bake(65, &cancel).unwrap();
-        let accepted: LookAsset =
+        let stored: crate::looks::storage::StandaloneLook =
             serde_json::from_value(read(row["asset"].as_str().unwrap())).unwrap();
+        let accepted = stored.look();
         let label = selection.name();
         assert_eq!(actual.lut().domain(), accepted.lut().domain(), "{label}");
         let mismatch = actual
@@ -99,7 +100,10 @@ fn prepared_frontier_preserves_the_accepted_appearance() {
                 row["variant"].as_str().unwrap()
             );
             let asset_path = path.join(format!("{stem}.json"));
-            std::fs::write(&asset_path, serde_json::to_vec(&actual).unwrap()).unwrap();
+            let stored =
+                crate::looks::storage::StandaloneLook::new(actual.clone(), selection.provenance())
+                    .unwrap();
+            std::fs::write(&asset_path, serde_json::to_vec(&stored).unwrap()).unwrap();
             let native_path = path.join(format!("{stem}-native.f32"));
             write_vectors(&native_path, &native);
             write_vectors(path.join(format!("{stem}-sampled.f32")), &sampled);

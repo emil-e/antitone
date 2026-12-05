@@ -458,7 +458,6 @@ mod tests {
         project.rendering.lut = Some(Arc::new(
             crate::looks::LookAsset::new(
                 "Captured".into(),
-                crate::looks::LookOrigin::Imported,
                 Arc::new(crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8]).unwrap()),
             )
             .unwrap(),

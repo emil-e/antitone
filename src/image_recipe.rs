@@ -127,7 +127,7 @@ impl Project {
         development: crate::development_metadata::Capture,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
-        if self.rendering.film_and_paper.is_some() {
+        if self.rendering.look.is_some() {
             return Err(Error::Rendering(
                 "Film & paper must be prepared before recipe capture".into(),
             ));

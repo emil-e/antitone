@@ -18,9 +18,9 @@ impl Editor {
                     .state
                     .project
                     .rendering
-                    .film_and_paper
+                    .look
                     .as_ref()
-                    .and_then(|record| MaterialSelection::from_ids(&record.selection))
+                    .and_then(|record| record.resolve().ok())
             })
     }
     pub(super) fn select_negative(
@@ -36,7 +36,7 @@ impl Editor {
             .map(MaterialSelection::paper)
             .or_else(|| negative.map(material::Negative::default_paper));
         if let Some(selection) = paper.and_then(|paper| MaterialSelection::new(negative, paper)) {
-            self.select_look(Source::Photochemical(selection), cx);
+            self.select_look(Source::Materials(selection), cx);
         } else if let (Some(previous), Some(negative)) = (current, negative) {
             self.request_material_switch(
                 previous,
@@ -66,7 +66,7 @@ impl Editor {
         match paper {
             Some(paper) => {
                 if let Some(selection) = MaterialSelection::new(negative, paper) {
-                    self.select_look(Source::Photochemical(selection), cx);
+                    self.select_look(Source::Materials(selection), cx);
                 } else if let Some(previous) = current {
                     self.request_material_switch(
                         previous,
@@ -110,7 +110,7 @@ impl Editor {
         });
         self.document.film_and_paper.confirmation = cx.spawn(move |cx| async move {
             if response.await == Ok(ui::DialogChoice::Confirm) {
-                cx.update(|editor| editor.prepare_look(Source::Photochemical(selection), &cx));
+                cx.update(|editor| editor.prepare_look(Source::Materials(selection), &cx));
             }
         });
     }
@@ -122,11 +122,11 @@ impl Editor {
             .document
             .project
             .rendering
-            .film_and_paper
+            .look
             .as_ref()
             .map_or("None", |record| record.name.as_str())
             .to_owned();
-        let changed = self.document.project.rendering.film_and_paper.is_some();
+        let changed = self.document.project.rendering.look.is_some();
         let unavailable = self
             .document
             .project

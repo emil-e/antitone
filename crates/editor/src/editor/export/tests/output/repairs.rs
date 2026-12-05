@@ -166,7 +166,6 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         let look = Arc::new(
             crate::looks::LookAsset::new(
                 "Captured export look".into(),
-                crate::looks::LookOrigin::Imported,
                 Arc::new(crate::looks::Lut3D::new(2, [-2.; 3], [2.; 3], nodes).unwrap()),
             )
             .unwrap(),

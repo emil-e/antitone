@@ -174,7 +174,6 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
     let look = Arc::new(
         crate::looks::LookAsset::new(
             "Valid look too large for the analysis device".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(81, [0.; 3], [1.; 3], vec![[0.5; 3]; 81usize.pow(3)])
                     .unwrap(),

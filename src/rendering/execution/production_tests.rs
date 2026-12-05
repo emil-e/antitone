@@ -153,7 +153,6 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
     let look = Arc::new(
         crate::looks::LookAsset::new(
             "production layered look".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(
                     2,

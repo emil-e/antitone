@@ -10,7 +10,6 @@ pub(super) fn constant_asset(value: f32) -> Arc<crate::looks::LookAsset> {
     Arc::new(
         crate::looks::LookAsset::new(
             format!("Constant {value}"),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[value; 3]; 8]).unwrap(),
             ),
@@ -505,11 +504,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
             photochemical::choose_component(&mut harness, "Paper", selection.paper.name());
             paint_until(&mut harness, |editor| {
                 positive_ready(editor)
-                    && editor
-                        .document
-                        .project
-                        .film_and_paper_asset()
-                        .is_some_and(|asset| asset.origin() == &selection.origin())
+                    && editor.document.project.prepared_materials() == Some(selection.into())
             });
             let asset = harness.read(|editor| {
                 editor
@@ -519,7 +514,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
                     .film_and_paper_asset()
                     .unwrap()
             });
-            assert_eq!(asset.origin(), &selection.origin());
+            assert_eq!(asset.name(), selection.name());
             assert_eq!(asset.name(), selection.name());
             assert_eq!(asset.lut().size(), DEFAULT_GRID);
             harness.read(|editor| assert_eq!(editor.document.project.roll, before.roll));
@@ -633,17 +628,7 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
         harness.get_by_label("Reset Film & paper").click();
         harness.step();
         paint_until(&mut harness, positive_ready);
-        harness.read(|editor| {
-            assert!(
-                editor
-                    .document
-                    .state
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .is_none()
-            )
-        });
+        harness.read(|editor| assert!(editor.document.state.project.rendering.look.is_none()));
         for (size, name) in [
             (egui::vec2(1100., 800.), "normal"),
             (egui::vec2(800., 600.), "narrow"),
@@ -949,14 +934,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
         let directory = tempfile::tempdir().unwrap();
         photochemical::choose_component(&mut harness, "Negative", "Kodak Portra 400");
         paint_until(&mut harness, |editor| {
-            positive_ready(editor)
-                && editor
-                    .document
-                    .state
-                    .project
-                    .rendering
-                    .film_and_paper
-                    .is_some()
+            positive_ready(editor) && editor.document.state.project.rendering.look.is_some()
         });
         editor_harness_with_thumbnails(true, |mut reopened, _| {
             reopened.run();
@@ -983,16 +961,7 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
                         editor.select_look(look::Source::Imported(file.clone()), cx)
                     });
                     paint_until(&mut harness, |editor| {
-                        positive_ready(editor)
-                            && editor
-                                .document
-                                .project
-                                .rendering
-                                .lut
-                                .as_ref()
-                                .is_some_and(|look| {
-                                    matches!(look.origin(), crate::looks::LookOrigin::Imported)
-                                })
+                        positive_ready(editor) && editor.document.project.rendering.lut.is_some()
                     });
                     std::fs::remove_file(file).unwrap();
                 }

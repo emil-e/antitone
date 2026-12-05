@@ -354,7 +354,7 @@ mod tests {
             crate::looks::monochrome::Paper::default().into(),
         );
         let record = selection.record();
-        document.project.rendering.film_and_paper = Some(record.clone());
+        document.project.rendering.look = Some(record.clone());
 
         let mut editor = crate::editor::tests::fixture();
         editor.look.services = Some(look::Services::new(Default::default()));
@@ -365,11 +365,8 @@ mod tests {
             });
             app.read(|editor| {
                 let project = &editor.document.project;
-                assert_eq!(project.rendering.film_and_paper.as_ref(), Some(&record));
-                assert_eq!(
-                    project.film_and_paper_asset().unwrap().origin(),
-                    &selection.origin()
-                );
+                assert_eq!(project.rendering.look.as_ref(), Some(&record));
+                assert_eq!(project.prepared_materials(), Some(selection));
                 assert!(project.unavailable_film_and_paper().is_none());
             });
         });

@@ -94,16 +94,16 @@ fn unavailable_film_and_paper_blocks_display_but_not_scene_linear_export() {
     let mut options = draft(directory.path());
     options.kind = Kind::Tiff;
     let project = &mut editor.document.state.project;
-    project.rendering.film_and_paper = Some(crate::project::FilmAndPaper {
+    project.rendering.look = Some(crate::project::Look {
         name: "Retired paper".into(),
-        selection: crate::project::MaterialIds::Photochemical {
+        model: crate::project::LookModel::Photochemical {
             negative: None,
             paper: "retired_paper".into(),
         },
     });
     let issue = project
         .rendering
-        .film_and_paper
+        .look
         .as_ref()
         .unwrap()
         .resolve()
@@ -228,7 +228,6 @@ fn look(size: u32) -> Arc<crate::looks::LookAsset> {
     Arc::new(
         crate::looks::LookAsset::new(
             "Capacity witness".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(
                 crate::looks::Lut3D::new(
                     size,

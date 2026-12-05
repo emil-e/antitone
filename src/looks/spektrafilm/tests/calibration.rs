@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ocio::CpuRenderer, rendering::OutputTarget};
+use crate::{looks::storage::StandaloneLook, ocio::CpuRenderer, rendering::OutputTarget};
 
 #[test]
 #[ignore = "Set ANTITONE_PAPER_REFERENCE_ASSETS to the accepted calibration's eight65 JSON assets"]
@@ -27,16 +27,14 @@ fn production_paper_bakes_preserve_the_accepted_calibration() {
     }
     for paper in Paper::all() {
         let name = format!("{}.json", paper.id());
-        let expected: LookAsset =
+        let stored: StandaloneLook =
             serde_json::from_slice(&std::fs::read(folder.join(&name)).unwrap()).unwrap();
-        let model = Model::new(
-            Selection {
-                negative: None,
-                paper,
-            },
-            &cancel,
-        )
-        .unwrap();
+        let expected = stored.look();
+        let selection = Selection {
+            negative: None,
+            paper,
+        };
+        let model = Model::new(selection, &cancel).unwrap();
         let actual = model
             .bake(crate::looks::authoring::DEFAULT_GRID, &cancel)
             .unwrap();
@@ -88,7 +86,8 @@ fn production_paper_bakes_preserve_the_accepted_calibration() {
             );
         }
         if let Some(path) = &output {
-            std::fs::write(path.join(name), serde_json::to_vec(&actual).unwrap()).unwrap();
+            let portable = StandaloneLook::new(actual, selection.provenance()).unwrap();
+            std::fs::write(path.join(name), serde_json::to_vec(&portable).unwrap()).unwrap();
         }
     }
 }

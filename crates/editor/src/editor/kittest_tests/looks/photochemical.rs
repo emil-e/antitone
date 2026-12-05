@@ -41,18 +41,23 @@ fn acknowledge_export(harness: &mut Harness<'_, Editor>) {
     harness.step();
 }
 
+fn prepared_colour(editor: &Editor) -> Option<Selection> {
+    match editor.document.project.prepared_materials()? {
+        crate::looks::material::Selection::Colour(selection) => Some(selection),
+        _ => None,
+    }
+}
+
 #[test]
 fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass_admission() {
     fixture_editor(|mut h, _| {
         let input = h.read(|e| e.document.project.input.clone());
         let texture = h.read(|e| e.document.project.rendering.grain);
         let original = h.read(|e| e.document.state.project.clone());
-        assert!(original.rendering.film_and_paper.is_none());
+        assert!(original.rendering.look.is_none());
         choose_component(&mut h, "Negative", "Kodak Portra 400");
         h.read(|e| {
-            let selected =
-                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin())
-                    .unwrap();
+            let selected = prepared_colour(e).unwrap();
             assert_eq!(selected.negative, Negative::from_id("kodak_portra_400"));
             assert_eq!(selected.paper, Paper::default());
             assert_eq!(e.document.project.input, input);
@@ -72,17 +77,13 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         h.step();
         paint_until(&mut h, positive_ready);
         h.read(|e| {
-            let s =
-                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin())
-                    .unwrap();
+            let s = prepared_colour(e).unwrap();
             assert_eq!(s.negative, Negative::from_id("kodak_portra_400"));
             assert_eq!(s.paper, Paper::from_id("kodak_2383").unwrap());
         });
         choose_component(&mut h, "Negative", "None");
         h.read(|e| {
-            let s =
-                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin())
-                    .unwrap();
+            let s = prepared_colour(e).unwrap();
             assert_eq!(s.negative, None);
             assert_eq!(s.paper, Paper::from_id("kodak_2383").unwrap());
             assert_eq!(e.document.project.rendering.grain, texture);
@@ -91,7 +92,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
             choose_component(&mut h, "Paper", paper.name());
             h.read(|e| {
                 let asset = e.document.project.film_and_paper_asset().unwrap();
-                let selection = Selection::from_origin(asset.origin()).unwrap();
+                let selection = prepared_colour(e).unwrap();
                 assert_eq!(selection.negative, None);
                 assert_eq!(selection.paper, paper);
                 assert_eq!(asset.lut().size(), DEFAULT_GRID);
@@ -104,10 +105,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|e| assert!(!e.document.dirty() && !e.dialogs.is_open()));
         let reopened = crate::project::Project::load(&path).unwrap();
-        assert_eq!(
-            reopened.rendering.film_and_paper,
-            accepted.rendering.film_and_paper
-        );
+        assert_eq!(reopened.rendering.look, accepted.rendering.look);
         let treated = directory.path().join("treated.tif");
         h.enter(|e, cx| {
             e.export(
@@ -119,7 +117,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         });
         acknowledge_export(&mut h);
         choose_component(&mut h, "Paper", "None");
-        h.read(|e| assert!(e.document.project.rendering.film_and_paper.is_none()));
+        h.read(|e| assert!(e.document.project.rendering.look.is_none()));
         let bypassed = directory.path().join("bypassed.tif");
         h.enter(|e, cx| {
             e.export(
@@ -138,12 +136,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
             !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
         });
         paint_until(&mut h, positive_ready);
-        h.read(|e| {
-            assert_eq!(
-                e.document.project.rendering.film_and_paper,
-                accepted.rendering.film_and_paper
-            )
-        });
+        h.read(|e| assert_eq!(e.document.project.rendering.look, accepted.rendering.look));
         // Switching interpretation uses production redevelop/admission, not a test-only input mutation.
         h.enter(|e, cx| e.apply_input(crate::processing::InputSettings::Digital {}, cx));
         wait_for(&mut h, |e| {
@@ -153,9 +146,7 @@ fn negative_and_paper_select_independently_with_real_generation_and_paper_bypass
         paint_until(&mut h, positive_ready);
         choose_component(&mut h, "Paper", Paper::default().name());
         h.read(|e| {
-            let s =
-                Selection::from_origin(e.document.project.film_and_paper_asset().unwrap().origin())
-                    .unwrap();
+            let s = prepared_colour(e).unwrap();
             assert_eq!(s.negative, None);
             assert_eq!(s.paper, Paper::default());
         });
@@ -209,7 +200,7 @@ fn pending_material_preparation_allows_lut_acceptance_and_cancel_only_retires_ma
         });
         h.enter(|e, cx| {
             e.select_look(
-                look::Source::Photochemical(
+                look::Source::Materials(
                     Selection {
                         negative: Negative::from_id("kodak_portra_400"),
                         paper: Paper::default(),
@@ -264,13 +255,13 @@ fn pending_material_preparation_allows_lut_acceptance_and_cancel_only_retires_ma
         choose_component(&mut h, "Paper", Paper::default().name());
         h.read(|e| {
             assert_eq!(e.document.project.rendering.lut.as_ref(), Some(&selected));
-            assert!(e.document.project.rendering.film_and_paper.is_some());
+            assert!(e.document.project.rendering.look.is_some());
         });
         choose(&mut h, "None");
         paint_until(&mut h, positive_ready);
         h.read(|e| {
             assert!(e.document.project.rendering.lut.is_none());
-            assert!(e.document.project.rendering.film_and_paper.is_some());
+            assert!(e.document.project.rendering.look.is_some());
         });
     });
 }

@@ -45,7 +45,6 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     let asset = Arc::new(
         crate::looks::LookAsset::new(
             "Unrelated LUT".into(),
-            crate::looks::LookOrigin::Imported,
             Arc::new(crate::looks::Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
         )
         .unwrap(),

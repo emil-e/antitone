@@ -10,14 +10,7 @@ impl Editor {
         self.clear_slot(Slot::Lut);
     }
     pub(in crate::editor) fn remember_imported_look(&mut self) {
-        let Some(asset) = self
-            .document
-            .project
-            .rendering
-            .lut
-            .as_ref()
-            .filter(|asset| matches!(asset.origin(), LookOrigin::Imported))
-        else {
+        let Some(asset) = self.document.project.rendering.lut.as_ref() else {
             return;
         };
         if let Some(existing) = self

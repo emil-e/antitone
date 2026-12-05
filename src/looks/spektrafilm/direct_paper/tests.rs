@@ -1,7 +1,8 @@
 use super::*;
 use crate::looks::{
-    LookOrigin, authoring,
+    authoring,
     spektrafilm::{Model, Paper, Selection},
+    storage::Provenance,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -76,16 +77,16 @@ fn selecting_paper_only_bakes_the_direct_driver_with_a_neutral_pivot() {
         let h = model.paper_exposure(gray);
         assert!((h - model.paper.positive_gray_log_h).abs().max_element() < 1e-12);
         let asset = model.bake(authoring::DEFAULT_GRID, &cancel).unwrap();
-        let LookOrigin::Photochemical {
+        let Provenance::Photochemical {
             generator,
             negative: None,
             ..
-        } = asset.origin()
+        } = selection.provenance()
         else {
             panic!("expected a paper-only asset");
         };
         assert!(generator.starts_with("spektrafilm-direct-paper-a-v1:"));
-        assert_eq!(asset.origin(), &selection.origin());
+
         for level in [0.001, 0.01, 0.09, 0.18, 0.36, 1., 4.] {
             let neutral = DVec3::splat(level);
             let density = reference().density(reference().gray) - reference().density(level);

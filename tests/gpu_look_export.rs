@@ -19,7 +19,7 @@ use antitone::{
     adjustment_layers::{AdjustmentLayerPipeline, AdjustmentLayerSnapshot},
     export::{ExrPrecision, Overwrite},
     geometry::{Composition, Orientation},
-    looks::{LookAsset, LookOrigin, Lut3D},
+    looks::{LookAsset, Lut3D},
     processing::{Calibration, InputSettings, RollSettings},
     rendering::OutputTarget,
     scan::DevelopedSource,
@@ -93,7 +93,6 @@ fn look(minimum: [f32; 3], maximum: [f32; 3]) -> Arc<LookAsset> {
     Arc::new(
         LookAsset::new(
             "Test scene look".into(),
-            LookOrigin::Imported,
             Arc::new(Lut3D::new(2, minimum, maximum, nodes).unwrap()),
         )
         .unwrap(),
