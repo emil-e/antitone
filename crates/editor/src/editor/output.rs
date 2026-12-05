@@ -179,7 +179,7 @@ impl Services {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed { path, error }));
             }
         };
-        let recipe = match photo.recipe {
+        let recipe = match photo.recipe.resolve(input.area().into()) {
             Ok(recipe) => recipe,
             Err(error) => {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed {
@@ -363,8 +363,43 @@ pub(super) struct Photo {
     pub input: Input,
     #[cfg(test)]
     pub hold_authoring: Option<super::correction::testing::Hold>,
-    pub recipe: Result<ImageRecipe, Error>,
+    pub recipe: RecipeCapture,
     pub path: PathBuf,
+}
+
+/// The export owns the accepted edit choices, even when acquisition hasn't supplied a raster yet.
+pub(super) struct RecipeCapture {
+    project: Arc<crate::project::Project>,
+    id: crate::project::SourceId,
+    development: crate::development_metadata::Capture,
+    reference: Option<crate::exposure_reference::ReferenceExposure>,
+    look: Option<Arc<crate::looks::LookAsset>>,
+}
+
+impl RecipeCapture {
+    pub(super) fn resolve(
+        &self,
+        active_area: crate::geometry::SourceRegion,
+    ) -> Result<ImageRecipe, Error> {
+        self.project.image_recipe_in(
+            self.project.source(self.id)?,
+            self.development.clone(),
+            self.reference.clone(),
+            self.look.clone(),
+            active_area,
+        )
+    }
+
+    #[cfg(test)]
+    pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
+        let development = pollster::block_on(self.development.acquire())?;
+        self.resolve(development.layout.active_area.into())
+    }
+
+    #[cfg(test)]
+    pub(in crate::editor) fn set_test_roll_exposure(&mut self, exposure: f64) {
+        Arc::make_mut(&mut self.project).roll.exposure = exposure;
+    }
 }
 
 pub(super) struct Request {
@@ -631,12 +666,13 @@ impl Editor {
             input,
             #[cfg(test)]
             hold_authoring: None,
-            recipe: project.image_recipe_with_prepared_look(
-                registered,
+            recipe: RecipeCapture {
+                project: project.snapshot(),
+                id,
                 development,
-                self.document.state.reference_exposure(registered).cloned(),
-                project.film_and_paper_asset(),
-            ),
+                reference: self.document.state.reference_exposure(registered).cloned(),
+                look: project.film_and_paper_asset(),
+            },
             path,
         })
     }

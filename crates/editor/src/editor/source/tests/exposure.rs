@@ -213,6 +213,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
         InputSettings::Digital {},
         editor.document.project.roll,
         &offscreen,
+        editor.document.state.fixture_area(offscreen.id),
     )
     .unwrap();
     let normalized = editor
@@ -284,6 +285,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             InputSettings::Digital {},
             document.project.roll,
             record,
+            document.state.fixture_area(record.id),
         );
         zero_start.unwrap();
         let path = directory.path().join(format!("{name}.antitone"));
@@ -292,6 +294,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             let mut opened = Document::open(&path).unwrap();
             let development = crate::source::Development::synthetic(
                 opened.project.source(id).unwrap(),
+                document.state.fixture_area(id),
                 (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
             );
             opened.record_development(id, development);
@@ -308,6 +311,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
                 Document::open(&path).expect("rendering range must not restrict metadata Open");
             let development = crate::source::Development::synthetic(
                 opened.project.source(id).unwrap(),
+                document.state.fixture_area(id),
                 (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
             );
             opened.record_development(id, development);

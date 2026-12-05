@@ -40,6 +40,16 @@ impl SourceLayout {
     }
 }
 
+/// Requests without an explicit mode can ask for scan-unity or the as-shot camera basis.
+#[cfg(all(feature = "gpu", feature = "raw"))]
+pub(super) fn requested_wb_mode(wb: Option<[f64; 4]>) -> DevelopmentWhiteBalance {
+    if wb == Some(crate::project::UNITY_WB) {
+        DevelopmentWhiteBalance::Unity
+    } else {
+        DevelopmentWhiteBalance::AsShot
+    }
+}
+
 /// Geometry and camera basis obtained for the requested development.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,13 +63,13 @@ pub struct Development {
 
 impl Development {
     /// Describe synthetic camera samples whose raster ends at the active rectangle.
-    pub fn synthetic(source: &Source, camera_to_ap1: [[f64; 3]; 3]) -> Self {
-        let active = SourceRegion::from(source.active_area);
+    pub fn synthetic(source: &Source, active_area: [u32; 4], camera_to_ap1: [[f64; 3]; 3]) -> Self {
+        let active = SourceRegion::from(active_area);
         Self {
             mode: source.development_wb,
             layout: SourceLayout {
                 dimensions: [active.right(), active.bottom()],
-                active_area: source.active_area,
+                active_area,
             },
             white_balance: source.white_balance,
             camera_to_ap1,
@@ -107,6 +117,17 @@ impl Development {
         };
         development.validate()?;
         Ok((raw, development))
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
+    pub(super) fn require_decoded(&self, source: &DevelopedSource) -> Result<(), Error> {
+        let actual = Self::from_developed(source, self.mode)?;
+        if *self != actual {
+            return Err(Error::Project(
+                "developed RAW differs from its recorded header identity".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Describe the frozen result using the raster and basis that consumers actually receive.

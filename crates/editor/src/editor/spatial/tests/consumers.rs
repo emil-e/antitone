@@ -151,6 +151,11 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
     std::fs::copy(editor.document.source_path(peer).unwrap(), &copy).unwrap();
     editor.document.state.project.source_mut(peer).unwrap().path = copy.clone();
     editor.document.capture_source_files().unwrap();
+    let (photo, _) = crate::source::open_source(&copy, Some(crate::project::UNITY_WB)).unwrap();
+    editor
+        .document
+        .state
+        .record_development(peer, photo.development);
     supplied(&mut editor);
     editor.document.roll_selection = Default::default();
     editor.document.roll_selection.reconcile(
@@ -175,12 +180,7 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
         app.run_until(LIMIT, |editor| editor.document.spatial_preparing.is_none());
         let accepted = app.update(|editor| {
             assert!(editor.auto_crop_valid());
-            editor
-                .document
-                .project
-                .source_mut(peer)
-                .unwrap()
-                .active_area[2] -= 1;
+            editor.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
             let accepted = editor.document.state.project.clone();
             editor.finish_auto_crop(true);
             accepted
@@ -284,7 +284,7 @@ fn camera_limited_picture_metadata_is_a_usable_visible_crop_without_four_measure
         app.update(|editor| {
             assert!(editor.auto_crop_valid(), "{}", editor.status);
             let crop = editor.auto_crop_preview(first).unwrap().unwrap();
-            let active = editor.document.project.source(first).unwrap().active_area;
+            let active = editor.document.state.fixture_area(first);
             assert_eq!(
                 crop.region(active.into()).unwrap(),
                 [96, active[1], 320, 416 - active[1]].into()

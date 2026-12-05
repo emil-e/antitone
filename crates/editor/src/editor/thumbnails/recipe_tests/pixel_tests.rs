@@ -108,6 +108,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
     development.mode = crate::project::DevelopmentWhiteBalance::AsShot;
     let alternate = crate::development_metadata::Entry {
         source: id,
+        origin: fixture.exposure_origin(id).unwrap(),
         development,
     };
     Arc::make_mut(&mut fixture.development_metadata)
@@ -233,7 +234,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         for target in [OutputTarget::DisplayP3, OutputTarget::Srgb] {
             for selected in [None, Some(look.clone())] {
                 document.project.rendering.lut = selected.clone();
-                let recipe = document.project.image_recipe(id).unwrap();
+                let recipe = document.image_recipe(id).unwrap();
                 let pipeline =
                     Pipeline::new(recipe.neutral.input, recipe.roll, DMat3::IDENTITY).unwrap();
                 let layers = crate::adjustment_layers::AdjustmentLayerStack::new(

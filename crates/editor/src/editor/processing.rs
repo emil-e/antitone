@@ -7,8 +7,16 @@ pub(super) fn validate_source(
     input: impl Into<InputSettings>,
     roll: RollSettings,
     source: &Source,
+    area: [u32; 4],
 ) -> Result<(), Error> {
-    validate_source_with_matrix(device, input.into(), roll, source, glam::DMat3::IDENTITY)
+    validate_source_with_matrix(
+        device,
+        input.into(),
+        roll,
+        source,
+        area,
+        glam::DMat3::IDENTITY,
+    )
 }
 
 #[cfg(test)]
@@ -17,6 +25,7 @@ pub(super) fn validate_source_with_matrix(
     input: InputSettings,
     roll: RollSettings,
     source: &Source,
+    area: [u32; 4],
     matrix: glam::DMat3,
 ) -> Result<(), Error> {
     let snapshot = source.grade_snapshot()?;
@@ -29,7 +38,7 @@ pub(super) fn validate_source_with_matrix(
         roll,
         &snapshot,
         matrix,
-        source.active_area.into(),
+        area.into(),
     )
     .map(|_| ())
 }
@@ -74,15 +83,17 @@ impl Editor {
         grade: AdjustmentLayerSnapshot,
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let project = self.document.project_snapshot();
-        source.repairs.validate(source.active_area.into())?;
+        let interpretation = input.interpretation();
+        let development = self.document.development_for(source, interpretation);
+        let active = development.resolved()?.layout.active_area.into();
+        source.repairs.require_area(active)?;
         let repairs = self
             .dust_recipe_repairs(source)
             .unwrap_or_else(|| source.repairs.repairs().to_vec());
-        let interpretation = input.interpretation();
         Ok(crate::image_recipe::ImageRecipe {
             neutral: crate::image_recipe::SourceRecipe {
                 source: source.id,
-                source_development: self.document.development_for(source, interpretation),
+                source_development: development,
                 input: interpretation,
                 reference: self.document.exposure_value(source),
                 correction: input.flat_field().map(|correction| correction.map.clone()),
@@ -91,7 +102,7 @@ impl Editor {
             roll,
             grade,
             composition: Composition::with_crop(
-                source.active_area.into(),
+                active,
                 project.orientation,
                 source.orientation,
                 source.crop,

@@ -17,7 +17,7 @@ fn fixture() -> Editor {
     let source = editor.document.project.source(id).unwrap();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            source.active_area,
+            editor.document.state.fixture_area(source.id),
             [2, 2],
             vec![DVec3::new(1.1, 0.9, 1.05); 4],
         )

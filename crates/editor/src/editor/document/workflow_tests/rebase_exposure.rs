@@ -36,11 +36,13 @@ fn range_stack(document: &mut Document, id: crate::project::SourceId) {
             )
             .unwrap();
     }
+    let area = document.fixture_area(id);
     let source = document.project.source_mut(id).unwrap();
     source.adjustment_layers = Some(layers);
     // Isolate packed conversion admission from the bounded shader's exposure arithmetic.
     let development = crate::source::Development::synthetic(
         source,
+        area,
         (glam::DMat3::IDENTITY * 1e38).to_cols_array_2d(),
     );
     document.record_development(id, development);

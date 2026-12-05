@@ -109,7 +109,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
         development_wb: crate::project::DevelopmentWhiteBalance::AsShot,
         id: crate::project::SourceId(0),
         path: file.path().to_owned(),
-        active_area: developed.layout().unwrap().active_area,
+
         white_balance: developed.white_balance(),
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
@@ -128,7 +128,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
             0.,
         ),
     ] {
-        let mut authored = project.image_recipe(id).unwrap();
+        let mut authored = project.image_recipe(id, developed.area().into()).unwrap();
         authored.neutral.reference = recorded.clone();
         let memo = Arc::new(OnceLock::from(reference(-2.)));
         authored.neutral.source_development = authored

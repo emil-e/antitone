@@ -572,7 +572,7 @@ fn correction_accepts_while_selected_source_input_is_held_and_preserves_its_visi
             let source = candidate.project.source(selected).unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    source.active_area,
+                    candidate.fixture_area(source.id),
                     [2, 2],
                     vec![glam::DVec3::splat(2.); 4],
                 )

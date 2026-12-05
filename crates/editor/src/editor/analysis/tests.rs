@@ -122,18 +122,14 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         );
         assert_eq!(editor.document.state.project, sparse);
         let unvisited = editor.document.state.project.sources[1].id;
-        let active_area = editor
+        let original_path = editor
             .document
             .project
             .source(unvisited)
             .unwrap()
-            .active_area;
-        editor
-            .document
-            .project
-            .source_mut(unvisited)
-            .unwrap()
-            .active_area[2] += 1;
+            .path
+            .clone();
+        editor.document.project.source_mut(unvisited).unwrap().path = "unavailable.dng".into();
         let incompatible = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
@@ -141,12 +137,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         });
         assert!(editor.status.contains("failed"), "{}", editor.status);
         assert_eq!(editor.document.state.project, incompatible);
-        editor
-            .document
-            .project
-            .source_mut(unvisited)
-            .unwrap()
-            .active_area = active_area;
+        editor.document.project.source_mut(unvisited).unwrap().path = original_path;
         let before_cancel = editor.document.state.project.clone();
         editor = wait_with_limit(editor, Duration::from_secs(60), |e, cx| {
             e.begin_analysis(cx);
@@ -173,7 +164,6 @@ fn state() -> Editor {
                 id: SourceId(0),
                 path: "scene.ARW".into(),
                 white_balance: [1.; 4],
-                active_area: [12, 12, 800, 600],
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -181,6 +171,7 @@ fn state() -> Editor {
                 orientation: Default::default(),
                 crop: None,
             },
+            [12, 12, 800, 600],
             [1.; 4],
         )
         .unwrap();
@@ -596,7 +587,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     let editor = state();
     let request = capture_request(&editor);
     let source = request.document.project.source(request.selected).unwrap();
-    let active: Rect = source.active_area.into();
+    let active: Rect = request.document.fixture_area(source.id).into();
     let picture = Region::from_picture(
         &crate::scan_regions::PictureGeometry {
             size: [128, 96],
@@ -613,6 +604,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
             source_path: source.path.clone(),
             development: crate::source::Development::synthetic(
                 &source,
+                request.document.fixture_area(source.id),
                 glam::DMat3::IDENTITY.to_cols_array_2d(),
             ),
             correction: None,
@@ -761,7 +753,11 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             None
         );
         let before = editor.document.state.project.clone();
-        let active = before.sources[0].active_area.into();
+        let active = editor
+            .document
+            .state
+            .fixture_area(before.sources[0].id)
+            .into();
         editor = click_analyze(editor, Duration::from_secs(180), |review| {
             let areas = &review.approved.entries[0].areas;
             assert!(areas.opening_shared && !areas.opening_edited);

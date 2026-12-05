@@ -4,7 +4,7 @@ use crate::{
     adjustment_layers::AdjustmentLayerSnapshot,
     dust_repair::Repair,
     flat_field::FlatField,
-    geometry::Composition,
+    geometry::{Composition, SourceRegion},
     processing::{InputInterpretation, RollSettings},
     project::{Project, Source, SourceId},
 };
@@ -93,19 +93,24 @@ impl ImageRecipe {
 
 impl Project {
     /// Capture accepted intent for a project without Film & paper.
-    /// Use `image_recipe_with_prepared_look` when the selected materials have been resolved.
-    pub fn image_recipe(&self, id: SourceId) -> Result<ImageRecipe, Error> {
+    /// Use `image_recipe_in` when the selected materials have been resolved.
+    pub fn image_recipe(
+        &self,
+        id: SourceId,
+        active_area: SourceRegion,
+    ) -> Result<ImageRecipe, Error> {
         let source = self.source(id)?;
         let reference = source
             .starting_ev
             .map(crate::exposure_reference::ReferenceExposure::Recorded);
-        self.image_recipe_with_reference(source, reference)
+        self.image_recipe_with_reference(source, reference, active_area)
     }
 
     pub fn image_recipe_with_reference(
         &self,
         source: &Source,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
+        active_area: SourceRegion,
     ) -> Result<ImageRecipe, Error> {
         let origin = source.path.as_path();
         #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
@@ -118,7 +123,7 @@ impl Project {
             crate::project::DevelopmentWhiteBalance::for_input(&self.input),
             &Default::default(),
         );
-        self.image_recipe_with_source(source, development, reference)
+        self.image_recipe_without_look(source, development, reference, active_area)
     }
 
     pub fn image_recipe_with_source(
@@ -127,23 +132,36 @@ impl Project {
         development: crate::development_metadata::Capture,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
+        let active_area = development.resolved()?.layout.active_area.into();
+        self.image_recipe_without_look(source, development, reference, active_area)
+    }
+
+    fn image_recipe_without_look(
+        &self,
+        source: &Source,
+        development: crate::development_metadata::Capture,
+        reference: Option<crate::exposure_reference::ReferenceExposure>,
+        active_area: SourceRegion,
+    ) -> Result<ImageRecipe, Error> {
         if self.rendering.look.is_some() {
             return Err(Error::Rendering(
                 "Film & paper must be prepared before recipe capture".into(),
             ));
         }
-        self.image_recipe_with_prepared_look(source, development, reference, None)
+        self.image_recipe_in(source, development, reference, None, active_area)
     }
 
-    /// Capture an already-resolved Film & paper treatment, or an intentional bypass.
-    pub fn image_recipe_with_prepared_look(
+    /// Bind accepted edits to the active rectangle used by this consumer.
+    pub fn image_recipe_in(
         &self,
         source: &Source,
         development: crate::development_metadata::Capture,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
         film_and_paper: Option<Arc<crate::looks::LookAsset>>,
+
+        active_area: SourceRegion,
     ) -> Result<ImageRecipe, Error> {
-        source.repairs.validate(source.active_area.into())?;
+        source.repairs.require_area(active_area)?;
         Ok(ImageRecipe {
             neutral: SourceRecipe {
                 source: source.id,
@@ -156,7 +174,7 @@ impl Project {
             roll: self.roll,
             grade: source.grade_snapshot()?,
             composition: Composition::with_crop(
-                source.active_area.into(),
+                active_area,
                 self.orientation,
                 source.orientation,
                 source.crop,

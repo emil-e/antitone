@@ -120,6 +120,7 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
             .unwrap();
     }
     editor.document.capture_source_files().unwrap();
+    editor.document.state.record_development(id, development);
 
     (editor, directory)
 }
@@ -146,7 +147,7 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
     ready.record.source = source.clone();
     ready.path = editor.document.source_path(id).unwrap();
     ready.file = thumbnails::FileKey::new(&ready.path);
-    ready.area = source.active_area.into();
+    ready.area = editor.document.state.fixture_area(id).into();
     crate::editor::source::testing::complete(editor, Ok(Box::new(ready)));
 }
 
@@ -235,7 +236,7 @@ fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
         if apply {
             for source in &mut expected.sources {
                 source.crop = Some(default_crop(
-                    source.active_area.into(),
+                    e.document.state.fixture_area(source.id).into(),
                     prepared_crop(&e, source.id),
                 ));
             }
@@ -350,7 +351,8 @@ fn applying_prepared_crops_saves_crops_without_spatial_evidence() {
     for id in ids {
         let crop = preview(&editor, id).expect("measured proposal");
         let source = expected.source_mut(id).unwrap();
-        crop.region(source.active_area.into()).unwrap();
+        crop.region(editor.document.state.fixture_area(id).into())
+            .unwrap();
         source.crop = Some(crop);
     }
     apply(&mut editor);
@@ -507,7 +509,7 @@ fn margin_uses_originals_and_target_identity_across_browsing_and_reselection() {
                 assert_eq!(e.document.state.project, before);
                 assert_eq!(e.document.visit.canvas.viewport, viewport);
                 for (&id, &original) in [ids[0], ids[2]].iter().zip(&proposals) {
-                    let active = e.document.project.source(id).unwrap().active_area.into();
+                    let active = e.document.state.fixture_area(id).into();
                     assert_eq!(
                         preview(e, id),
                         Some(framing::inward_margin(original, active, percent).unwrap())
@@ -591,12 +593,7 @@ fn stale_evidence_authored_crops_membership_and_document_cannot_be_promoted() {
             // A new publication also retires the draft when it has equal geometry.
             1 => edit_regions(&mut e, |_| {}),
             2 => {
-                e.document
-                    .state
-                    .project
-                    .source_mut(ids[1])
-                    .unwrap()
-                    .active_area[2] -= 1
+                e.document.state.project.source_mut(ids[1]).unwrap().path = "unavailable.dng".into()
             }
             3 => e.document.state.project.source_mut(ids[1]).unwrap().crop = Some(small()),
             4 => e

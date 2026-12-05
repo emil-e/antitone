@@ -329,7 +329,7 @@ fn review_projection_is_read_only_and_retirement_preserves_normal_navigation_wit
             app.run_until(LIMIT, |editor| editor.document.analysis_review().is_some());
             app.update(|editor| {
                 let id = editor.document.visit.current_source.unwrap();
-                let active = editor.document.project.source(id).unwrap().active_area;
+                let active = editor.document.state.fixture_area(id);
                 let region = Coverage::rectangle(Rect {
                     x: active[0] + 8,
                     y: active[1] + 8,

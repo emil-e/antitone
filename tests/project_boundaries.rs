@@ -16,7 +16,7 @@ fn project() -> Project {
                 starting_ev: None,
                 development_wb: DevelopmentWhiteBalance::Unity,
                 white_balance: [1.; 4],
-                active_area: [0, 0, 64, 48],
+
                 repairs: Default::default(),
                 adjustment_layers: None,
                 orientation: Default::default(),
@@ -42,7 +42,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
-        ("/schema", serde_json::json!(40)),
+        ("/schema", serde_json::json!(44)),
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
             "/input/interpretation/dmin",
@@ -50,10 +50,6 @@ fn loading_validates_records_and_cross_record_identity() {
         ),
         ("/input/interpretation/response/toe", serde_json::json!(4.1)),
         ("/roll/exposure", serde_json::json!(17.)),
-        (
-            "/sources/0/active_area",
-            serde_json::json!([u32::MAX, 0, 8, 8]),
-        ),
         (
             "/sources/0/white_balance",
             serde_json::json!([1., 0., 1., 1.]),
@@ -66,10 +62,20 @@ fn loading_validates_records_and_cross_record_identity() {
         std::fs::write(&path, serde_json::to_vec(&malformed).unwrap()).unwrap();
         assert!(Project::load(&path).is_err(), "{pointer}");
     }
-    let mut obsolete = encoded;
+    let mut obsolete = encoded.clone();
     obsolete["order"] = serde_json::json!([1, 2]);
     std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
+
+    let mut obsolete = encoded;
+    obsolete["sources"][0]["active_area"] = serde_json::json!([0, 0, 64, 48]);
+    std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
+    assert!(
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field `active_area`")
+    );
 }
 
 #[test]

@@ -28,8 +28,8 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     document.import(&paths).unwrap();
     document.project.roll.exposure = 0.375;
     let selected = document.project.sources[1].id;
+    let [x, y, width, height] = document.fixture_area(selected);
     let source = document.project.source_mut(selected).unwrap();
-    let [x, y, width, height] = source.active_area;
     source.crop = Some(crate::crop::Crop {
         center: [f64::from(x + width / 2), f64::from(y + height / 2)],
         size: [16, 16],

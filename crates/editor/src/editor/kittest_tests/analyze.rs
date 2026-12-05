@@ -312,7 +312,7 @@ fn exercise_analyze(
         let review = editor.document.analysis_review().unwrap();
         assert_eq!(review.approved.entries.len(), before.sources.len());
         for entry in &review.approved.entries {
-            let active = before.source(entry.source).unwrap().active_area;
+            let active = editor.document.state.fixture_area(entry.source);
             let coverage =
                 crate::scan_regions::Areas::coverage(entry.areas.picture.unwrap()).unwrap();
             assert!(entry.areas.picture_edited);
@@ -558,7 +558,9 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             assert_eq!(
                 *composition,
                 Composition::new(
-                    source.active_area.into(),
+                    harness
+                        .read(|editor| editor.document.state.fixture_area(source.id))
+                        .into(),
                     before.orientation,
                     source.orientation,
                 )

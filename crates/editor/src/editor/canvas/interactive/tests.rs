@@ -23,7 +23,7 @@ pub(super) fn recipe(
         capture_time: None,
         starting_ev: None,
         development_wb: mode,
-        active_area: development.layout.active_area,
+
         white_balance: development.white_balance,
         orientation: Default::default(),
         crop: None,
@@ -33,6 +33,7 @@ pub(super) fn recipe(
     let metadata = crate::development_metadata::Metadata {
         entries: vec![crate::development_metadata::Entry {
             source: record.id,
+            origin: path.to_owned(),
             development,
         }],
     };

@@ -49,7 +49,7 @@ fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
         &inputs.get(id, &document.source_key(id).unwrap()).unwrap(),
         &input
     ));
-    document.project.source_mut(id).unwrap().active_area[2] += 1;
+    document.project.source_mut(id).unwrap().path = "unavailable.dng".into();
     assert!(document.source_key(id).is_err());
     inputs.retain(&document, &Default::default());
     assert_eq!(inputs.retained_bytes(), 0);

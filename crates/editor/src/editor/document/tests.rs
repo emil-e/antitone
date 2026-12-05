@@ -134,7 +134,6 @@ fn fixture(directory: &Path) -> Document {
                     id: SourceId(0),
                     path,
                     white_balance: [1.; 4],
-                    active_area: [0, 0, 900, 600],
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
@@ -142,6 +141,7 @@ fn fixture(directory: &Path) -> Document {
                     orientation: Default::default(),
                     crop: None,
                 },
+                [0, 0, 900, 600],
                 [1.; 4],
             )
             .unwrap();
@@ -323,8 +323,13 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     assert_ne!(readded, removed_id);
     assert!(document.project.contains_source(readded));
     assert_eq!(
-        document.project.source(readded).unwrap().active_area,
-        read_source(&removed, None).unwrap().active_area
+        document.fixture_area(readded),
+        crate::source::open_source(&removed, None)
+            .unwrap()
+            .0
+            .development
+            .layout
+            .active_area
     );
 }
 
@@ -350,7 +355,7 @@ fn input_switch_clears_correction_without_removing_independent_photos() {
     let record = document.project.source(ids[1]).unwrap();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            record.active_area,
+            document.fixture_area(record.id),
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )
@@ -432,26 +437,6 @@ fn save_open_restores_accepted_development_wb_without_capture_metadata() {
         assert_eq!(opened.project.input, input);
         let scan = acquired_source(&opened, opened.project.sources[0].id);
         assert_eq!(scan.white_balance(), expected);
-        // Observations are accepted as metadata; source compatibility is checked on acquisition.
-        let mut bad = opened;
-        bad.project.sources[0].active_area[2] += 1;
-        serde_json::to_value(&bad.project).unwrap();
-        let bad_path = directory.path().join(format!("{index}-bad.antitone"));
-        bad.project.save(&bad_path, Save::New).unwrap();
-        let reopened = Document::open(&bad_path).unwrap();
-        assert_eq!(reopened.project, bad.project);
-        assert!(!reopened.dirty());
-        let loader = crate::source::SourceLoader::new();
-        assert!(
-            pollster::block_on(
-                reopened
-                    .source_input(reopened.project.sources[0].id, &Default::default())
-                    .unwrap()
-                    .source(&loader, crate::source::Priority::Foreground)
-            )
-            .is_err()
-        );
-        loader.close();
     }
 }
 
@@ -673,7 +658,7 @@ fn open_empty_document_with_unavailable_flat_field_reference_checks_runtime_and_
     let reference = document.project.sources[1].clone();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            reference.active_area,
+            document.fixture_area(reference.id),
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )
@@ -714,7 +699,7 @@ fn correction_provenance_can_be_imported_and_removed_as_an_independent_photo() {
     std::fs::copy(&fixture, &photo).unwrap();
     let mut document = Document::default();
     document.import(std::slice::from_ref(&photo)).unwrap();
-    let area = document.project.sources[0].active_area;
+    let area = document.fixture_area(document.project.sources[0].id);
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
     );
@@ -859,9 +844,12 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     assert!(existing.project.input.is_negative());
     for source in &existing.project.sources {
         assert_eq!(
-            source.active_area,
-            read_source(&source.path, Some(crate::project::UNITY_WB))
+            existing.fixture_area(source.id),
+            crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
+                .0
+                .development
+                .layout
                 .active_area,
             "{}",
             source.path.display()
@@ -882,9 +870,12 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     assert!(readded.project.input.is_negative());
     for source in &readded.project.sources {
         assert_eq!(
-            source.active_area,
-            read_source(&source.path, Some(crate::project::UNITY_WB))
+            readded.fixture_area(source.id),
+            crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
+                .0
+                .development
+                .layout
                 .active_area,
             "{}",
             source.path.display()
@@ -981,9 +972,12 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
             );
             for source in &document.project.sources {
                 assert_eq!(
-                    source.active_area,
-                    read_source(&source.path, Some(crate::project::UNITY_WB))
+                    document.fixture_area(source.id),
+                    crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
                         .unwrap()
+                        .0
+                        .development
+                        .layout
                         .active_area
                 );
             }
@@ -998,7 +992,7 @@ fn save_as_keeps_the_reference_filename_and_adopts_the_written_baseline() {
     let reference = document.project.sources[0].clone();
     let map = std::sync::Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            reference.active_area,
+            document.fixture_area(reference.id),
             [2, 2],
             vec![glam::DVec3::ONE; 4],
         )

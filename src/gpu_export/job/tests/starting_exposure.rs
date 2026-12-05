@@ -21,7 +21,7 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
 
-    let recipe = Arc::new(project.image_recipe(id).unwrap());
+    let recipe = Arc::new(project.image_recipe(id, source.area().into()).unwrap());
     assert!(recipe.neutral.starting_exposure().is_none());
     let samples = CameraPixels::from_source(&source).unwrap();
     let (device, queue, resources) = super::super::super::tests::context();
@@ -183,7 +183,11 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
             ];
             let camera = scan.pixel(point[0], point[1]).unwrap();
             let recipe = project
-                .image_recipe_with_reference(project.source(id).unwrap(), known.clone())
+                .image_recipe_with_reference(
+                    project.source(id).unwrap(),
+                    known.clone(),
+                    scan.area().into(),
+                )
                 .unwrap();
             write(
                 &graph_renderer(&queue, &renderer),

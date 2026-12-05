@@ -825,7 +825,6 @@ fn fixture() -> Editor {
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
                 white_balance: [1.; 4],
-                active_area: [0, 0, 900, 600],
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -833,6 +832,7 @@ fn fixture() -> Editor {
                 orientation: Default::default(),
                 crop: None,
             },
+            [0, 0, 900, 600],
             [1.; 4],
         )
         .unwrap();

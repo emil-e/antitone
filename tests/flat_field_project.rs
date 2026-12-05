@@ -30,7 +30,7 @@ fn fixture() -> Project {
         id: SourceId(0),
         path: "photo.ARW".into(),
         white_balance: [1.; 4],
-        active_area: [12, 12, 800, 600],
+
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             AdjustmentLayerSettings::default(),
         )),
@@ -157,7 +157,7 @@ fn map_and_development_validate_independently() {
     changed.save(&path, Save::Replace).unwrap();
     changed = project.clone();
     let mut other = changed.sources[0].clone();
-    other.active_area = [12, 12, 1000, 800];
+
     other.path = "other.ARW".into();
     changed.add_source(other).unwrap();
     changed.save(&path, Save::Replace).unwrap();
@@ -263,7 +263,7 @@ fn digital_roundtrips_without_correction_and_rejects_a_flat_field_key() {
     assert_eq!(reopened, project);
     assert!(
         reopened
-            .image_recipe(reopened.sources[0].id)
+            .image_recipe(reopened.sources[0].id, [12, 12, 800, 600].into())
             .unwrap()
             .neutral
             .correction
@@ -284,13 +284,16 @@ fn film_recipes_capture_the_same_map_for_independent_active_areas() {
     let mut project = fixture();
     let mut other = project.sources[0].clone();
     other.path = "larger-same-camera.ARW".into();
-    other.active_area = [12, 12, 1000, 800];
+
     project.add_source(other).unwrap();
 
     let map = &project.input.flat_field().unwrap().map;
-    for id in project.source_ids() {
+    for (id, area) in project
+        .source_ids()
+        .zip([[12, 12, 800, 600], [12, 12, 1000, 800]])
+    {
         let correction = project
-            .image_recipe(id)
+            .image_recipe(id, area.into())
             .unwrap()
             .neutral
             .correction

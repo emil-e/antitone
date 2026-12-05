@@ -41,7 +41,7 @@ impl Input {
             repairs: Default::default(),
             crop: None,
             orientation: Default::default(),
-            active_area: development.layout.active_area,
+
             white_balance: development.white_balance,
         };
         let record = antitone::source::ResolvedSource {

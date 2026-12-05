@@ -147,7 +147,6 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
                 white_balance: [1.; 4],
-                active_area: [0, 0, 900, 600],
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -155,6 +154,7 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
                 orientation: Default::default(),
                 crop: None,
             },
+            [0, 0, 900, 600],
             development,
         )
         .unwrap();
@@ -630,7 +630,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         development_wb: crate::project::DevelopmentWhiteBalance::Unity,
         id: SourceId(0),
         path: "current.ARW".into(),
-        active_area: development.layout.active_area,
+
         white_balance: development.white_balance,
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
@@ -1469,6 +1469,7 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
         )
         .unwrap()
         .recipe
+        .test_recipe()
         .unwrap();
     let (roll, photo, composition) = (recipe.roll, recipe.grade, recipe.composition);
     assert_eq!(composition.size(), [79, 127]);
@@ -1558,6 +1559,7 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
         )
         .unwrap()
         .recipe
+        .test_recipe()
         .unwrap();
     let grade = recipe.grade;
     editor.photo_settings_mut().exposure = 7.;
@@ -1619,6 +1621,7 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
         )
         .unwrap()
         .recipe
+        .test_recipe()
         .unwrap();
     assert_eq!(
         captured.grade,
@@ -1655,6 +1658,7 @@ fn export_holds_the_accepted_orientation_snapshot() {
         )
         .unwrap()
         .recipe
+        .test_recipe()
         .unwrap();
     let (roll, photo, composition) = (recipe.roll, recipe.grade, recipe.composition);
     assert_eq!(composition.size(), [576, 864]);
@@ -2018,6 +2022,7 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
                 )
                 .unwrap()
                 .recipe
+                .test_recipe()
                 .unwrap();
             let composition = recipe.composition;
             assert_eq!(composition.size(), [576, 864]);
@@ -2110,7 +2115,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
                     id: SourceId(0),
                     path: path.into(),
                     white_balance: [1.; 4],
-                    active_area: [0, 0, 900, 600],
+
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
@@ -2118,6 +2123,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
                     orientation: Default::default(),
                     crop: None,
                 },
+                [0, 0, 900, 600],
                 [1.; 4],
             )
             .unwrap();

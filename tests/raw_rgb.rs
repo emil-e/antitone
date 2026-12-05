@@ -244,7 +244,7 @@ fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::R
         development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
         id: SourceId(0),
         path: path.into(),
-        active_area: development.layout.active_area,
+
         white_balance: development.white_balance,
         adjustment_layers: None,
         repairs: Default::default(),
@@ -328,7 +328,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         let source = loaded.source(id).unwrap();
         assert_eq!(source, project.source(id).unwrap());
         let cold = DevelopedSource::open(&source.path, Some(source.white_balance)).unwrap();
-        let recipe = loaded.image_recipe(id).unwrap();
+        let recipe = loaded.image_recipe(id, cold.area().into()).unwrap();
         recipe.neutral.require_source(&cold).unwrap();
         assert_eq!(
             [cold.pixel(32, 32).unwrap(), cold.pixel(96, 32).unwrap()],

@@ -122,13 +122,7 @@ fn approved(request: &mut Request) {
         .project
         .source_ids()
         .map(|id| {
-            let active = request
-                .document
-                .project
-                .source(id)
-                .unwrap()
-                .active_area
-                .into();
+            let active = request.document.fixture_area(id).into();
             let mut areas = Areas::default();
             areas.edit_opening(Coverage::rectangle(active));
             areas.edit_picture(Coverage::rectangle(rect([96, 96, 320, 320])));

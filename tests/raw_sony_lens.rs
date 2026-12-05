@@ -473,7 +473,7 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
             starting_ev: None,
             development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: file.path().into(),
-            active_area: first_development.layout.active_area,
+
             white_balance: first_development.white_balance,
 
             orientation: Default::default(),
@@ -504,8 +504,15 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     project.save(&path, Save::New).unwrap();
     let reopened = Project::load(&path).unwrap();
     serde_json::to_value(&reopened).unwrap();
-    let recipe = reopened.image_recipe(id).unwrap();
-    assert_eq!(recipe, project.image_recipe(id).unwrap());
+    let recipe = reopened
+        .image_recipe(id, first_development.layout.active_area.into())
+        .unwrap();
+    assert_eq!(
+        recipe,
+        project
+            .image_recipe(id, first_development.layout.active_area.into())
+            .unwrap()
+    );
     recipe.neutral.require_source(&scan).unwrap();
     assert!(recipe.neutral.require_source(&other).is_err());
     let mut different = recipe.neutral.clone();

@@ -157,46 +157,32 @@ fn acquisition_preserves_source_identity_and_pixels_without_editor_or_gpu() {
 
 #[test]
 fn incompatible_requests_reject_without_rewriting_document_authority() {
-    for conflicting_wb in [false, true] {
-        let (document, mut request) = request("patches.dng");
-        let accepted = document.project.clone();
-        let id = accepted.sources[0].id;
-        let correct = accepted.source(id).unwrap();
-        let developed =
-            DevelopedSource::open(request.source.path(), Some(correct.white_balance)).unwrap();
-        let mut conflicting = document.state.clone();
-        let record = conflicting.project.source_mut(id).unwrap();
-        if conflicting_wb {
-            record.white_balance = [2., 1., 1., 1.];
-        } else {
-            record.active_area[2] += 1;
-        }
-        request.source = DocumentScope::from(conflicting).source_input(id).unwrap();
+    let (document, mut request) = request("patches.dng");
+    let accepted = document.project.clone();
+    let id = accepted.sources[0].id;
+    let correct = accepted.source(id).unwrap();
+    let developed =
+        DevelopedSource::open(request.source.path(), Some(correct.white_balance)).unwrap();
+    let mut conflicting = document.state.clone();
+    let record = conflicting.project.source_mut(id).unwrap();
+    record.white_balance = [2., 1., 1., 1.];
+    request.source = DocumentScope::from(conflicting).source_input(id).unwrap();
 
-        let loader = source_loading::SourceLoader::new();
-        if !conflicting_wb {
-            let result = request.load(&loader, &|| false);
-            assert!(
-                matches!(result, Err(Error::Raw(message)) if message.contains("source geometry differs"))
-            );
-            assert_eq!(document.project, accepted);
-            loader.close();
-            continue;
-        }
-        let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
-        request.sources = Some(provider);
-        let waiter = std::thread::spawn(move || request.load(&loader, &|| false));
-        let held = control.wait(Duration::from_secs(5));
-        assert!(held.complete(Ok(developed)));
-        let result = waiter.join().unwrap();
-        assert!(
-            matches!(result, Err(Error::Project(ref message)) if message.contains("differs from requested development")),
-            "{:?}",
-            result.err()
-        );
-        assert_eq!(document.project, accepted);
-        assert_eq!(document.cache.charges().retained, 0);
-    }
+    let loader = source_loading::SourceLoader::new();
+
+    let (provider, control) = ProviderFixture::holding(loader.provider(None), |_, _| true);
+    request.sources = Some(provider);
+    let waiter = std::thread::spawn(move || request.load(&loader, &|| false));
+    let held = control.wait(Duration::from_secs(5));
+    assert!(held.complete(Ok(developed)));
+    let result = waiter.join().unwrap();
+    assert!(
+        matches!(result, Err(Error::Project(ref message)) if message.contains("differs from requested development")),
+        "{:?}",
+        result.err()
+    );
+    assert_eq!(document.project, accepted);
+    assert_eq!(document.cache.charges().retained, 0);
 }
 
 #[test]

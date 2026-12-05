@@ -24,19 +24,17 @@ pub(super) struct Context {
 
 impl Editor {
     pub(super) fn selected_area(&self) -> Option<crate::raw::Rect> {
-        self.document
-            .visit
-            .current_source
-            .and_then(|id| self.document.project.source(id).ok())
-            .map(|source| source.active_area.into())
-            .or_else(|| {
-                self.document
-                    .visit
-                    .canvas
-                    .ready
-                    .as_ref()
-                    .map(|ready| ready.area)
-            })
+        if let Some(ready) = &self.document.visit.canvas.ready {
+            return Some(ready.area);
+        }
+        let area = self
+            .document
+            .source_area(self.document.visit.current_source?)
+            .ok()?;
+        if let Some(crop) = self.photo_crop() {
+            crop.region(area.into()).ok()?;
+        }
+        Some(area)
     }
 
     pub(super) fn capture_source_context(
@@ -546,6 +544,13 @@ impl Editor {
     fn source_result(&mut self, result: Result<Box<Ready>, String>) {
         let source = self.document.visit.current_source.map(|source| source.0);
         self.document.visit.source = State::default();
+        let result = result.and_then(|ready| {
+            if let Some(crop) = self.photo_crop() {
+                crop.region(ready.area.into())
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(ready)
+        });
 
         if result.is_err() {
             self.document.visit.pending_preview = None;

@@ -115,7 +115,7 @@ mod tests {
             id: SourceId(0),
             path: path.into(),
             capture_time: None,
-            active_area: [0, 0, 64, 48],
+
             development_wb: DevelopmentWhiteBalance::Unity,
             white_balance: [1.; 4],
             starting_ev: None,

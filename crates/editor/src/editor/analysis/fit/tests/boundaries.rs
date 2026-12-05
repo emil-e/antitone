@@ -134,6 +134,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
         candidate.project.input.clone(),
         candidate.project.roll,
         candidate.project.source(last).unwrap(),
+        candidate.fixture_area(last),
         glam::DMat3::IDENTITY,
     )
     .expect("the unrelated registered/identity matrix would admit this proposal");

@@ -353,7 +353,6 @@ fn failed_cancelled_impossible_and_invalid_choices_leave_no_provisional_repair_o
 fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
     with_search(editor(), |app, gate| {
         let before = app.enter(|e, cx| {
-            let source = e.document.visit.current_source.unwrap();
             let active = SourceRegion {
                 x: 12,
                 y: 7,
@@ -361,7 +360,7 @@ fn impossible_stroke_is_rejected_whole_without_changing_existing_repairs() {
                 height: 96,
             };
             e.document.visit.canvas.ready.as_mut().unwrap().area = active;
-            e.document.project.source_mut(source).unwrap().active_area = [12, 7, 96, 96];
+
             let before = e.history_snapshot();
             e.begin_dust_mask(None);
             e.document.dust_mask_draft_mut().unwrap().pixels = (active.y..active.y + active.height)
@@ -603,7 +602,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
     let record = e.document.project.source(source).unwrap();
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            record.active_area,
+            e.document.state.fixture_area(record.id),
             [2, 2],
             vec![DVec3::splat(1.2); 4],
         )

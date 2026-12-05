@@ -38,8 +38,6 @@ mod metadata;
 pub(crate) use metadata::developed_record;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub use metadata::open_source;
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) use metadata::verify_development;
 
 /// Acquires an owning source lease. Dropping the future retires that request;
 /// a native call already in progress keeps its inputs until it finishes.

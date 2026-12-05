@@ -118,11 +118,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 bytemuck::bytes_of(&editor.source_parameters(0.).unwrap()),
                 bytemuck::bytes_of(&ProcessingParameters::source_inspection(1.).unwrap())
             );
-            let record = editor
-                .document
-                .project
-                .source(editor.document.visit.current_source.unwrap())
-                .unwrap();
+
             assert_eq!(editor.document.state.project, accepted);
             let saved = editor
                 .document
@@ -142,7 +138,6 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                     .iter()
                     .all(|layer| layer.photo.exposure == 0.)
             );
-            assert_eq!(opened.project.sources[0].active_area, record.active_area);
         });
     });
 }

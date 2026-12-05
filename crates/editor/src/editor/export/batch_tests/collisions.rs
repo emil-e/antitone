@@ -55,7 +55,7 @@ fn a_photo_specific_numerical_rejection_does_not_abort_later_exports() {
     let mut editor = fixture();
     let directory = tempfile::tempdir().unwrap();
     let mut request = editor.capture_export(&draft(directory.path())).unwrap();
-    request.photos[0].recipe.as_mut().unwrap().roll.exposure = f64::MAX;
+    request.photos[0].recipe.set_test_roll_exposure(f64::MAX);
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let summary =

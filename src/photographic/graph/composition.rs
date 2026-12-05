@@ -72,7 +72,13 @@ pub(crate) fn original_unrepaired(
 fn original_basis(codes: &Value, recipe: &ImageRecipe) -> Result<glam::DMat3, Error> {
     if codes.domain().grid != Grid::axis_aligned([0.; 2], [1.; 2])
         || crate::geometry::SourceRegion::try_from(codes.domain().finite()?)?
-            != recipe.neutral.source_development.active_area().into()
+            != recipe
+                .neutral
+                .source_development
+                .resolved()?
+                .layout
+                .active_area
+                .into()
     {
         return Err(Error::InvalidParameter(
             "recipe requires its original camera cells",
@@ -305,7 +311,13 @@ pub(super) fn recipe_grading(
     recipe: &ImageRecipe,
     mapping: Mapping,
 ) -> Result<Grading, Error> {
-    let area = recipe.neutral.source_development.active_area().into();
+    let area = recipe
+        .neutral
+        .source_development
+        .resolved()?
+        .layout
+        .active_area
+        .into();
     let mut grading = Grading::new(limits, recipe.roll, recipe.grade.clone(), area)?;
     if let Mapping::Resident(geometry) = mapping {
         grading.require_geometry(geometry)?;
@@ -340,7 +352,13 @@ pub(super) fn plan_sampling(
     sampling: crate::acquisition::Sampling,
 ) -> Result<super::sampling::ViewSampling, Error> {
     InputTransform::from_recipe(&recipe.neutral)?.neutral_parameters()?;
-    let area = recipe.neutral.source_development.active_area().into();
+    let area = recipe
+        .neutral
+        .source_development
+        .resolved()?
+        .layout
+        .active_area
+        .into();
     let grading = Grading::new(
         &wgpu::Limits::default(),
         recipe.roll,
@@ -608,7 +626,13 @@ pub(crate) fn filtered_recipe(
     recipe: &ImageRecipe,
 ) -> Result<(Value, crate::acquisition::Plan), Error> {
     let program = InputTransform::from_recipe(&recipe.neutral)?;
-    let area = recipe.neutral.source_development.active_area().into();
+    let area = recipe
+        .neutral
+        .source_development
+        .resolved()?
+        .layout
+        .active_area
+        .into();
     let grading = Grading::new(limits, recipe.roll, recipe.grade.clone(), area)?;
     grading.require_extent(spec.area)?;
     if input_transform(&neutral)?.is_some_and(|captured| captured != program) {

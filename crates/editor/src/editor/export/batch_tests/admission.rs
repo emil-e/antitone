@@ -117,19 +117,58 @@ fn unavailable_film_and_paper_blocks_display_but_not_scene_linear_export() {
     options.kind = Kind::Exr;
     let scene = editor.capture_export(&options).unwrap();
     assert_eq!(scene.photos.len(), 2);
-    assert!(
-        scene.photos.iter().all(|photo| photo
+    assert!(scene.photos.iter().all(|photo| {
+        photo
             .recipe
-            .as_ref()
+            .test_recipe()
             .unwrap()
             .luts
             .film_and_paper
-            .is_none())
-    );
+            .is_none()
+    }));
 
     editor.document.state.project.set_film_and_paper(None);
     options.kind = Kind::Tiff;
     assert_eq!(editor.capture_export(&options).unwrap().photos.len(), 2);
+}
+
+#[test]
+fn cold_export_binds_the_captured_framing_after_acquisition() {
+    let (mut editor, reads) = cold_editor(Default::default());
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let id = editor.document.visit.current_source.unwrap();
+    let source = editor.document.project.source_mut(id).unwrap();
+    source.crop = Some(crate::crop::Crop::from_region([200, 200, 24, 16].into()));
+    source.orientation.turn_clockwise();
+    editor
+        .document
+        .state
+        .save(&path, crate::project::Save::New)
+        .unwrap();
+    editor.document = editor.document.replacement(Document::open(&path).unwrap());
+    editor.document.visit.current_source = Some(id);
+    editor
+        .document
+        .roll_selection
+        .reconcile(&editor.document.state.project, Some(id));
+
+    let physical = editor.document.source_input(id).unwrap();
+    let mut options = draft(directory.path());
+    options.scope = Scope::Selected;
+    let request = editor.capture_export(&options).unwrap();
+    assert!(matches!(request.photos[0].input, Input::Acquire(_)));
+    assert!(physical.development().unwrap().resolved().is_err());
+    assert!(reads.lock().unwrap().is_empty());
+
+    editor.document.project.source_mut(id).unwrap().crop = None;
+    let services = editor.output_services.take().unwrap();
+    drop(editor);
+    let summary =
+        pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
+    assert_eq!((summary.exported(), summary.failed()), (1, 0));
+    assert_eq!(reads.lock().unwrap().len(), 1);
+    assert_eq!(exr_size(&directory.path().join("roll-1.exr")), [16, 24]);
 }
 
 #[test]

@@ -18,7 +18,7 @@ fn fixture(path: &std::path::Path) -> (Project, Metadata) {
             id: SourceId(0),
             path: path.to_owned(),
             white_balance: [1.; 4],
-            active_area: [0, 0, 64, 64],
+
             adjustment_layers: None,
             repairs: Default::default(),
             orientation: Default::default(),
@@ -65,7 +65,11 @@ fn starting_ev_round_trips_as_one_optional_number_on_its_source() {
         );
         let mut loaded = Project::load(&path).unwrap();
         assert_eq!(loaded.sources[0].starting_ev, expected);
-        let reference = loaded.image_recipe(id).unwrap().neutral.reference;
+        let reference = loaded
+            .image_recipe(id, [0, 0, 64, 64].into())
+            .unwrap()
+            .neutral
+            .reference;
         assert_eq!(reference, expected.map(ReferenceExposure::Recorded));
         let facts = Metadata::take_from_project(&mut loaded);
         assert!(loaded.sources[0].starting_ev.is_none());

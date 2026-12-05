@@ -66,7 +66,7 @@ fn record(path: &Path, scan: &DevelopedSource) -> antitone::source::ResolvedSour
         starting_ev: None,
         development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
         path: path.into(),
-        active_area: development.layout.active_area,
+
         white_balance: development.white_balance,
 
         repairs: Default::default(),
@@ -306,10 +306,7 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
         Some(loaded.source(id).unwrap().white_balance),
     )
     .unwrap();
-    assert_eq!(
-        reopened.layout().unwrap().active_area,
-        loaded.source(id).unwrap().active_area
-    );
+    assert_eq!(reopened.area(), scan.area());
     let observed = Development::from_developed(
         &reopened,
         antitone::project::DevelopmentWhiteBalance::AsShot,
@@ -323,7 +320,7 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
         .unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
     let mut old_project = loaded.clone();
-    let recipe = loaded.image_recipe(id).unwrap();
+    let recipe = loaded.image_recipe(id, reopened.area().into()).unwrap();
     recipe.neutral.require_source(&reopened).unwrap();
     let mut wrong = observed;
     wrong.white_balance[0] *= 2.;
@@ -334,7 +331,7 @@ fn sdk_project_roundtrip_restores_accepted_wb_and_cache_keeps_interpretations_di
     old_project.source_mut(id).unwrap().white_balance = wrong.white_balance;
     assert!(
         old_project
-            .image_recipe(id)
+            .image_recipe(id, reopened.area().into())
             .unwrap()
             .neutral
             .require_source(&reopened)
@@ -513,7 +510,7 @@ fn supplied_cameras_share_editor_source_and_saved_project_contracts() {
             antitone::project::DevelopmentWhiteBalance::AsShot,
         )
         .unwrap();
-        assert_eq!(observed.layout.active_area, source.active_area);
+        assert_eq!(reopened.area(), area);
         assert_eq!(observed.white_balance, source.white_balance);
         assert_eq!(
             reopened
@@ -559,7 +556,7 @@ fn supplied_m9_shared_source_and_project_roundtrip() {
     serde_json::to_value(&loaded).unwrap();
     let source = loaded.source(id).unwrap();
     let scan = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
-    assert_eq!(scan.layout().unwrap().active_area, source.active_area);
+    assert_eq!(scan.area(), Rect::from([2, 2, 5212, 3468]));
     assert_eq!(
         scan.camera_image().unwrap().pixel(1024, 1024).unwrap(),
         before

@@ -173,7 +173,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 captured
             });
             for photo in &captured.photos {
-                let recipe = photo.recipe.as_ref().unwrap();
+                let recipe = photo.recipe.test_recipe().unwrap();
                 assert_eq!(
                     recipe.composition.crop(),
                     before

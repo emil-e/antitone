@@ -92,7 +92,6 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
                 id: SourceId(0),
                 path: path.clone(),
                 white_balance: [1.; 4],
-                active_area: [12, 7, 864, 576],
                 adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                     AdjustmentLayerSettings::default(),
                 )),
@@ -100,6 +99,7 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
                 orientation: Default::default(),
                 crop: None,
             },
+            [12, 7, 864, 576],
             development.clone(),
         )
         .unwrap();
@@ -338,7 +338,11 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
         let source = editor.document.state.project.source(id).unwrap();
         let image = renderers
             .renderer(&queue)
-            .resident_proxy(&proxy(), source.active_area, OutputTarget::DisplayP3)
+            .resident_proxy(
+                &proxy(),
+                editor.document.state.fixture_area(source.id),
+                OutputTarget::DisplayP3,
+            )
             .unwrap();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
@@ -478,16 +482,18 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                     editor.document.file_key(&path),
                     proxy(),
                 );
-                editor.document.project.source_mut(id).unwrap().active_area[2] += 1;
+                editor.document.project.source_mut(id).unwrap().path =
+                    path.with_file_name("changed.ARW");
                 serde_json::to_value(&editor.document.project).unwrap();
-                editor.load(path.clone(), cx);
+                let changed = editor.document.source_path(id).unwrap();
+                editor.load(changed.clone(), cx);
                 assert!(editor.document.visit.pending_preview.is_none());
 
                 assert_eq!(editor.document.visit.current_source, Some(id));
                 let requested = editor
                     .source_input(editor.document.source_path(id).unwrap())
                     .source;
-                assert_eq!(requested.path(), path);
+                assert_eq!(requested.path(), changed);
                 assert!(
                     requested.record().is_err(),
                     "the mismatched seed is not a resolved development"
@@ -748,7 +754,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 assert!(editor.document.visit.canvas.ready.is_none());
                 let captured = positive_capture(editor);
                 let display = renderers.renderer(&queue);
-                let area = editor.document.project.source(id).unwrap().active_area;
+                let area = editor.document.state.fixture_area(id);
                 let control = display.camera_proxy(&retained, area).unwrap();
                 let kernels = editor
                     .document

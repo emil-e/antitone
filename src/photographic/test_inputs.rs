@@ -216,7 +216,13 @@ impl AuthoredPhotograph {
             recipe.roll,
             recipe.grade.clone(),
             matrix,
-            recipe.neutral.source_development.active_area().into(),
+            recipe
+                .neutral
+                .source_development
+                .resolved()?
+                .layout
+                .active_area
+                .into(),
         )?
         .with_luts(recipe.luts.clone())
         .with_definition({
@@ -431,7 +437,7 @@ mod tests {
                 id: SourceId(0),
                 path: "authored.dng".into(),
                 white_balance: [1.; 4],
-                active_area: [12, 12, 600, 400],
+
                 orientation: Default::default(),
                 crop: Some(crate::crop::Crop {
                     center: [312., 212.],
@@ -465,6 +471,7 @@ mod tests {
         let source = project.source(id).unwrap();
         let development = crate::source::Development::synthetic(
             source,
+            [12, 12, 600, 400],
             DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),
         );
         let mut recipe = project

@@ -53,10 +53,11 @@ fn setup() -> (crate::fixture_path::FixturePath, Editor) {
 fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_open() {
     let (_file, mut editor) = setup();
     let id = editor.document.visit.current_source.unwrap();
-    let [x, y, width, height] = editor.document.project.source(id).unwrap().active_area;
+    let [x, y, width, height] = editor.document.state.fixture_area(id);
     let [dx, dy] = [width / 20, height / 20];
     let fallback = Coverage::rectangle([x + dx, y + dy, width - 2 * dx, height - 2 * dy].into());
-    assert_eq!(automatic_reference(&editor).unwrap(), fallback);
+    assert_eq!(automatic_reference(&editor).unwrap(), None);
+    assert_eq!(inset_reference([x, y, width, height].into()), fallback);
     assert!(editor.document.spatial_preparing.is_none());
 
     let geometry = crate::scan_regions::PictureGeometry {
@@ -76,12 +77,12 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
     );
     assert_eq!(
         automatic_reference(&editor).unwrap(),
-        Coverage::rectangle([x + 8, y + 10, 44, 38].into())
+        Some(Coverage::rectangle([x + 8, y + 10, 44, 38].into()))
     );
 
     let source = editor.document.project.source_mut(id).unwrap();
     let original = std::mem::replace(&mut source.path, "another-photo.dng".into());
-    assert_eq!(automatic_reference(&editor).unwrap(), fallback);
+    assert_eq!(automatic_reference(&editor).unwrap(), None);
     assert!(editor.document.spatial_preparing.is_none());
     editor.document.project.source_mut(id).unwrap().path = original;
 
@@ -89,7 +90,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
     editor.document.project.source_mut(id).unwrap().crop = Some(crop);
     assert_eq!(
         automatic_reference(&editor).unwrap(),
-        crop.coverage().unwrap()
+        Some(crop.coverage().unwrap())
     );
     editor.document.project.source_mut(id).unwrap().crop = None;
 
@@ -102,7 +103,7 @@ fn automatic_reference_prefers_crop_then_detected_picture_and_falls_back_after_o
         .unwrap();
     editor.document = editor.document.replacement(Document::open(&path).unwrap());
     editor.document.visit.current_source = Some(id);
-    assert_eq!(automatic_reference(&editor).unwrap(), fallback);
+    assert_eq!(automatic_reference(&editor).unwrap(), None);
     assert!(editor.document.spatial_preparing.is_none());
 }
 

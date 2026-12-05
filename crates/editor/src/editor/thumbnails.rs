@@ -50,12 +50,13 @@ impl ImageKey {
 
 pub(super) struct SelectedPreview {
     key: SourceKey,
+    area: Rect,
     pub(super) proxy: crate::rendering::preview::GpuProxy,
 }
 
 impl SelectedPreview {
     pub(super) fn area(&self) -> Rect {
-        self.key.development.active_area().into()
+        self.area
     }
 
     pub(super) fn current_source(&self, document: &Document, source: Option<SourceId>) -> bool {
@@ -160,6 +161,9 @@ impl Thumbnails {
         let Some(native_key) = key.store_key_at(&document.source_path(id)?) else {
             return Ok(None);
         };
+        if let Some(crop) = source.crop {
+            crop.region(key.development.resolved()?.layout.active_area.into())?;
+        }
         let Some(proxy) = self.sources.get_proxy(&native_key) else {
             return Ok(None);
         };
@@ -169,10 +173,12 @@ impl Thumbnails {
         let Some(gpu) = &self.processed.gpu else {
             return Ok(None);
         };
+        let area = key.development.resolved()?.layout.active_area;
         // Selected and filmstrip outputs have independent mutable processing state.
         let preview = SelectedPreview {
             key: key.clone(),
-            proxy: gpu.camera_proxy(&proxy, source.active_area)?,
+            area: area.into(),
+            proxy: gpu.camera_proxy(&proxy, area)?,
         };
         if !preview.current_source(document, Some(id)) {
             return Ok(None);
@@ -447,12 +453,14 @@ impl Thumbnails {
 
 impl Editor {
     fn thumbnail_key(&self, source: &Source, path: &std::path::Path) -> ImageKey {
-        let recipe = self.thumbnail_recipe(source.id);
-        let development = match &recipe {
-            Ok(Some(recipe)) => recipe.neutral.source_development.clone(),
-            _ => self
-                .document
-                .development_for(source, self.input().interpretation()),
+        let development = self
+            .document
+            .development_for(source, self.input().interpretation());
+        let recipe = if development.resolved().is_ok() {
+            self.thumbnail_recipe(source.id)
+        } else {
+            // Acquire the camera proxy before binding edits to a raster.
+            Ok(None)
         };
         ImageKey {
             source: SourceKey {
@@ -465,12 +473,11 @@ impl Editor {
         }
     }
 
-    fn thumbnail_composition(&self, source: &Source) -> Composition {
-        let photo_orientation = if self.document.visit.current_source == Some(source.id) {
-            self.photo_orientation()
-        } else {
-            source.orientation
-        };
+    fn thumbnail_composition(
+        &self,
+        source: &Source,
+        area: crate::geometry::SourceRegion,
+    ) -> Result<Composition, Error> {
         if let Some((_, composition)) = self
             .document
             .thumbnails
@@ -479,24 +486,9 @@ impl Editor {
             .iter()
             .find(|(id, _)| *id == source.id)
         {
-            return *composition;
+            return Ok(*composition);
         }
-        let crop = if self.document.visit.current_source == Some(source.id) {
-            self.photo_crop()
-        } else {
-            source.crop
-        };
-        if crop.is_some() {
-            Composition::with_crop(
-                source.active_area.into(),
-                self.document.project.orientation,
-                photo_orientation,
-                crop,
-            )
-        } else {
-            Ok(self.source_composition(source))
-        }
-        .expect("document source has a valid active area")
+        self.source_composition(source, area)
     }
 
     fn thumbnail_recipe(
@@ -770,11 +762,14 @@ impl ThumbnailProvider {
     ) -> CardImage<'a> {
         let key = editor.thumbnail_key(source, path);
         let thumbnails = &editor.document.thumbnails;
-        let composition = editor.thumbnail_composition(source);
+        let composition = key.source.development.resolved().and_then(|development| {
+            editor.thumbnail_composition(source, development.layout.active_area.into())
+        });
         let camera_preview = thumbnails
             .embedded
             .get(&key.source)
-            .map(|texture| CameraPreviewDraw::new(texture, composition));
+            .zip(composition.as_ref().ok())
+            .map(|(texture, composition)| CameraPreviewDraw::new(texture, *composition));
         let processed = thumbnails.processed.image(&key);
         let updating = match &processed {
             Some(Ok(thumbnail)) => !thumbnail.current,
@@ -804,7 +799,7 @@ impl ThumbnailProvider {
             };
             Ok(ThumbnailDraw {
                 pixels,
-                composition,
+                composition: composition.map_err(|error| error.to_string())?,
                 presentation: &editor.presentation,
             })
         });

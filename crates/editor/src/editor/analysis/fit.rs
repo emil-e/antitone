@@ -177,14 +177,14 @@ impl Fit {
         // Explicit picture geometry can still be used without a local illumination hint.
         // Never invent whole-camera geometry for dense-tail/balance/exposure statistics.
         self.film = Some(self.support.unwrap_or_else(|| {
-            rect(
-                self.request
-                    .document
-                    .project
-                    .source(self.request.selected)
-                    .expect("selected roll source")
-                    .active_area,
-            )
+            let index = self
+                .request
+                .document
+                .project
+                .source_ids()
+                .position(|id| id == self.request.selected)
+                .expect("selected roll source");
+            self.cameras[index].pixels.area()
         }));
         Ok(())
     }
@@ -199,15 +199,7 @@ impl Fit {
             return Ok(false);
         }
         let active = input.area();
-        if active
-            != self
-                .request
-                .document
-                .project
-                .source(self.request.document.project.sources[index].id)?
-                .active_area
-                .into()
-        {
+        if active != self.cameras[index].pixels.area() {
             return Err(Error::InvalidParameter(
                 "captured camera grid differs from source",
             ));
@@ -240,6 +232,9 @@ impl Fit {
                 .expect("verified reviewed photo")
                 .areas
         });
+        if let Some(areas) = frame_areas {
+            areas.validate(active.into())?;
+        }
         let regions = self
             .request
             .document
@@ -551,20 +546,24 @@ impl Fit {
             if cancelled() {
                 return Ok(None);
             }
+            let area = self.cameras[index].pixels.area();
             crate::photographic::graph::validate_controls(
                 &self.evaluation.device().limits(),
                 &candidate.project.input,
                 candidate.project.roll,
                 &record.grade_snapshot()?,
                 self.cameras[index].camera_to_ap1,
-                record.active_area.into(),
+                area.into(),
             )?;
             if let Some(correction) = &self.correction {
                 correction.gpu.validate_matrix(
                     self.cameras[index].camera_to_ap1,
                     crate::processing::MAX_SOURCE_GAIN,
                 )?;
-                crate::acquisition::camera::SourceGeometry::new(record.active_area, [1, 1])?;
+                crate::acquisition::camera::SourceGeometry::new(
+                    [area.x, area.y, area.width, area.height],
+                    [1, 1],
+                )?;
             }
         }
         if cancelled() {

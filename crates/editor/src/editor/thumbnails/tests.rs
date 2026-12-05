@@ -151,7 +151,7 @@ pub(super) fn fixture() -> Document {
                     id: SourceId(0),
                     path,
                     white_balance: [1.; 4],
-                    active_area: [0, 0, 900, 600],
+
                     adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),
                     )),
@@ -159,6 +159,7 @@ pub(super) fn fixture() -> Document {
                     orientation: Default::default(),
                     crop: None,
                 },
+                [0, 0, 900, 600],
                 [1.; 4],
             )
             .unwrap();
@@ -332,7 +333,7 @@ fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxie
     let id = document.project.sources[0].id;
     let plain = key(&document, id);
     let source = document.project.source(id).unwrap();
-    let a = source.active_area;
+    let a = document.fixture_area(id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(a, [2, 2], vec![DVec3::splat(1.1); 4]).unwrap(),
     );
@@ -1824,7 +1825,9 @@ fn camera_product_forecast_bounds_a_square_continuous_source() {
             .unwrap();
         let mut document = fixture();
         let id = document.project.sources[0].id;
-        document.project.source_mut(id).unwrap().active_area = [0, 0, 256, 256];
+        let mut development = document.source_key(id).unwrap().development().clone();
+        development.layout.active_area = [0, 0, 256, 256];
+        document.record_development(id, development);
         let image = CameraCalculation::new_continuous_shared(
             renderer.evaluation().clone(),
             renderer.looks().clone(),
@@ -2028,10 +2031,10 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         let mut document = Document::default();
         let mut source = fixture().project.sources.remove(0);
         source.path = path.clone();
-        source.active_area = [0, 0, 2, 1];
+
         let development = [1.; 4];
         let id = document
-            .register_with_development(source, development.clone())
+            .register_with_development(source, [0, 0, 2, 1], development)
             .unwrap();
         document.project.input = crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {

@@ -359,6 +359,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         document.project.input.clone(),
         document.project.roll,
         document.project.source(id).unwrap(),
+        document.fixture_area(id),
     )
     .expect("the authored controls are valid before source preparation");
     document.save(&path, Save::New).unwrap();

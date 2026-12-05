@@ -219,16 +219,28 @@ impl DocumentScope {
             .development(source, &origin, input, &self.state.development_metadata)
     }
 
+    pub(super) fn source_area(
+        &self,
+        id: crate::project::SourceId,
+    ) -> Result<crate::raw::Rect, crate::Error> {
+        let source = self.state.project.source(id)?;
+        let capture = self.development_for(source, self.state.project.input.interpretation());
+        Ok(capture.resolved()?.layout.active_area.into())
+    }
+
     pub fn image_recipe(
         &self,
         id: SourceId,
     ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
         let source = self.state.project.source(id)?;
-        self.state.project.image_recipe_with_prepared_look(
+        let development = self.development_for(source, self.state.project.input.interpretation());
+        let area = development.resolved()?.layout.active_area.into();
+        self.state.project.image_recipe_in(
             source,
-            self.development_for(source, self.state.project.input.interpretation()),
+            development,
             self.exposure_value(source),
             self.state.project.film_and_paper_asset(),
+            area,
         )
     }
 

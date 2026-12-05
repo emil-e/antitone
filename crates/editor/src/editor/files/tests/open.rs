@@ -86,6 +86,53 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
             assert!(editor.history_label(history::Direction::Redo).is_none());
             assert!(editor.document.visit.canvas.ready.is_none());
             assert!(!editor.interaction_blocked());
+            let copy = directory.path().join("grade-copy.antitone");
+            editor.document.state.save(&copy, Save::New).unwrap();
+            assert_eq!(crate::project::Project::load(&copy).unwrap(), saved.project);
+        });
+    });
+    loader.close();
+}
+
+#[test]
+fn reopened_edits_bind_to_the_current_decoder_rectangle() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut saved = saved(directory.path());
+    let id = saved.project.sources[0].id;
+    let original_area = saved.fixture_area(id);
+    let crop = crate::crop::Crop::from_region([24, 24, 32, 24].into());
+    let source = saved.project.source_mut(id).unwrap();
+    source.crop = Some(crop);
+    source.orientation.turn_clockwise();
+    let orientation = source.orientation;
+    let saved = saved
+        .save(saved.path.as_ref().unwrap(), Save::Replace)
+        .unwrap();
+    std::fs::copy(path("bare-light.dng"), saved.source_path(id).unwrap()).unwrap();
+
+    let loader = source_loading::SourceLoader::new();
+    with_application(editor(loader.clone(), Default::default()), |app| {
+        app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
+        app.run_until(Duration::from_secs(15), |editor| {
+            !editor.document.files.opening() && !editor.document.visit.source.pending()
+        });
+        app.read(|editor| {
+            let ready = editor
+                .document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .expect(&editor.status);
+            let active = ready.record.development.layout.active_area;
+            assert_ne!(active, original_area);
+            let composition = editor.document.image_recipe(id).unwrap().composition;
+            assert_eq!(composition.area(), active.into());
+            assert_eq!(composition.crop(), crop);
+            assert_eq!(composition.size(), [24, 32]);
+            assert_eq!(editor.photo_orientation(), orientation);
+            assert_eq!(editor.document.project, saved.project);
+            assert!(!editor.document.dirty());
         });
     });
     loader.close();
@@ -241,7 +288,8 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
             "missing" => std::fs::remove_file(first_path).unwrap(),
             "corrupt" => std::fs::write(first_path, b"not a RAW photograph").unwrap(),
             "incompatible" => {
-                saved.project.source_mut(first).unwrap().active_area[2] += 1;
+                saved.project.source_mut(first).unwrap().crop =
+                    Some(crate::crop::Crop::from_region([900, 900, 32, 32].into()));
                 saved
                     .project
                     .save(saved.path.as_ref().unwrap(), Save::Replace)
@@ -259,7 +307,22 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
                 assert_eq!(editor.document.state.project, saved.project);
                 assert_eq!(editor.document.visit.current_source, Some(first));
                 assert!(editor.document.visit.canvas.ready.is_none());
+                if failure == "incompatible" {
+                    assert!(
+                        editor.status.contains("crop is outside"),
+                        "{}",
+                        editor.status
+                    );
+                    assert!(editor.selected_area().is_none());
+                }
             });
+            if failure == "incompatible" {
+                app.enter(|editor, cx| {
+                    editor.begin_crop();
+                    editor.begin_find_dust(cx);
+                    assert!(!editor.cropping() && !editor.finding_dust());
+                });
+            }
             let second = saved.project.sources[1].id;
             app.enter(|editor, cx| editor.load(saved.source_path(second).unwrap(), cx));
             app.run_until(Duration::from_secs(15), |editor| {
@@ -288,7 +351,7 @@ fn correction_resource_failure_keeps_the_enabled_map_visible_and_saveable() {
     let record = saved.project.source(reference).unwrap().clone();
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            record.active_area,
+            saved.fixture_area(record.id),
             [256, 256],
             vec![glam::DVec3::new(1.1, 0.9, 1.05); 256 * 256],
         )

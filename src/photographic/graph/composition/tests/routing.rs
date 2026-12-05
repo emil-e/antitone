@@ -93,7 +93,6 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             capture_time: None,
             starting_ev: None,
             development_wb: crate::project::DevelopmentWhiteBalance::Unity,
-            active_area: scan.layout().unwrap().active_area,
             white_balance: scan.white_balance(),
             orientation: Default::default(),
             crop: None,
@@ -101,7 +100,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             adjustment_layers: None,
         })
         .unwrap();
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = project.image_recipe(id, scan.area().into()).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
@@ -332,7 +331,6 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
             capture_time: None,
             starting_ev: None,
             development_wb: crate::project::DevelopmentWhiteBalance::Unity,
-            active_area: scan.layout().unwrap().active_area,
             white_balance: scan.white_balance(),
             orientation: Default::default(),
             crop: None,
@@ -343,7 +341,7 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = project.image_recipe(id, scan.area().into()).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
@@ -510,7 +508,6 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     let (mut project, id) = project(InputSettings::Digital {});
     let record = project.source_mut(id).unwrap();
     let area = [0, 0, 96, 32];
-    record.active_area = area;
     record
         .repairs
         .insert(
@@ -522,9 +519,10 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     project.roll.exposure = 1.;
     let codes = evaluation::source(Arc::new(Alternating(area.try_into().unwrap())));
     let recipe = |project: &Project| {
-        let mut recipe = project.image_recipe(id).unwrap();
+        let mut recipe = project.image_recipe(id, area.into()).unwrap();
         recipe.neutral.source_development = crate::source::Development::synthetic(
             project.source(id).unwrap(),
+            area,
             DMat3::IDENTITY.to_cols_array_2d(),
         )
         .into();

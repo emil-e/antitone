@@ -46,7 +46,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     editor.set_dmin(Some(DVec3::splat(0.8)));
     editor.set_dmax(Some(DVec3::splat(0.02)));
     let id = editor.document.visit.current_source.unwrap();
-    let area = editor.document.project.source(id).unwrap().active_area;
+    let area = editor.document.state.fixture_area(id);
     let area = Rect {
         x: area[0],
         y: area[1],
@@ -66,7 +66,7 @@ fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
         size: [32, 32],
         angle: 0.,
     });
-    let clean = editor.document.state.project.image_recipe(id).unwrap();
+    let clean = editor.document.image_recipe(id).unwrap();
     let scan = DevelopedSource::open(
         &editor.document.source_path(id).unwrap(),
         editor.document.project.acquisition_wb(),
@@ -203,7 +203,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
         );
         let id = editor.document.visit.current_source.unwrap();
         let dirty = editor.document.dirty();
-        let recipe = editor.document.state.project.image_recipe(id).unwrap();
+        let recipe = editor.document.image_recipe(id).unwrap();
         let scan = DevelopedSource::open(
             &editor.document.source_path(id).unwrap(),
             editor.document.project.acquisition_wb(),
@@ -308,7 +308,7 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             size: [32, 32],
             angle: 0.2,
         });
-        let recipe = editor.document.state.project.image_recipe(id).unwrap();
+        let recipe = editor.document.image_recipe(id).unwrap();
         let scan = DevelopedSource::open(
             &editor.document.source_path(id).unwrap(),
             editor.document.project.acquisition_wb(),

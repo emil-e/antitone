@@ -180,7 +180,7 @@ fn correction_retains_calibration_and_project_integrity_checks_processing_choice
     let source = &document.project.sources[0];
     let field = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            source.active_area,
+            document.fixture_area(source.id),
             [2, 2],
             vec![DVec3::new(1.1, 0.9, 1.2); 4],
         )
@@ -214,12 +214,8 @@ fn persistence_preserves_valid_photo_grades_even_when_render_admission_rejects_t
             .unwrap()
             .adjustment_layers = Some(layers());
         let map = Arc::new(
-            crate::flat_field::FlatField::from_nodes(
-                reference.active_area,
-                [2, 2],
-                vec![DVec3::ONE; 4],
-            )
-            .unwrap(),
+            crate::flat_field::FlatField::from_nodes([12, 12, 62, 62], [2, 2], vec![DVec3::ONE; 4])
+                .unwrap(),
         );
         *document.project.input.flat_field_mut().unwrap() = Some(
             crate::flat_field::FlatFieldSettings::new(reference.path.clone(), map),
@@ -258,7 +254,7 @@ fn persistence_preserves_valid_photo_grades_even_when_render_admission_rejects_t
         assert_ne!(std::fs::read(&path).unwrap(), bytes);
         assert_eq!(Document::open(&path).unwrap().project, written.project);
         let complete = std::fs::read(&path).unwrap();
-        rejected.project.sources[0].active_area[2] = 0;
+        rejected.project.sources[0].path.clear();
         assert!(rejected.save(&path, Save::Replace).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), complete);
         assert_eq!(saved.project, opened.project);

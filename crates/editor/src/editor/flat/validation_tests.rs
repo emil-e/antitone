@@ -13,7 +13,7 @@ fn document() -> Document {
 }
 
 fn set_map(document: &mut Document, gain: f64) {
-    let area = document.project.sources[0].active_area;
+    let area = document.fixture_area(document.project.sources[0].id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [2, 2], vec![DVec3::splat(gain); 4])
             .unwrap(),
@@ -81,6 +81,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
             document.project.input.clone(),
             document.project.roll,
             &document.project.sources[0],
+            document.fixture_area(document.project.sources[0].id),
             glam::DMat3::IDENTITY,
         )
         .is_err(),
@@ -163,7 +164,7 @@ fn map_upload_failure_preserves_the_previous_correction_and_history() {
         .unwrap()
         .unwrap();
     let mut candidate = document.clone();
-    let area = candidate.project.sources[0].active_area;
+    let area = candidate.fixture_area(candidate.project.sources[0].id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(area, [11, 11], vec![DVec3::ONE; 121]).unwrap(),
     );
@@ -220,7 +221,7 @@ fn preparing_and_reusing_a_map_are_independent_of_photo_camera_descriptors() {
             .unwrap()
             .unwrap()
     ));
-    document.project.source_mut(id).unwrap().active_area[2] += 1;
+    document.project.source_mut(id).unwrap().path = "other.dng".into();
     serde_json::to_value(&document.project).unwrap();
     let before = document.project.clone();
     for previous in [None, Some(&prepared)] {
@@ -243,6 +244,7 @@ fn correction_acceptance_does_not_preflight_the_photographic_stack() {
     let source = &document.project.sources[0];
     let development = crate::source::Development::synthetic(
         source,
+        document.fixture_area(source.id),
         (glam::DMat3::IDENTITY * 1e15).to_cols_array_2d(),
     );
     document.record_development(source.id, development);

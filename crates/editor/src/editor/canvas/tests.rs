@@ -215,7 +215,7 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
         let source = editor.document.state.project.source(id).unwrap().clone();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.active_area,
+                editor.document.state.fixture_area(source.id),
                 [2, 2],
                 vec![glam::DVec3::new(0.8, 1.1, 1.2); 4],
             )

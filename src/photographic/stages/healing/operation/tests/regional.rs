@@ -325,11 +325,11 @@ fn admitted_repairs_keep_partial_views_renderable() {
         .unwrap();
     let active = crate::geometry::SourceRegion::try_from(Plate.domain().finite().unwrap()).unwrap();
     assert!(
-        repairs.validate(active).is_err(),
+        repairs.require_area(active).is_err(),
         "out-of-bounds donors fail image admission, not just the viewport reaching them"
     );
     repairs.set_offset(id, captured.offset).unwrap();
-    repairs.validate(active).unwrap();
+    repairs.require_area(active).unwrap();
     let root = view(repairs.repairs());
     let read = |bounds| {
         let query = context

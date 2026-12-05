@@ -36,12 +36,7 @@ fn a_completed_reply_cannot_publish_after_supporting_geometry_changes() {
                 editor.document.spatial_reply.is_none(),
                 "producer must capture the programmed reply"
             );
-            editor
-                .document
-                .project
-                .source_mut(peer)
-                .unwrap()
-                .active_area[2] -= 1;
+            editor.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
         });
         reply.send(Ok(Some(metadata))).unwrap();
         app.run_until(LIMIT, |editor| !editor.document.auto_crop.active());
@@ -82,12 +77,7 @@ fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
     assert_ne!(request.selected, peer);
     assert!(request.areas.is_none());
     assert!(analysis::verify(&request).is_ok());
-    request
-        .document
-        .project
-        .source_mut(peer)
-        .unwrap()
-        .active_area[2] -= 1;
+    request.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
     assert!(
         analysis::verify(&request).is_err(),
         "a hidden supporting observation is still a real dependency"

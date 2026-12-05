@@ -18,7 +18,7 @@ fn pending_map(request: &mut Request, device: &wgpu::Device) -> CorrectionResour
         "reference.dng",
         Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.active_area,
+                request.document.fixture_area(source.id),
                 [2, 2],
                 vec![glam::DVec3::new(1.1, 0.9, 1.05); 4],
             )

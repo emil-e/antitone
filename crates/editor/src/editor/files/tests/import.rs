@@ -356,7 +356,7 @@ fn loading_completion_before_import_publication_keeps_matching_viewing_metadata(
         app.enter(|e, _| {
             let mut changed = Document::open(saved.path.as_deref().unwrap()).unwrap();
             changed.project.input = crate::processing::InputSettings::Digital {};
-            changed.project.source_mut(id).unwrap().active_area[2] += 1;
+
             serde_json::to_value(&changed.project).unwrap();
             e.document.install(changed);
             assert_eq!(

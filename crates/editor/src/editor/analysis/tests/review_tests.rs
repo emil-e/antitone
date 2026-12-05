@@ -9,13 +9,7 @@ fn approved(request: &Request) -> analysis::Approved {
         .project
         .source_ids()
         .map(|id| {
-            let active: Rect = request
-                .document
-                .project
-                .source(id)
-                .unwrap()
-                .active_area
-                .into();
+            let active: Rect = request.document.fixture_area(id).into();
             let opening = Coverage::rectangle(active).corners().map(|p| p.0);
             let picture = Coverage::rectangle(request.picture.unwrap_or_else(|| suggest(active)))
                 .corners()
@@ -36,6 +30,27 @@ fn approved(request: &Request) -> analysis::Approved {
         })
         .collect();
     analysis::Approved { entries }
+}
+
+fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
+    let development = editor
+        .document
+        .visit
+        .canvas
+        .ready
+        .as_ref()
+        .unwrap()
+        .record
+        .development
+        .clone();
+    editor
+        .document
+        .state
+        .register_resolved(crate::source::ResolvedSource {
+            source,
+            development,
+        })
+        .unwrap()
 }
 
 pub(super) fn prepared(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
@@ -221,7 +236,7 @@ fn all_ordered_photo_fields_control_the_warning_in_one_review_not_a_second_dialo
                             .vibrance = 0.4
                     }
                 }
-                editor.document.state.project.add_source(other).unwrap();
+                add_review_photo(editor, other);
 
                 let before = editor.document.state.project.clone();
                 prepared(editor, cx);
@@ -406,7 +421,7 @@ fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() 
             let mut other = editor.document.state.project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
-            let other = editor.document.state.project.add_source(other).unwrap();
+            let other = add_review_photo(editor, other);
             prepared(editor, cx);
             let before = editor.document.state.project.clone();
             let original = editor.document.analysis_review().unwrap().approved.entries[1]
@@ -608,7 +623,7 @@ fn review_browsing_and_cancel_keep_the_displayed_photo_without_changing_multi_se
             let mut other = editor.document.state.project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
-            let other = editor.document.state.project.add_source(other).unwrap();
+            let other = add_review_photo(editor, other);
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             assert!(
                 editor.document.roll_selection.contains(first)

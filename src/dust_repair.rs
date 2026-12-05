@@ -99,14 +99,30 @@ impl RepairSet {
         &self.repairs
     }
 
-    pub fn validate(&self, active: SourceRegion) -> Result<(), Error> {
-        active.validate()?;
+    #[cfg(feature = "project")]
+    pub(crate) fn validate_records(&self) -> Result<(), Error> {
         let mut ids = std::collections::HashSet::new();
         for repair in &self.repairs {
             if repair.id.0 == 0 || !ids.insert(repair.id) {
                 return Err(Error::InvalidParameter("duplicate or invalid repair ID"));
             }
             repair.mask.validate()?;
+        }
+
+        for (index, repair) in self.repairs.iter().enumerate() {
+            if self.repairs[..index]
+                .iter()
+                .any(|other| other.mask.intersects(&repair.mask))
+            {
+                return Err(Error::InvalidParameter("repair masks overlap"));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn require_area(&self, active: SourceRegion) -> Result<(), Error> {
+        active.validate()?;
+        for repair in &self.repairs {
             let [x, y] = repair.mask.origin();
             let [width, height] = repair.mask.size();
             if !active.contains_region(SourceRegion {
@@ -118,15 +134,6 @@ impl RepairSet {
                 return Err(Error::InvalidParameter("repair mask is outside the source"));
             }
             validate_offset(repair.offset, &repair.mask, active)?;
-        }
-
-        for (index, repair) in self.repairs.iter().enumerate() {
-            if self.repairs[..index]
-                .iter()
-                .any(|other| other.mask.intersects(&repair.mask))
-            {
-                return Err(Error::InvalidParameter("repair masks overlap"));
-            }
         }
         Ok(())
     }

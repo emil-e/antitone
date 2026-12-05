@@ -61,7 +61,7 @@ fn project(input: crate::processing::InputSettings) -> (Project, SourceId) {
             id: SourceId(0),
             path: "graph-input.dng".into(),
             white_balance: [1.; 4],
-            active_area: [0, 0, 3, 1],
+
             orientation: Default::default(),
             crop: None,
             repairs: Default::default(),
@@ -158,10 +158,15 @@ fn a_roll_prefix_does_not_admit_or_author_later_layers() {
 }
 
 fn fixture_recipe(project: &Project, id: SourceId) -> ImageRecipe {
-    let mut recipe = project.image_recipe(id).unwrap();
+    fixture_recipe_in(project, id, [0, 0, 3, 1])
+}
+
+fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRecipe {
+    let mut recipe = project.image_recipe(id, area.into()).unwrap();
     let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
     let development = crate::source::Development::synthetic(
         project.source(id).unwrap(),
+        area,
         matrix.to_cols_array_2d(),
     );
     recipe.neutral.source_development = development.into();
@@ -295,9 +300,10 @@ fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction
     };
 
     let recipe = |project: &Project, gain: f64| {
-        let mut recipe = project.image_recipe(id).unwrap();
+        let mut recipe = project.image_recipe(id, [0, 0, 3, 1].into()).unwrap();
         recipe.neutral.source_development = crate::source::Development::synthetic(
             project.source(id).unwrap(),
+            [0, 0, 3, 1],
             (DMat3::IDENTITY * gain).to_cols_array_2d(),
         )
         .into();
@@ -438,7 +444,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let source = project.source_mut(id).unwrap();
-    source.active_area = [0, 0, 1000, 800];
+
     source.adjustment_layers = Some(crate::project::AdjustmentLayers::with_global(
         AdjustmentLayerSettings {
             exposure: -0.2,
@@ -456,7 +462,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         colour: 0.65,
     };
     project.rendering.halation.enabled = true;
-    let recipe = fixture_recipe(&project, id);
+    let recipe = fixture_recipe_in(&project, id, [0, 0, 1000, 800]);
     assert!(
         recipe
             .grain
@@ -498,7 +504,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     let mut clean = project.clone();
     clean.rendering.grain.enabled = false;
     clean.rendering.halation.enabled = false;
-    let clean = fixture_recipe(&clean, id);
+    let clean = fixture_recipe_in(&clean, id, [0, 0, 1000, 800]);
     let clean = processed_originals(&device.limits(), codes.clone(), None, &clean).unwrap();
     let clean_pixels = read(&renderer, &queue, window(clean, probe).unwrap());
     assert!(
@@ -557,7 +563,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let source = project.source_mut(id).unwrap();
-    source.active_area = [0, 0, 64, 48];
+
     source
         .repairs
         .insert(
@@ -566,7 +572,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
             [24, 0],
         )
         .unwrap();
-    let recipe = fixture_recipe(&project, id);
+    let recipe = fixture_recipe_in(&project, id, [0, 0, 64, 48]);
     let area = recipe.composition.area();
     assert_eq!(recipe.repairs.len(), 1);
     struct DefectiveCodes(crate::geometry::SourceRegion);
@@ -656,7 +662,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         assert!((actual - DVec3::new(0.3, 0.4, 0.3)).abs().max_element() < 2e-6);
     }
     project.source_mut(id).unwrap().repairs.clear();
-    let clean = fixture_recipe(&project, id);
+    let clean = fixture_recipe_in(&project, id, [0, 0, 64, 48]);
     assert_ne!(recipe, clean);
     let clean_request = super::super::request::PhotographRequest::Recipe(Arc::new(clean));
     let (clean, clean_spec) = clean_request

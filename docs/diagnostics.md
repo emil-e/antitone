@@ -116,11 +116,11 @@ ANTITONE_RAW_ROOT=/absolute/read-only-samples ANTITONE_REGION_ROLL=roll-name \
 
 ### Marked crop quality and original-pixel inspection
 
-Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../native/crop_quality/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, optional `areas` (a [sampling areas](../src/scan_regions.rs) record for scoring a proposal), and marks/windows in **original developed-source coordinates** (including any active-area origin — not oriented, cropped or preview coordinates):
+Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../native/crop_quality/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, the measured `active_area` (`[x,y,width,height]`), optional [`areas`](../src/scan_regions.rs) for scoring a proposal, and marks/windows in **original developed-source coordinates** (not oriented, cropped or preview coordinates):
 
 ```json
 {"margins_percent":[0,0.5],"cases":[{
-  "project":"roll.antitone","source":1,"observation":"visible_frame",
+  "project":"roll.antitone","source":1,"active_area":[0,0,800,600],"observation":"visible_frame",
   "marks":{"wanted":[[[100,100],[120,100],[120,120],[100,120]]],
            "unwanted":[[[80,100],[90,100],[90,120],[80,120]]]},
   "windows":[[80,80,128,128]]

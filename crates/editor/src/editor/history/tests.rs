@@ -393,7 +393,7 @@ fn save_as_keeps_removed_source_identity_available_to_the_undo_snapshot() {
         pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
     assert_eq!(
         acquired.into_parts().1.development.layout.active_area,
-        document.project.source(removed).unwrap().active_area
+        document.fixture_area(removed)
     );
     loader.close();
 }
@@ -901,7 +901,7 @@ fn correction_resource_failure_does_not_reverse_restoration_or_advance_history_a
     let source = &state.project.sources[0];
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(
-            source.active_area,
+            state.fixture_area(source.id),
             [2, 2],
             vec![DVec3::splat(2.); 4],
         )

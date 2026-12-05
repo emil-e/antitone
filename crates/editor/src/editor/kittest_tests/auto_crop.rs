@@ -736,14 +736,21 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
         let record = before.source(source).unwrap();
         let projection = h.read(|editor| {
             Composition::with_crop(
-                record.active_area.into(),
+                editor.document.state.fixture_area(record.id).into(),
                 before.orientation,
                 record.orientation,
                 editor.auto_crop_preview(source).unwrap(),
             )
             .unwrap()
         });
-        assert_ne!(projection, before.image_recipe(source).unwrap().composition);
+        let area = h.read(|editor| editor.document.state.fixture_area(source));
+        assert_ne!(
+            projection,
+            before
+                .image_recipe(source, area.into())
+                .unwrap()
+                .composition
+        );
         wait_for(&mut h, |editor| {
             editor
                 .document

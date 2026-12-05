@@ -46,7 +46,7 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
             id: SourceId(0),
             path: name.into(),
             white_balance: [1.; 4],
-            active_area: [12, 12, 864, 576],
+
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 AdjustmentLayerSettings::default(),
             )),
@@ -112,7 +112,7 @@ fn incomplete_calibration_still_validates_its_curve_controls() {
 }
 
 #[test]
-fn source_saves_active_area_and_wb_without_decoder_identity() {
+fn source_saves_wb_without_decoder_facts() {
     let directory = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(directory.path());
     let current = serde_json::to_value(&project).unwrap();
@@ -120,10 +120,7 @@ fn source_saves_active_area_and_wb_without_decoder_identity() {
 
     assert_eq!(source["development_wb"], "unity");
     assert_eq!(source["white_balance"], serde_json::json!([1., 1., 1., 1.]));
-    assert_eq!(
-        source["active_area"],
-        serde_json::json!(project.sources[0].active_area)
-    );
+    assert!(source.get("active_area").is_none());
     assert!(source.get("layout").is_none());
     assert!(source.get("development").is_none());
     assert!(current.get("development_metadata").is_none());
@@ -552,8 +549,11 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
         serde_json::json!({"turns":"three","flip_horizontal":false,"flip_vertical":false})
     );
 
-    let [x, y, _, height] = restored.source(one).unwrap().active_area;
-    let composition = restored.image_recipe(one).unwrap().composition;
+    let [x, y, _, height] = [12, 12, 864, 576];
+    let composition = restored
+        .image_recipe(one, [12, 12, 864, 576].into())
+        .unwrap()
+        .composition;
     // Roll transposes, then Photo turns counterclockwise: a vertical reflection.
     // Reversing the operations would reflect horizontally instead.
     assert_eq!(
@@ -644,7 +644,7 @@ fn crops_roundtrip_by_source_id_and_reject_outside_fractional_or_empty_coverage(
     assert!(!saved_crop.contains_key("angle"));
     saved_crop.insert("basis".into(), serde_json::json!(1.));
     assert!(serde_json::from_value::<Project>(value).is_err());
-    let active: SourceRegion = restored.source(one).unwrap().active_area.into();
+    let active: SourceRegion = [12, 12, 864, 576].into();
     let rotated = Crop::from_region(active)
         .straightened(active, 0.231)
         .unwrap();
@@ -665,7 +665,7 @@ fn crops_roundtrip_by_source_id_and_reject_outside_fractional_or_empty_coverage(
             ..rotated
         },
         Crop {
-            center: [0., 0.],
+            size: [0, 0],
             ..rotated
         },
     ] {
@@ -676,10 +676,14 @@ fn crops_roundtrip_by_source_id_and_reject_outside_fractional_or_empty_coverage(
                 .is_err()
         );
     }
-    let mut replacement = restored.clone();
+    let replacement = restored.clone();
     let before = replacement.source(one).unwrap().clone();
-    replacement.source_mut(one).unwrap().active_area = [0, 0, 64, 64];
-    assert!(replacement.save(&path, Save::Replace).is_err());
+    assert!(
+        replacement
+            .image_recipe(one, [0, 0, 64, 64].into())
+            .is_err()
+    );
+    replacement.save(&path, Save::Replace).unwrap();
     assert_eq!(restored.source(one).unwrap(), &before);
 }
 
@@ -1047,9 +1051,6 @@ fn malformed_source_records_and_rgb_references_are_rejected() {
         .wb
         .warmth = f64::INFINITY;
     assert!(numeric.save(&path, Save::New).is_err());
-    let mut dimensions = project.clone();
-    dimensions.source_mut(source_id).unwrap().active_area = [u32::MAX, 0, u32::MAX, 1];
-    assert!(dimensions.save(&path, Save::New).is_err());
     for rgb in [[f64::NAN, 0.1, 0.1], [0., 0.1, 0.1], [-1e-8, 0.1, 0.1]] {
         let mut partial = project.clone();
         partial.input = InputSettings::Film {
@@ -1108,7 +1109,7 @@ fn mixed_source(path: &str, red_gain: f64) -> Source {
         id: SourceId(0),
         path,
         white_balance: [red_gain, 1., 1., 1.],
-        active_area: [0, 0, 900, 600],
+
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             AdjustmentLayerSettings::default(),
         )),
@@ -1142,27 +1143,20 @@ fn digital_recipes_and_unresolved_negative_intent_preserve_mixed_camera_baseline
         project.source(second).unwrap().white_balance,
         [2.1, 1., 1., 1.]
     );
-    let recipe = project.image_recipe(second).unwrap();
+    let recipe = project
+        .image_recipe(second, [0, 0, 900, 600].into())
+        .unwrap();
     assert!(recipe.neutral.source_development.resolved().is_err());
     assert_eq!(
         recipe.neutral.input,
         InputSettings::Digital {}.interpretation()
-    );
-    assert_eq!(
-        project
-            .image_recipe(first)
-            .unwrap()
-            .neutral
-            .source_development
-            .active_area(),
-        project.source(first).unwrap().active_area
     );
 
     let baselines = project.sources.clone();
     project.input = InputSettings::default();
     serde_json::to_value(&project).unwrap();
     for id in [first, second] {
-        let recipe = project.image_recipe(id).unwrap();
+        let recipe = project.image_recipe(id, [0, 0, 900, 600].into()).unwrap();
         assert!(recipe.neutral.input.is_negative());
         assert!(recipe.neutral.source_development.resolved().is_err());
     }
@@ -1203,13 +1197,5 @@ fn default_negative_preserves_each_mixed_camera_development() {
         ))
         .unwrap();
     assert_eq!(project.input, input);
-    assert_eq!(
-        project
-            .image_recipe(third)
-            .unwrap()
-            .neutral
-            .source_development
-            .active_area(),
-        project.source(third).unwrap().active_area
-    );
+    assert!(project.contains_source(third));
 }

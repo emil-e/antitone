@@ -38,7 +38,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
                 development_wb: crate::project::DevelopmentWhiteBalance::Unity,
                 id: SourceId(0),
                 path: path.clone(),
-                active_area: development.layout.active_area,
+
                 white_balance: development.white_balance,
 
                 repairs: Default::default(),

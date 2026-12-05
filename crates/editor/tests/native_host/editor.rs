@@ -32,7 +32,7 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
         starting_ev: None,
         development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
         path,
-        active_area: development.layout.active_area,
+
         white_balance: development.white_balance,
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),

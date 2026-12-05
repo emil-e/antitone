@@ -69,15 +69,15 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         let areas = support
             .get(&source.id.0)
             .expect("sampling areas for source");
-        areas.validate(source.active_area.into()).unwrap();
-        let area = Rect::from(source.active_area);
+
         for (target, wb) in [
             (&mut unity_samples, Some(UNITY_WB)),
             (&mut as_shot_samples, Some(as_shot_wb)),
         ] {
             let scan = DevelopedSource::open(&source.path, wb).unwrap();
             assert_eq!(scan.camera_to_ap1(), matrix);
-            let (film, picture) = samples(&scan, area, areas);
+            areas.validate(scan.area().into()).unwrap();
+            let (film, picture) = samples(&scan, scan.area(), areas);
             target.0.push(film);
             target.1.push(picture);
         }

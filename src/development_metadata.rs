@@ -14,21 +14,13 @@ use std::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub source: SourceId,
+    pub origin: PathBuf,
     pub development: Development,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Metadata {
     pub entries: Vec<Entry>,
-}
-
-pub(crate) fn require_active_area(declared: [u32; 4], actual: &Development) -> Result<(), Error> {
-    if declared != actual.layout.active_area {
-        return Err(Error::Project(
-            "source geometry differs from the saved photograph's active area".into(),
-        ));
-    }
-    Ok(())
 }
 
 /// A captured interpretation and its once-recorded result. Equality describes the request,
@@ -49,7 +41,6 @@ pub struct Capture {
 struct Definition {
     source: SourceId,
     origin: PathBuf,
-    active_area: [u32; 4],
     mode: DevelopmentWhiteBalance,
     requested_wb: Option<[f64; 4]>,
     fixed: Option<Development>,
@@ -87,26 +78,18 @@ impl Capture {
             .iter()
             .find(|entry| {
                 entry.source == source.id
+                    && entry.origin == origin
                     && entry.development.mode == mode
-                    && require_active_area(source.active_area, &entry.development).is_ok()
                     && requested_wb.is_none_or(|wb| entry.development.white_balance == wb)
             })
             .map(|entry| entry.development.clone());
-        Self::new(
-            source.id,
-            origin.to_owned(),
-            source.active_area,
-            mode,
-            requested_wb,
-            recorded,
-        )
+        Self::new(source.id, origin.to_owned(), mode, requested_wb, recorded)
     }
 
     pub fn fixed(development: Development) -> Self {
         let mut fixed = Self::new(
             SourceId(0),
             PathBuf::new(),
-            development.layout.active_area,
             development.mode,
             Some(development.white_balance),
             Some(development.clone()),
@@ -118,7 +101,6 @@ impl Capture {
     fn new(
         source: SourceId,
         origin: PathBuf,
-        active_area: [u32; 4],
         mode: DevelopmentWhiteBalance,
         requested_wb: Option<[f64; 4]>,
         recorded: Option<Development>,
@@ -128,7 +110,6 @@ impl Capture {
             definition: Definition {
                 source,
                 origin,
-                active_area,
                 mode,
                 requested_wb,
                 fixed: None,
@@ -163,7 +144,6 @@ impl Capture {
     #[cfg(feature = "raw")]
     fn require_native(&self, actual: Development) -> Result<(), Error> {
         actual.validate()?;
-        require_active_area(self.definition.active_area, &actual)?;
         if self
             .definition
             .requested_wb
@@ -223,12 +203,9 @@ impl Capture {
     pub fn mode(&self) -> DevelopmentWhiteBalance {
         self.definition.mode
     }
-    pub fn active_area(&self) -> [u32; 4] {
-        self.definition.active_area
-    }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) async fn acquire(&self) -> Result<Development, Error> {
+    pub async fn acquire(&self) -> Result<Development, Error> {
         if let Some(value) = self.value.get() {
             return Ok(value.clone());
         }
@@ -262,7 +239,6 @@ impl Capture {
                 .get_or_insert_with(|| {
                     let path = self.definition.origin.clone();
                     let requested_wb = self.definition.requested_wb;
-                    let active_area = self.definition.active_area;
                     let mode = self.definition.mode;
                     let value = self.value.clone();
                     let known = value.get().cloned();
@@ -274,7 +250,6 @@ impl Capture {
                                 .map(|development| development.white_balance)
                                 .or(requested_wb);
                             let (raw, development) = Development::read_header(&path, mode, wb)?;
-                            require_active_area(active_area, &development)?;
                             if known.as_ref().is_some_and(|known| known != &development) {
                                 return Err(Error::UnusableSample(
                                     "source viewing metadata differs from its recorded development",
@@ -329,7 +304,7 @@ mod tests {
     use crate::source::SourceKey;
 
     #[test]
-    fn only_the_saved_active_rectangle_constrains_cold_acquisition() {
+    fn cold_acquisition_accepts_the_decoder_layout_and_binds_it_to_the_capture() {
         let raw = crate::raw::fixture::bayer_dng();
         let (resolved, _) = crate::source::open_source(raw.path(), None).unwrap();
         let capture = Capture::for_source(
@@ -342,18 +317,14 @@ mod tests {
         let mut shifted = resolved.development.clone();
         shifted.layout.dimensions[0] += 4;
         shifted.layout.active_area[0] += 1;
-        assert!(capture.require_native(shifted).is_err());
-        assert!(capture.resolved().is_err());
-
-        let mut padded = resolved.development.clone();
-        padded.layout.dimensions[0] += 4;
         assert_ne!(
-            SourceKey::new(raw.path(), &padded),
+            SourceKey::new(raw.path(), &shifted),
             SourceKey::new(raw.path(), &resolved.development),
             "different rasters must not reuse cached pixels"
         );
-        capture.require_native(padded.clone()).unwrap();
-        assert_eq!(capture.resolved().unwrap(), &padded);
+        capture.require_native(shifted.clone()).unwrap();
+        assert_eq!(capture.resolved().unwrap(), &shifted);
+        assert!(capture.require_native(resolved.development).is_err());
     }
 }
 
@@ -423,7 +394,6 @@ impl Store {
                     let definition = &value.definition;
                     let source = project.source(definition.source).ok()?;
                     if origin(source.id).as_ref() != Some(&definition.origin)
-                        || source.active_area != definition.active_area
                         || requested_white_balance(source, definition.mode)
                             != definition.requested_wb
                     {
@@ -431,6 +401,7 @@ impl Store {
                     }
                     Some(Entry {
                         source: source.id,
+                        origin: definition.origin.clone(),
                         development: value.value.get()?.clone(),
                     })
                 })

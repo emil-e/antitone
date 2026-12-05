@@ -260,10 +260,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 .save(&project_path, crate::project::Save::New)
                 .unwrap();
             let reopened: DocumentScope = Document::open(&project_path).unwrap().into();
-            assert_eq!(
-                reopened.project.source(id).unwrap().active_area,
-                captured.project.source(id).unwrap().active_area
-            );
+
             assert_eq!(reopened.project.input, document.project.input);
             let misses = Arc::new(AtomicUsize::new(0));
             let observed = misses.clone();
@@ -271,8 +268,9 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let provider = ProviderFixture::observing(reload.provider(None), move |_, _| {
                 observed.fetch_add(1, Ordering::Relaxed);
             });
-            let mut export_recipe = reopened.image_recipe(id).unwrap();
-            let reopened = load(&reopened, &reload, provider);
+            let reopened_scope = reopened;
+            let reopened = load(&reopened_scope, &reload, provider);
+            let mut export_recipe = reopened_scope.image_recipe(id).unwrap();
             assert_eq!(misses.load(Ordering::Relaxed), 1);
             let reopened_scan = reopened.context.source.clone();
             assert!(

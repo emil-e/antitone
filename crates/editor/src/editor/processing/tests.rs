@@ -31,7 +31,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         development_wb: crate::project::DevelopmentWhiteBalance::Unity,
         id: SourceId(0),
         path: "local-fixture.ARW".into(),
-        active_area: development.layout.active_area,
+
         white_balance: development.white_balance,
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             editor.photo_settings(),
@@ -294,7 +294,7 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
             .unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.active_area,
+                editor.document.state.fixture_area(source.id),
                 [2, 2],
                 vec![DVec3::splat(5.235436781787922); 4],
             )
@@ -307,7 +307,7 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
                 .unwrap()
                 .into();
         editor.document.visit.current_source = Some(second);
-        let recipe = editor.document.project.image_recipe(second).unwrap();
+        let recipe = editor.document.state.image_recipe(second).unwrap();
         assert_eq!(recipe.neutral.input.calibration(), Some(calibration));
     });
 }
@@ -318,10 +318,10 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         let (mut editor, device, _) = fixture().await;
         let first = positive(&editor);
         let id = editor.document.visit.current_source.unwrap();
-        let source = editor.document.project.source(id).unwrap();
+        let source = editor.document.project.source(id).unwrap().clone();
         let field = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.active_area,
+                editor.document.state.fixture_area(source.id),
                 [2, 2],
                 vec![DVec3::new(1.1, 0.9, 1.2); 4],
             )
@@ -345,6 +345,17 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         assert!(repeated.neutral.correction.take().is_some());
         assert_eq!(corrected, repeated);
 
+        let mut digital_development = editor
+            .document
+            .source_key(id)
+            .unwrap()
+            .development()
+            .clone();
+        digital_development.mode = crate::project::DevelopmentWhiteBalance::AsShot;
+        editor
+            .document
+            .state
+            .record_development(id, digital_development);
         let digital = editor
             .positive_recipe(
                 InputSettings::Digital {},
@@ -414,6 +425,7 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
             editor.input(),
             editor.document.project.roll,
             &disabled,
+            editor.document.state.fixture_area(disabled.id),
         )
         .unwrap();
         assert!(
@@ -421,7 +433,8 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
                 Some(&device),
                 editor.input(),
                 editor.document.project.roll,
-                &other
+                &other,
+                editor.document.state.fixture_area(disabled.id),
             )
             .is_err()
         );
@@ -450,7 +463,8 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
                 Some(&device),
                 editor.input(),
                 editor.document.project.roll,
-                editor.document.state.project.source(other_id).unwrap()
+                editor.document.state.project.source(other_id).unwrap(),
+                editor.document.state.fixture_area(disabled.id),
             )
             .is_err(),
             "the offscreen layer still cannot render"
@@ -709,24 +723,40 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
 #[test]
 fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
     pollster::block_on(async {
-        let (editor, _, _) = fixture().await;
+        let (mut editor, _, _) = fixture().await;
         let calibration = editor.calibration().unwrap();
         let record = editor
             .document
             .project
             .source(editor.document.visit.current_source.unwrap())
-            .unwrap();
+            .unwrap()
+            .clone();
+        let development = editor
+            .document
+            .source_key(record.id)
+            .unwrap()
+            .development()
+            .clone();
         let mut tracked = Vec::new();
         let mut held = None;
         for i in 0..36 {
             let mut source = record.clone();
-            source.id = SourceId(i);
+            source.path = format!("fixture-{i}.ARW").into();
+            let id = editor
+                .document
+                .state
+                .register_resolved(crate::source::ResolvedSource {
+                    source,
+                    development: development.clone(),
+                })
+                .unwrap();
+            let source = editor.document.project.source(id).unwrap();
             let input = Arc::new(
                 editor
                     .positive_recipe_for_source(
                         calibration,
                         editor.document.project.roll,
-                        &source,
+                        source,
                         editor.photo_settings(),
                     )
                     .unwrap(),

@@ -478,10 +478,14 @@ impl tool::Tool for AnalyzeTool {
             let Ok(source) = editor.document.project.source(row.source) else {
                 continue;
             };
-            preview.images.compositions.push((
-                row.source,
-                self.composition(editor.source_composition(source)),
-            ));
+            if let Ok(area) = editor.document.source_area(row.source)
+                && let Ok(composition) = editor.source_composition(source, area.into())
+            {
+                preview
+                    .images
+                    .compositions
+                    .push((row.source, self.composition(composition)));
+            }
             preview.images.sources.push((
                 row.source,
                 editor
@@ -662,8 +666,6 @@ fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
                 "source changed since analysis-area review",
             ));
         }
-        row.areas
-            .validate(document.project.source(id)?.active_area.into())?;
     }
     Ok(())
 }

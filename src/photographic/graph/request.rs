@@ -160,7 +160,13 @@ impl PhotographRequest {
                     recipe.roll,
                     &recipe.grade,
                     program.matrix(),
-                    recipe.neutral.source_development.active_area().into(),
+                    recipe
+                        .neutral
+                        .source_development
+                        .resolved()?
+                        .layout
+                        .active_area
+                        .into(),
                 )
                 .map(|_| ())
             }

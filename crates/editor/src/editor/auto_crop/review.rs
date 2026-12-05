@@ -117,7 +117,7 @@ impl Entry {
             ));
         }
 
-        let active = source.active_area.into();
+        let active = development.layout.active_area.into();
         let proposal = framing::propose_spatial(regions)?;
         let crop = framing::inward_margin(proposal, active, margin)?;
         Ok(Self {

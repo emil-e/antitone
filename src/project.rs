@@ -3,7 +3,7 @@ use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::{
     Error,
     crop::Crop,
-    geometry::{Orientation, SourceRegion},
+    geometry::Orientation,
     photographic::stages::{grain::GrainSettings, halation::HalationSettings},
     processing::{
         Calibration, FilmInterpretation, InputSettings, RollSettings, exposure_multiplier,
@@ -24,7 +24,7 @@ mod lut;
 mod capture_time;
 pub use capture_time::CaptureTime;
 
-pub const SCHEMA_VERSION: u32 = 44;
+pub const SCHEMA_VERSION: u32 = 45;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -109,7 +109,6 @@ pub struct Source {
     pub path: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_time: Option<CaptureTime>,
-    pub active_area: [u32; 4],
     pub development_wb: DevelopmentWhiteBalance,
     pub white_balance: [f64; 4],
     /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
@@ -139,7 +138,7 @@ fn read_starting_ev<'de, D: serde::Deserializer<'de>>(
 impl Source {
     fn validate(&self) -> Result<()> {
         require(!self.path.as_os_str().is_empty(), "empty source path")?;
-        let active_area = SourceRegion::from(self.active_area).validate()?;
+
         validate_white_balance(self.white_balance)?;
         if let Some(ev) = self.starting_ev {
             exposure_multiplier(ev)?;
@@ -149,10 +148,10 @@ impl Source {
             "registered scan development requires unity WB",
         )?;
         if let Some(crop) = self.crop {
-            crop.region(active_area)?;
+            crop.validate()?;
         }
 
-        self.repairs.validate(active_area)?;
+        self.repairs.validate_records()?;
         if let Some(layers) = &self.adjustment_layers {
             layers.validate()?;
         }

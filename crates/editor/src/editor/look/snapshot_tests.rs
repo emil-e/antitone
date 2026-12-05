@@ -123,7 +123,7 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
             assert_eq!(
                 captured.photos[0]
                     .recipe
-                    .as_ref()
+                    .test_recipe()
                     .unwrap()
                     .luts
                     .lut
@@ -146,7 +146,13 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
                 editor.capture_export(&draft).unwrap()
             });
             assert_eq!(
-                after.photos[0].recipe.as_ref().unwrap().luts.lut.as_ref(),
+                after.photos[0]
+                    .recipe
+                    .test_recipe()
+                    .unwrap()
+                    .luts
+                    .lut
+                    .as_ref(),
                 Some(&chosen)
             );
             let captured_path = captured.photos[0].path.clone();

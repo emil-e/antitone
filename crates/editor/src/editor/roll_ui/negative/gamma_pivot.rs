@@ -351,6 +351,9 @@ fn capture_reference(editor: &Editor, input: InputInterpretation) -> Result<Refe
             .map_err(|error| error.to_string())?;
         crate::background::run(move |cancelled| {
             let gpu = measurement::query_gpu(gpu.as_ref())?;
+            let active = context.source.area().into();
+            let coverage = coverage.unwrap_or_else(|| inset_reference(active));
+            coverage.bounds(active)?;
             let evidence = query::Evidence::capture_midtones(
                 gpu,
                 &context.source,
@@ -372,7 +375,7 @@ fn capture_reference(editor: &Editor, input: InputInterpretation) -> Result<Refe
     .shared())
 }
 
-fn automatic_reference(editor: &Editor) -> Result<Coverage, String> {
+fn automatic_reference(editor: &Editor) -> Result<Option<Coverage>, String> {
     let project = &editor.document.state.project;
     let id = editor
         .document
@@ -380,9 +383,8 @@ fn automatic_reference(editor: &Editor) -> Result<Coverage, String> {
         .current_source
         .ok_or("No selected photo")?;
     let source = project.source(id).map_err(|error| error.to_string())?;
-    let active: SourceRegion = source.active_area.into();
     if let Some(crop) = source.crop {
-        return crop.coverage().map_err(|error| error.to_string());
+        return crop.coverage().map(Some).map_err(|error| error.to_string());
     }
     let spatial = editor.document.spatial.ready();
     if let Some((group, row)) = spatial.groups.iter().find_map(|group| {
@@ -397,16 +399,19 @@ fn automatic_reference(editor: &Editor) -> Result<Coverage, String> {
             .document
             .spatial_inputs_with(&editor.document.initialization);
         if group.sources.iter().all(|row| inputs.contains(&row.input)) {
-            return Ok(picture);
+            return Ok(Some(picture));
         }
     }
+    Ok(None)
+}
 
+fn inset_reference(active: SourceRegion) -> Coverage {
     // Without picture bounds, avoid the immediate scan border without starting detection.
     let [x, y] = [active.width / 20, active.height / 20];
-    Ok(Coverage::rectangle(SourceRegion {
+    Coverage::rectangle(SourceRegion {
         x: active.x + x,
         y: active.y + y,
         width: active.width - 2 * x,
         height: active.height - 2 * y,
-    }))
+    })
 }

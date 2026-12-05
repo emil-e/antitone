@@ -17,7 +17,6 @@ fn fixture(directory: &Path) -> PathBuf {
             id: SourceId(0),
             path: "unavailable.ARW".into(),
             white_balance: [1.; 4],
-            active_area: [12, 20, 200, 120],
 
             repairs: Default::default(),
             adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
@@ -27,7 +26,7 @@ fn fixture(directory: &Path) -> PathBuf {
             crop: None,
         })
         .unwrap();
-    let active = project.source(id).unwrap().active_area.into();
+    let active = [12, 20, 200, 120].into();
     let geometry = PictureGeometry {
         size: [200, 120],
         angle: 0.,
@@ -52,7 +51,7 @@ fn fixture(directory: &Path) -> PathBuf {
     let manifest = directory.join("marks.json");
     fs::write(&manifest,serde_json::to_vec(&json!({
         "margins_percent":[0,0.5],
-        "cases":[{"project":"roll.antitone","source":id,"observation":"visible_frame","areas":areas,
+        "cases":[{"project":"roll.antitone","source":id,"active_area":[12,20,200,120],"observation":"visible_frame","areas":areas,
             "marks":{"wanted":[[[34,50],[36,50],[36,52],[34,52]]],"unwanted":[[[32,50],[34,50],[34,52],[32,52]]]},
             "windows":[[12,20,32,24]]}]
     })).unwrap()).unwrap();

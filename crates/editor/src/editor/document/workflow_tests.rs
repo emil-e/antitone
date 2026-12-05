@@ -220,7 +220,10 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 )
                 .unwrap()
                 .into_parts();
-                assert_eq!(record.development.layout.active_area, expected.active_area);
+                assert_eq!(
+                    record.development.layout.active_area,
+                    prepared.source.layout().unwrap().active_area
+                );
                 assert_eq!(record.development.white_balance, expected.white_balance);
                 assert_eq!(prepared.source.white_balance(), expected.white_balance);
             }
@@ -262,8 +265,12 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 .source(e.document.visit.current_source.unwrap())
                 .unwrap();
             let map = Arc::new(
-                FlatField::from_nodes(source.active_area, [2, 2], vec![glam::DVec3::splat(2.); 4])
-                    .unwrap(),
+                FlatField::from_nodes(
+                    candidate.fixture_area(source.id),
+                    [2, 2],
+                    vec![glam::DVec3::splat(2.); 4],
+                )
+                .unwrap(),
             );
             let field = FlatFieldSettings::new(source.path.clone(), map);
             *candidate.project.input.flat_field_mut().unwrap() = Some(field);
@@ -432,6 +439,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         let metadata = crate::development_metadata::Metadata {
             entries: vec![crate::development_metadata::Entry {
                 source: source.id,
+                origin: ready.developed.path().to_owned(),
                 development: ready.record.development.clone(),
             }],
         };

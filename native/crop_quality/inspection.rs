@@ -99,7 +99,7 @@ fn capture(
             DevelopedSource::from_raw(raw, wb).map_err(|e| e.to_string())
         })?;
         checkpoint()?;
-        verify_development(case.project.source(case.spec.source)?.active_area, &scan)?;
+        verify_development(case.spec.active_area, &scan)?;
         let wb = scan.white_balance();
         let mut windows = vec![];
         for (index, &window) in case.spec.windows.iter().enumerate() {

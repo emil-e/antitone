@@ -58,7 +58,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     let source = loaded.source(id).unwrap();
     let scan = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
     let development = Development::from_developed(&scan, source.development_wb).unwrap();
-    assert_eq!(development.layout.active_area, source.active_area);
+
     assert_eq!(development.white_balance, source.white_balance);
     assert_eq!(development.layout, registered.development.layout);
     assert_eq!(
@@ -85,7 +85,10 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
         .collect(),
     )
     .unwrap();
-    let composition = loaded.image_recipe(id).unwrap().composition;
+    let composition = loaded
+        .image_recipe(id, scan.area().into())
+        .unwrap()
+        .composition;
     let oracle_input = InputSettings::negative(calibration);
     let oracle = AdjustmentLayerPipeline::new(
         oracle_input,

@@ -242,7 +242,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
                     development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
                     id: SourceId(0),
                     path: fixture(name),
-                    active_area: development.layout.active_area,
+
                     white_balance: development.white_balance,
                     adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                         AdjustmentLayerSettings::default(),

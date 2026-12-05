@@ -4,7 +4,7 @@ use antitone::{
 };
 use glam::{DMat3, DVec3};
 
-fn source(width: u32) -> Source {
+fn source() -> Source {
     Source {
         capture_time: None,
         starting_ev: None,
@@ -12,7 +12,7 @@ fn source(width: u32) -> Source {
         id: SourceId(0),
         path: "test.ARW".into(),
         white_balance: [1.; 4],
-        active_area: [0, 0, width, 600],
+
         adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
@@ -37,7 +37,7 @@ fn project() -> Project {
         },
         ..Default::default()
     };
-    project.add_source(source(900)).unwrap();
+    project.add_source(source()).unwrap();
     project
 }
 
@@ -156,7 +156,7 @@ fn digital(gain: f64) -> Project {
             development_wb: antitone::project::DevelopmentWhiteBalance::AsShot,
             path: "source.arw".into(),
             white_balance: [gain, 1., 1., 1.],
-            active_area: [0, 0, 64, 64],
+
             adjustment_layers: Some(AdjustmentLayers::with_global(
                 antitone::adjustment_layers::AdjustmentLayerSettings {
                     exposure: 1.25,
@@ -230,7 +230,7 @@ fn accepted_wb_requires_representable_gains_independent_of_decoder() {
     negative.save(&path, Save::Replace).unwrap();
     assert!(
         negative
-            .image_recipe(negative.sources[0].id)
+            .image_recipe(negative.sources[0].id, [0, 0, 64, 64].into())
             .unwrap()
             .neutral
             .source_development
@@ -249,20 +249,19 @@ fn accepted_wb_requires_representable_gains_independent_of_decoder() {
 fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
     let mut project = project();
     let input = project.input.clone();
-    for (index, other) in [source(900), source(920)].into_iter().enumerate() {
-        let mut other = other;
+    for (index, width) in [900, 920].into_iter().enumerate() {
+        let mut other = source();
         other.path = format!("other-{index}.ARW").into();
-        let active_area = other.active_area;
+        let active_area = [0, 0, width, 600];
         let id = project.add_source(other).unwrap();
         assert_eq!(project.input, input);
         assert_eq!(
             project
-                .image_recipe(id)
+                .image_recipe(id, active_area.into())
                 .unwrap()
-                .neutral
-                .source_development
-                .active_area(),
-            active_area
+                .composition
+                .area(),
+            active_area.into()
         );
     }
     let directory = tempfile::tempdir().unwrap();
@@ -283,14 +282,15 @@ fn retained_calibration_survives_source_replacement_and_roundtrip() {
     let mut restored = Project::load(&path).unwrap();
     assert_eq!(restored, project);
     assert_eq!(restored.input, input);
-    restored.add_source(source(900)).unwrap();
+    restored.add_source(source()).unwrap();
     serde_json::to_value(&restored).unwrap();
     let mut corrupt = restored.clone();
-    let mut invalid = source(0);
+    let mut invalid = source();
+    invalid.path.clear();
     invalid.id = SourceId(restored.source_ids().next().unwrap().0 + 1);
     corrupt.sources.push(invalid);
     assert!(
         corrupt.save(&path, Save::Replace).is_err(),
-        "a structurally valid source list must still reject an invalid source geometry"
+        "a structurally valid source list must still reject an empty source locator"
     );
 }

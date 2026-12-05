@@ -609,7 +609,7 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
     other.target = OutputTarget::Srgb;
     assert!(!original.same_presentation(&other));
     other = graded.clone();
-    let area = document.project.source(id).unwrap().active_area;
+    let area = document.fixture_area(id);
     Arc::make_mut(other.recipe.as_mut().unwrap().as_mut().unwrap())
         .neutral
         .correction = Some(Arc::new(
@@ -710,7 +710,12 @@ fn assert_document_cards_finish(show_selected: bool) {
     editor.document.visit.current_source = Some(selected);
     // Keep the selected view unsettled throughout real thumbnail preparation.
     let frame = crate::frame_raster::FrameRaster::full(
-        editor.thumbnail_composition(editor.document.state.project.source(selected).unwrap()),
+        editor
+            .thumbnail_composition(
+                editor.document.state.project.source(selected).unwrap(),
+                editor.document.source_area(selected).unwrap().into(),
+            )
+            .unwrap(),
     )
     .unwrap();
     let target = editor.document.target();
@@ -870,8 +875,7 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
     );
     let mut document = document();
     let id = document.project.sources[0].id;
-    let area: crate::geometry::SourceRegion =
-        document.project.source(id).unwrap().active_area.into();
+    let area: crate::geometry::SourceRegion = document.fixture_area(id).into();
     let clean_key = tests::key(&document, id);
     let support = RepairMask::new([area.x + 20, area.y + 20], [8, 8], vec![true; 64]).unwrap();
     let offset = nearest_offset(&support, area).unwrap();
@@ -894,7 +898,7 @@ fn repair_instructions_do_not_block_graded_navigation_cards() {
     assert!(card.positive().is_some());
     assert!(key.current_recipe(&document));
     assert_eq!(
-        document.project.image_recipe(id).unwrap().repairs.len(),
+        document.image_recipe(id).unwrap().repairs.len(),
         1,
         "navigation omission must not remove authoritative repair intent"
     );

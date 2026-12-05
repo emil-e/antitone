@@ -39,6 +39,7 @@ struct Manifest {
 struct Case {
     project: PathBuf,
     source: SourceId,
+    active_area: [u32; 4],
     observation: Observation,
     #[serde(default)]
     areas: Option<crate::scan_regions::Areas>,
@@ -143,7 +144,8 @@ fn load(path: &Path, inputs: &mut Inputs) -> Result<(Vec<CaseInput>, Vec<f64>)> 
             return Err("duplicate project/source case".into());
         }
         let project = Project::load(&target)?;
-        let active = project.source(spec.source)?.active_area.into();
+        project.source(spec.source)?;
+        let active = SourceRegion::from(spec.active_area).validate()?;
         for marks in [
             &spec.marks.wanted,
             &spec.marks.unwanted,
@@ -195,18 +197,15 @@ fn output() -> Result<PathBuf> {
 }
 
 fn proposal(case: &CaseInput) -> Result<Crop> {
-    let id = case.spec.source;
-    let source = case.project.source(id)?;
-    if !case.project.contains_source(id) {
-        return Err("source is not an ordinary filmstrip photo".into());
-    }
+    case.project.source(case.spec.source)?;
+    let active = case.spec.active_area.into();
     let areas = case
         .spec
         .areas
         .as_ref()
         .ok_or("analysis areas unavailable")?;
-    areas.validate(source.active_area.into())?;
-    Ok(auto_crop::propose(source.active_area.into(), areas)?)
+    areas.validate(active)?;
+    Ok(auto_crop::propose(active, areas)?)
 }
 
 /// Clip the mark in crop-local axes; a source bounding box would count unseen corners.
@@ -286,8 +285,8 @@ pub(crate) fn score(crop: Crop, marks: &[Quad], wanted: bool) -> Result<Score> {
 fn report(cases: &[CaseInput], margins: &[f64]) -> Result<Value> {
     let mut results = vec![];
     for case in cases {
-        let source = case.project.source(case.spec.source)?;
-        let active = source.active_area.into();
+        case.project.source(case.spec.source)?;
+        let active = case.spec.active_area.into();
         let base = proposal(case).map_err(|error| error.to_string());
         let mut proposals = vec![];
         for &margin in margins {

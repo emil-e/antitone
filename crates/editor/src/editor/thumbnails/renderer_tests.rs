@@ -339,7 +339,11 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
 
         let image = renderers
             .renderer(&queue)
-            .resident_proxy(&proxy, source.active_area, OutputTarget::DisplayP3)
+            .resident_proxy(
+                &proxy,
+                document.fixture_area(source.id),
+                OutputTarget::DisplayP3,
+            )
             .unwrap();
         let photograph =
             PhotographRequest::Recipe(key.recipe.as_ref().unwrap().as_ref().unwrap().clone());

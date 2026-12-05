@@ -16,15 +16,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     document.project.input = request.document.project.input.clone();
     let before = document.project.clone();
     for id in document.project.source_ids() {
-        assert!(
-            document
-                .image_recipe(id)
-                .unwrap()
-                .neutral
-                .source_development
-                .resolved()
-                .is_err()
-        );
+        assert!(document.image_recipe(id).is_err());
     }
     request.document = document;
     approved(&mut request);
@@ -120,10 +112,6 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     assert!(
         document
             .image_recipe(document.project.sources[0].id)
-            .unwrap()
-            .neutral
-            .source_development
-            .resolved()
             .is_err(),
         "the snapshot must not already contain the independently acquired initialization facts"
     );
@@ -313,18 +301,8 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         assert_eq!(request.document.project, before);
         for (after, before) in outcome.document.project.sources.iter().zip(&before.sources) {
             assert_eq!(
-                (
-                    after.id,
-                    &after.path,
-                    after.active_area,
-                    after.development_wb
-                ),
-                (
-                    before.id,
-                    &before.path,
-                    before.active_area,
-                    before.development_wb
-                )
+                (after.id, &after.path, after.development_wb),
+                (before.id, &before.path, before.development_wb)
             );
         }
         scheduler.close();

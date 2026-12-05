@@ -268,7 +268,7 @@ impl Input {
         .await?;
         let record = self.record()?;
         let developed = &prepared.source;
-        super::verify_development(&record, developed)?;
+        record.development.require_decoded(developed)?;
         if let Definition::Photo(photo) = &self.definition {
             photo.development.observe_preview(
                 developed

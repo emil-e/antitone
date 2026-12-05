@@ -1,9 +1,10 @@
-//! Header/development compatibility shared by source loading and document registration.
+//! Build a new project source from a RAW header, separately from developing its pixels.
+#[cfg(test)]
+use crate::scan::DevelopedSource;
 use crate::{
     Error,
-    project::{DevelopmentWhiteBalance, Source, SourceId, UNITY_WB},
+    project::{DevelopmentWhiteBalance, Source, SourceId},
     raw::{Metadata, RawFile},
-    scan::DevelopedSource,
     source::{Development, ResolvedSource},
 };
 use std::path::{Path, PathBuf};
@@ -20,12 +21,7 @@ fn absolute(path: &Path) -> Result<PathBuf> {
 }
 
 pub fn open_source(path: &Path, wb: Option<[f64; 4]>) -> Result<(ResolvedSource, RawFile)> {
-    let mode = if wb == Some(UNITY_WB) {
-        DevelopmentWhiteBalance::Unity
-    } else {
-        DevelopmentWhiteBalance::AsShot
-    };
-    open_source_with_wb(path, mode, wb)
+    open_source_with_wb(path, super::development::requested_wb_mode(wb), wb)
 }
 
 pub(super) fn open_source_with_wb(
@@ -64,7 +60,7 @@ fn source_record(
         capture_time: metadata.capture_time(),
         starting_ev: None,
         development_wb: development.mode,
-        active_area: development.layout.active_area,
+
         white_balance: development.white_balance,
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
@@ -77,29 +73,4 @@ fn source_record(
         source,
         development,
     })
-}
-
-pub(crate) fn verify_source(expected: &Source, actual: &ResolvedSource) -> Result<()> {
-    if expected.active_area != actual.development.layout.active_area
-        || expected.white_balance != actual.development.white_balance
-    {
-        return Err(failure(format!(
-            "{}: RAW development identity differs",
-            actual.source.path.display()
-        )));
-    }
-    Ok(())
-}
-
-pub(crate) fn verify_development(
-    source: &ResolvedSource,
-    developed: &DevelopedSource,
-) -> Result<()> {
-    let actual = Development::from_developed(developed, source.development.mode)?;
-    if source.development != actual {
-        return Err(failure(
-            "developed RAW differs from its recorded header identity",
-        ));
-    }
-    Ok(())
 }

@@ -203,7 +203,7 @@ fn reopened_photographic_overflow_allows_an_uncorrected_preview_without_changing
                 .unwrap();
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    source.active_area,
+                    editor.document.state.fixture_area(source.id),
                     [2, 2],
                     vec![DVec3::splat(1e37); 4],
                 )
@@ -284,7 +284,7 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
             let id = source.id;
             let map = Arc::new(
                 crate::flat_field::FlatField::from_nodes(
-                    source.active_area,
+                    editor.document.state.fixture_area(source.id),
                     [2, 2],
                     vec![DVec3::splat(1.2); 4],
                 )
@@ -326,7 +326,13 @@ fn preview_bypass_does_not_change_picks_exports_or_saved_correction() {
                 .capture_output_photo(id, directory.path().join("photo.tif"))
                 .unwrap();
             assert_eq!(
-                output.recipe.unwrap().neutral.correction.as_ref(),
+                output
+                    .recipe
+                    .test_recipe()
+                    .unwrap()
+                    .neutral
+                    .correction
+                    .as_ref(),
                 Some(&map)
             );
         });

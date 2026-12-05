@@ -64,15 +64,33 @@ impl Document {
         self.ids.registered(self.project.source(source).unwrap());
     }
 
+    /// Geometry for test fixtures, including explicitly inspected cold RAWs.
+    pub(super) fn fixture_area(&self, id: SourceId) -> [u32; 4] {
+        self.development_metadata
+            .entries
+            .iter()
+            .find(|entry| entry.source == id)
+            .map(|entry| entry.development.layout.active_area)
+            .unwrap_or_else(|| {
+                let physical = self.source_input(id, &Default::default()).unwrap();
+                pollster::block_on(physical.development().unwrap().acquire())
+                    .unwrap()
+                    .layout
+                    .active_area
+            })
+    }
+
     /// Register a fixture with its declared development.
     pub fn register_with_development(
         &mut self,
         mut source: Source,
+        area: [u32; 4],
         white_balance: [f64; 4],
     ) -> Result<SourceId> {
         source.white_balance = white_balance;
         let development = crate::source::Development::synthetic(
             &source,
+            area,
             glam::DMat3::IDENTITY.to_cols_array_2d(),
         );
         self.register_resolved(crate::source::ResolvedSource {
@@ -166,11 +184,13 @@ impl Document {
             crate::project::DevelopmentWhiteBalance::for_input(&self.project.input),
             &self.development_metadata,
         );
-        self.project.image_recipe_with_prepared_look(
+        let area = development.resolved()?.layout.active_area.into();
+        self.project.image_recipe_in(
             source,
             development,
             self.reference_exposure(source).cloned(),
             self.project.film_and_paper_asset(),
+            area,
         )
     }
 
@@ -381,11 +401,15 @@ impl Document {
         source: SourceId,
         development: crate::source::Development,
     ) {
+        let origin = self
+            .exposure_origin(source)
+            .expect("registered source locator");
         let entries = &mut Arc::make_mut(&mut self.development_metadata).entries;
         entries
             .retain(|entry| entry.source != source || entry.development.mode != development.mode);
         entries.push(crate::development_metadata::Entry {
             source,
+            origin,
             development,
         });
     }

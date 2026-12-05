@@ -35,7 +35,7 @@ fn fixture() -> (Project, SourceId) {
             development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: "one.ARW".into(),
             white_balance: [1.; 4],
-            active_area: [12, 7, 864, 576],
+
             adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
                 AdjustmentLayerSettings::default(),
             )),

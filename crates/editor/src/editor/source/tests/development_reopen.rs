@@ -153,17 +153,10 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
 
     std::fs::remove_file(&raw).unwrap();
     let missing = Document::open(&path).unwrap();
-    assert!(
-        missing
-            .image_recipe(id)
-            .unwrap()
-            .neutral
-            .processing_transform()
-            .is_err()
-    );
+    assert!(missing.image_recipe(id).is_err());
     std::fs::copy(updated.path(), &raw).unwrap();
     let reopened: DocumentScope = Document::open(&path).unwrap().into();
-    let preview = reopened.image_recipe(id).unwrap();
+
     let loader = source_loading::SourceLoader::new();
     let acquired = Request {
         source: reopened.source_input(id).unwrap(),
@@ -172,6 +165,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     }
     .load(&loader, &|| false)
     .unwrap();
+    let preview = reopened.image_recipe(id).unwrap();
     let current_matrix = acquired.context.source.camera_to_ap1();
     assert_ne!(original_matrix, current_matrix);
     assert_eq!(
@@ -183,7 +177,9 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     let export = crate::photo_preparation::native_recipe(
         &acquired.context.source,
         None,
-        &project.image_recipe(id).unwrap(),
+        &project
+            .image_recipe(id, acquired.context.source.area().into())
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(
@@ -206,7 +202,7 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
     document.import(&[photo, reference.clone()]).unwrap();
     let photo_id = document.project.sources[0].id;
     let reference_id = document.project.sources[1].id;
-    let actual = document.project.source(photo_id).unwrap().active_area;
+    let actual = document.fixture_area(photo_id);
     let map = Arc::new(
         crate::flat_field::FlatField::from_nodes(actual, [2, 2], vec![DVec3::splat(1.1); 4])
             .unwrap(),
@@ -221,16 +217,13 @@ fn open_keeps_recorded_development_and_map_when_the_reference_is_unavailable() {
         .remove_from_filmstrip(reference_id)
         .unwrap();
     document.project.roll.exposure = 0.375;
-    let recorded = document.project.source(photo_id).unwrap().active_area;
+    let recorded = document.project.source(photo_id).unwrap().clone();
     let path = directory.path().join("map.antitone");
     document.save(&path, Save::New).unwrap();
     std::fs::remove_file(reference).unwrap();
     let opened = Document::open(&path).unwrap();
     assert!(!opened.dirty());
-    assert_eq!(
-        opened.project.source(photo_id).unwrap().active_area,
-        recorded
-    );
+    assert_eq!(opened.project.source(photo_id).unwrap(), &recorded);
     assert_eq!(opened.project.roll.exposure, 0.375);
     assert_eq!(opened.project.input.flat_field().unwrap().map, map);
     assert!(opened.project.source(reference_id).is_err());
@@ -276,7 +269,7 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
                 .exposure = 0.375;
             document.project.roll.exposure = 0.25;
             if !digital {
-                let area = document.project.source(id).unwrap().active_area;
+                let area = document.fixture_area(id);
                 let map = Arc::new(
                     crate::flat_field::FlatField::from_nodes(
                         area,
@@ -336,7 +329,7 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
             let context = developed.context.clone();
             assert_eq!(
                 context.source.layout().unwrap().active_area,
-                record.active_area
+                document.fixture_area(id)
             );
             assert_eq!(context.source.white_balance(), record.white_balance);
             if digital {
@@ -347,11 +340,10 @@ fn saved_development_supports_cold_preparation_and_export_on_both_backends() {
             }
             let ready = developed.prepare_gpu(&renderer, &|| false).unwrap();
             assert_eq!(ready.area, context.source.area());
-            let recipe = reopened_project.image_recipe(id).unwrap();
-            assert_eq!(
-                recipe.neutral.source_development.active_area(),
-                record.active_area
-            );
+            let recipe = reopened_project
+                .image_recipe(id, ready.area.into())
+                .unwrap();
+            assert_eq!(recipe.composition.area(), ready.area.into());
             let prepared_recipe = crate::photo_preparation::native_recipe(
                 &context.source,
                 context.reference.as_ref(),

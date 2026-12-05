@@ -37,7 +37,7 @@ fn review_inputs(editor: &Editor) -> Inputs<'_> {
 
 pub(super) fn review_available(editor: &Editor) -> bool {
     editor.tool_start_available()
-        && editor.selected_area().is_some()
+        && editor.document.visit.current_source.is_some()
         && !editor.document.project.sources.is_empty()
 }
 
@@ -178,10 +178,12 @@ impl tool::Tool for AutoCropTool {
                     if entry.current(&inputs)
                         && let Ok(source) = project.source(entry.source)
                     {
-                        let composition = editor
-                            .source_composition(source)
-                            .cropped(entry.crop())
-                            .expect("validated proposal");
+                        let Ok(composition) = editor
+                            .source_composition(source, entry.development.layout.active_area.into())
+                            .and_then(|composition| composition.cropped(entry.crop()))
+                        else {
+                            continue;
+                        };
                         preview
                             .images
                             .compositions

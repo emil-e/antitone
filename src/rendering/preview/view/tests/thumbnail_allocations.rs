@@ -27,7 +27,14 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
             .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
             .unwrap(),
     );
-    let area: crate::raw::Rect = recipe.neutral.source_development.active_area().into();
+    let area: crate::raw::Rect = recipe
+        .neutral
+        .source_development
+        .resolved()
+        .unwrap()
+        .layout
+        .active_area
+        .into();
     let size = [128, 96];
     let mut expected = None;
     for produce in [false, true] {

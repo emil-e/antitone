@@ -61,7 +61,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             );
             for source in [first, second] {
                 assert_eq!(
-                    e.document.project.image_recipe(source).unwrap().denoise,
+                    e.document.image_recipe(source).unwrap().denoise,
                     Some(settings)
                 );
             }

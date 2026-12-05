@@ -453,7 +453,11 @@ impl Editor {
     }
 
     /// The accepted source framing before any active crop draft, picker or review override.
-    pub(super) fn source_composition(&self, source: &Source) -> Composition {
+    pub(super) fn source_composition(
+        &self,
+        source: &Source,
+        area: crate::geometry::SourceRegion,
+    ) -> Result<Composition, Error> {
         let photo_orientation = if self.document.visit.current_source == Some(source.id) {
             self.photo_orientation()
         } else {
@@ -465,12 +469,11 @@ impl Editor {
             source.crop
         };
         Composition::with_crop(
-            source.active_area.into(),
+            area,
             self.document.project.orientation,
             photo_orientation,
             crop,
         )
-        .expect("accepted source composition")
     }
 
     pub(super) fn normal_canvas_composition(&self, area: Rect) -> Composition {

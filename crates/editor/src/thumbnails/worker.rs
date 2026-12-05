@@ -47,7 +47,7 @@ fn make_image(
     let tick = std::time::Instant::now();
     let image = gpu.resident_proxy(
         proxy,
-        job.key.source.development.active_area(),
+        job.key.source.development.resolved()?.layout.active_area,
         job.key.target,
     )?;
     metrics.image_seconds = tick.elapsed().as_secs_f64();

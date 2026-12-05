@@ -1,5 +1,5 @@
 use super::*;
-use crate::{raw::fixture, scan::DevelopedSource};
+use crate::{raw::fixture, scan::DevelopedSource, source::metadata as source_metadata};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 fn request(path: &std::path::Path) -> Request {
@@ -10,7 +10,6 @@ fn request(path: &std::path::Path) -> Request {
     Request {
         path: path.to_owned(),
         wb: Some([1.; 4]),
-        expected: Some(expected.source),
         key,
     }
 }
@@ -846,6 +845,34 @@ fn joining_uses_captured_source_identity_and_development() {
         &development,
     ));
     assert!(!different_wb.joins(&original));
+}
+
+#[test]
+fn a_changed_active_area_rejects_the_captured_development_before_unpack() {
+    let file = fixture::bayer_dng();
+    let mut job = request(file.path());
+    let key = job.key.as_ref().unwrap();
+    let mut development = key.development().clone();
+    development.layout.active_area[2] -= 1;
+    job.key = Some(SourceKey::for_load(
+        file.path(),
+        key.file().clone(),
+        &development,
+    ));
+
+    let scheduler = SourceLoader::new_observed(|_, phase, _| {
+        assert!(matches!(phase, NativePhase::Open));
+        Ok(())
+    });
+    let Err(error) = scheduler.load(job, Priority::Foreground, || false) else {
+        panic!("a different camera grid must not unpack");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("source differs from requested development")
+    );
+    scheduler.close_and_wait().unwrap();
 }
 
 #[test]

@@ -9,7 +9,7 @@ fn record(path: &str) -> Source {
         id: SourceId(0),
         path: path.into(),
         white_balance: [1.; 4],
-        active_area: [12, 12, 800, 600],
+
         adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
             Default::default(),
         )),
@@ -28,7 +28,7 @@ fn document_replacement_retires_unpolled_correction_resources_without_a_late_err
         let source = editor.document.project.source(id).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
-                source.active_area,
+                [12, 12, 800, 600],
                 [2, 2],
                 vec![DVec3::ONE; 4],
             )

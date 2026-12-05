@@ -214,9 +214,13 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
 
     let mut draft = editor.edit_project("Digital input").unwrap();
     draft.update(|project| project.input = InputSettings::Digital {});
+    let cold = editor.thumbnail_key(&source, raw.path());
+    assert!(matches!(cold.recipe, Ok(None)));
+    let physical = editor.thumbnail_source_input(&cold);
+    let acquired = pollster::block_on(physical.proxy(provider.as_ref(), priority)).unwrap();
     let key = editor.thumbnail_key(&source, raw.path());
     let recipe = key.recipe.as_ref().unwrap().as_ref().unwrap();
-    let physical = editor.thumbnail_source_input(&key);
+
     assert_eq!(
         recipe.neutral.source_development.mode(),
         DevelopmentWhiteBalance::AsShot
@@ -229,13 +233,12 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         physical.development().unwrap().mode(),
         DevelopmentWhiteBalance::AsShot
     );
-    assert!(recipe.neutral.source_development.resolved().is_err());
 
     let proxy = pollster::block_on(physical.metered_proxy(
         &recipe.neutral,
         provider.as_ref(),
         priority,
-        None,
+        Some(acquired),
     ))
     .unwrap();
     assert!(

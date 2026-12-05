@@ -467,15 +467,10 @@ impl Metadata {
         }
         let mut result = self.clone();
         result.groups.retain(|group| {
-            group.sources.iter().all(|source| {
-                project.source(source.input.source).is_ok_and(|record| {
-                    crate::development_metadata::require_active_area(
-                        record.active_area,
-                        &source.input.development,
-                    )
-                    .is_ok()
-                })
-            })
+            group
+                .sources
+                .iter()
+                .all(|source| project.contains_source(source.input.source))
         });
         result
     }

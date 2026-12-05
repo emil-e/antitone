@@ -217,7 +217,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             starting_ev: None,
             development_wb: antitone::project::DevelopmentWhiteBalance::Unity,
             path: file.path().into(),
-            active_area: scan.layout().unwrap().active_area,
+
             white_balance: development(&scan).white_balance,
 
             repairs: Default::default(),
@@ -230,7 +230,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         .unwrap();
     assert_eq!(
         project
-            .image_recipe(id)
+            .image_recipe(id, scan.area().into())
             .unwrap()
             .neutral
             .input
@@ -244,7 +244,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         project.source(id).unwrap().path.clone(),
         field.clone(),
     ));
-    let recipe = project.image_recipe(id).unwrap();
+    let recipe = project.image_recipe(id, scan.area().into()).unwrap();
     assert_eq!(
         (base).validate().unwrap(),
         recipe.neutral.input.calibration().unwrap()
@@ -255,12 +255,15 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let saved = directory.path().join("shaded.antitone");
     project.save(&saved, Save::New).unwrap();
     let reopened = Project::load(&saved).unwrap();
-    assert_eq!(reopened.image_recipe(id).unwrap(), recipe);
+    assert_eq!(
+        reopened.image_recipe(id, scan.area().into()).unwrap(),
+        recipe
+    );
     let mut changed = reopened.clone();
     *changed.input.flat_field_mut().unwrap() = None;
     assert!(
         changed
-            .image_recipe(id)
+            .image_recipe(id, scan.area().into())
             .unwrap()
             .neutral
             .correction

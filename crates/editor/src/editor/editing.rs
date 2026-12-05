@@ -526,15 +526,7 @@ impl Editor {
                 .ready
                 .as_ref()
                 .map(|ready| ready.area)
-                .or_else(|| {
-                    let source = self
-                        .document
-                        .state
-                        .project
-                        .source(self.document.visit.current_source?)
-                        .ok()?;
-                    Some(source.active_area.into())
-                })
+                .or_else(|| self.selected_area())
                 .ok_or(Error::InvalidParameter(
                     "Photo geometry source is unavailable",
                 ))?;
