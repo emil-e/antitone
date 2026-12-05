@@ -78,7 +78,7 @@ fn pressure_delivery_survives_fullscreen_document_replacement_without_a_paint() 
             let composition = editor
                 .source_composition(
                     editor.document.project.source(id).unwrap(),
-                    editor.document.source_area(id).unwrap().into(),
+                    editor.document.source_area(id).unwrap(),
                 )
                 .unwrap();
             let layout = editor.document.visit.canvas.viewport.layout_composition(

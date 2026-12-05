@@ -141,7 +141,7 @@ fn completed_repaired_and_plain_views_reuse_exact_budgeted_rasters() {
                 .unwrap();
         }
         let capture = PhotographRequest::Recipe(Arc::new(
-            project.image_recipe(id, developed.area().into()).unwrap(),
+            project.image_recipe(id, developed.area()).unwrap(),
         ));
         let context = Context::new(
             &device,
@@ -217,7 +217,7 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
     let camera = crate::acquisition::camera::camera_source(&developed).unwrap();
     let key = camera.identity().unwrap();
     let first = PhotographRequest::Recipe(Arc::new(
-        project.image_recipe(id, developed.area().into()).unwrap(),
+        project.image_recipe(id, developed.area()).unwrap(),
     ));
     let calibration = Calibration {
         dmin: DVec3::splat(0.75),
@@ -229,7 +229,7 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
     }
     .into();
     let edited = PhotographRequest::Recipe(Arc::new(
-        project.image_recipe(id, developed.area().into()).unwrap(),
+        project.image_recipe(id, developed.area()).unwrap(),
     ));
     let inspection = PhotographRequest::inspection(
         crate::photographic::parameters::ProcessingParameters::source(),
@@ -284,7 +284,7 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, mut frame) = photo();
     frame.output = [96, 72];
-    let mut recipe = project.image_recipe(id, developed.area().into()).unwrap();
+    let mut recipe = project.image_recipe(id, developed.area()).unwrap();
     recipe.halation.enabled = true;
     let with_support = |size| {
         let mut recipe = recipe.clone();
@@ -350,7 +350,7 @@ fn painted_snapshot_keeps_its_binding_when_a_new_mapping_is_bound() {
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, frame) = photo();
     let capture = PhotographRequest::Recipe(Arc::new(
-        project.image_recipe(id, developed.area().into()).unwrap(),
+        project.image_recipe(id, developed.area()).unwrap(),
     ));
     let looks = Arc::new(Looks::new(&device));
     let targets = pollster::block_on(drt::Targets::new(&device, &queue)).unwrap();
@@ -404,7 +404,7 @@ fn cancelled_view_keeps_native_lease_until_in_flight_submission_can_finish() {
     let (developed, project, id, frame) = photo();
     let native = Arc::downgrade(&developed);
     let capture = PhotographRequest::Recipe(Arc::new(
-        project.image_recipe(id, developed.area().into()).unwrap(),
+        project.image_recipe(id, developed.area()).unwrap(),
     ));
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
     let work = request(
@@ -454,7 +454,7 @@ fn a_busy_navigation_composite_holds_its_raster_until_completion() {
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, initial) = photo();
     let capture = PhotographRequest::Recipe(Arc::new(
-        project.image_recipe(id, developed.area().into()).unwrap(),
+        project.image_recipe(id, developed.area()).unwrap(),
     ));
     let looks = Arc::new(Looks::new(&device));
     let targets = pollster::block_on(drt::Targets::new(&device, &queue)).unwrap();
@@ -525,7 +525,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
             [-56, 0],
         )
         .unwrap();
-    let original = project.image_recipe(id, developed.area().into()).unwrap();
+    let original = project.image_recipe(id, developed.area()).unwrap();
     let context = Context::new(
         &device,
         CachePolicy {
@@ -564,9 +564,9 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
         .unwrap(),
     );
     project.roll.exposure = 0.5;
-    let graded = project.image_recipe(id, developed.area().into()).unwrap();
+    let graded = project.image_recipe(id, developed.area()).unwrap();
     project.rendering.lut = Some(lut);
-    let looked = project.image_recipe(id, developed.area().into()).unwrap();
+    let looked = project.image_recipe(id, developed.area()).unwrap();
     for (recipe, target) in [
         (graded, OutputTarget::Srgb),
         (looked.clone(), OutputTarget::Srgb),
@@ -643,7 +643,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             adjustment_layers: None,
         })
         .unwrap();
-    let recipe = Arc::new(project.image_recipe(id, scan.area().into()).unwrap());
+    let recipe = Arc::new(project.image_recipe(id, scan.area()).unwrap());
     recipe.neutral.require_source(&scan).unwrap();
     crate::photo_preparation::native(
         None,

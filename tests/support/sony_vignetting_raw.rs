@@ -228,7 +228,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         .unwrap();
     assert_eq!(
         project
-            .image_recipe(id, scan.area().into())
+            .image_recipe(id, scan.area())
             .unwrap()
             .neutral
             .input
@@ -242,7 +242,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         project.source(id).unwrap().path.clone(),
         field.clone(),
     ));
-    let recipe = project.image_recipe(id, scan.area().into()).unwrap();
+    let recipe = project.image_recipe(id, scan.area()).unwrap();
     assert_eq!(
         (base).validate().unwrap(),
         recipe.neutral.input.calibration().unwrap()
@@ -253,15 +253,12 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let saved = directory.path().join("shaded.antitone");
     project.save(&saved, Save::New).unwrap();
     let reopened = Project::load(&saved).unwrap();
-    assert_eq!(
-        reopened.image_recipe(id, scan.area().into()).unwrap(),
-        recipe
-    );
+    assert_eq!(reopened.image_recipe(id, scan.area()).unwrap(), recipe);
     let mut changed = reopened.clone();
     *changed.input.flat_field_mut().unwrap() = None;
     assert!(
         changed
-            .image_recipe(id, scan.area().into())
+            .image_recipe(id, scan.area())
             .unwrap()
             .neutral
             .correction

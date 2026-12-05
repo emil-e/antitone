@@ -179,7 +179,7 @@ impl Services {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed { path, error }));
             }
         };
-        let recipe = match photo.recipe.resolve(input.area().into()) {
+        let recipe = match photo.recipe.resolve(input.area()) {
             Ok(recipe) => recipe,
             Err(error) => {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed {

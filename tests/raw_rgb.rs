@@ -327,7 +327,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         let source = loaded.source(id).unwrap();
         assert_eq!(source, project.source(id).unwrap());
         let cold = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
-        let recipe = loaded.image_recipe(id, cold.area().into()).unwrap();
+        let recipe = loaded.image_recipe(id, cold.area()).unwrap();
         recipe.neutral.require_source(&cold).unwrap();
         assert_eq!(
             [cold.pixel(32, 32).unwrap(), cold.pixel(96, 32).unwrap()],

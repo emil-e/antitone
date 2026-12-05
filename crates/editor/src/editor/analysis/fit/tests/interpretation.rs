@@ -66,10 +66,10 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     assert_eq!(outcome.frames, 2);
     assert!(
         outcome
-            .document
-            .project
-            .dmin()
-            .unwrap()
+            .grade
+            .calibration
+            .dmin
+            .to_array()
             .iter()
             .all(|value| (value - 3000. / 4031.).abs() <= 2. / 65535.)
     );
@@ -277,15 +277,15 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let gain = if corrected { 1.05 } else { 1. };
         assert!(
             outcome
-                .document
-                .project
-                .dmin()
-                .unwrap()
+                .grade
+                .calibration
+                .dmin
+                .to_array()
                 .iter()
                 .all(|value| (value - (3000. / 4031.) * gain).abs() <= (2. / 65535.) * gain)
         );
         assert_eq!(request.document.project, before);
-        for (after, before) in outcome.document.project.sources.iter().zip(&before.sources) {
+        for (after, before) in outcome.project(&before).sources.iter().zip(&before.sources) {
             assert_eq!(
                 (after.id, &after.path, after.orientation),
                 (before.id, &before.path, before.orientation)

@@ -118,9 +118,8 @@ fn film_and_paper_saves_only_a_label_and_the_selected_material_ids() {
 }
 
 #[test]
-fn catalogue_bakes_can_change_without_changing_the_saved_selection() {
+fn imported_samples_stay_embedded_alongside_the_corresponding_material_selection() {
     let directory = tempfile::tempdir().unwrap();
-    let cancel = std::sync::atomic::AtomicBool::new(false);
     for (index, archived) in [
         include_str!("fixtures/spektrafilm/supra-original.json"),
         include_str!("fixtures/frontier/legacy-none-a.json"),
@@ -135,16 +134,16 @@ fn catalogue_bakes_can_change_without_changing_the_saved_selection() {
         let selection = historic.provenance().recorded_selection().unwrap();
         let mut project = Project::default();
         project.rendering.look = Some(selection.record());
+        project.rendering.lut = Some(Arc::new(historic.look().clone()));
         let path = directory.path().join(format!("{index}.antitone"));
         project.save(&path, Save::New).unwrap();
-        let record = Project::load(&path).unwrap().rendering.look.unwrap();
-        assert_eq!(record.resolve().unwrap(), selection);
-        let fresh = record
-            .resolve()
-            .unwrap()
-            .bake(historic.look().lut().size(), &cancel)
-            .unwrap();
-        assert_ne!(fresh.lut().nodes(), historic.look().lut().nodes());
+        let restored = Project::load(&path).unwrap();
+        assert_eq!(
+            restored.rendering.look.unwrap().resolve().unwrap(),
+            selection
+        );
+        let lut = restored.rendering.lut.unwrap();
+        assert_eq!(lut.lut().nodes(), historic.look().lut().nodes());
     }
 }
 

@@ -76,7 +76,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         ] {
             let scan = DevelopedSource::open(&source.path, wb).unwrap();
             assert_eq!(scan.camera_to_ap1(), matrix);
-            areas.validate(scan.area().into()).unwrap();
+            areas.validate(scan.area()).unwrap();
             let (film, picture) = samples(&scan, scan.area(), areas);
             target.0.push(film);
             target.1.push(picture);

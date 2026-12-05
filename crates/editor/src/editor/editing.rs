@@ -111,15 +111,10 @@ impl Default for ProjectVersion {
     }
 }
 
+#[cfg(test)]
 impl serde::Serialize for ProjectVersion {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.as_ref().serialize(serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for ProjectVersion {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Project::deserialize(deserializer).map(Into::into)
     }
 }
 

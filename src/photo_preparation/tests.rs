@@ -127,7 +127,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
             0.,
         ),
     ] {
-        let mut authored = project.image_recipe(id, developed.area().into()).unwrap();
+        let mut authored = project.image_recipe(id, developed.area()).unwrap();
         authored.neutral.reference = recorded.clone();
         let memo = Arc::new(OnceLock::from(reference(-2.)));
         authored.neutral.source_development = authored

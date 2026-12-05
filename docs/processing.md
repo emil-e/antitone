@@ -225,7 +225,7 @@ Filtering before nonlinear grading does **not** commute with original-sample gra
 
 ## Important boundaries
 
-The current model is **8**. Negative inversion requires finite references satisfying `Dmin > Dmax > 0` per camera channel. Both stages use each source's captured development and camera matrix; Digital has no calibration.
+Negative inversion requires finite references satisfying `Dmin > Dmax > 0` per camera channel. Both stages use each source's captured development and camera matrix; Digital has no calibration.
 
 ## Working on this area
 

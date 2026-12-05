@@ -80,7 +80,7 @@ fn starting_ev_round_trips_as_one_optional_number_on_its_source() {
 }
 
 #[test]
-fn invalid_optional_starting_ev_does_not_discard_accepted_controls() {
+fn present_but_invalid_starting_ev_rejects_the_project() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone");
     let (mut project, _) = fixture(&directory.path().join("source.raw"));
@@ -88,9 +88,9 @@ fn invalid_optional_starting_ev_does_not_discard_accepted_controls() {
     let value = serde_json::to_value(&project).unwrap();
     for invalid in [serde_json::json!(1000.), serde_json::json!("bad EV")] {
         let mut changed = value.clone();
-        changed["sources"][0]["starting_ev"] = invalid;
+        changed["sources"][0]["starting_ev"] = invalid.clone();
         std::fs::write(&path, serde_json::to_vec(&changed).unwrap()).unwrap();
-        assert_eq!(Project::load(&path).unwrap(), project);
+        assert!(Project::load(&path).is_err(), "{invalid}");
     }
 }
 

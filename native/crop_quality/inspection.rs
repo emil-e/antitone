@@ -28,7 +28,7 @@ impl Original {
 }
 
 fn verify_development(expected: [u32; 4], scan: &DevelopedSource) -> Result<()> {
-    if SourceRegion::from(expected) != SourceRegion::from(scan.area()) {
+    if SourceRegion::from(expected) != scan.area() {
         return Err("original development differs from the recorded source".into());
     }
     Ok(())

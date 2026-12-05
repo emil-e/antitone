@@ -94,10 +94,19 @@ struct FrameMeasurements {
 }
 
 pub(super) struct Outcome {
-    document: Document,
+    grade: Grade,
     frames: usize,
     wb_rejections: Vec<(SourceId, String)>,
     support: Rect,
+}
+
+#[cfg(test)]
+impl Outcome {
+    fn project(&self, before: &crate::project::Project) -> crate::project::Project {
+        let mut project = before.clone();
+        self.grade.apply(&mut project).unwrap();
+        project
+    }
 }
 
 pub(super) fn rect([x, y, width, height]: [u32; 4]) -> Rect {
@@ -149,47 +158,84 @@ fn require_picture_bounds(picture: Rect, active: Rect) -> Result<(), Error> {
     Ok(())
 }
 
+struct Grade {
+    calibration: crate::processing::Calibration,
+    gamma_balance: crate::color::Balance,
+    roll: crate::processing::RollSettings,
+    layers: Vec<(SourceId, crate::project::AdjustmentLayers)>,
+}
+
+impl Grade {
+    fn from_proposal(
+        document: &Document,
+        proposal: roll_analysis::Proposal,
+    ) -> Result<Self, Error> {
+        if proposal.photos.len() != document.project.sources.len() {
+            return Err(Error::UnusableSample("analysis photo count changed"));
+        }
+        let layers = document
+            .project
+            .sources
+            .iter()
+            .zip(proposal.photos)
+            .map(|(source, photo)| {
+                let id = document.ids.layer(source)?;
+                let mut layers = crate::project::AdjustmentLayers::default();
+                layers.insert_above(
+                    None,
+                    crate::project::AdjustmentLayerRecord {
+                        id,
+                        name: "Global".into(),
+                        adjustment: crate::adjustment_layers::AdjustmentLayer::global(photo),
+                    },
+                )?;
+                Ok((source.id, layers))
+            })
+            .collect::<Result<_, Error>>()?;
+        Ok(Self {
+            calibration: proposal.negative.calibration,
+            gamma_balance: proposal.negative.gamma_balance,
+            roll: proposal.roll,
+            layers,
+        })
+    }
+
+    fn apply(&self, project: &mut crate::project::Project) -> Result<(), Error> {
+        if self.layers.len() != project.sources.len() {
+            return Err(Error::UnusableSample("analysis photo count changed"));
+        }
+
+        let interpretation =
+            project
+                .input
+                .film_interpretation_mut()
+                .ok_or(Error::InvalidParameter(
+                    "roll analysis requires a film input",
+                ))?;
+        let crate::processing::FilmInterpretation::Negative {
+            dmin,
+            dmax,
+            gamma_balance,
+            ..
+        } = interpretation;
+        *dmin = Some(self.calibration.dmin);
+        *dmax = Some(self.calibration.dmax);
+        *gamma_balance = self.gamma_balance;
+        project.roll = self.roll;
+        for (id, layers) in &self.layers {
+            project.source_mut(*id)?.adjustment_layers = Some(layers.clone());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 fn proposed_document(
     document: &Document,
     proposal: roll_analysis::Proposal,
 ) -> Result<Document, Error> {
-    if proposal.photos.len() != document.project.sources.len() {
-        return Err(Error::UnusableSample("analysis photo count changed"));
-    }
     let mut candidate = document.clone();
-    let interpretation =
-        candidate
-            .project
-            .input
-            .film_interpretation_mut()
-            .ok_or(Error::InvalidParameter(
-                "roll analysis requires a film input",
-            ))?;
-    let crate::processing::FilmInterpretation::Negative {
-        dmin,
-        dmax,
-        gamma_balance: balance,
-        ..
-    } = interpretation;
-    *dmin = Some(proposal.negative.calibration.dmin);
-    *dmax = Some(proposal.negative.calibration.dmax);
-    *balance = proposal.negative.gamma_balance;
-    candidate.project.roll = proposal.roll;
-    for (source, photo) in candidate.project.sources.iter_mut().zip(proposal.photos) {
-        let id = candidate.ids.layer(source)?;
-        let layers = source
-            .adjustment_layers
-            .get_or_insert_with(Default::default);
-        layers.layers.clear();
-        layers.insert_above(
-            None,
-            crate::project::AdjustmentLayerRecord {
-                id,
-                name: "Global".into(),
-                adjustment: crate::adjustment_layers::AdjustmentLayer::global(photo),
-            },
-        )?;
-    }
+    Grade::from_proposal(document, proposal)?.apply(&mut candidate.project)?;
     Ok(candidate)
 }
 
@@ -277,18 +323,21 @@ impl Editor {
                         return;
                     }
                 };
-                if snapshot.areas.is_none()
-                    && let Some(ready) = &mut self.document.visit.canvas.ready
+                if let Err(error) = transaction
+                    .update(|project| outcome.grade.apply(project))
+                    .and_then(|()| self.commit_project(transaction))
                 {
-                    ready.analysis_support = Some(Some(outcome.support));
-                }
-                transaction.replace_snapshot(outcome.document.project.snapshot());
-                if let Err(error) = self.commit_project(transaction) {
                     self.status = format!("Analysis rejected: {error}");
                     self.end_analysis_review(cx);
                     return;
                 }
-                self.document.install(outcome.document);
+                if snapshot.areas.is_none()
+                    && self.document.visit.current_source == Some(snapshot.selected)
+                    && let Some(ready) = &mut self.document.visit.canvas.ready
+                {
+                    ready.analysis_support = Some(Some(outcome.support));
+                }
+
                 self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
                 self.document.source = false;
                 self.document.visit.working_view.clear();
@@ -476,7 +525,7 @@ impl tool::Tool for AnalyzeTool {
                 continue;
             };
             if let Ok(area) = editor.document.source_area(row.source)
-                && let Ok(composition) = editor.source_composition(source, area.into())
+                && let Ok(composition) = editor.source_composition(source, area)
             {
                 preview
                     .images

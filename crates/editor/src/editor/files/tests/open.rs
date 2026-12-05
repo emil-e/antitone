@@ -152,6 +152,10 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     let mut invalid = serde_json::to_value(&editor.document.project).unwrap();
     invalid["schema"] = serde_json::json!(u32::MAX);
     std::fs::write(&unsupported, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    let invalid_baseline = directory.path().join("invalid-baseline.antitone");
+    invalid["schema"] = crate::project::SCHEMA_VERSION.into();
+    invalid["sources"][0]["starting_ev"] = 1000.into();
+    std::fs::write(&invalid_baseline, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let accepted = editor.document.state.project.clone();
     let visit = editor.visit_lifetime();
     let native = editor
@@ -168,6 +172,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
             directory.path().join("absent.antitone"),
             malformed,
             unsupported,
+            invalid_baseline,
         ] {
             app.enter(|editor, cx| editor.open_project(path, cx));
             app.run_until(Duration::from_secs(10), |editor| {
@@ -306,15 +311,11 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
             app.read(|editor| {
                 assert_eq!(editor.document.state.project, saved.project);
                 assert_eq!(editor.document.visit.current_source, Some(first));
-                assert!(editor.document.visit.canvas.ready.is_none());
-                if failure == "incompatible" {
-                    assert!(
-                        editor.status.contains("crop is outside"),
-                        "{}",
-                        editor.status
-                    );
-                    assert!(editor.selected_area().is_none());
-                }
+                assert_eq!(
+                    editor.document.visit.canvas.ready.is_some(),
+                    failure == "incompatible"
+                );
+                assert!(editor.selected_area().is_none());
             });
             if failure == "incompatible" {
                 app.enter(|editor, cx| {
@@ -341,6 +342,66 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
         });
         loader.close();
     }
+}
+
+#[test]
+fn undo_restores_an_incompatible_crop_without_losing_the_raw_or_panicking_on_paint() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut saved = saved(directory.path());
+    let first = saved.project.sources[0].id;
+    let second = saved.project.sources[1].id;
+    let incompatible = Some(crate::crop::Crop::from_region([900, 900, 32, 32].into()));
+    saved.project.source_mut(first).unwrap().crop = incompatible;
+    let project_path = saved.path.clone().unwrap();
+    saved.save(&project_path, Save::Replace).unwrap();
+
+    let loader = source_loading::SourceLoader::new();
+    with_application(editor(loader.clone(), Default::default()), |app| {
+        app.enter(|editor, cx| editor.open_project(project_path, cx));
+        app.run_until(Duration::from_secs(15), |e| {
+            !e.document.files.opening() && !e.document.visit.source.pending()
+        });
+        app.update(|e| {
+            assert_eq!(e.photo_crop(), incompatible);
+            let mut edit = e.edit_project("Replace crop").unwrap();
+            edit.update(|p| p.source_mut(first).unwrap().crop = None);
+            e.commit_project(edit).unwrap();
+        });
+        for id in [second, first] {
+            app.enter(|e, cx| e.browse_photo(id, cx));
+            app.run_until(Duration::from_secs(15), |e| {
+                !e.document.visit.source.pending()
+            });
+        }
+        let raw = app.read(|e| {
+            assert!(e.selected_area().is_some());
+            e.document
+                .visit
+                .canvas
+                .ready
+                .as_ref()
+                .unwrap()
+                .developed
+                .clone()
+        });
+        app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
+        let context = egui::Context::default();
+        let text = ui_frame(app, &context, vec![]);
+        assert!(
+            text.iter()
+                .any(|(label, _)| label.contains("crop is outside the active source area"))
+        );
+        app.read(|e| {
+            assert_eq!(e.photo_crop(), incompatible);
+            assert!(Arc::ptr_eq(
+                &e.document.visit.canvas.ready.as_ref().unwrap().developed,
+                &raw
+            ));
+            assert!(e.canvas_frame.layout.is_none());
+            assert!(!e.document.dirty());
+        });
+    });
+    loader.close();
 }
 
 #[test]

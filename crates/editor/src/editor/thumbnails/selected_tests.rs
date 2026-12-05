@@ -100,7 +100,7 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
                 crop: None,
             },
             [12, 7, 864, 576],
-            development.clone(),
+            development,
         )
         .unwrap();
     editor.document.thumbnails.seed(
@@ -491,9 +491,7 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 assert!(editor.document.visit.pending_preview.is_none());
 
                 assert_eq!(editor.document.visit.current_source, Some(id));
-                let requested = editor
-                    .source_input(editor.document.source_path(id).unwrap())
-                    .source;
+                let requested = editor.document.source_input(id).unwrap();
                 assert_eq!(requested.path(), changed);
                 assert!(
                     requested.record().is_err(),

@@ -187,19 +187,13 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                     let initialization = editor.document.initialization.clone();
                     let before = editor.document.project.clone();
                     if fitting {
-                        let mut document = editor.document.capture();
-                        document.project.roll.exposure += 0.75;
-                        serde_json::to_value(&document.project).unwrap();
-                        let proposed = document.project.clone();
+                        let request = editor.analysis_request().unwrap();
+                        let outcome = super::tests::outcome(&request);
+                        let proposed = outcome.project(&before);
                         editor.document.analysis_fit_work = Some(held_work(
                             sources,
                             initialization,
-                            Box::new(analysis::Outcome {
-                                document,
-                                frames: 2,
-                                wb_rejections: Vec::new(),
-                                support: editor.document.visit.canvas.ready.as_ref().unwrap().area,
-                            }),
+                            Box::new(outcome),
                             entered,
                             resume,
                             returned,

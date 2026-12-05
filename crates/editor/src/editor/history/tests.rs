@@ -1,7 +1,7 @@
 use super::*;
 
-fn exposure(value: f64) -> Project {
-    let mut project = Project::default();
+fn exposure(value: f64) -> ProjectVersion {
+    let mut project = ProjectVersion::default();
     project.roll.exposure = value;
     project
 }
@@ -33,7 +33,7 @@ fn chronological_snapshots_group_gestures_and_branch_only_on_changed_acceptance(
     assert_eq!(history.undo.last().unwrap().after.roll.exposure, -1.);
 }
 
-fn round_trip(mut editor: Editor, before: &Project, after: &Project) -> Editor {
+fn round_trip(mut editor: Editor, before: &ProjectVersion, after: &ProjectVersion) -> Editor {
     for (direction, expected) in [(Direction::Undo, before), (Direction::Redo, after)] {
         editor = crate::editor::tests::complete_document_operation(
             editor,
@@ -734,7 +734,7 @@ fn grain_controls_are_saved_dirty_and_undoable_rendering_state() {
         editor.document.project.rendering.grain
     );
     let written = serde_json::to_string(&entry.after).unwrap();
-    let reopened: Project = serde_json::from_str(&written).unwrap();
+    let reopened: crate::project::Project = serde_json::from_str(&written).unwrap();
     assert_eq!(
         reopened.rendering.grain,
         editor.document.project.rendering.grain

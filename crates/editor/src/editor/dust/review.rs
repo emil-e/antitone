@@ -52,7 +52,8 @@ impl Review {
     fn same_frame(&self, editor: &Editor) -> bool {
         editor
             .selected_area()
-            .is_some_and(|a| editor.normal_canvas_composition(a) == self.composition)
+            .and_then(|area| editor.normal_canvas_composition(area).ok())
+            == Some(self.composition)
     }
 
     fn checked(
@@ -108,7 +109,9 @@ impl Review {
             .current_source
             .ok_or("No selected scan")?;
         let active = editor.selected_area().ok_or("Missing source geometry")?;
-        let composition = editor.normal_canvas_composition(active);
+        let composition = editor
+            .normal_canvas_composition(active)
+            .map_err(|error| error.to_string())?;
         let masks = editor
             .dust_repairs(source)
             .into_iter()

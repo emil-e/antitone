@@ -351,7 +351,7 @@ fn activation_does_not_query_composition_or_require_a_projection_to_initialize_t
             "activation must not calculate a view"
         );
         let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
-        let normal = editor.normal_canvas_composition(area);
+        let normal = editor.normal_canvas_composition(area).unwrap();
         assert_eq!(editor.canvas_composition(area), normal);
         assert_eq!(
             projected.get(),

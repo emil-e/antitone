@@ -47,8 +47,8 @@ impl Sort {
                     .map(|source| (source.id, capture_time(source)))
                     .collect();
                 dated.sort_by(|(_, left), (_, right)| match (left, right) {
-                    (Some(left), Some(right)) if self == Self::CaptureOldest => left.cmp(&right),
-                    (Some(left), Some(right)) => right.cmp(&left),
+                    (Some(left), Some(right)) if self == Self::CaptureOldest => left.cmp(right),
+                    (Some(left), Some(right)) => right.cmp(left),
                     (Some(_), None) => Ordering::Less,
                     (None, Some(_)) => Ordering::Greater,
                     (None, None) => Ordering::Equal,

@@ -191,7 +191,9 @@ impl Editor {
         let Some(area) = self.selected_area() else {
             return;
         };
-        let base = self.normal_canvas_composition(area);
+        let Ok(base) = self.normal_canvas_composition(area) else {
+            return;
+        };
         if self.activate_tool(tool::Placement::Photo, Box::new(CropTool::new(base))) {
             self.status = "Crop draft; changes are not applied".into();
         }

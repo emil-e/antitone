@@ -713,7 +713,7 @@ fn assert_document_cards_finish(show_selected: bool) {
         editor
             .thumbnail_composition(
                 editor.document.state.project.source(selected).unwrap(),
-                editor.document.source_area(selected).unwrap().into(),
+                editor.document.source_area(selected).unwrap(),
             )
             .unwrap(),
     )

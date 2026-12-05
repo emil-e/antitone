@@ -216,7 +216,7 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
         &acquired.context.source,
         None,
         &project
-            .image_recipe(id, acquired.context.source.area().into())
+            .image_recipe(id, acquired.context.source.area())
             .unwrap(),
     )
     .unwrap();
@@ -380,10 +380,8 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             }
             let ready = developed.prepare_gpu(&renderer, &|| false).unwrap();
             assert_eq!(ready.area, context.source.area());
-            let recipe = reopened_project
-                .image_recipe(id, ready.area.into())
-                .unwrap();
-            assert_eq!(recipe.composition.area(), ready.area.into());
+            let recipe = reopened_project.image_recipe(id, ready.area).unwrap();
+            assert_eq!(recipe.composition.area(), ready.area);
             let prepared_recipe = crate::photo_preparation::native_recipe(
                 &context.source,
                 context.reference.as_ref(),

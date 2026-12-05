@@ -233,8 +233,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         assert_eq!(editor.photo_settings().exposure, 0.75);
         editor = complete_document_operation(editor, Duration::from_secs(30), |editor, cx| {
             let source = editor.document.visit.current_source.unwrap();
-            let path = editor.document.source_path(source).unwrap();
-            editor.start_source_acquisition(path, cx);
+            editor.start_source_acquisition(source, cx);
         });
         assert!(
             editor.document.visit.canvas.ready.is_some(),

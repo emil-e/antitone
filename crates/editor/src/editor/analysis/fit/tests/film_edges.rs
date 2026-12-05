@@ -172,28 +172,24 @@ fn measured_film_edge_filters_both_populations_without_rephasing_or_dropping_the
         );
         assert!(
             outcome
-                .document
-                .project
-                .dmin()
-                .unwrap()
+                .grade
+                .calibration
+                .dmin
+                .to_array()
                 .iter()
                 .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.),
             "useful clean film base must survive the additional exclusion"
         );
         assert_eq!(
             outcome
-                .document
-                .project
+                .project(&before)
                 .sources
                 .iter()
                 .map(|s| s.crop)
                 .collect::<Vec<_>>(),
             before.sources.iter().map(|s| s.crop).collect::<Vec<_>>()
         );
-        assert_eq!(
-            *outcome.document.spatial_metadata, *physical,
-            "sampling policy must not move descriptive boundaries/common dimensions"
-        );
+
         assert_eq!(request.document.project, before);
         assert_eq!(*request.document.spatial_metadata, *physical);
 
@@ -315,15 +311,15 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
     assert_eq!(outcome.frames, 2);
     assert!(
         outcome
-            .document
-            .project
-            .dmin()
-            .unwrap()
+            .grade
+            .calibration
+            .dmin
+            .to_array()
             .iter()
             .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.),
         "valid film base outside the picture still supplies Dmin"
     );
-    assert_eq!(*outcome.document.spatial_metadata, *physical);
+    assert_eq!(*request.document.spatial_metadata, *physical);
     assert_eq!(request.document.project, before);
     scheduler.close();
 }

@@ -1,5 +1,5 @@
 //! Author negative controls through the saved model in editor tests.
-use crate::{color::Balance, project::Project};
+use crate::project::Project;
 use glam::DVec3;
 
 pub(crate) trait ProjectFixture {
@@ -7,7 +7,6 @@ pub(crate) trait ProjectFixture {
     fn set_dmin(&mut self, value: Option<[f64; 3]>);
     fn dmax(&self) -> Option<[f64; 3]>;
     fn set_dmax(&mut self, value: Option<[f64; 3]>);
-    fn set_balance(&mut self, value: Balance);
     fn set_gamma(&mut self, value: f64);
     fn set_response(&mut self, value: crate::processing::Response);
 }
@@ -53,20 +52,6 @@ impl ProjectFixture for Project {
         } = negative_mut(self)
         {
             *dmax = value.map(DVec3::from_array);
-        }
-    }
-
-    fn set_balance(&mut self, value: Balance) {
-        if let crate::processing::InputSettings::Film {
-            interpretation:
-                crate::processing::FilmInterpretation::Negative {
-                    gamma_balance: balance,
-                    ..
-                },
-            ..
-        } = negative_mut(self)
-        {
-            *balance = value;
         }
     }
 

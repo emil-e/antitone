@@ -98,7 +98,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             adjustment_layers: None,
         })
         .unwrap();
-    let recipe = project.image_recipe(id, scan.area().into()).unwrap();
+    let recipe = project.image_recipe(id, scan.area()).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
@@ -337,7 +337,7 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let recipe = project.image_recipe(id, scan.area().into()).unwrap();
+    let recipe = project.image_recipe(id, scan.area()).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());

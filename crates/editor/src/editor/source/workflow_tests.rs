@@ -198,20 +198,16 @@ fn unregistered_source_requests_defer_file_identity_until_preparation() {
     let editor = Editor::state();
     let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/patches.dng");
-    for request in [
-        editor.source_input(path.clone()),
-        editor.reference_preview_input(path.clone()),
-    ] {
-        assert!(request.source.development().is_none());
-        assert!(
-            request.source.cached_key().is_none(),
-            "capture does not read an unregistered file"
-        );
-        let loader = source_loading::SourceLoader::new();
-        let acquired = request.load(&loader, &|| false).unwrap();
-        assert_eq!(acquired.file, crate::source::FileKey::new(&path));
-        loader.close();
-    }
+    let request = editor.reference_preview_input(path.clone());
+    assert!(request.source.development().is_none());
+    assert!(
+        request.source.cached_key().is_none(),
+        "capture does not read an unregistered file"
+    );
+    let loader = source_loading::SourceLoader::new();
+    let acquired = request.load(&loader, &|| false).unwrap();
+    assert_eq!(acquired.file, crate::source::FileKey::new(&path));
+    loader.close();
 }
 
 fn path() -> PathBuf {

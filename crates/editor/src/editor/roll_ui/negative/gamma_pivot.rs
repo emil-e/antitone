@@ -351,7 +351,7 @@ fn capture_reference(editor: &Editor, input: InputInterpretation) -> Result<Refe
             .map_err(|error| error.to_string())?;
         crate::background::run(move |cancelled| {
             let gpu = measurement::query_gpu(gpu.as_ref())?;
-            let active = context.source.area().into();
+            let active = context.source.area();
             let coverage = coverage.unwrap_or_else(|| inset_reference(active));
             coverage.bounds(active)?;
             let evidence = query::Evidence::capture_midtones(

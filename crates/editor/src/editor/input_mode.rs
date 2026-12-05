@@ -89,10 +89,8 @@ impl Editor {
             .capture_initialization(&self.document.initialization);
         self.retire_input_mode();
         self.reinterpret_photo();
-        if let Some(id) = self.document.visit.current_source
-            && let Ok(path) = self.document.source_path(id)
-        {
-            self.start_source_acquisition(path, cx);
+        if let Some(id) = self.document.visit.current_source {
+            self.start_source_acquisition(id, cx);
         }
     }
 }

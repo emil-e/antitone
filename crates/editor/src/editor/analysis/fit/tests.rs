@@ -274,7 +274,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     .unwrap()
     .unwrap();
     assert_eq!(outcome.frames, 2);
-    let after = outcome.document.project;
+    let after = outcome.project(&before);
     // Authored camera codes: clean film is 3000 at a 4031 white level.
     assert!(
         after

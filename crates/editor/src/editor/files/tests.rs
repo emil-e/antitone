@@ -1088,7 +1088,7 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 .document
                 .source_path(editor.document.visit.current_source.unwrap())
                 .unwrap();
-            let request = editor.source_input(source_path.clone());
+            let request = editor.reference_request(source_path.clone());
             editor.load(source_path, cx);
             let selected = editor.document.visit.current_source.unwrap();
             assert!(

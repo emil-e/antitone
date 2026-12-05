@@ -77,11 +77,7 @@ pub struct Source {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture_time: Option<CaptureTime>,
     /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
-    #[serde(
-        default,
-        deserialize_with = "read_starting_ev",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starting_ev: Option<f64>,
 
     pub repairs: crate::dust_repair::RepairSet,
@@ -92,13 +88,6 @@ pub struct Source {
     pub orientation: Option<Orientation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<Crop>,
-}
-
-fn read_starting_ev<'de, D: serde::Deserializer<'de>>(
-    reader: D,
-) -> std::result::Result<Option<f64>, D::Error> {
-    let value = serde_json::Value::deserialize(reader)?;
-    Ok(value.as_f64().filter(|ev| exposure_multiplier(*ev).is_ok()))
 }
 
 impl Source {

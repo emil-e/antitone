@@ -213,32 +213,41 @@ fn capture_request(editor: &Editor) -> Request {
     }
 }
 
-fn outcome(request: &Request) -> Outcome {
-    let mut document = request.document.clone();
-    document.project.set_dmin(Some([0.8, 0.4, 0.2]));
-    document.project.set_dmax(Some([0.04, 0.02, 0.01]));
-    document.project.set_balance(Balance {
-        warmth: 0.1,
-        tint: -0.05,
-    });
-    document.project.roll.exposure = 2.1;
-    document.project.roll.wb = Balance {
-        warmth: -0.2,
-        tint: 0.1,
-    };
-    for (index, source) in document.project.sources.iter_mut().enumerate() {
-        source.adjustment_layers.as_mut().unwrap().layers[0]
-            .adjustment
-            .photo = AdjustmentLayerSettings {
-            exposure: if index == 0 { 0.4 } else { -0.4 },
-            wb: Balance::default(),
-            ..AdjustmentLayerSettings::default()
-        };
-    }
-    let frames = document.project.sources.len();
+pub(super) fn outcome(request: &Request) -> Outcome {
+    let project = &request.document.project;
+    let layers = project
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| {
+            let mut layers = source.adjustment_layers.clone().unwrap();
+            layers.layers[0].adjustment.photo = AdjustmentLayerSettings {
+                exposure: if index == 0 { 0.4 } else { -0.4 },
+                ..Default::default()
+            };
+            (source.id, layers)
+        })
+        .collect();
     Outcome {
-        document,
-        frames,
+        grade: Grade {
+            calibration: crate::processing::Calibration {
+                dmin: DVec3::new(0.8, 0.4, 0.2),
+                dmax: DVec3::new(0.04, 0.02, 0.01),
+            },
+            gamma_balance: Balance {
+                warmth: 0.1,
+                tint: -0.05,
+            },
+            roll: crate::processing::RollSettings {
+                exposure: 2.1,
+                wb: Balance {
+                    warmth: -0.2,
+                    tint: 0.1,
+                },
+            },
+            layers,
+        },
+        frames: project.sources.len(),
         wb_rejections: Vec::new(),
         support: rect([12, 12, 800, 600]),
     }
@@ -258,7 +267,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
         rejected,
         "WB correction is outside the control range".into(),
     ));
-    let expected = result.document.project.clone();
+    let expected = result.project(&request.document.project);
     editor.accept_analysis(
         &request,
         Ok(Some(Box::new(result))),
@@ -268,6 +277,53 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     assert_eq!(editor.document.project, expected);
     assert!(editor.document.project.contains_source(rejected));
     assert!(editor.status.contains("1/2"), "{}", editor.status);
+}
+
+#[test]
+fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capture() {
+    use crate::looks::{LookAsset, Lut3D, material, monochrome};
+    let editor = state();
+    let paper_a = monochrome::Paper::default();
+    let paper_b = monochrome::Paper::from_id("foma_fomabrom_variant_glossy_filter_2").unwrap();
+    let install = |editor: &mut Editor, paper: monochrome::Paper, value| {
+        let selection = material::Selection::Monochrome(paper.into());
+        let asset = Arc::new(
+            LookAsset::new(
+                selection.name(),
+                Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
+            )
+            .unwrap(),
+        );
+        let mut edit = editor.edit_document("Film & paper").unwrap();
+        edit.update(|document| {
+            document
+                .project
+                .set_film_and_paper(Some((selection.record(), asset.clone())))
+        });
+        editor.commit_document(edit).unwrap();
+        (selection.record(), asset.id())
+    };
+    crate::application::test_support::with_application(editor, |app| {
+        app.update(|e| install(e, paper_a, 0.3));
+        let request = app.read(capture_request);
+        let fitted = outcome(&request);
+        let before_fit = request.document.project.roll;
+        let fitted_roll = fitted.grade.roll;
+        assert_ne!(before_fit, fitted_roll);
+        let (record, lut) = app.update(|e| install(e, paper_b, 0.7));
+        app.enter(|e, cx| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false, cx));
+        let assert_treatment = |e: &Editor, roll| {
+            assert_eq!(e.document.project.roll, roll);
+            assert_eq!(e.document.project.rendering.look.as_ref(), Some(&record));
+            assert_eq!(e.document.project.film_and_paper_asset().unwrap().id(), lut);
+            assert!(e.document.project.unavailable_film_and_paper().is_none());
+        };
+        app.read(|e| assert_treatment(e, fitted_roll));
+        app.enter(|e, cx| e.restore_history(history::Direction::Undo, cx));
+        app.read(|e| assert_treatment(e, before_fit));
+        app.enter(|e, cx| e.restore_history(history::Direction::Redo, cx));
+        app.read(|e| assert_treatment(e, fitted_roll));
+    });
 }
 
 #[test]
@@ -330,7 +386,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     editor.document.visit.canvas.original.start_fixture(view);
     let request = capture_request(&editor);
     let result = outcome(&request);
-    let expected = result.document.project.clone();
+    let expected = result.project(&request.document.project);
     editor.accept_analysis(
         &request,
         Ok(Some(Box::new(result))),

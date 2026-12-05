@@ -470,7 +470,7 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
         }
         for request in [
             editor.reference_preview_input(fresh.clone()),
-            editor.source_input(fresh.clone()),
+            editor.reference_request(fresh.clone()),
         ] {
             assert!(request.source.development().is_none());
             let actual = pollster::block_on(
@@ -490,7 +490,7 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
         }
         for request in [
             editor.reference_preview_input(file.path().to_owned()),
-            editor.source_input(file.path().to_owned()),
+            editor.reference_request(file.path().to_owned()),
         ] {
             let development = request.source.development().expect("registered photo");
             assert_eq!(

@@ -37,7 +37,7 @@ fn native_matches_reference() {
 fn changed_framing_prevents_stale_inspection_and_approval() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let area = editor.selected_area().unwrap();
-    let original = editor.normal_canvas_composition(area);
+    let original = editor.normal_canvas_composition(area).unwrap();
     let mut crop = original.crop();
     crop.size = crop.size.map(|v| v / 2);
     with_application(editor, |app| {
@@ -58,7 +58,7 @@ fn changed_framing_prevents_stale_inspection_and_approval() {
             e.restore_history(history::Direction::Redo, cx);
             assert!(!review.same_frame(e));
             let mut view = Viewport::default();
-            review.inspect(&mut view, e.normal_canvas_composition(area));
+            review.inspect(&mut view, e.normal_canvas_composition(area).unwrap());
             assert_eq!(view, Viewport::default());
             review.approve(e, cx);
             assert!(matches!(*review.phase.borrow(), Phase::Choosing(_)));

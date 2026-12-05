@@ -38,7 +38,7 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
             adjustment_layers: None,
         })
         .unwrap();
-    let recipe = Arc::new(project.image_recipe(id, source.area().into()).unwrap());
+    let recipe = Arc::new(project.image_recipe(id, source.area()).unwrap());
     assert_eq!(
         Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
             .unwrap(),
@@ -117,7 +117,7 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
     let mut render =
         |exposure| {
             project.roll.exposure = exposure;
-            let recipe = Arc::new(project.image_recipe(id, developed.area().into()).unwrap());
+            let recipe = Arc::new(project.image_recipe(id, developed.area()).unwrap());
             let frame = FrameRaster {
                 output: [16, 12],
                 ..FrameRaster::full(recipe.composition).unwrap()
@@ -234,7 +234,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let centre = camera.len() / 2;
     assert!(camera[centre][1] > 0. && camera[centre][3] == 1.);
 
-    let recipe = Arc::new(project.image_recipe(id, developed.area().into()).unwrap());
+    let recipe = Arc::new(project.image_recipe(id, developed.area()).unwrap());
     recipe.neutral.require_source(&developed).unwrap();
     let baseline = renderer
         .render_camera_proxy(&proxy, recipe, target, &|| false)
@@ -244,7 +244,7 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     let before = image_pixels(&device, &queue, &baseline.image);
 
     project.roll.exposure = 1.;
-    let recipe = Arc::new(project.image_recipe(id, developed.area().into()).unwrap());
+    let recipe = Arc::new(project.image_recipe(id, developed.area()).unwrap());
     recipe.neutral.require_source(&developed).unwrap();
     let changed = renderer
         .render_retained_proxy(&baseline, recipe.clone(), target, &|| false)

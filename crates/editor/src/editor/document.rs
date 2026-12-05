@@ -381,12 +381,14 @@ impl Document {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn register_resolved(&mut self, source: crate::source::ResolvedSource) -> Result<SourceId> {
         let id = self.register(source.source)?;
         self.record_development(id, source.development);
         Ok(id)
     }
 
+    #[cfg(test)]
     pub(super) fn record_development(
         &mut self,
         source: SourceId,

@@ -260,13 +260,12 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
         let settings_before = editor.photo_settings();
         let before = editor.document.state.project.clone();
         let request = capture_request(&editor);
-        let candidate = proposed_document(&editor.document, proposal(&editor.document)).unwrap();
-        serde_json::to_value(&candidate.project).unwrap();
+        let grade = Grade::from_proposal(&editor.document, proposal(&editor.document)).unwrap();
         let result = if mode == 0 {
             Err("sampling failed".into())
         } else {
             Ok(Some(Box::new(Outcome {
-                document: candidate,
+                grade,
                 frames: 1,
                 wb_rejections: Vec::new(),
                 support: rect([12, 12, 800, 600]),

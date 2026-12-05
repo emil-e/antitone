@@ -64,10 +64,8 @@ fn opening_without_saved_exposure_is_independent_of_the_previous_documents_refer
     document.exposure_metadata = Arc::new(Metadata {
         entries: vec![Entry {
             source: source.id,
-
             reference: unavailable.clone(),
         }],
-        ..Default::default()
     });
     document.save(&forced, crate::project::Save::New).unwrap();
 

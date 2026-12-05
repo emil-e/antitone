@@ -238,7 +238,7 @@ impl Fit {
                 .areas
         });
         if let Some(areas) = frame_areas {
-            areas.validate(active.into())?;
+            areas.validate(active)?;
         }
         let regions = self
             .request
@@ -545,20 +545,22 @@ impl Fit {
         for (source, reason) in &wb_rejections {
             log::debug!(source = source.0, reason = reason.as_str(); "analysis_wb_abstained");
         }
-        let candidate = proposed_document(&request.document, proposal)?;
+        let grade = Grade::from_proposal(&request.document, proposal)?;
+        let mut candidate = request.document.project.snapshot();
+        grade.apply(Arc::make_mut(&mut candidate))?;
         analysis::verify(request)?;
-        for (index, record) in candidate.project.sources.iter().enumerate() {
+        for (index, record) in candidate.sources.iter().enumerate() {
             if cancelled() {
                 return Ok(None);
             }
             let area = self.cameras[index].pixels.area();
             crate::photographic::graph::validate_controls(
                 &self.evaluation.device().limits(),
-                &candidate.project.input,
-                candidate.project.roll,
+                &candidate.input,
+                candidate.roll,
                 &record.grade_snapshot()?,
                 self.cameras[index].camera_to_ap1,
-                area.into(),
+                area,
             )?;
             if let Some(correction) = &self.correction {
                 correction.gpu.validate_matrix(
@@ -575,7 +577,7 @@ impl Fit {
             return Ok(None);
         }
         Ok(Some(Outcome {
-            document: candidate,
+            grade,
             frames: self.owned.len(),
             wb_rejections,
             support: self.film.expect("film geometry"),

@@ -313,7 +313,7 @@ fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
-    let mut recipe = loaded.image_recipe(id, reopened.area().into()).unwrap();
+    let mut recipe = loaded.image_recipe(id, reopened.area()).unwrap();
     recipe.neutral.require_source(&reopened).unwrap();
     let mut wrong = observed;
     wrong.white_balance[0] *= 2.;

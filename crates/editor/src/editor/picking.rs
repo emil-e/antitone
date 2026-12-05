@@ -382,7 +382,7 @@ mod tests {
             editor.document.source = source;
             let project = editor.document.project.clone();
             let canvas = egui::Rect::from_min_size(egui::pos2(20., 30.), egui::vec2(800., 600.));
-            let normal = editor.normal_canvas_composition(area);
+            let normal = editor.normal_canvas_composition(area).unwrap();
             let viewport = &mut editor.document.visit.canvas.viewport;
             let fit = viewport.layout_composition(canvas, normal, 2.);
             viewport.zoom_at(fit, 2., 2., canvas.center());

@@ -11,8 +11,10 @@ fn layout(turns: usize, flipped: bool) -> CanvasLayout {
     for _ in 0..turns {
         roll.turn_clockwise();
     }
-    let mut photo = Orientation::default();
-    photo.flip_horizontal = flipped;
+    let photo = Orientation {
+        flip_horizontal: flipped,
+        ..Default::default()
+    };
     let crop = Crop::from_region(area).straightened(area, 0.13).unwrap();
     let composition = Composition::with_crop(area, roll, photo, Some(crop)).unwrap();
     Viewport::default().layout_composition(

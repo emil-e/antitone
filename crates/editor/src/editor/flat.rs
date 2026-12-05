@@ -206,7 +206,7 @@ impl FlatTool {
     }
 
     fn preview_input(editor: &Editor, path: PathBuf) -> source::Request {
-        let mut request = editor.source_input(path);
+        let mut request = editor.reference_request(path);
         request.correction = Default::default();
         request
     }

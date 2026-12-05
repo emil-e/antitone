@@ -354,7 +354,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
             assert_eq!(e.document.project.orientation, original.orientation);
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             assert!(!e.document.source && e.document.flat_edit().is_none());
-            assert_eq!(e.normal_canvas_composition(area), composition);
+            assert_eq!(e.normal_canvas_composition(area).unwrap(), composition);
             assert!(
                 e.canvas_frame.layout.is_none(),
                 "retirement cannot leave reference navigation metadata"
