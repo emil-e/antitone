@@ -3,8 +3,8 @@
 use crate::project::Project;
 use crate::{
     Error,
-    project::{CaptureTime, Source, SourceId},
-    source::{Development, DevelopmentWhiteBalance},
+    project::{Source, SourceId},
+    source::{CaptureTime, Development, DevelopmentWhiteBalance},
 };
 use std::{
     path::{Path, PathBuf},
@@ -26,8 +26,7 @@ pub struct InitialPhoto {
 }
 
 impl InitialPhoto {
-    pub fn apply_to(self, source: &mut Source) {
-        source.capture_time = source.capture_time.or(self.capture_time);
+    pub fn initialize_orientation(self, source: &mut Source) {
         source.orientation = source.orientation.or(self.orientation);
     }
 }
@@ -43,7 +42,7 @@ pub struct Metadata {
 pub struct Capture {
     definition: Definition,
     value: Arc<OnceLock<Development>>,
-    // New photos share their first header facts across interpretation-specific captures.
+    // A photo's first header facts are shared across interpretation-specific captures.
     initial_photo: Option<Arc<OnceLock<InitialPhoto>>>,
     #[cfg(all(feature = "gpu", feature = "raw"))]
     preview: Arc<OnceLock<crate::raw::SourcePreview>>,
@@ -89,15 +88,12 @@ impl Capture {
             })
             .map(|entry| entry.development.clone());
         let mut capture = Self::new(source.id, origin.to_owned(), mode, recorded);
-        if source.orientation.is_none() || source.capture_time.is_none() {
-            let known = metadata
-                .entries
-                .iter()
-                .filter(|entry| entry.source == source.id && entry.origin == origin)
-                .find_map(|entry| entry.initial_photo);
-            capture.initial_photo =
-                Some(Arc::new(known.map_or_else(OnceLock::new, OnceLock::from)));
-        }
+        let known = metadata
+            .entries
+            .iter()
+            .filter(|entry| entry.source == source.id && entry.origin == origin)
+            .find_map(|entry| entry.initial_photo);
+        capture.initial_photo = Some(Arc::new(known.map_or_else(OnceLock::new, OnceLock::from)));
         capture
     }
 
@@ -455,13 +451,11 @@ impl Store {
             }
             return existing.clone();
         }
-        if value.initial_photo.is_some()
-            && let Some(slot) = values.iter().find_map(|existing| {
-                (existing.definition.source == source.id && existing.definition.origin == origin)
-                    .then(|| existing.initial_photo.clone())
-                    .flatten()
-            })
-        {
+        if let Some(slot) = values.iter().find_map(|existing| {
+            (existing.definition.source == source.id && existing.definition.origin == origin)
+                .then(|| existing.initial_photo.clone())
+                .flatten()
+        }) {
             value.initial_photo = Some(slot);
         }
         values.push(value.clone());

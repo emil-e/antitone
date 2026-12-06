@@ -190,7 +190,7 @@ impl Input {
                 let development = photo.development.resolved()?.clone();
                 let mut source = photo.record.clone();
                 if let Some(initial) = photo.development.initial_photo() {
-                    initial.apply_to(&mut source);
+                    initial.initialize_orientation(&mut source);
                 }
                 Ok(ResolvedSource {
                     source,

@@ -86,7 +86,6 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
         .document
         .register_with_development(
             Source {
-                capture_time: None,
                 starting_ev: None,
 
                 id: SourceId(0),

@@ -20,7 +20,7 @@ pub(super) fn recipe(
     let record = crate::project::Source {
         id: SourceId(0),
         path: path.into(),
-        capture_time: None,
+
         starting_ev: None,
 
         orientation: Some(Default::default()),

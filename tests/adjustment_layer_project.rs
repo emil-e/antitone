@@ -30,7 +30,7 @@ fn fixture() -> (Project, SourceId) {
     let id = project
         .add_source(Source {
             id: SourceId(0),
-            capture_time: None,
+
             starting_ev: None,
             path: "one.ARW".into(),
 

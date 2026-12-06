@@ -12,7 +12,7 @@ fn project() -> Project {
             .add_source(Source {
                 id: SourceId(0),
                 path: path.into(),
-                capture_time: None,
+
                 starting_ev: None,
 
                 repairs: Default::default(),
@@ -40,7 +40,7 @@ fn loading_validates_records_and_cross_record_identity() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let encoded = serde_json::to_value(&project).unwrap();
     for (pointer, value) in [
-        ("/schema", serde_json::json!(46)),
+        ("/schema", serde_json::json!(47)),
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
             "/input/interpretation/dmin",

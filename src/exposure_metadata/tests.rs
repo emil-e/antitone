@@ -12,7 +12,6 @@ fn fixture(path: &std::path::Path) -> (Project, Metadata) {
     };
     let id = project
         .add_source(Source {
-            capture_time: None,
             starting_ev: None,
 
             id: SourceId(0),

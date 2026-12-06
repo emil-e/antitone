@@ -3,7 +3,6 @@ use crate::application::test_support::with_application;
 
 fn record(path: &str) -> Source {
     Source {
-        capture_time: None,
         starting_ev: None,
 
         id: SourceId(0),

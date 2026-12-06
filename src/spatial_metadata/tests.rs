@@ -33,7 +33,6 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
         };
         let id = project
             .add_source(Source {
-                capture_time: None,
                 starting_ev: None,
 
                 id: SourceId(0),

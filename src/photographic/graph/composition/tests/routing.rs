@@ -90,7 +90,6 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         .add_source(Source {
             id: SourceId(0),
             path: file.path().into(),
-            capture_time: None,
             starting_ev: None,
             orientation: Some(Default::default()),
             crop: None,
@@ -326,7 +325,6 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
         .add_source(Source {
             id: SourceId(0),
             path: file.path().into(),
-            capture_time: None,
             starting_ev: None,
             orientation: Some(Default::default()),
             crop: None,

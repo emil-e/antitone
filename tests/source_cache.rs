@@ -30,7 +30,6 @@ impl Input {
         .unwrap();
         assert_eq!(raw.metadata().width, fixture::SIDE);
         let record = Source {
-            capture_time: None,
             starting_ev: None,
 
             id: SourceId(1),

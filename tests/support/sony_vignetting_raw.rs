@@ -213,7 +213,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let id = project
         .add_source(Source {
             id: SourceId(0),
-            capture_time: None,
+
             starting_ev: None,
 
             path: file.path().into(),

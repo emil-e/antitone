@@ -5,6 +5,11 @@ mod identity;
 pub use identity::FileKey;
 
 #[cfg(feature = "project")]
+mod capture_time;
+#[cfg(feature = "project")]
+pub use capture_time::CaptureTime;
+
+#[cfg(feature = "project")]
 mod development;
 #[cfg(feature = "project")]
 pub(crate) use development::validate_white_balance;

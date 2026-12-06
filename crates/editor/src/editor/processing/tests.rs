@@ -26,7 +26,6 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
     };
     let registration = Source {
-        capture_time: None,
         starting_ev: None,
 
         id: SourceId(0),

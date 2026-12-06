@@ -1,5 +1,5 @@
 use super::*;
-use crate::{development_metadata::Capture, project::CaptureTime};
+use crate::{development_metadata::Capture, source::CaptureTime};
 use std::{cmp::Ordering, collections::HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -318,20 +318,14 @@ impl Editor {
             .sources
             .iter()
             .map(|source| {
-                let mut photo = PhotoDate {
+                let header =
+                    document.development_for(source, document.project.input.interpretation());
+                let facts = header.initial_photo();
+                PhotoDate {
                     id: source.id,
-                    date: source.capture_time,
-                    header: None,
-                };
-                if photo.date.is_none() {
-                    let header =
-                        document.development_for(source, document.project.input.interpretation());
-                    match header.initial_photo() {
-                        Some(facts) => photo.date = facts.capture_time,
-                        None => photo.header = Some(header),
-                    }
+                    date: facts.and_then(|facts| facts.capture_time),
+                    header: facts.is_none().then_some(header),
                 }
-                photo
             })
             .collect();
 

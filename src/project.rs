@@ -21,10 +21,7 @@ mod json;
 pub use json::Save;
 mod lut;
 
-mod capture_time;
-pub use capture_time::CaptureTime;
-
-pub const SCHEMA_VERSION: u32 = 47;
+pub const SCHEMA_VERSION: u32 = 48;
 /// Negative scanning is independent of the camera's as-shot white balance.
 pub const UNITY_WB: [f64; 4] = [1.; 4];
 
@@ -74,8 +71,7 @@ pub struct SourceId(pub u64);
 pub struct Source {
     pub id: SourceId,
     pub path: PathBuf,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capture_time: Option<CaptureTime>,
+
     /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starting_ev: Option<f64>,
@@ -95,7 +91,6 @@ impl Source {
         Self {
             id: SourceId(0),
             path,
-            capture_time: None,
             starting_ev: None,
             repairs: Default::default(),
             adjustment_layers: Some(AdjustmentLayers::with_global(Default::default())),

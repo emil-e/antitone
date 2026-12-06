@@ -22,28 +22,28 @@ fn fixture(names: &[&str]) -> (Editor, tempfile::TempDir) {
 
 #[test]
 fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
-    let (mut editor, _directory) =
-        fixture(&["frame10.dng", "Frame2.dng", "frame3.dng", "frame1.dng"]);
+    let (editor, _directory) = fixture(&["frame10.dng", "Frame2.dng", "frame3.dng", "frame1.dng"]);
     let [a, b, c, d] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
         panic!("four photos")
     };
-    for (id, timestamp) in [(b, 20250102090000), (d, 20250101090000)] {
-        editor.document.project.source_mut(id).unwrap().capture_time =
-            Some(timestamp.try_into().unwrap());
-    }
+
     let project = &editor.document.project;
     assert_eq!(by_name(project, false), [d, b, c, a]);
     assert_eq!(by_name(project, true), [a, c, b, d]);
     let dates = || {
-        project
-            .sources
-            .iter()
-            .map(|source| PhotoDate {
-                id: source.id,
-                date: source.capture_time,
-                header: None,
-            })
-            .collect()
+        [
+            (a, None),
+            (b, Some(20250102090000_u64)),
+            (c, None),
+            (d, Some(20250101090000_u64)),
+        ]
+        .into_iter()
+        .map(|(id, date)| PhotoDate {
+            id,
+            date: date.map(|date| date.try_into().unwrap()),
+            header: None,
+        })
+        .collect()
     };
     assert_eq!(by_date(dates(), false), [d, b, a, c]);
     assert_eq!(by_date(dates(), true), [b, d, a, c]);
@@ -58,11 +58,21 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
     let undated = crate::raw_fixture::bayer_dng();
     let mut document = Document::default();
     let paths = [
-        older.path().into(),
-        directory.path().join("missing.dng"),
-        newer.path().into(),
-        undated.path().into(),
-    ];
+        Some(older.path()),
+        None,
+        Some(newer.path()),
+        Some(undated.path()),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, original)| {
+        let path = directory.path().join(format!("frame-{index}.dng"));
+        if let Some(original) = original {
+            std::fs::copy(original, &path).unwrap();
+        }
+        path
+    })
+    .collect::<Vec<_>>();
     document
         .import_with_progress(&paths, &Default::default(), |_, _| {})
         .unwrap();
@@ -75,6 +85,7 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
     let mut editor = crate::editor::tests::fixture();
     editor.document.install(Document::open(&before).unwrap());
     editor.document.visit.current_source = Some(old);
+    let saved = directory.path().join("sorted.antitone");
     crate::application::test_support::with_application(editor, |app| {
         let visit = app.enter(|e, cx| {
             e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
@@ -90,7 +101,7 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
         app.run_until(std::time::Duration::from_secs(15), |e| {
             !e.document.roll_order.sorting()
         });
-        let saved = directory.path().join("sorted.antitone");
+
         app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
             assert_eq!(e.export_ids(Scope::Selected), [old, missing]);
@@ -106,15 +117,7 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
                 .unwrap();
         });
         assert!(visit.upgrade().is_some());
-        let reopened = Document::open(&saved).unwrap();
-        assert_eq!(
-            reopened.project.source_ids().collect::<Vec<_>>(),
-            [new, old, missing, undated]
-        );
-        assert_eq!(
-            reopened.project.source(new).unwrap().capture_time,
-            Some(20250102090000.try_into().unwrap())
-        );
+
         app.enter(|e, cx| e.restore_history(Direction::Undo, cx));
         app.read(|e| {
             assert_eq!(e.export_ids(Scope::All), [old, missing, new, undated]);
@@ -124,18 +127,60 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
         app.enter(|e, cx| e.restore_history(Direction::Redo, cx));
         app.read(|e| assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]));
     });
+
+    for path in [&paths[0], &paths[2], &paths[3]] {
+        std::fs::remove_file(path).unwrap();
+    }
+    let reopened = Document::open(&saved).unwrap();
+    assert_eq!(
+        reopened.project.source_ids().collect::<Vec<_>>(),
+        [new, old, missing, undated]
+    );
+    let mut editor = crate::editor::tests::fixture();
+    editor.document.install(reopened);
+    crate::application::test_support::with_application(editor, |app| {
+        app.enter(|e, cx| e.sort_photos(Sort::CaptureOldest, cx));
+        app.run_until(std::time::Duration::from_secs(15), |e| {
+            !e.document.roll_order.sorting()
+        });
+        app.read(|e| {
+            assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
+            assert_eq!(e.history_label(Direction::Undo), None);
+            assert!(!e.document.dirty());
+            assert_eq!(e.status, "No capture times found; order unchanged");
+        });
+    });
 }
 
 #[test]
-fn saved_capture_times_sort_and_undo_without_the_raws() {
+fn acquired_capture_times_are_reused_without_reading_the_raws_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
+    let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
     let mut editor = crate::editor::tests::fixture();
-    let mut register = |name: &str, timestamp| {
-        let mut source = crate::project::Source::new(name.into());
-        source.capture_time = Some(CaptureTime::try_from(timestamp).unwrap());
-        editor.document.register(source).unwrap()
+    let mut register = |name, raw: &crate::raw_fixture::FixturePath| {
+        let path = directory.path().join(name);
+        std::fs::copy(raw.path(), &path).unwrap();
+        let id = editor
+            .document
+            .register(crate::project::Source::new(path.clone()))
+            .unwrap();
+        let header = editor
+            .document
+            .source_input(id)
+            .unwrap()
+            .development()
+            .unwrap();
+        assert!(
+            pollster::block_on(header.acquire_capture_time())
+                .unwrap()
+                .is_some()
+        );
+        std::fs::remove_file(path).unwrap();
+        id
     };
-    let newer = register("absent-newer.dng", 20250102090000_u64);
-    let older = register("absent-older.dng", 20250101090000);
+    let newer = register("newer.dng", &newer);
+    let older = register("older.dng", &older);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
             e.sort_photos(Sort::CaptureOldest, cx);

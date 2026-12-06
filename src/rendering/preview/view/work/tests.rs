@@ -29,7 +29,6 @@ fn photo() -> (Arc<DevelopedSource>, Project, SourceId, FrameRaster) {
             id: SourceId(0),
             path,
 
-            capture_time: None,
             starting_ev: None,
 
             orientation: Some(Default::default()),
@@ -634,7 +633,6 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             id: SourceId(0),
             path: file.path().into(),
 
-            capture_time: None,
             starting_ev: None,
 
             orientation: Some(Default::default()),

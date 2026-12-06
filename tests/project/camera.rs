@@ -6,7 +6,6 @@ use glam::{DMat3, DVec3};
 
 fn source() -> Source {
     Source {
-        capture_time: None,
         starting_ev: None,
 
         id: SourceId(0),
