@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::output::filename;
 pub(super) use super::output::{Collision, Outcome, Request, Summary};
 #[cfg(test)]
@@ -13,6 +14,8 @@ use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
+
+mod form;
 
 #[cfg(test)]
 mod batch_tests;
@@ -242,208 +245,6 @@ enum FormAction {
     Export,
 }
 
-fn target_label(target: OutputTarget) -> String {
-    match target {
-        OutputTarget::Srgb => "sRGB".into(),
-        OutputTarget::DisplayP3 => "Display P3".into(),
-        _ => format!("Rec.2020 PQ · {} nit", target.peak_nits()),
-    }
-}
-
-fn form(ui: &mut egui::Ui, draft: &mut Draft, selected: usize, all: usize) -> bool {
-    let form_inputs = (
-        draft.scope,
-        draft.folder.clone(),
-        draft.kind,
-        draft.target,
-        draft.precision,
-        draft.jpeg_quality,
-        draft.suffix.clone(),
-        draft.collision,
-    );
-    ui.heading("Export photos");
-    ui.add_space(8.);
-    ui.strong("Photos");
-    ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(
-            &mut draft.scope,
-            Scope::Selected,
-            format!("Selected photos ({selected})"),
-        );
-        ui.selectable_value(&mut draft.scope, Scope::All, format!("All photos ({all})"));
-    });
-    ui.add_space(8.);
-    ui.strong("Destination");
-    let choose_folder = ui
-        .horizontal(|ui| {
-            let choose = ui::TextAction::new("Choose…");
-            let available =
-                (ui.available_width() - choose.width(ui) - ui.spacing().item_spacing.x).max(1.);
-            let size = egui::vec2(available, ui::CONTROL_HEIGHT);
-            ui.allocate_ui_with_layout(
-                size,
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_min_size(size);
-                    ui.add(
-                        egui::Label::new(if draft.folder.as_os_str().is_empty() {
-                            "Choose a folder".into()
-                        } else {
-                            draft.folder.display().to_string()
-                        })
-                        .truncate(),
-                    )
-                    .on_hover_text(draft.folder.display().to_string());
-                },
-            );
-            choose.show(ui).clicked()
-        })
-        .inner;
-    ui.add_space(8.);
-    ui.strong("Output");
-    ui::labelled_row(ui, "Format", None, |ui, label| {
-        egui::ComboBox::from_id_salt("export-format")
-            .width(ui.available_width().min(240.))
-            .truncate()
-            .selected_text(match draft.kind {
-                Kind::Tiff => "TIFF",
-                Kind::Jpeg => "JPEG",
-                Kind::Exr => "EXR",
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut draft.kind, Kind::Tiff, "TIFF");
-                ui.selectable_value(&mut draft.kind, Kind::Jpeg, "JPEG");
-                ui.selectable_value(&mut draft.kind, Kind::Exr, "EXR");
-            })
-            .response
-            .labelled_by(label);
-    });
-    ui::labelled_row(ui, "Target", None, |ui, label| {
-        let current = match draft.render_target() {
-            RenderTarget::Display(target) => Some(target),
-            RenderTarget::SceneLinearAp0 => None,
-        };
-        ui.add_enabled_ui(current.is_some(), |ui| {
-            egui::ComboBox::from_id_salt("export-target")
-                .width(ui.available_width().min(240.))
-                .truncate()
-                .selected_text(current.map_or_else(|| "Scene-linear AP0".into(), target_label))
-                .show_ui(ui, |ui| {
-                    let Some(current) = current else { return };
-                    let mut choice = current;
-                    let format = draft.file_format();
-                    for target in OutputTarget::ALL
-                        .into_iter()
-                        .filter(|&target| format.supports_target(RenderTarget::Display(target)))
-                    {
-                        ui.selectable_value(&mut choice, target, target_label(target));
-                    }
-                    if choice != current {
-                        draft.target = choice;
-                    }
-                })
-                .response
-                .labelled_by(label);
-        });
-    });
-    if draft.kind == Kind::Exr {
-        ui::labelled_row(ui, "Precision", None, |ui, label| {
-            egui::ComboBox::from_id_salt("export-precision")
-                .width(ui.available_width().min(240.))
-                .truncate()
-                .selected_text(match draft.precision {
-                    FloatPrecision::Half => "Half float · 16-bit",
-                    FloatPrecision::Full => "Full float · 32-bit",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut draft.precision,
-                        FloatPrecision::Half,
-                        "Half float · 16-bit",
-                    );
-                    ui.selectable_value(
-                        &mut draft.precision,
-                        FloatPrecision::Full,
-                        "Full float · 32-bit",
-                    );
-                })
-                .response
-                .labelled_by(label);
-        });
-        ui.small("Creative look and display rendering are not applied.");
-    } else if draft.kind == Kind::Jpeg {
-        ui::labelled_row(ui, "Quality", None, |ui, label| {
-            let mut value = draft.jpeg_quality.get();
-            let response = ui
-                .add(egui::Slider::new(&mut value, JpegQuality::RANGE))
-                .labelled_by(label);
-            if response.changed() {
-                draft.jpeg_quality =
-                    JpegQuality::new(value).expect("slider constrains JPEG quality");
-            }
-        });
-    } else {
-        ui::labelled_row(ui, "Bit depth", None, |ui, _| {
-            ui.label("16-bit RGB");
-        });
-        ui::labelled_row(ui, "Compression", None, |ui, _| {
-            ui.label("Lossless · Deflate");
-        });
-    }
-    ui.add_space(8.);
-    ui.strong("Files");
-    ui::labelled_row(ui, "Filename", None, |ui, _| {
-        ui.label("Original filename");
-    });
-    ui::labelled_row(ui, "Suffix", None, |ui, label| {
-        ui.add(egui::TextEdit::singleline(&mut draft.suffix).desired_width(240.))
-            .labelled_by(label);
-    });
-    if let Ok(name) = filename(
-        std::path::Path::new("DSC01234.RAW"),
-        &draft.suffix,
-        draft.file_format(),
-    ) {
-        ui.small(format!("Example: {}", name.display()));
-    }
-    ui::labelled_row(ui, "Existing files", None, |ui, label| {
-        egui::ComboBox::from_id_salt("export-existing")
-            .width(ui.available_width().min(240.))
-            .truncate()
-            .selected_text(match draft.collision {
-                Collision::KeepBoth => "Keep both",
-                Collision::Skip => "Skip",
-                Collision::Replace => "Replace…",
-                #[cfg(test)]
-                Collision::Refuse => "Refuse",
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut draft.collision, Collision::KeepBoth, "Keep both");
-                ui.selectable_value(&mut draft.collision, Collision::Skip, "Skip");
-                ui.selectable_value(&mut draft.collision, Collision::Replace, "Replace…");
-            })
-            .response
-            .labelled_by(label);
-    });
-    let inputs = (
-        draft.scope,
-        draft.folder.clone(),
-        draft.kind,
-        draft.target,
-        draft.precision,
-        draft.jpeg_quality,
-        draft.suffix.clone(),
-        draft.collision,
-    );
-    if inputs != form_inputs {
-        draft.error = None;
-    }
-    if let Some(error) = &draft.error {
-        ui.label(error);
-    }
-    choose_folder
-}
-
 impl Editor {
     pub(super) fn open_export_dialog(&mut self) {
         if self.workspace_input.is_blocked() {
@@ -490,7 +291,7 @@ impl Editor {
                 .initial_focus(FormAction::Cancel)
                 .escape(escape, FormAction::Cancel)
                 .show(context, egui::Id::new("export-photos"), |ui| {
-                    form(ui, draft, selected, all)
+                    form::show(ui, draft, selected, all)
                 });
             if action == Some(FormAction::Cancel) {
                 return;
@@ -501,16 +302,7 @@ impl Editor {
                 context.request_repaint();
             }
             if choose_folder {
-                let mut picker = rfd::FileDialog::new().set_title("Export destination");
-                if !draft.folder.as_os_str().is_empty() {
-                    picker = picker.set_directory(&draft.folder);
-                }
-                if let Some(folder) =
-                    crate::platform::menu::with_native_dialog(|| picker.pick_folder())
-                {
-                    draft.error = None;
-                    draft.folder = folder;
-                }
+                form::choose_destination(draft);
             } else if action == Some(FormAction::Export) && !scope_changed {
                 if draft.collision == Collision::Replace {
                     self.request_export_replacement(modal, cx);
