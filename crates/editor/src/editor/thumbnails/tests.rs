@@ -41,7 +41,7 @@ pub(super) fn service_job(
         .map_or_else(crate::processing::InputInterpretation::default, |recipe| {
             recipe.neutral.input
         });
-    let physical = crate::source::Input::photo(
+    let physical = crate::photo_acquisition::CapturedInput::photo(
         path,
         key.source.file.clone(),
         input,

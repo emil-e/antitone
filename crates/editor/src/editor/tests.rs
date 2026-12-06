@@ -651,7 +651,7 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         orientation: Some(editor.photo_orientation()),
         crop: editor.photo_crop(),
     };
-    let record = crate::source::ResolvedSource {
+    let record = crate::photo_acquisition::ResolvedSource {
         source: registration,
         development,
     };

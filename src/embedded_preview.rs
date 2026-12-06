@@ -109,8 +109,11 @@ pub(crate) fn read(
     expected: &crate::source::Development,
 ) -> Result<Option<std::sync::Arc<Preview>>, String> {
     let wb = Some(expected.white_balance);
-    let (mut raw, actual) = crate::source::Development::read_header(path, expected.mode, wb)
-        .map_err(|e| e.to_string())?;
+    let (mut raw, actual) = crate::source::Development::read_header(
+        path,
+        crate::source::DevelopmentRequest::new(expected.mode).with_white_balance(wb),
+    )
+    .map_err(|e| e.to_string())?;
     if &actual != expected {
         return Err("embedded preview source differs from the requested development".into());
     }

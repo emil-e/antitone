@@ -99,7 +99,7 @@ impl Processed {
     pub(crate) fn request(
         &mut self,
         key: ImageKey,
-        physical: source_loading::Input,
+        physical: crate::photo_acquisition::CapturedInput,
         render: bool,
         priority: source_loading::Priority,
         sources: Option<Arc<dyn source_loading::SourceProvider>>,

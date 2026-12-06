@@ -4,7 +4,7 @@ fn acquire(
     scope: &DocumentScope,
     id: SourceId,
     loader: &source_loading::SourceLoader,
-) -> Result<crate::source::Acquired, Error> {
+) -> Result<crate::photo_acquisition::Acquired, Error> {
     let input = scope.source_input(id)?;
     pollster::block_on(input.source(
         loader.provider(Some(scope.cache.clone())).as_ref(),
@@ -290,7 +290,8 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
         ))
         .unwrap();
         let (record, header) =
-            crate::source::open_source(raw.path(), Some(crate::project::UNITY_WB)).unwrap();
+            crate::photo_acquisition::open_source(raw.path(), Some(crate::project::UNITY_WB))
+                .unwrap();
         let expected = header
             .metadata()
             .source_preview(record.development.white_balance)

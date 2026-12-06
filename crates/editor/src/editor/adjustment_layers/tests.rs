@@ -73,7 +73,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .clone();
         let other = editor
             .document
-            .register_resolved(crate::source::ResolvedSource {
+            .register_resolved(crate::photo_acquisition::ResolvedSource {
                 source: other,
                 development,
             })

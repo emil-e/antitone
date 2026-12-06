@@ -38,7 +38,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         orientation: Some(Default::default()),
         crop: None,
     };
-    let record = crate::source::ResolvedSource {
+    let record = crate::photo_acquisition::ResolvedSource {
         source: registration,
         development,
     };
@@ -259,7 +259,7 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
             .clone();
         let second = editor
             .document
-            .register_resolved(crate::source::ResolvedSource {
+            .register_resolved(crate::photo_acquisition::ResolvedSource {
                 source,
                 development,
             })
@@ -743,7 +743,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
             let id = editor
                 .document
                 .state
-                .register_resolved(crate::source::ResolvedSource {
+                .register_resolved(crate::photo_acquisition::ResolvedSource {
                     source,
                     development: development.clone(),
                 })

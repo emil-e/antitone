@@ -2,8 +2,8 @@
 use antitone::{
     project::{Source, SourceId},
     scan::{CameraPixels, DevelopedSource},
-    source::Development,
     source::{Charges, SourceCache, SourceKey},
+    source::{Development, DevelopmentRequest, DevelopmentWhiteBalance},
 };
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ const WB: [f64; 4] = [1.0; 4];
 
 struct Input {
     file: crate::fixture::FixturePath,
-    record: antitone::source::ResolvedSource,
+    record: antitone::photo_acquisition::ResolvedSource,
     key: SourceKey,
 }
 
@@ -24,8 +24,7 @@ impl Input {
         let file = fixture::bayer_dng();
         let (raw, development) = Development::read_header(
             file.path(),
-            antitone::source::DevelopmentWhiteBalance::Unity,
-            Some(WB),
+            DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
         )
         .unwrap();
         assert_eq!(raw.metadata().width, fixture::SIDE);
@@ -41,7 +40,7 @@ impl Input {
             crop: None,
             orientation: Some(Default::default()),
         };
-        let record = antitone::source::ResolvedSource {
+        let record = antitone::photo_acquisition::ResolvedSource {
             source: record,
             development,
         };

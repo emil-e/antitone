@@ -6,7 +6,7 @@ use glam::{DMat3, DVec3};
 
 fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
     let policy = crate::source::DevelopmentWhiteBalance::for_input(&input);
-    let source = crate::source::developed_record(scan, policy).unwrap();
+    let source = crate::photo_acquisition::developed_record(scan, policy).unwrap();
     let mut project = crate::project::Project {
         input,
         ..Default::default()

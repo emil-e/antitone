@@ -229,7 +229,10 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
 }
 
 #[cfg(feature = "project")]
-fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::ResolvedSource {
+fn record(
+    scan: &DevelopedSource,
+    path: &std::path::Path,
+) -> antitone::photo_acquisition::ResolvedSource {
     use antitone::{
         project::{Source, SourceId},
         source::Development,
@@ -249,7 +252,7 @@ fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::R
         orientation: Some(metadata.photo_orientation().unwrap()),
         crop: None,
     };
-    antitone::source::ResolvedSource {
+    antitone::photo_acquisition::ResolvedSource {
         source: registration,
         development,
     }

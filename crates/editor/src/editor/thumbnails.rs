@@ -903,7 +903,7 @@ fn start_next_embedded_preview(
 }
 
 impl Editor {
-    fn thumbnail_source_input(&self, key: &ImageKey) -> source_loading::Input {
+    fn thumbnail_source_input(&self, key: &ImageKey) -> crate::photo_acquisition::CapturedInput {
         let source = self
             .document
             .project
@@ -913,7 +913,7 @@ impl Editor {
             Ok(Some(recipe)) => recipe.neutral.input,
             _ => self.input().interpretation(),
         };
-        crate::source::Input::photo(
+        crate::photo_acquisition::CapturedInput::photo(
             self.document
                 .source_path(source.id)
                 .expect("thumbnail locator"),

@@ -286,30 +286,26 @@ impl Capture {
                         .as_ref()
                         .is_some_and(|slot| slot.get().is_none());
                     async move {
-                        let (development, viewing, initial) = crate::background::run(move |_| {
-                            let wb = known.as_ref().map(|development| development.white_balance);
-                            let (raw, development) = Development::read_header(&path, mode, wb)?;
-                            if known.as_ref().is_some_and(|known| known != &development) {
-                                return Err(Error::UnusableSample(
-                                    "source viewing metadata differs from its recorded development",
-                                ));
-                            }
-                            let metadata = raw.metadata();
-                            let viewing = metadata.source_preview(development.white_balance);
-                            let initial = if needs_first_header {
-                                Some(InitialPhoto {
-                                    orientation: metadata.photo_orientation().ok(),
-                                    capture_time: metadata.capture_time(),
-                                })
-                            } else {
-                                None
-                            };
-                            Ok::<_, Error>((development, viewing, initial))
-                        })
-                        .await
-                        .map_err(|_| {
-                            Error::UnusableSample("source interpretation worker panicked")
-                        })??;
+                        let request = crate::source::DevelopmentRequest::new(mode)
+                            .with_white_balance(
+                                known.as_ref().map(|development| development.white_balance),
+                            );
+                        let request = crate::source::SourceRequest::new(
+                            path.clone(),
+                            crate::source::FileKey::from_locator(&path),
+                            request,
+                        );
+                        let header = crate::source::inspect(request).await?;
+                        let development = header.key().development().clone();
+                        if known.as_ref().is_some_and(|known| known != &development) {
+                            return Err(Error::UnusableSample(
+                                "source viewing metadata differs from its recorded development",
+                            ));
+                        }
+                        let initial = needs_first_header.then(|| InitialPhoto {
+                            orientation: header.orientation.ok(),
+                            capture_time: header.capture_time,
+                        });
                         if let (Some(slot), Some(initial)) = (initial_photo, initial) {
                             let _ = slot.set(initial);
                         }
@@ -318,7 +314,7 @@ impl Capture {
                                 "captured recipe differs from source inspection".into(),
                             ));
                         }
-                        let _ = preview.set(viewing);
+                        let _ = preview.set(header.viewing);
                         Ok(development)
                     }
                     .boxed()
@@ -382,7 +378,7 @@ mod tests {
     #[test]
     fn cold_acquisition_accepts_the_decoder_layout_and_binds_it_to_the_capture() {
         let raw = crate::raw::fixture::bayer_dng();
-        let (resolved, _) = crate::source::open_source(raw.path(), None).unwrap();
+        let (resolved, _) = crate::photo_acquisition::open_source(raw.path(), None).unwrap();
         let capture = Capture::for_source(
             &resolved.source,
             raw.path(),

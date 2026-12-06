@@ -212,10 +212,11 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 (inputs, e.source_provider().unwrap())
             });
             for input in requests {
-                let expected = crate::source::open_source(input.path(), target.development_wb())
-                    .unwrap()
-                    .0
-                    .development;
+                let expected =
+                    crate::photo_acquisition::open_source(input.path(), target.development_wb())
+                        .unwrap()
+                        .0
+                        .development;
                 let (prepared, record, _) = pollster::block_on(
                     input.source(provider.as_ref(), source_loading::Priority::Foreground),
                 )

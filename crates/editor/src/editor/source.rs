@@ -115,14 +115,14 @@ impl PartialEq for Context {
 }
 
 pub(super) struct Request {
-    pub source: crate::source::Input,
+    pub source: crate::photo_acquisition::CapturedInput,
     pub sources: Option<Arc<dyn crate::source::SourceProvider>>,
     pub correction: super::correction::Resources,
 }
 
 pub(super) struct Developed {
     pub context: Context,
-    pub record: crate::source::ResolvedSource,
+    pub record: crate::photo_acquisition::ResolvedSource,
     file: thumbnails::FileKey,
     path: PathBuf,
     timing: Timing,
@@ -312,7 +312,7 @@ impl Request {
 
     fn accept(
         self,
-        acquired: crate::source::Acquired,
+        acquired: crate::photo_acquisition::Acquired,
         cancelled: &dyn Fn() -> bool,
         timing: Timing,
     ) -> Result<Developed, Error> {
@@ -389,7 +389,7 @@ impl Developed {
 pub(super) struct State {
     task: Option<async_executor::Task<()>>,
 
-    pub input: Option<crate::source::Input>,
+    pub input: Option<crate::photo_acquisition::CapturedInput>,
 }
 
 impl State {
@@ -413,7 +413,7 @@ impl Editor {
                     .expect("registered source input")
             })
             .unwrap_or_else(|| {
-                crate::source::Input::reference(
+                crate::photo_acquisition::CapturedInput::reference(
                     path.clone(),
                     self.document.file_key(&path),
                     self.document.project.acquisition_wb(),
@@ -424,7 +424,7 @@ impl Editor {
         self.request(source)
     }
 
-    fn request(&self, source: crate::source::Input) -> Request {
+    fn request(&self, source: crate::photo_acquisition::CapturedInput) -> Request {
         Request {
             source,
             correction: self.correction(),

@@ -325,7 +325,7 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     assert!(document.project.contains_source(readded));
     assert_eq!(
         document.fixture_area(readded),
-        crate::source::open_source(&removed, None)
+        crate::photo_acquisition::open_source(&removed, None)
             .unwrap()
             .0
             .development
@@ -853,7 +853,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &existing.project.sources {
         assert_eq!(
             existing.fixture_area(source.id),
-            crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
+            crate::photo_acquisition::open_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
                 .0
                 .development
@@ -879,7 +879,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &readded.project.sources {
         assert_eq!(
             readded.fixture_area(source.id),
-            crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
+            crate::photo_acquisition::open_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
                 .0
                 .development
@@ -981,12 +981,15 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
             for source in &document.project.sources {
                 assert_eq!(
                     document.fixture_area(source.id),
-                    crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
-                        .unwrap()
-                        .0
-                        .development
-                        .layout
-                        .active_area
+                    crate::photo_acquisition::open_source(
+                        &source.path,
+                        Some(crate::project::UNITY_WB)
+                    )
+                    .unwrap()
+                    .0
+                    .development
+                    .layout
+                    .active_area
                 );
             }
         }

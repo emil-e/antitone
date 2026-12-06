@@ -1,17 +1,16 @@
 //! Identity shared by source acquisition and retained pixel storage.
-use super::FileKey;
+use super::{FileKey, identity::SourceFile};
 use crate::{
     scan::{CameraPixels, DevelopedSource},
     source::Development,
 };
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Capture before development; grade/crop/correction/target/priority and SourceId are excluded.
 #[derive(Clone, Debug)]
 pub struct SourceKey {
-    pub(super) locator: PathBuf,
-    pub(super) file: FileKey,
-    pub(super) source: Development,
+    file: SourceFile,
+    development: Development,
 }
 
 impl SourceKey {
@@ -26,24 +25,24 @@ impl SourceKey {
     }
 
     pub fn for_load(path: &Path, file: FileKey, source: &Development) -> Self {
-        Self {
-            locator: path.to_path_buf(),
-            file,
-            source: source.clone(),
-        }
+        Self::from_file(SourceFile::new(path.to_path_buf(), file), source.clone())
+    }
+
+    pub(crate) fn from_file(file: SourceFile, development: Development) -> Self {
+        Self { file, development }
     }
 
     pub fn path(&self) -> &Path {
-        &self.locator
+        &self.file.locator
     }
 
     #[cfg(feature = "gpu")]
     pub fn file(&self) -> &FileKey {
-        &self.file
+        &self.file.key
     }
 
     pub fn development(&self) -> &Development {
-        &self.source
+        &self.development
     }
 
     pub fn capture(path: &Path, source: &Development) -> Option<Self> {
@@ -56,22 +55,22 @@ impl SourceKey {
     }
 
     pub(crate) fn matches(&self, source: &DevelopedSource) -> bool {
-        Development::from_developed(source, self.source.mode)
-            .is_ok_and(|actual| self.source == actual)
+        Development::from_developed(source, self.development.mode)
+            .is_ok_and(|actual| self.development == actual)
     }
 
-    pub(super) fn matches_proxy(&self, proxy: &CameraPixels) -> bool {
+    pub(crate) fn matches_proxy(&self, proxy: &CameraPixels) -> bool {
         proxy.width > 0
             && proxy.height > 0
             && proxy.width <= CameraPixels::MAX_EDGE
             && proxy.height <= CameraPixels::MAX_EDGE
             && proxy.pixels.len() == proxy.width as usize * proxy.height as usize
-            && proxy.matrix.to_cols_array_2d() == self.source.camera_to_ap1
+            && proxy.matrix.to_cols_array_2d() == self.development.camera_to_ap1
     }
 }
 
 impl PartialEq for SourceKey {
     fn eq(&self, other: &Self) -> bool {
-        self.file == other.file && self.source.same_pixels(&other.source)
+        self.file.key == other.file.key && self.development.same_pixels(&other.development)
     }
 }

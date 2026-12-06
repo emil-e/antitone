@@ -10,7 +10,7 @@ pub(crate) struct Job {
     pub(crate) ticket: u64,
     pub(crate) generation: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) key: ImageKey,
-    pub(crate) physical: crate::source::Input,
+    pub(crate) physical: crate::photo_acquisition::CapturedInput,
     pub(crate) render: bool,
     pub(crate) priority: source_loading::Priority,
     pub(crate) previous: Option<Arc<Product>>,

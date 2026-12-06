@@ -113,7 +113,7 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         std::fs::write(&s.path, b"metadata-only source fixture").unwrap();
         editor
             .document
-            .register_resolved(crate::source::ResolvedSource {
+            .register_resolved(crate::photo_acquisition::ResolvedSource {
                 source: s,
                 development: development.clone(),
             })

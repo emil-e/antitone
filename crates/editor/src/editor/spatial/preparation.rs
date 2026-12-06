@@ -22,7 +22,7 @@ pub(in crate::editor) enum Progress {
 
 struct CapturedSource {
     input: crate::spatial_metadata::Input,
-    camera: crate::source::CameraSamples,
+    camera: crate::photo_acquisition::CameraSamples,
 }
 
 struct GeometryFrame {
@@ -99,7 +99,7 @@ pub(in crate::editor) async fn prepare(
     document: Arc<Document>,
     sources: Arc<dyn SourceProvider>,
     mut retained: SamplingInputs,
-    initialization: Arc<crate::source::Initialization>,
+    initialization: Arc<crate::photo_acquisition::Initialization>,
     cancelled: Cancellation,
     mut progress: impl FnMut(Progress),
 ) -> Result<Option<Prepared>, Error> {
@@ -196,7 +196,7 @@ async fn capture_source(
     retained: &SamplingInputs,
     cancelled: &Cancellation,
     source: crate::project::SourceId,
-    physical: crate::source::Input,
+    physical: crate::photo_acquisition::CapturedInput,
 ) -> Result<Option<CapturedSource>, Error> {
     let Some(camera) = retained
         .acquire(source, &physical, sources, cancelled)

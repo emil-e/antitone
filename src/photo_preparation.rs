@@ -19,42 +19,6 @@ pub struct PreparedSource {
     pub proxy: Option<Arc<CameraPixels>>,
 }
 
-/// Acquire physical inputs before resolving the captured photo's exposure.
-#[cfg(feature = "gpu")]
-pub(crate) async fn acquire(
-    provider: &dyn crate::source::SourceProvider,
-    key: crate::source::SourceKey,
-    priority: crate::source::Priority,
-    input: InputInterpretation,
-    reference: Arc<OnceLock<ReferenceExposure>>,
-) -> Result<PreparedSource, Error> {
-    let source = provider.load_source(key.clone(), priority).await?;
-    if !key.matches(&source) {
-        return Err(Error::Project(
-            "prepared source differs from requested development".into(),
-        ));
-    }
-    let preview = if !input.is_negative() && reference.get().is_none() {
-        Some(provider.load_preview(key.clone()).await)
-    } else {
-        None
-    };
-    let mut proxy = provider.available_proxy(&key);
-    if proxy.is_none() && matches!(&preview, Some(Ok(Some(_)))) && reference.get().is_none() {
-        proxy = Some(provider.load_proxy(key, priority).await?);
-    }
-    crate::background::run(move |_| {
-        native_with_preview(proxy.as_ref(), &reference, input, &source, preview).map(
-            |mut prepared| {
-                prepared.proxy = prepared.proxy.or(proxy);
-                prepared
-            },
-        )
-    })
-    .await
-    .map_err(|_| Error::UnusableSample("source preparation panicked"))?
-}
-
 pub fn native(
     store: Option<&Arc<CameraPixels>>,
     reference: &OnceLock<ReferenceExposure>,

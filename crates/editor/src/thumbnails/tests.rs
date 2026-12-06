@@ -30,12 +30,12 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     };
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
-    let (source, raw) = source_loading::open_source(file.path(), None).unwrap();
+    let (source, raw) = crate::photo_acquisition::open_source(file.path(), None).unwrap();
     assert!(raw.metadata().uses_sdk());
     let id = project.add_source(source.source).unwrap();
     let source = project.source(id).unwrap().clone();
     let locator = FileKey::new(file.path());
-    let initialization = source_loading::Initialization::default();
+    let initialization = crate::photo_acquisition::Initialization::default();
     let physical = initialization
         .input(
             &project,

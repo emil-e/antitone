@@ -2,7 +2,7 @@
 //! thread; consumers join immutable completion, independently of optional cache
 //! ownership and UI tickets. Started work stays pinned to its owner, and at most
 //! two owners overlap independent sources, yielding to foreground demand.
-use super::{Development, SourceKey, SourceProvider};
+use super::{Development, DevelopmentRequest, DevelopmentWhiteBalance, SourceKey, SourceProvider};
 use crate::{Error, scan::DevelopedSource};
 use std::{
     collections::HashMap,
@@ -388,13 +388,14 @@ impl SourceLoader {
                     observe(&task.request.path, NativePhase::Open, None)?;
                     let request = &task.request;
                     let mode = request.key.as_ref().map_or_else(
-                        || super::development::requested_wb_mode(request.wb),
+                        || DevelopmentWhiteBalance::from_white_balance(request.wb),
                         |key| key.development().mode,
                     );
-                    // Developing pixels needs the camera basis and raster, not a fresh project record.
-                    let (mut raw, development) =
-                        Development::read_header(&request.path, mode, request.wb)
-                            .map_err(|error| format!("{}: {error}", request.path.display()))?;
+                    let (mut raw, development) = Development::read_header(
+                        &request.path,
+                        DevelopmentRequest::new(mode).with_white_balance(request.wb),
+                    )
+                    .map_err(|error| format!("{}: {error}", request.path.display()))?;
                     // The bridge serializes SDK transactions process-wide, so the
                     // develop phase must not share native execution with anything.
                     task.sdk.store(raw.metadata().uses_sdk(), Ordering::Relaxed);

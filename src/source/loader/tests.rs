@@ -1,5 +1,5 @@
 use super::*;
-use crate::{raw::fixture, scan::DevelopedSource, source::metadata as source_metadata};
+use crate::{photo_acquisition as source_metadata, raw::fixture, scan::DevelopedSource};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 fn request(path: &std::path::Path) -> Request {

@@ -49,8 +49,8 @@ mod menu;
 mod preferences;
 mod tool;
 mod ui;
+use crate::photo_acquisition::ResolvedSource;
 use crate::project::{Source, SourceId};
-use crate::source::ResolvedSource;
 use document::Document;
 mod files;
 use files::FileAction;
@@ -218,7 +218,7 @@ fn prepare_source_scheduled(
         .map_or_else(|| thumbnails::FileKey::new(&path), |(_, file)| file.clone());
     let input = crate::processing::InputInterpretation::default();
     let physical = match expected {
-        Some(source) => crate::source::Input::photo(
+        Some(source) => crate::photo_acquisition::CapturedInput::photo(
             path,
             file.clone(),
             input,
@@ -230,7 +230,13 @@ fn prepare_source_scheduled(
                 &Default::default(),
             ),
         ),
-        None => crate::source::Input::reference(path, file, wb, input, Arc::default()),
+        None => crate::photo_acquisition::CapturedInput::reference(
+            path,
+            file,
+            wb,
+            input,
+            Arc::default(),
+        ),
     };
     let developed = source::Request {
         source: physical,
