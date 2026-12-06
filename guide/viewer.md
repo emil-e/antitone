@@ -40,11 +40,13 @@ export.
   **Shift+Command+A / Ctrl+Shift+A** to select only the active photo.
 - Selection determines the scope of **Selected photos** in Export and
   other commands for selected photos.
-- **Sort photos** offers **File name**, **Capture time** and **Custom**. Capture time
-  for a film scan is when it was scanned, not when the film was exposed. Export follows
-  the displayed order.
-- Drag one or more selected thumbnails to save the resulting sequence as **Custom**.
-  **Undo** restores the prior custom order; **Escape** cancels a drag.
+- **Sort photos** reorders the roll by **File name** or **Capture time**. The app
+  reads missing capture times in the background, then reorders once. Photos
+  without a date stay at the end. For film scans, capture time is when they
+  were scanned, not when the film was exposed.
+- Drag thumbnails to reorder them by hand. **Undo** restores the previous
+  order after a sort or drag; **Escape** cancels a drag. Save and Export use
+  the current filmstrip order.
 
 ## Scopes
 

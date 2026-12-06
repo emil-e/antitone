@@ -118,9 +118,8 @@ fn capture_time_comes_from_valid_exif_original_not_digitization() {
             .unwrap()
             .metadata()
             .capture_time()
-            .map(u64::from)
     };
-    assert_eq!(time(&original), Some(20240229150718));
+    assert_eq!(time(&original), Some(20240229150718u64.try_into().unwrap()));
     assert_eq!(time(&digitized), None);
     assert_eq!(time(&invalid), None);
 }

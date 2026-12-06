@@ -1,8 +1,5 @@
-use serde::{Deserialize, Serialize};
-
 /// The camera's recorded local date and time at second precision, without a time zone.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(try_from = "u64", into = "u64")]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CaptureTime(u64);
 
 impl CaptureTime {
@@ -49,11 +46,5 @@ impl TryFrom<u64> for CaptureTime {
             return Err("invalid capture time");
         }
         Ok(Self(value))
-    }
-}
-
-impl From<CaptureTime> for u64 {
-    fn from(time: CaptureTime) -> Self {
-        time.0
     }
 }

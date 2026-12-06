@@ -55,7 +55,6 @@ fn source_record(
     development: Development,
 ) -> Result<ResolvedSource> {
     let mut source = Source::new(path);
-    source.capture_time = metadata.capture_time();
     source.orientation = Some(metadata.photo_orientation()?);
     Ok(ResolvedSource {
         source,

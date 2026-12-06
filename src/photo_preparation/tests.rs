@@ -104,7 +104,6 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
     };
     let metadata = developed.metadata();
     let source = crate::project::Source {
-        capture_time: None,
         starting_ev: None,
 
         id: crate::project::SourceId(0),

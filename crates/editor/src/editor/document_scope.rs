@@ -145,12 +145,6 @@ pub(super) struct DocumentScope {
 }
 
 impl DocumentScope {
-    pub(super) fn displayed_order(&self) -> Vec<SourceId> {
-        self.roll_order
-            .sort
-            .ids_by(&self.state.project, |source| self.capture_time(source))
-    }
-
     fn initial_photo(
         &self,
         source: &crate::project::Source,
@@ -161,22 +155,16 @@ impl DocumentScope {
             .initial_photo(source.id, &origin)
     }
 
-    pub(super) fn capture_time(
-        &self,
-        source: &crate::project::Source,
-    ) -> Option<crate::project::CaptureTime> {
-        source
-            .capture_time
-            .or_else(|| self.initial_photo(source)?.capture_time)
-    }
-
     pub(super) fn photo_orientation_for(
         &self,
         source: &crate::project::Source,
     ) -> crate::geometry::Orientation {
         source
             .orientation
-            .or_else(|| self.initial_photo(source).map(|header| header.orientation))
+            .or_else(|| {
+                self.initial_photo(source)
+                    .and_then(|header| header.orientation)
+            })
             .unwrap_or_default()
     }
 

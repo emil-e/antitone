@@ -65,8 +65,8 @@ impl std::ops::Deref for Metadata {
 
 impl Metadata {
     #[cfg(feature = "project")]
-    pub fn capture_time(&self) -> Option<crate::project::CaptureTime> {
-        crate::project::CaptureTime::from_exif(self.capture_time_bytes())
+    pub fn capture_time(&self) -> Option<crate::source::CaptureTime> {
+        crate::source::CaptureTime::from_exif(self.capture_time_bytes())
     }
 
     pub fn camera_to_srgb(&self) -> DMat3 {

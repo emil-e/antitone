@@ -11,7 +11,6 @@ fn fixture(directory: &Path) -> PathBuf {
     };
     let id = project
         .add_source(Source {
-            capture_time: None,
             starting_ev: None,
 
             id: SourceId(0),

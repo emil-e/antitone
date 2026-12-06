@@ -6,7 +6,7 @@ New projects and Save As use the `.antitone` extension; the document contents ar
 
 ## Store sources in filmstrip order
 
-Each registered source has a stable ID and owns its adjustment layers, composition and committed Dust repairs. The `sources` list is the custom filmstrip order; the active sort choice belongs to the editor session. Files store the IDs on existing records, not the counters for assigning new IDs. The open document owns the counters: they start above the largest retained ID per collection and stay live across Undo and Redo. Removing a photo deletes its source record; adding the RAW again registers a new source. Every source is an ordinary filmstrip photo; flat-field provenance is independent of this collection. [Selection/removal](editor.md#select-and-remove-roll-photos) is controlled by the editor.
+Each registered source has a stable ID and owns its adjustment layers, composition and committed Dust repairs. The `sources` list is the filmstrip order. Sorting and dragging edit that list; there is no separate sort mode. Files store the IDs on existing records, not the counters for assigning new IDs. The open document owns the counters: they start above the largest retained ID per collection and stay live across Undo and Redo. Removing a photo deletes its source record; adding the RAW again registers a new source. Every source is an ordinary filmstrip photo; flat-field provenance is independent of this collection. [Selection/removal](editor.md#select-and-remove-roll-photos) is controlled by the editor.
 
 Estimating a flat field stores its numeric map and reference filename, without importing the reference as a photo. Dmin/Dmax themselves are RGB values: their continued use does not depend on reopening the photo from which they were picked. Paths locate external files — a path or stable ID is not proof of photographic capture identity.
 
@@ -48,7 +48,7 @@ New projects start in Film negative, and Import preserves the selected mode and 
 
 Switching stages accepts intent without reading RAWs or waiting for GPU resources. Switching to Digital requires confirmation when there are authored Film settings to discard, including an accepted correction. Shared grades, crops and repairs remain accepted. Each consumer acquires its captured photograph and interpretation; missing, corrupt or incompatible sources fail individually without rolling back the stage. Undo/Redo restores accepted settings and correction independently of source acquisition.
 
-The current format is **schema 47**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
+The current format is **schema 48**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
 
 [Acquired development](../src/source/development.rs) supplies the active rectangle and full raster dimensions, including embedded geometry correction. Preview and export bind crop, mask and repair coordinates to that raster. Edits that no longer fit fail at point of use; a decoder change can shift a source-coordinate edit even when it still fits. Cache identity uses acquired geometry, independently of project admission.
 
@@ -60,7 +60,7 @@ Registered RAWs are treated as immutable across sessions. Keep originals at thei
 
 [Import](../crates/editor/src/editor/files.rs) adds paths and IDs in one undoable edit, ignoring duplicates without reading RAW headers. Adding photos leaves the active visit in place; an empty document selects its first photo through ordinary nonblocking loading. Unreadable photos keep their rows and report a failure when requested.
 
-The first successful header read supplies initial orientation and any valid Exif `DateTimeOriginal` (camera-local time to the second). These facts survive undo and redo of the import without adding an edit. Save records known orientation, including identity, and any known capture time; an uninspected photo can round-trip without either. Capture Time uses dates already available and puts undated photos last; sorting does not read headers.
+The first successful header read supplies initial orientation. It survives undo and redo of the import without adding an edit, and Save records known orientation, including identity. An explicit [Capture time sort](editor.md#select-and-remove-roll-photos) reads Exif `DateTimeOriginal` (camera-local time to the second) from RAW headers as needed. Capture times are reused within the session; Save records the resulting sequence, not the timestamps.
 
 ## Prepare before replacing
 

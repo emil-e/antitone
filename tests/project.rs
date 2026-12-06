@@ -40,7 +40,6 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
         let path = directory.join(name);
         std::fs::write(&path, b"test source bytes").unwrap();
         Source {
-            capture_time: None,
             starting_ev: None,
 
             id: SourceId(0),
@@ -855,11 +854,11 @@ fn unsupported_display_targets_and_old_schemas_are_rejected() {
 }
 
 #[test]
-fn project_round_trips_custom_order_and_optional_capture_time() {
+fn project_round_trips_photo_order_without_capture_time() {
     let dir = tempfile::tempdir().unwrap();
     let (mut project, first, second) = fixture(dir.path());
     project.reorder_photos(&[second, first]).unwrap();
-    project.source_mut(first).unwrap().capture_time = Some(20250228144433u64.try_into().unwrap());
+
     let path = dir.path().join("reordered.antitone");
     project.save(&path, Save::New).unwrap();
     let mut stored: serde_json::Value =
@@ -869,23 +868,14 @@ fn project_round_trips_custom_order_and_optional_capture_time() {
     assert_eq!(stored["sources"][1]["id"], first.0);
     assert_eq!(Project::load(&path).unwrap(), project);
 
-    stored["sources"][1]["capture_time"] = 20250230144433u64.into();
-    assert!(serde_json::from_value::<Project>(stored.clone()).is_err());
-
-    stored["sources"][1]
-        .as_object_mut()
-        .unwrap()
-        .remove("capture_time");
-    let reopened: Project = serde_json::from_value(stored).unwrap();
-    assert_eq!(
-        reopened.source_ids().collect::<Vec<_>>(),
-        project.source_ids().collect::<Vec<_>>()
-    );
+    assert!(stored["sources"][1].get("capture_time").is_none());
+    stored["sources"][1]["capture_time"] = 20250228144433u64.into();
+    std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
     assert!(
-        reopened
-            .sources
-            .iter()
-            .all(|source| source.capture_time.is_none())
+        Project::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field `capture_time`")
     );
 }
 
@@ -1105,7 +1095,6 @@ fn mixed_source(path: &str) -> Source {
     let path = std::path::PathBuf::from(path);
     std::fs::write(&path, b"mixed source bytes").unwrap();
     Source {
-        capture_time: None,
         starting_ev: None,
         id: SourceId(0),
         path,

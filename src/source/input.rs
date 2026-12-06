@@ -190,7 +190,7 @@ impl Input {
                 let development = photo.development.resolved()?.clone();
                 let mut source = photo.record.clone();
                 if let Some(initial) = photo.development.initial_photo() {
-                    initial.apply_to(&mut source);
+                    initial.initialize_orientation(&mut source);
                 }
                 Ok(ResolvedSource {
                     source,
@@ -221,6 +221,7 @@ impl Input {
         match &self.definition {
             Definition::Photo(photo) => {
                 let development = photo.development.acquire().await?;
+                photo.development.orientation(&photo.record)?;
                 Ok(SourceKey::for_load(
                     &self.path,
                     self.file.clone(),

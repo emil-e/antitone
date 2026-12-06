@@ -51,7 +51,6 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
     };
     let id = project
         .add_source(Source {
-            capture_time: None,
             starting_ev: None,
             id: SourceId(0),
             path: scan.path().to_owned(),
@@ -459,7 +458,6 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         };
         let id = project
             .add_source(Source {
-                capture_time: None,
                 starting_ev: None,
 
                 id: SourceId(0),

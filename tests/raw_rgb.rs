@@ -239,7 +239,6 @@ fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::R
         Development::from_developed(scan, antitone::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();
     let registration = Source {
-        capture_time: None,
         starting_ev: None,
 
         id: SourceId(0),

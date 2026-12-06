@@ -478,7 +478,7 @@ impl Document {
                 && self.exposure_origin(entry.source).as_ref() == Some(&entry.origin)
                 && let Ok(source) = project.source_mut(entry.source)
             {
-                initial.apply_to(source);
+                initial.initialize_orientation(source);
             }
         }
         self.exposure_metadata.apply_to_project(project);

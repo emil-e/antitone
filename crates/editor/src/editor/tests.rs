@@ -141,7 +141,6 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
         .document
         .register_with_development(
             crate::project::Source {
-                capture_time: None,
                 starting_ev: None,
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
@@ -641,7 +640,6 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         camera_to_ap1: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
     };
     let registration = Source {
-        capture_time: None,
         starting_ev: None,
         id: SourceId(0),
         path: "current.ARW".into(),
@@ -2121,7 +2119,6 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
             .document
             .register_with_development(
                 Source {
-                    capture_time: None,
                     starting_ev: None,
 
                     id: SourceId(0),

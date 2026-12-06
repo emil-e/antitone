@@ -111,7 +111,6 @@ mod tests {
         Source {
             id: SourceId(0),
             path: path.into(),
-            capture_time: None,
 
             starting_ev: None,
             repairs: Default::default(),

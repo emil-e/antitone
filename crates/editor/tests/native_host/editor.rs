@@ -24,7 +24,7 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
     };
     project.add_source(Source {
         id: SourceId(0),
-        capture_time: None,
+
         starting_ev: None,
 
         path,

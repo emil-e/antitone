@@ -145,7 +145,6 @@ pub(super) fn fixture() -> Document {
         document
             .register_with_development(
                 Source {
-                    capture_time: None,
                     starting_ev: None,
 
                     id: SourceId(0),

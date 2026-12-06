@@ -62,7 +62,7 @@ fn record(path: &Path, scan: &DevelopedSource) -> antitone::source::ResolvedSour
             .unwrap();
     let registration = Source {
         id: SourceId(0),
-        capture_time: None,
+
         starting_ev: None,
 
         path: path.into(),

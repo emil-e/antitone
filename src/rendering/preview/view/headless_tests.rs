@@ -29,7 +29,6 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
         .add_source(Source {
             id: SourceId(0),
             path: original.path().into(),
-            capture_time: None,
             starting_ev: None,
 
             orientation: Some(Default::default()),
@@ -96,7 +95,6 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
         .add_source(Source {
             id: SourceId(0),
             path: file.path().into(),
-            capture_time: None,
             starting_ev: None,
             orientation: Some(Default::default()),
             crop: None,
@@ -210,7 +208,6 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
         .add_source(Source {
             id: SourceId(0),
             path: file.path().into(),
-            capture_time: None,
             starting_ev: None,
             orientation: Some(Default::default()),
             crop: None,

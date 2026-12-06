@@ -225,9 +225,8 @@ impl Draft {
 impl Editor {
     pub(super) fn export_ids(&self, scope: Scope) -> Vec<SourceId> {
         self.document
-            .displayed_order()
-            .iter()
-            .copied()
+            .project
+            .source_ids()
             .filter(|id| scope == Scope::All || self.document.roll_selection.contains(*id))
             .collect()
     }

@@ -24,7 +24,6 @@ fn fixture() -> Project {
         ..Project::default()
     };
     let source = Source {
-        capture_time: None,
         starting_ev: None,
 
         id: SourceId(0),

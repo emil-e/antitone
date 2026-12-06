@@ -198,16 +198,16 @@ An embedded preview is already camera-rendered and carries a **Camera** badge. I
 
 ## Select and remove roll photos
 
-Selection is temporary workspace state, separate from each source's accepted Photo settings. The visit owns the active photograph; its position follows the displayed order. The active photo always belongs to the selected set and has a lighter neutral card background plus the selection outline.
+Selection is temporary workspace state, separate from each source's accepted Photo settings. The visit owns the active photograph; its position follows the filmstrip order. The active photo always belongs to the selected set and has a lighter neutral card background plus the selection outline.
 
 - Plain click makes that photo active, retaining or replacing the selection; arrow navigation uses the same rule.
 - Cmd-click toggles membership without changing the active photo; Shift-click selects the contiguous range from the last plain-click anchor; Shift–Cmd–A reduces the selection to the active photo.
 
-The filmstrip's [sort control](../crates/editor/src/editor/roll_order.rs) changes presentation only. Custom shows the saved sequence; File Name and Capture Time sort the same IDs and break ties using Custom. Arrow navigation, Shift-click ranges and export follow the displayed sequence. Sorting preserves the active photo, selection and range anchor.
+The filmstrip's [sort control](../crates/editor/src/editor/roll_order.rs) reorders the roll by File name or Capture time. Each sort that changes the order is one undoable edit, and ties keep their previous order. Capture time reads missing dates from RAW headers in the background without developing pixels. The workspace stays usable, and the order changes only when the sort finishes. Undated or unreadable photos stay at the end in either direction. Cancel from the status bar leaves the order unchanged.
 
-A drag moves the selected photos as a block if it starts on a selected card, or one photo otherwise. A changed drop saves the displayed sequence with the move applied and switches to Custom. This replaces the previous Custom order as one undoable edit. Undo and Redo reveal the restored order in Custom.
+A drag moves the selected photos as a block if it starts on a selected card, or one photo otherwise. Sorting and dragging preserve the active photo, selection and range anchor. Lightbox, arrow navigation, Shift-click ranges and export use the same order that Save writes.
 
-Browsing replaces the visit only when the active photo changes. Selecting the active photo preserves its interaction and acquisition, including when source loading is pending or has failed. Adding scans to an existing roll preserves the active visit and selected input interpretation.
+Browsing replaces the visit only when the active photo changes. Selecting the active photo preserves its interaction and acquisition, including when source loading is pending or has failed. Adding scans appends them to the roll without changing the active visit or input interpretation.
 
 **Remove selected photos…** (a selected card's context menu, or Delete/Backspace with a filmstrip card focused) requires confirmation and participates in undo. It deletes each selected photo's source record; RAW files stay on disk and project calibration and output remain. Undo restores the removed records. The next active position is the old displayed index in the shortened roll rather than the next surviving identity. Cancel preserves surviving drafts; confirmation retires the removed photo's work through its visit. Document-wide reviews retain their owners and validate current targets on Apply.
 
