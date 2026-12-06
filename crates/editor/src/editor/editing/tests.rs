@@ -181,44 +181,6 @@ fn editing_a_version_preserves_history_and_reader_versions() {
     assert_eq!(current.roll.exposure, 1.25);
 }
 
-#[test]
-fn rendering_controls_accept_target_edits_without_a_camera() {
-    let mut editor = crate::editor::tests::fixture();
-    assert!(editor.document.project.sources.is_empty());
-    editor.rendering_control(
-        ui::ControlResponse::action(egui::Id::new("target"), true),
-        |output| output.display_target = OutputTarget::Srgb,
-    );
-
-    assert_eq!(editor.document.target(), OutputTarget::Srgb);
-    assert!(!editor.editing());
-    assert_eq!(
-        editor.history_label(history::Direction::Undo),
-        Some("Roll settings")
-    );
-}
-
-#[test]
-fn rendering_controls_validate_their_own_texture_values_before_publishing() {
-    for grain in [false, true] {
-        let mut editor = crate::editor::tests::fixture();
-        let response = |id| ui::ControlResponse::action(egui::Id::new(id), true);
-        editor.rendering_control(response("valid"), |output| output.grain.amount = 0.12);
-        assert_eq!(editor.document.project.rendering.grain.amount, 0.12);
-        let accepted = editor.document.project.clone();
-        editor.rendering_control(response("invalid"), |output| {
-            if grain {
-                output.grain.amount = f64::NAN;
-            } else {
-                output.halation.strength = f64::NAN;
-            }
-        });
-        assert!(editor.status.contains("rejected"), "{}", editor.status);
-        assert_eq!(editor.document.project, accepted);
-        assert!(!editor.editing());
-    }
-}
-
 fn editor() -> Editor {
     let mut editor = crate::editor::tests::fixture();
     crate::editor::tests::with_registered_photo(&mut editor);

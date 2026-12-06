@@ -1044,10 +1044,12 @@ fn select_target(harness: &mut Harness<'_, Editor>, target: OutputTarget) {
 }
 
 #[test]
-fn rendering_target_controls_preserve_the_project_when_preview_falls_back() {
+fn rendering_target_controls_preserve_texture_and_keep_the_requested_target_on_fallback() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| {
             editor.document.project.input = crate::processing::InputSettings::Digital {};
+            editor.document.project.rendering.grain.amount = 0.12;
+            editor.document.project.rendering.halation.strength = 0.25;
             editor.add_raws(vec![fixture("patches.dng")], cx);
         });
         wait_opened_photo(&mut harness);
@@ -1090,6 +1092,8 @@ fn rendering_target_controls_preserve_the_project_when_preview_falls_back() {
         wait_for(&mut harness, |editor| painted(editor, target));
         let accepted = harness.read(|editor| {
             assert_eq!(editor.document.target(), target);
+            assert_eq!(editor.document.project.rendering.grain.amount, 0.12);
+            assert_eq!(editor.document.project.rendering.halation.strength, 0.25);
             editor.document.project.clone()
         });
 
@@ -1110,6 +1114,18 @@ fn rendering_target_controls_preserve_the_project_when_preview_falls_back() {
                 .as_deref(),
             Some("2000 nit")
         );
+
+        let button = egui::accesskit::Role::Button;
+        scroll_to_control(&mut harness, button, "Reset Target");
+        harness
+            .get_by_role_and_label(button, "Reset Target")
+            .click();
+        harness.step();
+        harness.read(|editor| {
+            let mut expected = accepted.rendering.clone();
+            expected.display_target = OutputTarget::DisplayP3;
+            assert_eq!(editor.document.project.rendering, expected);
+        });
     });
 }
 
