@@ -42,15 +42,21 @@ pub use loader::{Priority, SourceLoader};
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod header;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) use header::inspect_reference;
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub use header::{InspectedHeader, SourceRequest, inspect};
+pub use header::{InspectedHeader, SourceRequest};
 
 /// Acquires an owning source lease. Dropping the future retires that request;
 /// a native call already in progress keeps its inputs until it finishes.
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub trait SourceProvider: Send + Sync {
+    fn inspect(&self, request: SourceRequest) -> Acquisition<'_, InspectedHeader> {
+        Box::pin(header::read(request))
+    }
+
     fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_>;
+
+    fn known_viewing(&self, _key: &SourceKey) -> Option<crate::raw::SourcePreview> {
+        None
+    }
 
     #[cfg(test)]
     fn camera_capture_observer(&self) -> Option<std::sync::Arc<dyn Fn() + Send + Sync>> {

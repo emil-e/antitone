@@ -74,10 +74,15 @@ impl Document {
             .map(|entry| entry.development.layout.active_area)
             .unwrap_or_else(|| {
                 let physical = self.source_input(id, &Default::default()).unwrap();
-                pollster::block_on(physical.development().unwrap().acquire())
-                    .unwrap()
-                    .layout
-                    .active_area
+                pollster::block_on(
+                    physical
+                        .development()
+                        .unwrap()
+                        .acquire(&crate::source::SourceLoader::new()),
+                )
+                .unwrap()
+                .layout
+                .active_area
             })
     }
 

@@ -1,12 +1,13 @@
 use super::{
-    Acquisition, PreviewFuture, PreviewLoader, PreviewResult, Priority, SourceCache, SourceFuture,
-    SourceKey, SourceProvider,
+    Acquisition, InspectedHeader, PreviewFuture, PreviewLoader, PreviewResult, Priority,
+    SourceCache, SourceFuture, SourceKey, SourceProvider, SourceRequest,
 };
 use crate::{Error, scan::CameraPixels};
 use std::sync::Arc;
 
 struct CachedProvider {
-    cache: Arc<SourceCache>,
+    headers: Arc<super::header::Headers>,
+    pixels: Option<Arc<SourceCache>>,
     backend: Arc<dyn SourceProvider>,
 }
 
@@ -24,16 +25,39 @@ impl SourceCache {
     /// Bind acquisition to the retention owner. Physical jobs receive only captured inputs.
     pub fn provider(self: &Arc<Self>, backend: Arc<dyn SourceProvider>) -> Arc<dyn SourceProvider> {
         Arc::new(CachedProvider {
-            cache: self.clone(),
+            headers: self.headers.clone(),
+            pixels: Some(self.clone()),
+            backend,
+        })
+    }
+
+    /// Join document header work without consulting or filling its optional pixel cache.
+    pub fn provider_without_pixel_retention(
+        self: &Arc<Self>,
+        backend: Arc<dyn SourceProvider>,
+    ) -> Arc<dyn SourceProvider> {
+        Arc::new(CachedProvider {
+            headers: self.headers.clone(),
+            pixels: None,
             backend,
         })
     }
 }
 
 impl SourceProvider for CachedProvider {
+    fn inspect(&self, request: SourceRequest) -> Acquisition<'_, InspectedHeader> {
+        Box::pin(
+            self.headers
+                .inspect(request, |request| Box::pin(super::header::read(request))),
+        )
+    }
+
     fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_> {
+        let Some(pixels) = &self.pixels else {
+            return self.backend.load_source(key, priority);
+        };
         Box::pin(async move {
-            if let Some(source) = self.cache.get(&key) {
+            if let Some(source) = pixels.get(&key) {
                 return Ok(source);
             }
             let source = self.backend.load_source(key.clone(), priority).await?;
@@ -42,29 +66,41 @@ impl SourceProvider for CachedProvider {
                     "developed source differs from requested development".into(),
                 ));
             }
-            Ok(self
-                .cache
+            Ok(pixels
                 .publish_source(key, source.clone())?
                 .unwrap_or(source))
         })
     }
 
+    fn known_viewing(&self, key: &SourceKey) -> Option<crate::raw::SourcePreview> {
+        self.headers.viewing(key)
+    }
+
     fn available_proxy(&self, key: &SourceKey) -> Option<Arc<CameraPixels>> {
-        self.cache.get_proxy(key)
+        match &self.pixels {
+            Some(pixels) => pixels.get_proxy(key),
+            None => self.backend.available_proxy(key),
+        }
     }
 
     fn load_proxy(&self, key: SourceKey, priority: Priority) -> Acquisition<'_, Arc<CameraPixels>> {
-        Box::pin(proxy(self, Some(&self.cache), key, priority))
+        match &self.pixels {
+            Some(pixels) => Box::pin(proxy(self, Some(pixels), key, priority)),
+            None => self.backend.load_proxy(key, priority),
+        }
     }
 
     fn load_preview(&self, key: SourceKey) -> PreviewFuture<'_> {
+        let Some(pixels) = &self.pixels else {
+            return self.backend.load_preview(key);
+        };
         Box::pin(async move {
-            if let Some(preview) = self.cache.get_preview(key.file()) {
+            if let Some(preview) = pixels.get_preview(key.file()) {
                 return Ok(Some(preview));
             }
             let file = key.file().clone();
             let result = self.backend.load_preview(key).await;
-            retain_preview(&self.cache, file, &result);
+            retain_preview(pixels, file, &result);
             result
         })
     }

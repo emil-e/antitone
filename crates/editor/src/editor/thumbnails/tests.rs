@@ -773,9 +773,10 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
         .project
         .source_ids()
         .collect::<Vec<_>>();
+    let sources = crate::source::SourceLoader::new().provider(Some(editor.document.cache.clone()));
     for &id in &ids {
         let source = editor.document.source_input(id).unwrap();
-        pollster::block_on(source.development().unwrap().acquire()).unwrap();
+        pollster::block_on(source.development().unwrap().acquire(sources.as_ref())).unwrap();
     }
     let before = editor.document.state.project.clone();
     let keys = ids

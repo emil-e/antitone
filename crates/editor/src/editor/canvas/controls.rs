@@ -1,34 +1,6 @@
 use crate::editor::{canvas::Zoom, *};
 use crate::photographic::parameters::ProcessingParameters;
 
-/// Display transforms follow captured source inputs, independently of document snapshots.
-#[derive(Default, Debug)]
-pub(in crate::editor) struct SourcePreviews {
-    entries: Vec<(crate::source::SourceKey, crate::raw::SourcePreview)>,
-}
-
-impl SourcePreviews {
-    pub fn get(&self, key: &crate::source::SourceKey) -> crate::raw::SourcePreview {
-        self.entries
-            .iter()
-            .find(|(captured, _)| captured == key)
-            .map(|(_, preview)| *preview)
-            .unwrap_or_default()
-    }
-
-    pub fn insert(&mut self, key: crate::source::SourceKey, preview: crate::raw::SourcePreview) {
-        if let Some((_, current)) = self
-            .entries
-            .iter_mut()
-            .find(|(captured, _)| captured == &key)
-        {
-            *current = preview;
-        } else {
-            self.entries.push((key, preview));
-        }
-    }
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::editor) enum Mode {
     #[default]

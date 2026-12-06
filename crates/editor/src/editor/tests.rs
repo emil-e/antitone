@@ -204,7 +204,13 @@ pub(super) fn authored_fixture(paths: &[&str]) -> Editor {
 pub(super) fn inspect_fixture_headers(editor: &mut Editor) {
     for id in editor.document.project.source_ids() {
         let physical = editor.document.source_input(id).unwrap();
-        pollster::block_on(physical.development().unwrap().acquire()).unwrap();
+        pollster::block_on(
+            physical
+                .development()
+                .unwrap()
+                .acquire(&crate::source::SourceLoader::new()),
+        )
+        .unwrap();
     }
     let scope = &mut editor.document;
     scope.state.capture_initialization(&scope.initialization);

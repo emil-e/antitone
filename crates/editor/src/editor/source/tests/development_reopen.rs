@@ -30,7 +30,8 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
         mode,
         &Default::default(),
     );
-    let development = pollster::block_on(capture.acquire()).unwrap();
+    let development =
+        pollster::block_on(capture.acquire(&crate::source::SourceLoader::new())).unwrap();
     let area = crate::geometry::SourceRegion::from(development.layout.active_area);
     opened.source_mut(id).unwrap().crop = Some(crate::crop::Crop::from_region(
         [area.x + 8, area.y + 8, 24, 16].into(),

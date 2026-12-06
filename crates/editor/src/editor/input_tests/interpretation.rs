@@ -284,10 +284,14 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_input(InputSettings::default(), cx));
         let physical = app.read(|editor| editor.document.source_input(id).unwrap());
-        pollster::block_on(physical.proxy(
-            loader.provider(None).as_ref(),
-            source_loading::Priority::Visible,
-        ))
+        pollster::block_on(
+            physical.proxy(
+                loader
+                    .provider(Some(app.read(|editor| editor.document.cache.clone())))
+                    .as_ref(),
+                source_loading::Priority::Visible,
+            ),
+        )
         .unwrap();
         let (record, header) =
             crate::photo_acquisition::open_source(raw.path(), Some(crate::project::UNITY_WB))
@@ -328,7 +332,7 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
                     .is_err()
             );
             pollster::block_on(cold.source_input(id).unwrap().proxy(
-                loader.provider(None).as_ref(),
+                loader.provider(Some(cold.cache.clone())).as_ref(),
                 source_loading::Priority::Visible,
             ))
             .unwrap();

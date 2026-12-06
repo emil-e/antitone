@@ -207,7 +207,9 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     let id = document.project.sources[0].id;
     let header = document.source_input(id).unwrap().development().unwrap();
     assert!(header.resolved().is_err());
-    pollster::block_on(header.acquire()).unwrap();
+    let loader = crate::source::SourceLoader::new();
+    let sources = loader.provider(Some(document.cache.clone()));
+    pollster::block_on(header.acquire(sources.as_ref())).unwrap();
     let preview = document.source_preview(document.project.source(id).unwrap());
     assert_ne!(
         preview.transform(SourceWhiteBalance::AsShot),
@@ -238,7 +240,9 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         );
         let loader = crate::source::SourceLoader::new();
         let physical = document.source_input(id).unwrap();
-        pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
+        let sources = loader.provider(Some(document.cache.clone()));
+        pollster::block_on(physical.source(sources.as_ref(), crate::source::Priority::Foreground))
+            .unwrap();
         loader.close();
         let actual = document.source_preview(document.project.source(id).unwrap());
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {

@@ -128,7 +128,7 @@ pub(super) struct DocumentScope {
     pub initialization: Arc<crate::photo_acquisition::Initialization>,
     pub spatial: crate::spatial_metadata::Store,
     pub sampling_inputs: SamplingInputs,
-    pub source_previews: super::viewer_ui::SourcePreviews,
+
     pub spatial_preparing: Option<super::spatial::Pending>,
     #[cfg(test)]
     pub spatial_reply: Option<
@@ -321,9 +321,7 @@ impl DocumentScope {
             return Default::default();
         };
         let key = SourceKey::for_load(&path, self.state.file_key(&path), development);
-        capture
-            .source_preview()
-            .unwrap_or_else(|| self.source_previews.get(&key))
+        self.cache.source_viewing(&key).unwrap_or_default()
     }
 
     pub fn cache_ready(&mut self, ready: &Ready) {
@@ -334,16 +332,11 @@ impl DocumentScope {
                 .exposure_slot(&self.initialization, id)
                 .set(reference.clone());
         }
-        let preview = ready
-            .developed
-            .metadata()
-            .source_preview(ready.developed.white_balance());
+
         if let Ok(source) = self.state.project.source(ready.record.source.id) {
             let capture = self.development_for(source, self.state.project.input.interpretation());
-            if capture.mode() == ready.record.development.mode
-                && capture.observe_native(&ready.developed).is_ok()
-            {
-                capture.observe_preview(preview);
+            if capture.mode() == ready.record.development.mode {
+                let _ = capture.observe_native(&ready.developed);
             }
         }
         self.state.capture_initialization(&self.initialization);
@@ -352,7 +345,7 @@ impl DocumentScope {
             ready.file.clone(),
             &ready.record.development,
         );
-        self.source_previews.insert(key.clone(), preview);
+
         if let Err(error) = self
             .cache
             .publish_source(key.clone(), ready.developed.clone())
@@ -406,7 +399,7 @@ impl From<Document> for DocumentScope {
             spatial: crate::spatial_metadata::Store::restored((*state.spatial_metadata).clone()),
             spatial_preparing: None,
             sampling_inputs: Default::default(),
-            source_previews: Default::default(),
+
             #[cfg(test)]
             spatial_reply: None,
             state,

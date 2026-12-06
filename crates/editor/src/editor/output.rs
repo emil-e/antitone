@@ -163,12 +163,19 @@ impl Services {
         };
         let input = match photo.input {
             Input::Ready(context) => Ok(context),
-            Input::Acquire(request) => self
-                .sources
-                .clone()
-                .acquire(*request, cancelled.clone())
-                .await
-                .map(|context| context.source),
+            Input::Acquire(mut request) => {
+                if request.sources.is_none()
+                    && let Some(cache) = photo.source_cache.upgrade()
+                {
+                    request.sources =
+                        Some(cache.provider_without_pixel_retention(self.sources.provider(None)));
+                }
+                self.sources
+                    .clone()
+                    .acquire(*request, cancelled.clone())
+                    .await
+                    .map(|context| context.source)
+            }
         };
         let input = match input {
             Ok(input) => input,
@@ -361,6 +368,7 @@ pub(super) enum Input {
 
 pub(super) struct Photo {
     pub input: Input,
+    source_cache: std::sync::Weak<crate::source::SourceCache>,
     #[cfg(test)]
     pub hold_authoring: Option<super::correction::testing::Hold>,
     pub recipe: RecipeCapture,
@@ -392,7 +400,10 @@ impl RecipeCapture {
 
     #[cfg(test)]
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
-        let development = pollster::block_on(self.development.acquire())?;
+        let development = pollster::block_on(
+            self.development
+                .acquire(&crate::source::SourceLoader::new()),
+        )?;
         self.resolve(development.layout.active_area.into())
     }
 
@@ -664,6 +675,7 @@ impl Editor {
         };
         Ok(Photo {
             input,
+            source_cache: Arc::downgrade(&self.document.cache),
             #[cfg(test)]
             hold_authoring: None,
             recipe: RecipeCapture {

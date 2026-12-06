@@ -22,7 +22,6 @@ pub struct Entry {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InitialPhoto {
     pub orientation: Option<crate::geometry::Orientation>,
-    pub capture_time: Option<CaptureTime>,
 }
 
 impl InitialPhoto {
@@ -41,15 +40,12 @@ pub struct Metadata {
 #[derive(Clone, Debug)]
 pub struct Capture {
     definition: Definition,
+    // Binding used by recipes and history, not the provider's file-header cache.
     value: Arc<OnceLock<Development>>,
-    // A photo's first header facts are shared across interpretation-specific captures.
+    // A photo's first orientation is shared across interpretation-specific captures.
     initial_photo: Option<Arc<OnceLock<InitialPhoto>>>,
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    preview: Arc<OnceLock<crate::raw::SourcePreview>>,
-    #[cfg(all(feature = "gpu", feature = "raw"))]
     reference: Arc<OnceLock<crate::exposure_reference::ReferenceExposure>>,
-    #[cfg(all(feature = "gpu", feature = "raw"))]
-    resolving: Arc<std::sync::Mutex<Option<Resolution>>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,11 +55,6 @@ struct Definition {
     mode: DevelopmentWhiteBalance,
     fixed: Option<Development>,
 }
-
-#[cfg(all(feature = "gpu", feature = "raw"))]
-type Resolution = futures_util::future::Shared<
-    futures_util::future::BoxFuture<'static, Result<Development, Error>>,
->;
 
 impl PartialEq for Capture {
     fn eq(&self, other: &Self) -> bool {
@@ -126,11 +117,7 @@ impl Capture {
             value,
             initial_photo: None,
             #[cfg(all(feature = "gpu", feature = "raw"))]
-            preview: Arc::default(),
-            #[cfg(all(feature = "gpu", feature = "raw"))]
             reference: Arc::default(),
-            #[cfg(all(feature = "gpu", feature = "raw"))]
-            resolving: Arc::default(),
         }
     }
 
@@ -232,107 +219,58 @@ impl Capture {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub async fn acquire(&self) -> Result<Development, Error> {
+    pub async fn acquire(
+        &self,
+        provider: &dyn crate::source::SourceProvider,
+    ) -> Result<Development, Error> {
         if let Some(value) = self.value.get() {
             return Ok(value.clone());
         }
-        self.resolve_header().await
+        Ok(self
+            .inspect(provider)
+            .await?
+            .into_key()
+            .development()
+            .clone())
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub async fn acquire_capture_time(&self) -> Result<Option<CaptureTime>, Error> {
-        if self
-            .initial_photo
-            .as_ref()
-            .is_some_and(|slot| slot.get().is_none())
-        {
-            self.resolve_header().await?;
+    pub async fn acquire_capture_time(
+        &self,
+        provider: &dyn crate::source::SourceProvider,
+    ) -> Result<Option<CaptureTime>, Error> {
+        Ok(self.inspect(provider).await?.capture_time)
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
+    pub(crate) async fn inspect(
+        &self,
+        provider: &dyn crate::source::SourceProvider,
+    ) -> Result<crate::source::InspectedHeader, Error> {
+        use crate::source::{DevelopmentRequest, FileKey, SourceRequest};
+        let path = &self.definition.origin;
+        let known = self.value.get();
+        let request = DevelopmentRequest::new(self.mode())
+            .with_white_balance(known.map(|development| development.white_balance));
+        let header = provider
+            .inspect(SourceRequest::new(
+                path.clone(),
+                FileKey::from_locator(path),
+                request,
+            ))
+            .await?;
+        let development = header.key().development();
+        if self.value.get_or_init(|| development.clone()) != development {
+            return Err(Error::Raw(
+                "captured recipe differs from source inspection".into(),
+            ));
         }
-        Ok(self.initial_photo().and_then(|photo| photo.capture_time))
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub fn source_preview(&self) -> Option<crate::raw::SourcePreview> {
-        self.preview.get().copied()
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub fn observe_preview(&self, preview: crate::raw::SourcePreview) {
-        let _ = self.preview.set(preview);
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) async fn acquire_preview(&self) -> Result<(), Error> {
-        if self.preview.get().is_none() {
-            self.resolve_header().await?;
+        if let Some(slot) = &self.initial_photo {
+            let _ = slot.set(InitialPhoto {
+                orientation: header.orientation.as_ref().ok().copied(),
+            });
         }
-        Ok(())
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
-    async fn resolve_header(&self) -> Result<Development, Error> {
-        use futures_util::FutureExt;
-        let resolution = {
-            let mut resolving = self.resolving.lock().unwrap();
-            resolving
-                .get_or_insert_with(|| {
-                    let path = self.definition.origin.clone();
-                    let mode = self.definition.mode;
-                    let value = self.value.clone();
-                    let known = value.get().cloned();
-                    let preview = self.preview.clone();
-                    let initial_photo = self.initial_photo.clone();
-                    let needs_first_header = initial_photo
-                        .as_ref()
-                        .is_some_and(|slot| slot.get().is_none());
-                    async move {
-                        let request = crate::source::DevelopmentRequest::new(mode)
-                            .with_white_balance(
-                                known.as_ref().map(|development| development.white_balance),
-                            );
-                        let request = crate::source::SourceRequest::new(
-                            path.clone(),
-                            crate::source::FileKey::from_locator(&path),
-                            request,
-                        );
-                        let header = crate::source::inspect(request).await?;
-                        let development = header.key().development().clone();
-                        if known.as_ref().is_some_and(|known| known != &development) {
-                            return Err(Error::UnusableSample(
-                                "source viewing metadata differs from its recorded development",
-                            ));
-                        }
-                        let initial = needs_first_header.then(|| InitialPhoto {
-                            orientation: header.orientation.ok(),
-                            capture_time: header.capture_time,
-                        });
-                        if let (Some(slot), Some(initial)) = (initial_photo, initial) {
-                            let _ = slot.set(initial);
-                        }
-                        if value.get_or_init(|| development.clone()) != &development {
-                            return Err(Error::Raw(
-                                "captured recipe differs from source inspection".into(),
-                            ));
-                        }
-                        let _ = preview.set(header.viewing);
-                        Ok(development)
-                    }
-                    .boxed()
-                    .shared()
-                })
-                .clone()
-        };
-        let result = resolution.clone().await;
-        if result.is_err() {
-            let mut resolving = self.resolving.lock().unwrap();
-            if resolving
-                .as_ref()
-                .is_some_and(|current| current.ptr_eq(&resolution))
-            {
-                resolving.take();
-            }
-        }
-        result
+        Ok(header)
     }
 }
 
@@ -365,12 +303,13 @@ mod tests {
             DevelopmentWhiteBalance::Unity,
             &metadata,
         );
-        let as_shot = pollster::block_on(digital.acquire()).unwrap();
+        let provider = crate::source::SourceLoader::new();
+        let as_shot = pollster::block_on(digital.acquire(&provider)).unwrap();
         assert_eq!(as_shot.white_balance, [2., 1., 3., 1.]);
         let first = digital.initial_photo().unwrap();
         assert_eq!(film.initial_photo(), Some(first));
 
-        let unity = pollster::block_on(film.acquire()).unwrap();
+        let unity = pollster::block_on(film.acquire(&provider)).unwrap();
         assert_eq!(unity.white_balance, crate::project::UNITY_WB);
         assert_eq!(film.initial_photo(), Some(first));
     }
