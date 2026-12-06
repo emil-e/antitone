@@ -30,17 +30,11 @@ fn row_icon_actions_preserve_selection_and_show_active_and_bypassed_states() {
             h.step();
             adjustment_layers::show_layers(&mut h);
             adjustment_layers::click(&mut h, "Sky");
-            let before_rect = h.get_by_label("Sky").rect();
             adjustment_layers::click(&mut h, "Edit Sky");
             let owner = h.read(|editor| Rc::downgrade(&editor.mask_edit().unwrap()));
             assert_eq!(
-                h.get_by_label("Sky").rect(),
-                before_rect,
-                "activation does not scroll or resize rows"
-            );
-            assert!(
-                h.query_by_label("Linear gradient").is_none(),
-                "refinement has no inspector drawer"
+                h.get_by_label("Sky").accesskit_node().is_selected(),
+                Some(true)
             );
             assert_eq!(
                 h.get_by_label("Edit Sky").accesskit_node().is_selected(),

@@ -323,7 +323,24 @@ impl Editor {
         self.dispatch_tool(action, &UiContext::render_only());
     }
 
-    pub(super) fn hosted_drawer(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        self.with_current_tool(|tool, editor| tool.drawer(ui, editor, cx));
+    pub(super) fn hosted_drawer(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+        enabled: bool,
+    ) {
+        self.with_current_tool(|tool, editor| {
+            let mut drawer = ui.new_child(egui::UiBuilder::new().id_salt("hosted-drawer"));
+            if !enabled {
+                drawer.disable();
+            }
+            tool.drawer(&mut drawer, editor, cx);
+
+            // An empty drawer must not add even the inter-item gap.
+            let bounds = drawer.min_rect();
+            if bounds.height() > 0. {
+                ui.advance_cursor_after_rect(bounds);
+            }
+        });
     }
 }

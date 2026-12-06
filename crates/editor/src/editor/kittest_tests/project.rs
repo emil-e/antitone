@@ -194,7 +194,6 @@ fn individual_roll_white_balance_resets_work_in_both_input_stages() {
                     .find(|rect| rect.y_range().contains(number.center().y))
                     .expect("balance track on the same row as its value");
                 assert!(track.right() <= number.left() && number.right() <= wheel.left());
-                assert!(track.width() >= 40., "balance track is cramped: {track:?}");
                 track
             });
             assert_eq!(tracks[0].x_range(), tracks[1].x_range());

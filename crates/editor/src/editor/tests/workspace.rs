@@ -304,6 +304,8 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     host::App::on_exit(&mut editor);
     let (store, restored) = preferences::Store::open(path).unwrap();
     assert_eq!(restored, editor.preferences);
+    assert!(!restored.sections["photo-exposure"]);
+    assert!(!restored.sections["photo-white-balance"]);
     let mut reopened = fixture();
     with_registered_photo(&mut reopened);
     reopened.document.visit.current_source = reopened
@@ -324,7 +326,14 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     assert_eq!(reopened.source_exposure, 0.);
     reopened.tab = 1;
     let photo = controls_frame(&mut reopened, &fresh, 315., vec![]);
-    assert!(!photo.iter().any(|(s, _)| s == "Warmth" || s.trim() == "EV"));
+    assert_eq!(
+        photo
+            .iter()
+            .filter(|(label, _)| label == "Exposure")
+            .count(),
+        1
+    );
+    assert!(!photo.iter().any(|(label, _)| label == "Warmth"));
     assert!(!photo.iter().any(|(s, _)| s == "Gamma & balance"));
 }
 

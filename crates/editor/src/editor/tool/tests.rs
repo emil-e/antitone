@@ -8,6 +8,7 @@ struct Probe {
     dropped: Rc<Cell<usize>>,
     actions: Rc<Cell<usize>>,
     first_config: Rc<Cell<Option<usize>>>,
+    show_drawer: bool,
     reset: Option<bool>,
     activity: Option<Activity>,
 }
@@ -17,6 +18,7 @@ impl Probe {
             dropped: dropped.clone(),
             actions: actions.clone(),
             first_config: Rc::new(Cell::new(None)),
+            show_drawer: true,
             reset: None,
             activity: None,
         }
@@ -48,6 +50,9 @@ impl Tool for Probe {
         normal
     }
     fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
+        if !self.show_drawer {
+            return;
+        }
         ui::ToolIdentity {
             icon: ui::icons::Icon::Pick,
             title: "Reference bounds",
@@ -88,6 +93,21 @@ impl Tool for Probe {
 }
 
 #[test]
+fn empty_hosted_drawer_leaves_the_inspector_cursor_in_place() {
+    let mut editor = Editor::state();
+    let mut probe = Probe::new(&Rc::default(), &Rc::default());
+    probe.show_drawer = false;
+    assert!(editor.activate_tool(Placement::Photo, Box::new(probe)));
+
+    egui::__run_test_ui(|ui| {
+        ui::inspector_spacing(ui);
+        let before = ui.next_widget_position();
+        editor.hosted_drawer(ui, &UiContext::render_only(), true);
+        assert_eq!(ui.next_widget_position(), before);
+    });
+}
+
+#[test]
 fn tool_composes_its_drawer_and_handles_enabled_header_actions() {
     for enabled in [true, false] {
         for reset in [None, Some(false), Some(true)] {
@@ -112,10 +132,7 @@ fn tool_composes_its_drawer_and_handles_enabled_header_actions() {
                                 ..Default::default()
                             },
                             |ui| {
-                                if !enabled {
-                                    ui.disable();
-                                }
-                                editor.hosted_drawer(ui, cx);
+                                editor.hosted_drawer(ui, cx, enabled);
                             },
                         );
                         output.textures_delta.clear();

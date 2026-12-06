@@ -2468,6 +2468,8 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
     editor.document.visit.current_source = editor.document.state.project.source_ids().next();
+    // Exercise the direct reset without source-dependent midtone compensation.
+    editor.toggle_gamma_pivot();
     editor.set_gamma(1.1);
     editor.set_balance(Balance {
         warmth: 0.3,

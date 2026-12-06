@@ -671,9 +671,9 @@ impl Editor {
             .id_salt(("inspector", self.tab))
             .show(ui, |ui| {
                 if self.document.hosted_tool.occupied() {
-                    self.hosted_drawer(ui, cx);
+                    self.hosted_drawer(ui, cx, true);
                 } else if self.tab == 1 && self.document.visit.hosted_tool.occupied() {
-                    ui.add_enabled_ui(!self.interaction_blocked(), |ui| self.hosted_drawer(ui, cx));
+                    self.hosted_drawer(ui, cx, !self.interaction_blocked());
                 }
                 match self.tab {
                     0 => self.roll_controls(ui, cx),
