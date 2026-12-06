@@ -94,7 +94,7 @@ pub struct InvertedPixel {
 /// Everything after this is grading and is blind to which stage ran.
 #[derive(Debug, Clone)]
 enum Interpretation {
-    Negative(Inversion),
+    Negative(Box<Inversion>),
     Digital,
 }
 
@@ -204,7 +204,10 @@ impl InputPipeline {
                     channel: 0,
                     reason: "measure Dmin and Dmax",
                 })?;
-                Interpretation::Negative(Inversion::for_camera(negative, camera_to_working)?)
+                Interpretation::Negative(Box::new(Inversion::for_camera(
+                    negative,
+                    camera_to_working,
+                )?))
             }
         };
         Ok(Self {
