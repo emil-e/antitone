@@ -104,6 +104,9 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
             [3, 1, 0, 0],
             [15000, 30000, 10000, 0],
             [30000, 10000, 15000, 0],
+            [5000, 45000, 50000, 0],
+            [40000, 7000, 50000, 0],
+            [65535, 0, 0, 0],
         ];
         let matrices = [
             DMat3::IDENTITY,
@@ -112,9 +115,13 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                 DVec3::new(-0.3, 1.1, 0.2),
                 DVec3::new(0.1, -0.2, 1.3),
             ),
+            DMat3::from_cols(DVec3::new(1., -0.42, 0.), DVec3::new(-1., 1., 0.), DVec3::Z),
         ];
         let mut signed = false;
         let mut hdr = false;
+        let mut negative_clamped_on_ap1_luminance = false;
+        let mut negative_clamped_before_wb = false;
+        let mut digital_preserved_below_black = false;
         for matrix in matrices {
             let source = ProcessingSource::new(&device, &codes, matrix, None).unwrap();
             for input in [
@@ -127,7 +134,7 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                         exposure: -1.,
                         wb: Balance {
                             warmth: 0.2,
-                            tint: -0.1,
+                            tint: 0.3,
                         },
                     },
                 ] {
@@ -153,8 +160,21 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                         } else {
                             camera / 65535.
                         };
-                        let expected = transform * native * roll.exposure.exp2();
-                        signed |= expected.min_element() < 0.;
+                        let working = matrix * native;
+                        let below_black = antitone::color::AP1_TO_XYZ.row(1).dot(working) <= 0.;
+                        let expected = if input.is_negative() && below_black {
+                            negative_clamped_on_ap1_luminance |=
+                                native.min_element() >= 0. && native != DVec3::ZERO;
+                            negative_clamped_before_wb |=
+                                antitone::color::AP1_TO_XYZ.row(1).dot(transform * native) > 0.;
+                            assert_eq!(*pixel, [0.; 4], "negative black must be exact at {code:?}");
+                            DVec3::ZERO
+                        } else {
+                            digital_preserved_below_black |=
+                                !input.is_negative() && below_black && working != DVec3::ZERO;
+                            transform * native * roll.exposure.exp2()
+                        };
+                        signed |= input.is_negative() && expected.min_element() < 0.;
                         hdr |= expected.max_element() > 1.;
                         assert_eq!(pixel[3], 0.);
                         let allowed = 2e-5 + 2e-4 * expected.abs().max_element();
@@ -189,11 +209,13 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
             signed && hdr,
             "fixture must detect clipping of signed/HDR results"
         );
+        assert!(negative_clamped_on_ap1_luminance && negative_clamped_before_wb);
+        assert!(digital_preserved_below_black);
     });
 }
 
 #[test]
-fn film_base_and_signed_neighbours_follow_represented_camera_values() {
+fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() {
     let (device, queue) = pollster::block_on(async {
         let adapter = antitone::gpu::instance()
             .request_adapter(&Default::default())
@@ -240,10 +262,7 @@ fn film_base_and_signed_neighbours_follow_represented_camera_values() {
         result[1][..3].iter().all(|&value| value > 0.),
         "denser represented light remains positive"
     );
-    assert!(
-        result[2][..3].iter().all(|&value| value < 0.),
-        "above-base represented light remains signed"
-    );
+    assert_eq!(result[2], [0.; 4], "above-base neutral maps to black");
     assert!(result.iter().flatten().all(|value| value.is_finite()));
     assert!(result.iter().all(|pixel| pixel[3] == 0.));
 }

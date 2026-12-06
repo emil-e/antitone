@@ -1,11 +1,11 @@
 //! Native camera response and working-space conversion.
 
-use super::InputTransform;
+use super::{InputTransform, model::camera_luminance};
 use crate::{
     Error,
     evaluation::*,
     float_hash::f64 as hash_f64,
-    photographic::parameters::ProcessingParameters,
+    photographic::parameters::{ProcessingParameters, STAGE_NEGATIVE},
     processing::{InputInterpretation, RollSettings},
 };
 use std::hash::{Hash, Hasher};
@@ -101,22 +101,44 @@ fn native_parameters(interpretation: &Interpretation) -> Result<ProcessingParame
 }
 
 pub struct Native {
-    pub interpretation: Interpretation,
+    identity: NativeIdentity,
 }
 
 impl Native {
     pub fn new(interpretation: Interpretation) -> Result<Self, Error> {
         native_parameters(&interpretation)?;
-        Ok(Self { interpretation })
+        Ok(Self {
+            identity: NativeIdentity(interpretation, None),
+        })
+    }
+
+    pub fn for_camera(interpretation: Interpretation, matrix: glam::DMat3) -> Result<Self, Error> {
+        let parameters = native_parameters(&interpretation)?;
+        let luminance = (parameters.stage == STAGE_NEGATIVE).then(|| camera_luminance(matrix));
+        Ok(Self {
+            identity: NativeIdentity(interpretation, luminance),
+        })
     }
 }
 
-#[derive(Debug, PartialEq, Hash)]
-pub(crate) struct NativeIdentity(pub Interpretation);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NativeIdentity(pub Interpretation, Option<glam::DVec3>);
+
+impl Hash for NativeIdentity {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+        self.1.is_some().hash(state);
+        if let Some(luminance) = self.1 {
+            for coefficient in luminance.to_array() {
+                hash_f64(coefficient, state);
+            }
+        }
+    }
+}
 
 impl Operation for Native {
     fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new(NativeIdentity(self.interpretation)))
+        Some(RetainedKey::new(self.identity))
     }
 
     fn reads(
@@ -139,8 +161,8 @@ impl Operation for Native {
             output,
             vec![inputs[0].request(output)?],
             value::Operation::pointwise_function(
-                "native camera interpretation v1",
-                NativeIdentity(self.interpretation),
+                "native camera interpretation v2",
+                self.identity,
                 self.function(),
             ),
         )
@@ -150,17 +172,27 @@ impl Operation for Native {
 
 impl Native {
     pub(crate) fn function(&self) -> Function {
+        let NativeIdentity(interpretation, luminance) = self.identity;
         let parameters =
-            native_parameters(&self.interpretation).expect("captured interpretation was admitted");
-        Function::new(
+            native_parameters(&interpretation).expect("captured interpretation was admitted");
+        let entry = if luminance.is_some() {
+            "native_negative"
+        } else {
+            "native_response"
+        };
+        let mut function = Function::new(
             format!(
                 "{}\n{}",
                 crate::photographic::stages::shader::functions(),
                 include_str!("native.wgsl")
             ),
-            "native_response",
+            entry,
         )
-        .with_uniform(2, &parameters)
+        .with_uniform(2, &parameters);
+        if let Some(luminance) = luminance {
+            function = function.with_uniform(4, &luminance.as_vec3().extend(0.));
+        }
+        function
     }
 }
 

@@ -210,10 +210,7 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
                 let above_base = actual[positives.len()];
                 assert_eq!(above_base[3], 0.);
                 if case == 0 && matrix == DMat3::IDENTITY {
-                    assert!(
-                        above_base[..3].iter().all(|v| *v < 0.),
-                        "above-base continuation stays signed"
-                    );
+                    assert_eq!(above_base, [0.; 4], "above-base neutral maps to black");
                 }
                 let zero_light = actual[positives.len() + 1];
                 assert_eq!(zero_light[3], 0.);
@@ -481,14 +478,16 @@ fn finite_gpu_density_survives_an_overflowing_light_ratio() {
                 [code, code, code, 0.]
             })
             .collect();
-        let source =
-            ProcessingSource::new_continuous(&device, &pixels, DMat3::IDENTITY, None).unwrap();
+        // Flip the native response into positive-Y AP1 so the working black
+        // cutoff cannot hide a failure in the native density calculation.
+        let matrix = -DMat3::IDENTITY;
+        let source = ProcessingSource::new_continuous(&device, &pixels, matrix, None).unwrap();
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             interpretation,
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
-            DMat3::IDENTITY,
+            matrix,
             [0, 0, samples.len() as u32, 1].into(),
         )
         .unwrap();
@@ -502,8 +501,8 @@ fn finite_gpu_density_survives_an_overflowing_light_ratio() {
         )) {
             let density = base.ln() - sample.ln();
             let exponent = toe * density / (gamma - h * density);
-            let expected = -((-exponent.exp_m1()) / anchor.exp_m1()).powf(1. / toe);
-            assert!(expected < -1e-6);
+            let expected = ((-exponent.exp_m1()) / anchor.exp_m1()).powf(1. / toe);
+            assert!(expected > 1e-6);
             assert_eq!(pixel[3], 0.);
             for value in &pixel[..3] {
                 assert!(

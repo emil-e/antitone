@@ -56,7 +56,7 @@ fn pixels(
 }
 
 #[test]
-fn corrected_repair_evaluation_uses_only_the_ungraded_positive_and_retains_signed_hdr() {
+fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
     let scan = DevelopedSource::open(&fixture(), None).unwrap();
     let area = scan.area();
     let field = Arc::new(
@@ -172,7 +172,10 @@ fn corrected_repair_evaluation_uses_only_the_ungraded_positive_and_retains_signe
                 .to_array()
         })
         .collect::<Vec<_>>();
-    assert!(original.iter().flatten().any(|v| *v < 0.));
+    assert!(
+        original.contains(&[0.; 3]),
+        "the above-base patch maps to black"
+    );
     assert!(original.iter().flatten().any(|v| *v > 1.));
 }
 

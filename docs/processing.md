@@ -6,7 +6,7 @@ The processing pipeline is:
 
 ```text
 developed camera RGB
-  → Negative: optional scan-illumination correction and per-channel inversion
+  → Negative: optional scan-illumination correction, per-channel inversion, black cutoff
     Digital: scene-referred positive
   → camera-to-AP1 conversion, including fixed Digital brightness normalization
   → normalized, ungraded working positive → optional dust repair
@@ -82,7 +82,7 @@ For inversion, Dmin's measured value must be greater than Dmax's in each channel
 
 Between the anchors, the curve works with relative log attenuation: how much less light a sample transmits than the Dmin reference. Gamma controls the response through that interval; toe and shoulder change its shape. Toe 1 with no shoulder removes that shaping; gamma still sets the curve's contrast between the anchors.
 
-New grades and gamma resets start at **0.60**, a shared practical response prior rather than a measured film gamma: using one common value leaves stock/process contrast differences available. Analyze fits relative channel balance while preserving the selected global gamma. The anchors are not clipping limits: samples beyond film base retain signed outputs, and denser samples retain above-one highlights. Calibration and inversion use camera-light ratios independently of decoder quantization.
+New grades and gamma resets start at **0.60**, a shared practical response prior rather than a measured film gamma: using one common value leaves stock/process contrast differences available. Analyze fits relative channel balance while preserving the selected global gamma. The anchors are not clipping limits: the per-channel response extends to signed outputs beyond film base and above-one highlights from denser samples. Calibration and inversion use camera-light ratios independently of decoder quantization.
 
 ### Finite continuation beyond the calibrated range
 
@@ -119,7 +119,7 @@ Each proposed gamma inverts the frozen originals through the shared GPU response
 
 ## Grade in a common working space
 
-After input interpretation, each source's metadata-derived camera matrix maps the positive to AP1/ACEScg with a D60 white. This gives grading and rendering a common basis — a pragmatic colour conversion, not proof that the original scene's spectra or film dyes have been recovered. Roll and layer exposure use stops; the working result retains signed and above-one values, so a negative AP1 component is not by itself a failed scan.
+After input interpretation, each source's metadata-derived camera matrix maps the positive to AP1/ACEScg with a D60 white. This gives grading and rendering a common basis — a pragmatic colour conversion, not proof that the original scene's spectra or film dyes have been recovered. In the photographic Negative path, inversion uses luminance weights derived from this matrix to set the pixel to black if its AP1 luminance would be zero or lower. Positive-luminance pixels retain signed channels; a negative component alone does not mean the pixel is below black. Roll and layer exposure use stops.
 
 ### Ungraded positive and repair placement
 

@@ -638,7 +638,8 @@ fn repair_instruction_changes_restore_removed_support_and_leave_published_inputs
         let second = Repair {
             id: RepairId(2),
             origin: RepairOrigin::Manual,
-            offset: [-60, 60],
+            // Pair the 1000-code target with the adjacent 128-code patch.
+            offset: [-40, 0],
             mask: RepairMask::new([134, 45], [3, 3], vec![true; 9]).unwrap(),
         };
         let mut frame = frame(&scan);

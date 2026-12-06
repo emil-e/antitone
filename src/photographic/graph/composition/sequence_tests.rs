@@ -43,6 +43,12 @@ fn native_and_working_identity_use_captured_values_not_uniform_packing() {
     assert_eq!(a.key(), Native::new(original).unwrap().key());
 
     let matrix = DMat3::IDENTITY;
+    let rendered = Native::for_camera(original, matrix).unwrap();
+    let other_camera =
+        Native::for_camera(original, DMat3::from_diagonal(DVec3::new(1.2, 1., 1.))).unwrap();
+    assert_ne!(a.key(), rendered.key());
+    assert_ne!(rendered.key(), other_camera.key());
+
     let mut changed = matrix;
     changed.x_axis.x = changed.x_axis.x.next_up();
     let a = Working::new(original, matrix).unwrap();
@@ -327,8 +333,15 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     let neutral = read(context, &queue, prefix);
     let native = read(context, &queue, native);
     let mut sensitivity: f64 = 0.;
+    let mut saw_black_cutoff = false;
     for (index, input) in camera.into_iter().enumerate() {
-        let working = matrix * native_response(input);
+        let converted = matrix * native_response(input);
+        let working = if crate::color::AP1_TO_XYZ.row(1).dot(converted) <= 0. {
+            saw_black_cutoff |= converted != DVec3::ZERO;
+            DVec3::ZERO
+        } else {
+            converted
+        };
         let graded = working * grade_gain;
         let expected = graded * graded * scale.0;
         close(actual[index], expected);
@@ -340,6 +353,10 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
                 .max_element(),
         );
     }
+    assert!(
+        saw_black_cutoff,
+        "the fixture must exercise below-black input"
+    );
     assert!(
         sensitivity > 0.05,
         "the fixture must detect squaring before the grade"
