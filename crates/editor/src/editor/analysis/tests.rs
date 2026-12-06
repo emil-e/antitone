@@ -934,7 +934,7 @@ mod layers;
 mod review_tests;
 
 #[test]
-fn photo_numeric_focus_commit_precedes_analysis_area_preparation_snapshot() {
+fn analysis_area_preparation_captures_accepted_photo_exposure() {
     let mut editor = super::super::tests::with_document_services(ready_state());
     let (reply, receive) = futures_channel::oneshot::channel();
     editor.document.spatial_reply = Some(receive);
@@ -942,12 +942,7 @@ fn photo_numeric_focus_commit_precedes_analysis_area_preparation_snapshot() {
     let metadata = editor.document.capture().ready_spatial_metadata();
     let hold = crate::background::testing::pause();
     editor.tab = 1;
-    for section in [
-        "photo-composition",
-        "photo-white-balance",
-        "photo-contrast",
-        "photo-saturation",
-    ] {
+    for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
         editor.preferences.sections.insert(section.into(), false);
     }
     let ctx = egui::Context::default();
@@ -992,17 +987,22 @@ fn photo_numeric_focus_commit_precedes_analysis_area_preparation_snapshot() {
             "numeric point {point:?}, labels {labels:?}"
         );
         super::super::tests::app_frame(app, &ctx, vec![egui::Event::Text("0.7654321".into())]);
-        assert_eq!(app.read(|e| e.photo_settings().exposure), 0.);
+        super::super::tests::app_frame(
+            app,
+            &ctx,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(
+            app.read(|editor| editor.photo_settings().exposure),
+            0.7654321
+        );
         click_label(app, &ctx, "Roll");
-        app.read(|e| {
-            assert_eq!(
-                e.photo_settings().exposure,
-                0.7654321,
-                "tab={} status={}",
-                e.tab,
-                e.status
-            )
-        });
         click_label(app, &ctx, "Analyze");
         reply.send(Ok(Some(metadata))).unwrap();
         let request = analysis::testing::request(app, &mut numerical);

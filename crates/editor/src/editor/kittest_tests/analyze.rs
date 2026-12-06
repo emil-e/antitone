@@ -50,9 +50,15 @@ fn show_confirmation(harness: &mut Harness<'_, Editor>) {
             .wanted
             .as_ref()
             .expect("review uses original-source tool presentation");
+        let correction = editor.correction();
+        let expected = crate::rendering::preview::PhotographRequest::inspection(source)
+            .unwrap()
+            .with_inspection_correction(
+                correction.prepared().map(|ready| ready.gpu.field().clone()),
+            );
         assert!(
-            signature.capture
-                == crate::rendering::preview::PhotographRequest::inspection(source).unwrap()
+            signature.capture == expected,
+            "sampling review uses source inspection with the applied correction"
         );
         assert_eq!(
             signature.composition,
