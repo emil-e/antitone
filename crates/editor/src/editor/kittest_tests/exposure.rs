@@ -216,15 +216,10 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
     document.project.input = crate::processing::InputSettings::Digital {};
     document.import(&[file.path().to_owned()]).unwrap();
     let id = document.project.sources[0].id;
-    let native = DevelopedSource::open(file.path(), document.project.acquisition_wb()).unwrap();
     let document: crate::editor::document_scope::DocumentScope = document.into();
-    crate::photo_preparation::native(
-        None,
-        &document.exposure_slot(&document.initialization, id),
-        document.project.input.clone(),
-        &native,
-    )
-    .unwrap();
+    let loader = crate::source::SourceLoader::new();
+    let input = document.source_input(id).unwrap();
+    pollster::block_on(input.source(&loader, crate::source::Priority::Foreground)).unwrap();
     document.capture().save(&first, Save::New).unwrap();
     let mut saved = Project::load(&first).unwrap();
     let source = saved.source_mut(id).unwrap();

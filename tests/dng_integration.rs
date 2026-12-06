@@ -314,7 +314,7 @@ fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
-    let mut recipe = loaded.image_recipe(id, reopened.area()).unwrap();
+    let mut recipe = loaded.image_recipe_for_native(id, &reopened, None).unwrap();
     recipe.neutral.require_source(&reopened).unwrap();
     let mut wrong = observed;
     wrong.white_balance[0] *= 2.;
@@ -322,7 +322,7 @@ fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
     assert_ne!(stale, key);
     assert!(store.get(&stale).is_none());
     assert!(store.publish_source(stale, scan.clone()).is_err());
-    recipe.neutral.source_development = wrong.into();
+    recipe.neutral.binding = wrong.into();
     assert!(recipe.neutral.require_source(&reopened).is_err());
 }
 

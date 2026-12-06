@@ -361,10 +361,11 @@ impl CapturedInput {
         provider: &dyn SourceProvider,
         priority: Priority,
         cached: Option<Arc<CameraPixels>>,
-    ) -> Result<Arc<CameraPixels>, Error> {
+    ) -> Result<(Arc<CameraPixels>, Option<ReferenceExposure>), Error> {
         let (key, _) = self.inspect(provider).await?;
-        let captured = &recipe.source_development;
-        if !captured.matches_file(key.file().path()) || captured.resolved()? != key.development() {
+        let captured = &recipe.binding;
+        if !captured.matches_file(key.file().path()) || captured.development() != key.development()
+        {
             return Err(Error::Raw(
                 "proxy request differs from the photographic recipe".into(),
             ));
@@ -383,14 +384,17 @@ impl CapturedInput {
             return Err(Error::Raw("proxy differs from requested source".into()));
         }
         if recipe.input.is_negative() || recipe.starting_exposure().is_some() {
-            return Ok(pixels);
+            return Ok((pixels, recipe.starting_exposure().cloned()));
+        }
+        let reference = self.reference_exposure();
+        if let Some(known) = reference.get() {
+            return Ok((pixels, Some(known.clone())));
         }
         let preview = provider.load_preview(key).await;
         let input = recipe.input;
-        let reference = captured.reference_slot();
         crate::background::run(move |_| {
             crate::photo_preparation::meter_proxy(&reference, input, &pixels, preview);
-            pixels
+            (pixels, reference.get().cloned())
         })
         .await
         .map_err(|_| Error::UnusableSample("proxy preparation worker panicked"))
@@ -428,16 +432,16 @@ pub(crate) async fn load_photo(
         ));
     }
     let preview = if !input.is_negative() && reference.get().is_none() {
-        Some(provider.load_preview(key.clone()).await)
+        provider.load_preview(key.clone()).await
     } else {
-        None
+        Ok(None)
     };
     let mut proxy = provider.available_proxy(&key);
-    if proxy.is_none() && matches!(&preview, Some(Ok(Some(_)))) && reference.get().is_none() {
+    if proxy.is_none() && matches!(&preview, Ok(Some(_))) && reference.get().is_none() {
         proxy = Some(provider.load_proxy(key, priority).await?);
     }
     crate::background::run(move |_| {
-        crate::photo_preparation::native_with_preview(
+        crate::photo_preparation::prepare_developed(
             proxy.as_ref(),
             &reference,
             input,

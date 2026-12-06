@@ -39,9 +39,8 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
                 .image_recipe(id)
                 .unwrap()
                 .neutral
-                .source_development
-                .resolved()
-                .unwrap()
+                .binding
+                .development()
                 .white_balance,
             crate::project::UNITY_WB
         );

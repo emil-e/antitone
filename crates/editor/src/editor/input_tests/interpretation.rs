@@ -105,17 +105,15 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             .image_recipe(first.id)
             .unwrap()
             .neutral
-            .source_development
-            .resolved()
-            .unwrap()
+            .binding
+            .development()
             .camera_to_ap1,
         document
             .image_recipe(second.id)
             .unwrap()
             .neutral
-            .source_development
-            .resolved()
-            .unwrap()
+            .binding
+            .development()
             .camera_to_ap1
     );
     let loader = source_loading::SourceLoader::new();

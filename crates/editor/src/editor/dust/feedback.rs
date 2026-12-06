@@ -92,11 +92,7 @@ fn evaluate(
     cancelled: &Cancellation,
 ) -> Result<Vec<RepairFeedback>, Error> {
     let stopped = || cancelled.is_cancelled();
-    let recipe = crate::photo_preparation::native_recipe(
-        &context.source,
-        context.reference.as_ref(),
-        &recipe,
-    )?;
+    let recipe = recipe.with_acquired_reference(&context.source, context.reference.as_ref())?;
     let (evaluation, queue) =
         gpu.ok_or_else(|| Error::Gpu("repair image-query services unavailable".into()))?;
     let source = crate::dust_repair::image_source::Source::from_recipe(

@@ -162,7 +162,7 @@ impl Services {
             Err(result) => return ControlFlow::Break(result),
         };
         let input = match photo.input {
-            Input::Ready(context) => Ok(context),
+            Input::Ready(source) => Ok((source, None)),
             Input::Acquire(mut request) => {
                 if request.sources.is_none()
                     && let Some(cache) = photo.source_cache.upgrade()
@@ -174,10 +174,10 @@ impl Services {
                     .clone()
                     .acquire(*request, cancelled.clone())
                     .await
-                    .map(|context| context.source)
+                    .map(|context| (context.source, context.reference))
             }
         };
-        let input = match input {
+        let (input, reference) = match input {
             Ok(input) => input,
             Err(_) if cancelled.is_cancelled() => {
                 return ControlFlow::Break(PhotoResult::Cancelled);
@@ -186,7 +186,7 @@ impl Services {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed { path, error }));
             }
         };
-        let recipe = match photo.recipe.resolve(input.area()) {
+        let recipe = match photo.recipe.bind_native(&input, reference) {
             Ok(recipe) => recipe,
             Err(error) => {
                 return ControlFlow::Break(PhotoResult::Finished(Outcome::Failed {
@@ -379,32 +379,72 @@ pub(super) struct Photo {
 pub(super) struct RecipeCapture {
     project: Arc<crate::project::Project>,
     id: crate::project::SourceId,
-    development: crate::development_metadata::Capture,
+    file: PathBuf,
+    initial_orientation: Option<crate::geometry::Orientation>,
+    #[cfg(test)]
+    known_development: Option<crate::source::Development>,
     reference: Option<crate::exposure_reference::ReferenceExposure>,
     look: Option<Arc<crate::looks::LookAsset>>,
 }
 
 impl RecipeCapture {
-    pub(super) fn resolve(
+    #[cfg(test)]
+    pub(in crate::editor) fn source_id(&self) -> SourceId {
+        self.id
+    }
+
+    pub(super) fn bind_native(
         &self,
-        active_area: crate::geometry::SourceRegion,
+        pixels: &DevelopedSource,
+        reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
+        let mode = crate::source::DevelopmentWhiteBalance::for_input(&self.project.input);
+        let development = crate::source::Development::from_developed(pixels, mode)?;
+        let orientation = self
+            .initial_orientation
+            .or_else(|| pixels.metadata().photo_orientation().ok());
+        self.bind(development, orientation, reference)
+    }
+
+    fn bind(
+        &self,
+        development: crate::source::Development,
+        orientation: Option<crate::geometry::Orientation>,
+        reference: Option<crate::exposure_reference::ReferenceExposure>,
+    ) -> Result<ImageRecipe, Error> {
+        let basis = crate::image_recipe::SourceBinding::from_file(development, &self.file);
         self.project.image_recipe_in(
             self.project.source(self.id)?,
-            self.development.clone(),
-            self.reference.clone(),
+            basis,
+            self.reference.clone().or(reference),
             self.look.clone(),
-            active_area,
+            orientation,
         )
     }
 
     #[cfg(test)]
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
-        let development = pollster::block_on(
-            self.development
-                .acquire(&crate::source::SourceLoader::new()),
-        )?;
-        self.resolve(development.layout.active_area.into())
+        use crate::source::{
+            DevelopmentRequest, DevelopmentWhiteBalance, FileKey, SourceProvider, SourceRequest,
+        };
+        let (development, orientation) = match &self.known_development {
+            Some(development) => (development.clone(), self.initial_orientation),
+            None => {
+                let mode = DevelopmentWhiteBalance::for_input(&self.project.input);
+                let request = SourceRequest::new(
+                    self.file.clone(),
+                    FileKey::from_locator(&self.file),
+                    DevelopmentRequest::new(mode),
+                );
+                let loader = crate::source::SourceLoader::new();
+                let header = pollster::block_on(loader.inspect(request))?;
+                (
+                    header.key().development().clone(),
+                    self.initial_orientation.or_else(|| header.orientation.ok()),
+                )
+            }
+        };
+        self.bind(development, orientation, None)
     }
 
     #[cfg(test)]
@@ -681,8 +721,20 @@ impl Editor {
             recipe: RecipeCapture {
                 project: project.snapshot(),
                 id,
-                development,
-                reference: self.document.state.reference_exposure(registered).cloned(),
+                file: self
+                    .document
+                    .state
+                    .exposure_origin(id)
+                    .ok_or(Error::UnusableSample("photo has no resolved locator"))?,
+                initial_orientation: development
+                    .initial_photo()
+                    .and_then(|photo| photo.orientation),
+                #[cfg(test)]
+                known_development: development.resolved().ok().cloned(),
+                reference: self
+                    .document
+                    .exposure_value(registered)
+                    .or_else(|| ready.and_then(|ready| ready.reference.clone())),
                 look: project.film_and_paper_asset(),
             },
             path,

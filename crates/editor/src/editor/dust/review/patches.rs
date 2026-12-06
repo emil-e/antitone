@@ -100,11 +100,7 @@ fn render(
         recipe,
         services,
     } = capture;
-    let recipe = crate::photo_preparation::native_recipe(
-        &context.source,
-        context.reference.as_ref(),
-        recipe,
-    )?;
+    let recipe = recipe.with_acquired_reference(&context.source, context.reference.as_ref())?;
     let grade = services
         .display
         .processed_originals(&context.source, &recipe)?;

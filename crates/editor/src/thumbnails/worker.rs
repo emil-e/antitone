@@ -1,8 +1,8 @@
 //! Decode and render work with visible-before-eager GPU submission.
 use super::{ImageKey, Product, Proxy, disk};
-#[cfg(test)]
-use crate::project::SourceId;
-use crate::{Error, rendering::preview::PreviewRenderer, source as source_loading};
+use crate::{
+    Error, project::SourceId, rendering::preview::PreviewRenderer, source as source_loading,
+};
 use std::sync::Arc;
 
 pub(crate) struct Job {
@@ -13,7 +13,8 @@ pub(crate) struct Job {
     pub(crate) physical: crate::photo_acquisition::CapturedInput,
     pub(crate) render: bool,
     pub(crate) priority: source_loading::Priority,
-    pub(crate) previous: Option<Arc<Product>>,
+    // Starting exposure belongs to the previous card's photo, not to its camera pixels.
+    pub(crate) previous: Option<(SourceId, Arc<Product>)>,
 }
 
 pub(crate) struct Outcome {
@@ -119,7 +120,7 @@ impl Worker {
             && !job.cancelled.is_cancelled()
     }
 
-    fn begin(&self, job: Job, cached: Option<Arc<Proxy>>) -> Work {
+    fn begin(&self, mut job: Job, cached: Option<Arc<Proxy>>) -> Work {
         let started = std::time::Instant::now();
         let cache_hit = cached.is_some();
         let mut metrics = ThumbnailMetrics::default();
@@ -127,18 +128,33 @@ impl Worker {
             if job.cancelled.is_cancelled() {
                 return Ok(Input::Retired);
             }
-            let positive = job.render && matches!(&job.key.recipe, Ok(Some(_)));
             if job.render {
-                if let Err(reason) = &job.key.recipe {
-                    return Err(Error::Gpu(reason.clone()));
-                }
-                if positive
-                    && job
-                        .previous
-                        .as_ref()
-                        .is_some_and(|product| product.positive().is_some())
-                {
-                    return Ok(Input::Positive);
+                let expected = job
+                    .key
+                    .recipe
+                    .as_mut()
+                    .map_err(|reason| Error::Gpu(reason.clone()))?;
+                if let (Some(recipe), Some((photo, previous))) = (
+                    expected,
+                    job.previous.as_ref().and_then(|(photo, product)| {
+                        product.positive().map(|frame| (*photo, frame))
+                    }),
+                ) {
+                    if recipe.neutral.input.is_negative()
+                        || recipe.neutral.starting_exposure().is_some()
+                    {
+                        return Ok(Input::Positive);
+                    }
+                    if let Some(previous) = previous.capture().recipe()
+                        && photo == job.key.source.id
+                        && previous.neutral.binding == recipe.neutral.binding
+                        && let Some(reference) = previous.neutral.starting_exposure()
+                    {
+                        Arc::make_mut(recipe).neutral.reference = Some(reference.clone());
+                        return Ok(Input::Positive);
+                    }
+                    // The camera arguments can be retained across modes even when
+                    // the Digital exposure still needs a proxy and preview to meter.
                 }
             }
             let cached = cached.or_else(|| {
@@ -188,7 +204,10 @@ impl Worker {
         if !self.active(job) {
             return Ok(None);
         }
-        let previous = job.previous.as_ref().and_then(|product| product.positive());
+        let previous = job
+            .previous
+            .as_ref()
+            .and_then(|(_, product)| product.positive());
         let retired = || !self.active(job);
         let tick = std::time::Instant::now();
         let view = match previous {
@@ -362,7 +381,14 @@ impl Worker {
             )
             .await;
             work.input = match prepared {
-                Ok(Some(pixels)) => Ok(Input::Proxy(pixels)),
+                Ok(Some((pixels, reference))) => {
+                    if let (Ok(Some(recipe)), Some(reference)) =
+                        (&mut work.job.key.recipe, reference)
+                    {
+                        Arc::make_mut(recipe).neutral.reference = Some(reference);
+                    }
+                    Ok(Input::Proxy(pixels))
+                }
                 Ok(None) => Ok(Input::Retired),
                 Err(error) => Err(error),
             };

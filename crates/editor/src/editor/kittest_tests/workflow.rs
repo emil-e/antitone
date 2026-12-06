@@ -758,10 +758,9 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 )
                 .unwrap();
             // A capture for a different camera basis must never publish over live detail.
-            let mut incompatible = bad.neutral.source_development.resolved().unwrap().clone();
+            let mut incompatible = bad.neutral.binding.development().clone();
             incompatible.camera_to_ap1[0][0] *= 1.01;
-            bad.neutral.source_development =
-                crate::development_metadata::Capture::fixed(incompatible);
+            bad.neutral.binding = incompatible.into();
             let bad = PhotographRequest::Recipe(Arc::new(bad));
             let frame = editor.document.visit.working_view.current_frame().unwrap();
             let error = editor

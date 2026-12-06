@@ -222,7 +222,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let recipe = key.recipe.as_ref().unwrap().as_ref().unwrap();
 
     assert_eq!(
-        recipe.neutral.source_development.mode(),
+        recipe.neutral.binding.development().mode,
         DevelopmentWhiteBalance::AsShot
     );
     assert_eq!(
@@ -234,7 +234,7 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
         DevelopmentWhiteBalance::AsShot
     );
 
-    let proxy = pollster::block_on(physical.metered_proxy(
+    let (proxy, reference) = pollster::block_on(physical.metered_proxy(
         &recipe.neutral,
         provider.as_ref(),
         priority,
@@ -242,10 +242,10 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     ))
     .unwrap();
     assert!(
-        physical.reference_exposure().get().is_some(),
+        reference.is_some(),
         "the physical request must use Digital interpretation"
     );
-    let resolved = recipe.neutral.source_development.resolved().unwrap();
+    let resolved = recipe.neutral.binding.development();
     assert_eq!(resolved.white_balance, [2., 1., 3., 1.]);
     let cache_key = key.source.store_key().unwrap();
     assert_eq!(cache_key, physical.cached_key().unwrap());

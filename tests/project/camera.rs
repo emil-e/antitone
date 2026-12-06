@@ -1,3 +1,4 @@
+use crate::recipe_fixture::RecipeFixture;
 use antitone::{
     processing::{DEFAULT_GAMMA, InputSettings, Response},
     project::{Project, Save, Source, SourceId},
@@ -153,7 +154,7 @@ fn mixed_camera_sources_preserve_calibration_and_roundtrip_each_development() {
         assert_eq!(project.input, input);
         assert_eq!(
             project
-                .image_recipe(id, active_area.into())
+                .fixture_recipe(id, active_area.into())
                 .unwrap()
                 .composition
                 .area(),

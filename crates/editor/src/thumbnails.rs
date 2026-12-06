@@ -119,7 +119,7 @@ impl Processed {
         let previous = render
             .then(|| {
                 self.source_product(&key)
-                    .map(|(_, product)| product.clone())
+                    .map(|(old, product)| (old.source.id, product.clone()))
             })
             .flatten();
         let cancelled = crate::cancellation::Cancellation::default();
@@ -343,6 +343,32 @@ pub(crate) struct SourceKey {
 }
 
 impl SourceKey {
+    #[cfg(test)]
+    pub(crate) fn test_development(
+        id: SourceId,
+        file: &FileKey,
+        development: crate::source::Development,
+    ) -> crate::development_metadata::Capture {
+        use crate::development_metadata::{Capture, Entry, Metadata};
+        let mut photo = crate::project::Source::new(file.path().to_owned());
+        photo.id = id;
+        let mode = development.mode;
+        let metadata = Metadata {
+            entries: vec![Entry {
+                source: id,
+                origin: file.path().to_owned(),
+                development,
+                initial_photo: None,
+            }],
+        };
+        Capture::for_source(&photo, file.path(), mode, &metadata)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_development(&mut self, development: crate::source::Development) {
+        self.development = Self::test_development(self.id, &self.file, development);
+    }
+
     pub(crate) fn store_key_at(&self, path: &std::path::Path) -> Option<NativeKey> {
         let development = self.development.resolved().ok()?;
         Some(NativeKey::for_load(path, self.file.clone(), development))

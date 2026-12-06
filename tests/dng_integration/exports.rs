@@ -89,7 +89,10 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
         .collect(),
     )
     .unwrap();
-    let composition = loaded.image_recipe(id, scan.area()).unwrap().composition;
+    let composition = loaded
+        .image_recipe_for_native(id, &scan, None)
+        .unwrap()
+        .composition;
     let oracle_input = InputSettings::negative(calibration);
     let oracle = AdjustmentLayerPipeline::new(
         oracle_input,

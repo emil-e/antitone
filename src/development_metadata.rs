@@ -53,7 +53,6 @@ struct Definition {
     source: SourceId,
     origin: PathBuf,
     mode: DevelopmentWhiteBalance,
-    fixed: Option<Development>,
 }
 
 impl PartialEq for Capture {
@@ -88,17 +87,6 @@ impl Capture {
         capture
     }
 
-    pub fn fixed(development: Development) -> Self {
-        let mut fixed = Self::new(
-            SourceId(0),
-            PathBuf::new(),
-            development.mode,
-            Some(development.clone()),
-        );
-        fixed.definition.fixed = Some(development);
-        fixed
-    }
-
     fn new(
         source: SourceId,
         origin: PathBuf,
@@ -111,8 +99,6 @@ impl Capture {
                 source,
                 origin,
                 mode,
-
-                fixed: None,
             },
             value,
             initial_photo: None,
@@ -130,7 +116,7 @@ impl Capture {
 
     #[cfg(feature = "raw")]
     fn require_native_file(&self, path: &Path) -> Result<(), Error> {
-        if self.definition.fixed.is_none() && self.definition.origin != path {
+        if self.definition.origin != path {
             return Err(Error::Raw(
                 "captured recipe belongs to a different source file".into(),
             ));
@@ -141,12 +127,11 @@ impl Capture {
     #[cfg(feature = "raw")]
     fn require_native(&self, actual: Development) -> Result<(), Error> {
         actual.validate()?;
-        if self.definition.fixed.is_none()
-            && self
-                .definition
-                .mode
-                .white_balance()
-                .is_some_and(|wb| wb != actual.white_balance)
+        if self
+            .definition
+            .mode
+            .white_balance()
+            .is_some_and(|wb| wb != actual.white_balance)
         {
             return Err(Error::Raw(
                 "developed source uses a different white balance".into(),
@@ -176,6 +161,13 @@ impl Capture {
             ))
     }
 
+    pub fn binding(&self) -> Result<crate::image_recipe::SourceBinding, Error> {
+        Ok(crate::image_recipe::SourceBinding::from_file(
+            self.resolved()?.clone(),
+            &self.definition.origin,
+        ))
+    }
+
     pub fn resolved(&self) -> Result<&Development, Error> {
         self.value.get().ok_or(Error::UnusableSample(
             "source interpretation has not been acquired",
@@ -192,26 +184,10 @@ impl Capture {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) fn reference(&self) -> &OnceLock<crate::exposure_reference::ReferenceExposure> {
-        &self.reference
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
     pub(crate) fn reference_slot(
         &self,
     ) -> Arc<OnceLock<crate::exposure_reference::ReferenceExposure>> {
         self.reference.clone()
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
-    pub(crate) fn origin(&self) -> &Path {
-        &self.definition.origin
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
-    pub(crate) fn matches_file(&self, file: &Path) -> bool {
-        let origin = &self.definition.origin;
-        origin == file
     }
 
     pub fn mode(&self) -> DevelopmentWhiteBalance {
@@ -271,12 +247,6 @@ impl Capture {
             });
         }
         Ok(header)
-    }
-}
-
-impl From<Development> for Capture {
-    fn from(value: Development) -> Self {
-        Self::fixed(value)
     }
 }
 

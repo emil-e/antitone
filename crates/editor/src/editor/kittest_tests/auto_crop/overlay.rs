@@ -182,7 +182,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
                 assert_eq!(
                     recipe.composition.crop(),
                     before
-                        .source(recipe.neutral.source)
+                        .source(photo.recipe.source_id())
                         .unwrap()
                         .crop
                         .unwrap_or_else(|| Crop::from_region(recipe.composition.area())),

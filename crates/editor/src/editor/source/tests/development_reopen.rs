@@ -37,19 +37,24 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
         [area.x + 8, area.y + 8, 24, 16].into(),
     ));
     assert!(matches!(
-        opened.image_recipe(id, area),
+        opened.image_recipe(id, capture.binding().unwrap()),
         Err(Error::UnusableSample(
             "photo orientation has not been acquired"
         ))
     ));
     let composition = opened
-        .image_recipe_with_source(opened.source(id).unwrap(), capture, None)
+        .image_recipe_with_reference(
+            opened.source(id).unwrap(),
+            capture.binding().unwrap(),
+            None,
+            capture.initial_photo().and_then(|photo| photo.orientation),
+        )
         .unwrap()
         .composition;
     assert_eq!(composition.size(), [16, 24]);
 
     opened.source_mut(id).unwrap().orientation = Some(Default::default());
-    let recipe = opened.image_recipe(id, area).unwrap();
+    let recipe = opened.image_recipe(id, capture.binding().unwrap()).unwrap();
     assert_eq!(recipe.composition.size(), [24, 16]);
 }
 
@@ -213,14 +218,9 @@ fn cold_acquisition_uses_the_current_dng_matrix_for_preview_and_export() {
     );
 
     let project = Project::load(&path).unwrap();
-    let export = crate::photo_preparation::native_recipe(
-        &acquired.context.source,
-        None,
-        &project
-            .image_recipe(id, acquired.context.source.area())
-            .unwrap(),
-    )
-    .unwrap();
+    let export = project
+        .image_recipe_for_native(id, &acquired.context.source, None)
+        .unwrap();
     assert_eq!(
         export.neutral.processing_transform().unwrap().1,
         current_matrix * ev.exp2()
@@ -381,14 +381,13 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             }
             let ready = developed.prepare_gpu(&renderer, &|| false).unwrap();
             assert_eq!(ready.area, context.source.area());
-            let recipe = reopened_project.image_recipe(id, ready.area).unwrap();
+            let recipe = reopened_project
+                .image_recipe_for_native(id, &ready.developed, None)
+                .unwrap();
             assert_eq!(recipe.composition.area(), ready.area);
-            let prepared_recipe = crate::photo_preparation::native_recipe(
-                &context.source,
-                context.reference.as_ref(),
-                &recipe,
-            )
-            .unwrap();
+            let prepared_recipe = recipe
+                .with_acquired_reference(&context.source, context.reference.as_ref())
+                .unwrap();
             assert_eq!(prepared_recipe.neutral.reference, context.reference);
             assert_eq!(
                 prepared_recipe.neutral.correction.as_ref(),

@@ -153,6 +153,12 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
     loader.close();
 }
 
+fn assert_zero_baseline_admits(document: &Document, id: crate::project::SourceId) {
+    let mut control = document.clone();
+    control.project.source_mut(id).unwrap().starting_ev = Some(0.);
+    crate::editor::tests::photograph(&control, id, &Default::default()).unwrap();
+}
+
 #[test]
 fn relative_save_as_preserves_recorded_normalization_without_render_admission() {
     let raw = crate::exposure_fixture::neutral_dng(1.3);
@@ -165,7 +171,7 @@ fn relative_save_as_preserves_recorded_normalization_without_render_admission() 
     document.project.source_mut(id).unwrap().path = raw.path().file_name().unwrap().into();
     document.capture_source_files().unwrap();
     range_stack(&mut document, id);
-    crate::editor::tests::photograph(&document, id, &Default::default()).unwrap();
+    assert_zero_baseline_admits(&document, id);
     let scope: crate::editor::document_scope::DocumentScope = document.into();
 
     scope
@@ -202,7 +208,7 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
     let selected = document.project.sources[0].id;
     let offscreen = document.project.sources[1].id;
     range_stack(&mut document, offscreen);
-    crate::editor::tests::photograph(&document, offscreen, &Default::default()).unwrap();
+    assert_zero_baseline_admits(&document, offscreen);
     editor.document.install(document);
     let historical = editor.document.state.project.clone();
 

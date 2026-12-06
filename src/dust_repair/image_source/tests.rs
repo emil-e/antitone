@@ -13,9 +13,7 @@ fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::
     };
     let development = source.development.clone();
     let id = project.add_source(source.source).unwrap();
-    project
-        .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
-        .unwrap()
+    project.image_recipe(id, development.into()).unwrap()
 }
 
 #[test]
@@ -344,7 +342,7 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
         offset: [40, 0],
     }];
     let recipe_reference = recipe.neutral.reference.clone();
-    let mut recipe = crate::photo_preparation::native_recipe(&scan, None, &recipe).unwrap();
+    let mut recipe = recipe.with_acquired_reference(&scan, None).unwrap();
     assert_eq!(recipe.neutral.reference, recipe_reference);
     let region = SourceRegion::from([66, 86, 9, 9]);
     use crate::photographic::graph::composition::{

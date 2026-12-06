@@ -98,7 +98,7 @@ fn prepared_export_needs_display_targets_only_for_display_output() {
     let file = crate::raw::fixture::bayer_dng();
     let source = DevelopedSource::open(file.path(), None).unwrap();
     let (project, id) = fixture(&source);
-    let recipe = project.image_recipe(id, source.area()).unwrap();
+    let recipe = project.image_recipe_for_native(id, &source, None).unwrap();
     let plan = Format::Exr(ExrPrecision::Full).plan();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("scene.exr");
@@ -136,7 +136,7 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
         *gamma = 0.1;
     }
     project.roll.exposure = 0.5;
-    let mut recipe = project.image_recipe(id, scan.area()).unwrap();
+    let mut recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     recipe.neutral.correction = scan_field.clone();
     let input = recipe.neutral.input;
     let matrix = input.positive_matrix(scan.camera_to_ap1(), None).unwrap();
@@ -243,7 +243,7 @@ fn film_mtf_requests_a_failed_repair_outside_the_crop() {
         size: [32, 32],
         angle: 0.,
     });
-    let mut recipe = project.image_recipe(id, scan.area()).unwrap();
+    let mut recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     assert!(repair_demand(&scan, &recipe, &device, 0).is_empty());
     use crate::photographic::stages::grain::{GrainSettings, MAX_SIZE};
     recipe.grain = GrainSettings {
@@ -292,7 +292,7 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
             [64, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe(id, scan.area()).unwrap();
+    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     assert_eq!(recipe.repairs.len(), 2);
     assert!(
         crate::repair_source::evaluate(
@@ -356,8 +356,8 @@ fn immutable_worker_job_resolves_cold_repairs_skips_irrelevant_failures_and_hono
     let mut wrong =
         Development::from_developed(&scan, crate::source::DevelopmentWhiteBalance::Unity).unwrap();
     wrong.white_balance[0] *= 2.;
-    let mut stale = project.image_recipe(id, scan.area()).unwrap();
-    stale.neutral.source_development = wrong.into();
+    let mut stale = project.image_recipe_for_native(id, &scan, None).unwrap();
+    stale.neutral.binding = wrong.into();
     assert!(
         write(
             &graph_renderer(&queue, &renderer),
@@ -381,7 +381,10 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
     )
     .unwrap();
     let (mut project, id) = fixture(&scan);
-    let composition = project.image_recipe(id, scan.area()).unwrap().composition;
+    let composition = project
+        .image_recipe_for_native(id, &scan, None)
+        .unwrap()
+        .composition;
     let p = composition
         .frame_to_source(crate::geometry::FramePoint([
             0.,
@@ -399,7 +402,7 @@ fn cold_frame_edge_repairs_use_the_common_engine_for_tiff_and_exr() {
             [32, 0],
         )
         .unwrap();
-    let recipe = project.image_recipe(id, scan.area()).unwrap();
+    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     let (device, queue, renderer) = super::super::tests::context();
     assert!(
         !repair_demand(&scan, &recipe, &device, 0).is_empty(),
@@ -498,11 +501,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
         )
         .unwrap();
         let recipe = project
-            .image_recipe_with_reference(
-                project.source(id).unwrap(),
-                prepared.reference,
-                scan.area(),
-            )
+            .image_recipe_for_native(id, &scan, prepared.reference)
             .unwrap();
         let healed = crate::repair_source::evaluate(
             &crate::scan::ImageSource::new(&scan, InputSettings::Digital {}, None, None).unwrap(),
@@ -565,7 +564,7 @@ fn cold_exports_with_a_failed_heal_match_unrepaired_tiff_and_exr_pixels() {
             [32, 0],
         )
         .unwrap();
-    let repaired = project.image_recipe(id, scan.area()).unwrap();
+    let repaired = project.image_recipe_for_native(id, &scan, None).unwrap();
     let mut original = repaired.clone();
     original.repairs.clear();
     let (device, queue, _) = crate::gpu_export::tests::context();

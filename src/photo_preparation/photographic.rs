@@ -1,6 +1,9 @@
 //! Opt-in read-only photographs: shared preview latency and camera/zero/initialized panels.
 use super::*;
-use crate::source::SourceCache;
+use crate::{
+    embedded_preview,
+    source::{Development, SourceCache},
+};
 use crate::{ocio::CpuRenderer, rendering::OutputTarget};
 use std::time::Instant;
 
@@ -37,14 +40,21 @@ fn photographic_reference_initialization() {
         let develop_ms = tick.elapsed().as_secs_f64() * 1000.;
         let tick = Instant::now();
         let memo = OnceLock::new();
-        let prepared = native(None, &memo, InputInterpretation::Digital, &source).unwrap();
+        let prepared = prepare_developed(
+            None,
+            &memo,
+            InputInterpretation::Digital,
+            &source,
+            Ok(preview.clone()),
+        )
+        .unwrap();
         let proxy = prepared.proxy;
         let prepare_ms = tick.elapsed().as_secs_f64() * 1000.;
         let reference = memo.get().unwrap();
         let tick = Instant::now();
         for _ in 0..10 {
             assert!(
-                native(None, &memo, InputInterpretation::Digital, &source)
+                prepare_developed(None, &memo, InputInterpretation::Digital, &source, Ok(None))
                     .unwrap()
                     .proxy
                     .is_none()

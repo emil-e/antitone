@@ -14,34 +14,13 @@ pub(super) fn recipe(
     roll: RollSettings,
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
-    let path = pixels.source.path();
+
     let mode = crate::source::DevelopmentWhiteBalance::for_input(&input);
     let development = crate::source::Development::from_developed(&pixels.source, mode).unwrap();
-    let record = crate::project::Source {
-        id: SourceId(0),
-        path: path.into(),
 
-        starting_ev: None,
-
-        orientation: Some(Default::default()),
-        crop: None,
-        repairs: Default::default(),
-        adjustment_layers: None,
-    };
-    let metadata = crate::development_metadata::Metadata {
-        entries: vec![crate::development_metadata::Entry {
-            initial_photo: None,
-            source: record.id,
-            origin: path.to_owned(),
-            development,
-        }],
-    };
-    let development =
-        crate::development_metadata::Capture::for_source(&record, path, mode, &metadata);
     crate::image_recipe::ImageRecipe {
         neutral: crate::image_recipe::SourceRecipe {
-            source: SourceId(0),
-            source_development: development,
+            binding: development.into(),
             input: input.interpretation(),
             reference: pixels.reference.clone(),
             correction: None,
@@ -51,6 +30,7 @@ pub(super) fn recipe(
         grade: crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
         composition,
         grain: Default::default(),
+        grain_seed: 0,
         halation: Default::default(),
         luts: Default::default(),
         repairs: Vec::new(),

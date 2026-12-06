@@ -20,8 +20,17 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
 
-    let recipe = Arc::new(project.image_recipe(id, source.area()).unwrap());
-    assert!(recipe.neutral.starting_exposure().is_none());
+    let unresolved = project.image_recipe_for_native(id, &source, None).unwrap();
+    let prepared =
+        crate::photo_preparation::native(None, &Default::default(), &project.input, &source)
+            .unwrap();
+    let recipe = Arc::new(
+        project
+            .image_recipe_for_native(id, &source, prepared.reference)
+            .unwrap(),
+    );
+    // Once bound, all consumers must work with pixels alone.
+    std::fs::remove_file(file.path()).unwrap();
     let samples = CameraPixels::from_source(&source).unwrap();
     let (device, queue, resources) = super::super::super::tests::context();
     let renderer = graph_renderer(&queue, &resources);
@@ -67,9 +76,7 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     };
     check_display(&detail);
 
-    // Reopening now cannot find the embedded reference. Both deliveries must use the
-    // resolved baseline, not a second attempt or the live edit beyond the capture.
-    std::fs::remove_file(file.path()).unwrap();
+    // Later edits must not change the already-bound photograph.
     project.roll.exposure = 3.;
     let thumbnail = renderer
         .render_camera_proxy(&samples, recipe.clone(), target, &|| false)
@@ -79,8 +86,17 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
 
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("captured.exr");
-    PreparedExport::new(&renderer, Format::Exr(ExrPrecision::Full).plan())
-        .unwrap()
+    let export = || PreparedExport::new(&renderer, Format::Exr(ExrPrecision::Full).plan()).unwrap();
+    assert!(matches!(
+        export().write(&source, &unresolved, (&output, Overwrite::Refuse), &|| {
+            false
+        }),
+        Err(Error::UnusableSample(
+            "Digital source is still awaiting its starting exposure"
+        ))
+    ));
+    assert!(!output.exists());
+    export()
         .write(&source, &recipe, (&output, Overwrite::Refuse), &|| false)
         .unwrap();
     let image = exr::prelude::read_first_flat_layer_from_file(output).unwrap();
@@ -93,7 +109,7 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
         assert!((f64::from(data[32 * 64 + 32]) - scene).abs() < 5e-6);
     }
     assert!(
-        recipe.neutral.reference.is_none(),
+        project.source(id).unwrap().starting_ev.is_none(),
         "metering does not rewrite accepted settings"
     );
 }
@@ -180,12 +196,18 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                 scan.area().y + scan.area().height / 2,
             ];
             let camera = scan.pixel(point[0], point[1]).unwrap();
+            let starting_exposure = crate::photo_preparation::native(
+                None,
+                &known
+                    .clone()
+                    .map_or_else(std::sync::OnceLock::new, std::sync::OnceLock::from),
+                &project.input,
+                &scan,
+            )
+            .unwrap()
+            .reference;
             let recipe = project
-                .image_recipe_with_reference(
-                    project.source(id).unwrap(),
-                    known.clone(),
-                    scan.area(),
-                )
+                .image_recipe_for_native(id, &scan, starting_exposure)
                 .unwrap();
             write(
                 &graph_renderer(&queue, &renderer),

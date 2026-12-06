@@ -114,12 +114,19 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
 }
 
 fn shows_settings(editor: &Editor, source: SourceId, settings: Option<DenoiseSettings>) -> bool {
-    editor
-        .document
-        .visit
-        .working_view
-        .displayed
-        .as_ref()
-        .and_then(|view| view.capture().recipe())
-        .is_some_and(|recipe| recipe.neutral.source == source && recipe.denoise == settings)
+    let Ok(path) = editor.document.source_path(source) else {
+        return false;
+    };
+    let file = editor.document.file_key(&path);
+    editor.document.visit.current_source == Some(source)
+        && editor
+            .document
+            .visit
+            .working_view
+            .displayed
+            .as_ref()
+            .and_then(|view| view.capture().recipe())
+            .is_some_and(|recipe| {
+                recipe.neutral.binding.matches_file(file.path()) && recipe.denoise == settings
+            })
 }

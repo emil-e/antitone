@@ -182,13 +182,13 @@ impl Document {
             crate::source::DevelopmentWhiteBalance::for_input(&self.project.input),
             &self.development_metadata,
         );
-        let area = development.resolved()?.layout.active_area.into();
+
         self.project.image_recipe_in(
             source,
-            development,
+            development.binding()?,
             self.reference_exposure(source).cloned(),
             self.project.film_and_paper_asset(),
-            area,
+            Some(development.orientation(source)?),
         )
     }
 

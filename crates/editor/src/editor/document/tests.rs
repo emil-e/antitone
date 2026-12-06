@@ -969,17 +969,15 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     .image_recipe(document.project.sources[0].id)
                     .unwrap()
                     .neutral
-                    .source_development
-                    .resolved()
-                    .unwrap()
+                    .binding
+                    .development()
                     .camera_to_ap1,
                 document
                     .image_recipe(document.project.sources[1].id)
                     .unwrap()
                     .neutral
-                    .source_development
-                    .resolved()
-                    .unwrap()
+                    .binding
+                    .development()
                     .camera_to_ap1
             );
             for source in &document.project.sources {

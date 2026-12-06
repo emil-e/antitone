@@ -264,13 +264,13 @@ impl DocumentScope {
     ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
         let source = self.state.project.source(id)?;
         let development = self.development_for(source, self.state.project.input.interpretation());
-        let area = development.resolved()?.layout.active_area.into();
+
         self.state.project.image_recipe_in(
             source,
-            development,
+            development.binding()?,
             self.exposure_value(source),
             self.state.project.film_and_paper_asset(),
-            area,
+            Some(development.orientation(source)?),
         )
     }
 

@@ -105,7 +105,12 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
         project.roll.exposure = exposure;
         let recipe = Arc::new(
             project
-                .image_recipe_with_source(&source, development.clone(), None)
+                .image_recipe_with_reference(
+                    &source,
+                    development.binding().unwrap(),
+                    None,
+                    Some(development.orientation(&source).unwrap()),
+                )
                 .unwrap(),
         );
         let graded = thumbnail(Some(recipe));

@@ -4,18 +4,54 @@ use crate::{
     adjustment_layers::AdjustmentLayerSnapshot,
     dust_repair::Repair,
     flat_field::FlatField,
-    geometry::{Composition, SourceRegion},
+    geometry::{Composition, Orientation},
     processing::{InputInterpretation, RollSettings},
     project::{Project, Source, SourceId},
+    source::Development,
 };
-use std::sync::Arc;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 pub(crate) mod quality;
 
+/// Immutable decoder facts for a recipe. Supplied pixels do not need a file identity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceBinding {
+    development: Development,
+    file: Option<PathBuf>,
+}
+
+impl SourceBinding {
+    pub fn from_file(development: Development, file: &Path) -> Self {
+        Self {
+            development,
+            file: Some(file.to_owned()),
+        }
+    }
+
+    pub fn development(&self) -> &Development {
+        &self.development
+    }
+
+    pub fn matches_file(&self, path: &Path) -> bool {
+        self.file.as_deref().is_none_or(|file| file == path)
+    }
+}
+
+impl From<Development> for SourceBinding {
+    fn from(development: Development) -> Self {
+        Self {
+            development,
+            file: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceRecipe {
-    pub source: SourceId,
-    pub source_development: crate::development_metadata::Capture,
+    pub binding: SourceBinding,
     pub input: InputInterpretation,
     pub reference: Option<crate::exposure_reference::ReferenceExposure>,
     pub correction: Option<Arc<FlatField>>,
@@ -31,6 +67,7 @@ pub struct ImageRecipe {
     pub grade: AdjustmentLayerSnapshot,
     pub composition: Composition,
     pub grain: crate::photographic::stages::grain::GrainSettings,
+    pub grain_seed: u64,
     pub halation: crate::photographic::stages::halation::HalationSettings,
     pub luts: crate::looks::LutChain,
     pub repairs: Vec<Repair>,
@@ -41,22 +78,44 @@ impl SourceRecipe {
     #[cfg(feature = "raw")]
     pub fn require_source(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
         source.require_input(&self.input)?;
-        self.source_development.observe_native(source)
+        let binding = &self.binding;
+        if !binding.matches_file(source.path()) {
+            return Err(Error::Raw(
+                "captured recipe belongs to a different source file".into(),
+            ));
+        }
+        let expected = binding.development();
+        if &Development::from_developed(source, expected.mode)? != expected {
+            return Err(Error::Raw(
+                "captured recipe differs from developed source".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn starting_exposure(&self) -> Option<&crate::exposure_reference::ReferenceExposure> {
         if self.input.is_negative() {
             return None;
         }
-        let supplied = self.reference.as_ref();
-        #[cfg(all(feature = "gpu", feature = "raw"))]
-        let supplied = supplied.or_else(|| self.source_development.reference().get());
-        supplied
+        self.reference.as_ref()
+    }
+
+    pub(crate) fn require_starting_exposure(&self) -> Result<(), Error> {
+        if self.binding.file.is_some()
+            && !self.input.is_negative()
+            && self.starting_exposure().is_none()
+        {
+            return Err(Error::UnusableSample(
+                "Digital source is still awaiting its starting exposure",
+            ));
+        }
+        Ok(())
     }
 
     pub fn processing_transform(&self) -> Result<(InputInterpretation, glam::DMat3), Error> {
+        self.require_starting_exposure()?;
         let matrix = self.input.positive_matrix(
-            glam::DMat3::from_cols_array_2d(&self.source_development.resolved()?.camera_to_ap1),
+            glam::DMat3::from_cols_array_2d(&self.binding.development().camera_to_ap1),
             self.starting_exposure().map(|reference| reference.ev()),
         )?;
         Ok((self.input, matrix))
@@ -64,6 +123,21 @@ impl SourceRecipe {
 }
 
 impl ImageRecipe {
+    /// Attach an acquired reference to a new snapshot when one was not already supplied.
+    #[cfg(feature = "raw")]
+    pub fn with_acquired_reference(
+        &self,
+        source: &crate::scan::DevelopedSource,
+        available: Option<&crate::exposure_reference::ReferenceExposure>,
+    ) -> Result<Self, Error> {
+        self.neutral.require_source(source)?;
+        let mut recipe = self.clone();
+        if !recipe.neutral.input.is_negative() && recipe.neutral.reference.is_none() {
+            recipe.neutral.reference = available.cloned();
+        }
+        Ok(recipe)
+    }
+
     pub fn noise_reduction(&self) -> Option<crate::photographic::stages::denoise::DenoiseSettings> {
         self.denoise
     }
@@ -71,6 +145,12 @@ impl ImageRecipe {
     /// Conservative cache charge including referenced correction payload, without deduplicating Arcs.
     pub fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
+            + self
+                .neutral
+                .binding
+                .file
+                .as_ref()
+                .map_or(0, PathBuf::capacity)
             + self
                 .neutral
                 .correction
@@ -92,81 +172,69 @@ impl ImageRecipe {
 }
 
 impl Project {
-    /// Capture accepted intent for a project without Film & paper.
-    /// For an uninspected photo without a saved orientation, acquire the header and
-    /// use `image_recipe_with_source`. Use `image_recipe_in` with prepared materials.
-    pub fn image_recipe(
+    /// Bind accepted edits to an explicitly supplied development, without Film & paper.
+    pub fn image_recipe(&self, id: SourceId, binding: SourceBinding) -> Result<ImageRecipe, Error> {
+        let source = self.source(id)?;
+        self.image_recipe_with_reference(source, binding, None, source.orientation)
+    }
+
+    #[cfg(feature = "raw")]
+    pub fn image_recipe_for_native(
         &self,
         id: SourceId,
-        active_area: SourceRegion,
+        pixels: &crate::scan::DevelopedSource,
+        reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
+        use crate::source::DevelopmentWhiteBalance;
         let source = self.source(id)?;
-        let reference = source
-            .starting_ev
-            .map(crate::exposure_reference::ReferenceExposure::Recorded);
-        self.image_recipe_with_reference(source, reference, active_area)
+        let development =
+            Development::from_developed(pixels, DevelopmentWhiteBalance::for_input(&self.input))?;
+        let binding = SourceBinding::from_file(development, pixels.path());
+        let orientation = source
+            .orientation
+            .or_else(|| pixels.metadata().photo_orientation().ok());
+        self.image_recipe_with_reference(source, binding, reference, orientation)
     }
 
     pub fn image_recipe_with_reference(
         &self,
         source: &Source,
+        binding: SourceBinding,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
-        active_area: SourceRegion,
-    ) -> Result<ImageRecipe, Error> {
-        let origin = source.path.as_path();
-        #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
-        let file = crate::source::FileKey::new(origin);
-        #[cfg(all(feature = "gpu", feature = "raw", feature = "render"))]
-        let origin = file.path();
-        let development = crate::development_metadata::Capture::for_source(
-            source,
-            origin,
-            crate::source::DevelopmentWhiteBalance::for_input(&self.input),
-            &Default::default(),
-        );
-        self.image_recipe_without_look(source, development, reference, active_area)
-    }
-
-    pub fn image_recipe_with_source(
-        &self,
-        source: &Source,
-        development: crate::development_metadata::Capture,
-        reference: Option<crate::exposure_reference::ReferenceExposure>,
-    ) -> Result<ImageRecipe, Error> {
-        let active_area = development.resolved()?.layout.active_area.into();
-        self.image_recipe_without_look(source, development, reference, active_area)
-    }
-
-    fn image_recipe_without_look(
-        &self,
-        source: &Source,
-        development: crate::development_metadata::Capture,
-        reference: Option<crate::exposure_reference::ReferenceExposure>,
-        active_area: SourceRegion,
+        orientation: Option<Orientation>,
     ) -> Result<ImageRecipe, Error> {
         if self.rendering.look.is_some() {
             return Err(Error::Rendering(
                 "Film & paper must be prepared before recipe capture".into(),
             ));
         }
-        self.image_recipe_in(source, development, reference, None, active_area)
+        self.image_recipe_in(source, binding, reference, None, orientation)
     }
 
-    /// Bind accepted edits to the active rectangle used by this consumer.
+    /// Bind accepted edits to acquired geometry and freeze any starting exposure.
     pub fn image_recipe_in(
         &self,
         source: &Source,
-        development: crate::development_metadata::Capture,
+        binding: SourceBinding,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
         film_and_paper: Option<Arc<crate::looks::LookAsset>>,
-        active_area: SourceRegion,
+        orientation: Option<Orientation>,
     ) -> Result<ImageRecipe, Error> {
+        let active_area = binding.development().layout.active_area.into();
         source.repairs.require_area(active_area)?;
-        let orientation = development.orientation(source)?;
+        let orientation = source
+            .orientation
+            .or(orientation)
+            .ok_or(Error::UnusableSample(
+                "photo orientation has not been acquired",
+            ))?;
+        let reference = source
+            .starting_ev
+            .map(crate::exposure_reference::ReferenceExposure::Recorded)
+            .or(reference);
         Ok(ImageRecipe {
             neutral: SourceRecipe {
-                source: source.id,
-                source_development: development,
+                binding,
                 input: self.input.interpretation(),
                 reference,
                 correction: self.input.flat_field().map(|field| field.map.clone()),
@@ -181,6 +249,7 @@ impl Project {
                 source.crop,
             )?,
             grain: self.rendering.grain,
+            grain_seed: source.id.0,
             halation: self.rendering.halation,
             luts: self.rendering.luts(film_and_paper),
             repairs: source.repairs.repairs().to_vec(),

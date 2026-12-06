@@ -453,14 +453,15 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             &metadata,
         );
         let mut recipe = project
-            .image_recipe_with_source(
+            .image_recipe_with_reference(
                 &source,
-                development,
+                development.binding().unwrap(),
                 ready.reference.clone().or(Some(
                     crate::exposure_reference::ReferenceExposure::Unavailable(
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,
                     ),
                 )),
+                Some(development.orientation(&source).unwrap()),
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());

@@ -4,11 +4,10 @@
 use crate::source::FileKey;
 use crate::{
     Error,
-    embedded_preview::{self, Preview},
+    embedded_preview::Preview,
     exposure_reference::{self, ReferenceExposure, UnavailableReference as Unavailable},
     processing::{InputInterpretation, exposure_multiplier},
     scan::{CameraPixels, DevelopedSource},
-    source::Development,
     source::PreviewResult,
 };
 use std::sync::{Arc, OnceLock};
@@ -19,21 +18,13 @@ pub struct PreparedSource {
     pub proxy: Option<Arc<CameraPixels>>,
 }
 
-pub fn native(
+/// Resolve missing Digital exposure from supplied camera data and preview.
+pub fn prepare_developed(
     store: Option<&Arc<CameraPixels>>,
     reference: &OnceLock<ReferenceExposure>,
     input: impl Into<InputInterpretation>,
     source: &Arc<DevelopedSource>,
-) -> Result<PreparedSource, Error> {
-    native_with_preview(store, reference, input, source, None)
-}
-
-pub(crate) fn native_with_preview(
-    store: Option<&Arc<CameraPixels>>,
-    reference: &OnceLock<ReferenceExposure>,
-    input: impl Into<InputInterpretation>,
-    source: &Arc<DevelopedSource>,
-    preview: Option<PreviewResult>,
+    preview: PreviewResult,
 ) -> Result<PreparedSource, Error> {
     let input = input.into();
     source.require_input(&input)?;
@@ -44,22 +35,15 @@ pub(crate) fn native_with_preview(
             proxy: None,
         });
     }
-    let development = Development::from_developed(
-        source,
-        crate::source::DevelopmentWhiteBalance::for_input(input),
-    )?;
     let mut sampled = None;
     let value = reference.get_or_init(|| {
-        resolve(
-            preview.unwrap_or_else(|| embedded_preview::read(source.path(), &development)),
-            || {
-                let proxy = store
-                    .cloned()
-                    .map_or_else(|| CameraPixels::from_source(source).map(Arc::new), Ok)?;
-                sampled = Some(proxy.clone());
-                Ok(proxy)
-            },
-        )
+        resolve(preview, || {
+            let proxy = store
+                .cloned()
+                .map_or_else(|| CameraPixels::from_source(source).map(Arc::new), Ok)?;
+            sampled = Some(proxy.clone());
+            Ok(proxy)
+        })
     });
     Ok(PreparedSource {
         source: source.clone(),
@@ -78,60 +62,6 @@ pub(crate) fn meter_proxy(
     if !input.is_negative() {
         reference.get_or_init(|| resolve(preview, || Ok(proxy.clone())));
     }
-}
-
-#[cfg(all(feature = "gpu", feature = "render"))]
-pub(crate) fn resolve_sampled_reference(
-    recipe: &crate::image_recipe::SourceRecipe,
-    pixels: &CameraPixels,
-) -> Result<(), Error> {
-    if !recipe.input.is_negative() && recipe.starting_exposure().is_none() {
-        let captured = &recipe.source_development;
-        let development = captured.resolved()?;
-        captured.reference().get_or_init(|| {
-            let preview = if captured.origin().as_os_str().is_empty() {
-                Ok(None)
-            } else {
-                embedded_preview::read(captured.origin(), development)
-            };
-            resolve(preview, || Ok(Arc::new(pixels.clone())))
-        });
-    }
-    Ok(())
-}
-
-/// Resolve starting exposure only if the Digital capture has not already supplied it.
-pub fn native_recipe(
-    source: &Arc<DevelopedSource>,
-    available: Option<&ReferenceExposure>,
-    recipe: &crate::image_recipe::ImageRecipe,
-) -> Result<crate::image_recipe::ImageRecipe, Error> {
-    recipe.neutral.require_source(source)?;
-    let mut recipe = recipe.clone();
-    if !recipe.neutral.input.is_negative() {
-        recipe.neutral.reference = match image_reference(&recipe, available) {
-            Some(reference) => Some(reference),
-            None => native(None, &OnceLock::new(), recipe.neutral.input, source)?.reference,
-        };
-    }
-    Ok(recipe)
-}
-
-fn image_reference(
-    recipe: &crate::image_recipe::ImageRecipe,
-    available: Option<&ReferenceExposure>,
-) -> Option<ReferenceExposure> {
-    recipe
-        .neutral
-        .reference
-        .as_ref()
-        .or_else(|| {
-            (!recipe.neutral.input.is_negative())
-                .then_some(available)
-                .flatten()
-        })
-        .or_else(|| recipe.neutral.starting_exposure())
-        .cloned()
 }
 
 fn resolve(
@@ -153,6 +83,26 @@ fn resolve(
             ReferenceExposure::Unavailable(Unavailable::ReadFailed)
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) fn native(
+    store: Option<&Arc<CameraPixels>>,
+    reference: &OnceLock<ReferenceExposure>,
+    input: impl Into<InputInterpretation>,
+    source: &Arc<DevelopedSource>,
+) -> Result<PreparedSource, Error> {
+    let input = input.into();
+    let preview = if !input.is_negative() && reference.get().is_none() {
+        let development = crate::source::Development::from_developed(
+            source,
+            crate::source::DevelopmentWhiteBalance::for_input(input),
+        )?;
+        crate::embedded_preview::read(source.path(), &development)
+    } else {
+        Ok(None)
+    };
+    prepare_developed(store, reference, input, source, preview)
 }
 
 #[cfg(test)]
