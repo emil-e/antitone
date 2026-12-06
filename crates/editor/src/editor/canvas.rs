@@ -613,23 +613,6 @@ impl Editor {
         };
         let normal = !source_outside_frame && !image.is_sample();
         let working = normal && self.document.visit.working_view.enabled();
-        let view = if working {
-            Some(ViewRequest {
-                area: physical_frame.bounds().expect("validated physical view"),
-                output: physical_frame.output,
-                frame: Some(physical_frame),
-            })
-        } else {
-            (!source_outside_frame).then(|| ViewRequest {
-                area: geometry.visible_area(),
-                output: if composition.is_exact() {
-                    geometry.output_size(geometry.visible_area(), pixels_per_point)
-                } else {
-                    geometry.frame_raster(pixels_per_point).output
-                },
-                frame: (!composition.is_exact()).then(|| geometry.frame_raster(pixels_per_point)),
-            })
-        };
         let capture = match self.canvas_calculation(image) {
             Ok(capture) => capture,
             Err(error) => {
@@ -650,17 +633,31 @@ impl Editor {
             }
         };
         let target = self.preview_target();
-        let precision = !source_outside_frame && !pending && image.is_sample();
-        let demand =
-            self.source_context()
-                .filter(|_| precision)
-                .map(|source| original_view::Demand {
+        let precision = !pending && image.is_sample();
+        let demand = if precision {
+            self.source_context().map(|source| {
+                let area = geometry.visible_area();
+                let frame =
+                    (!composition.is_exact()).then(|| geometry.frame_raster(pixels_per_point));
+                let output = frame.map_or_else(
+                    || geometry.output_size(area, pixels_per_point),
+                    |frame| frame.output,
+                );
+                original_view::Demand {
                     capture: capture.clone(),
                     target,
-                    view,
+                    view: Some(ViewRequest {
+                        area,
+                        output,
+                        frame,
+                    }),
                     composition,
                     source,
-                });
+                }
+            })
+        } else {
+            None
+        };
         self.canvas_frame.original_requested = demand.is_some();
         self.observe_original(demand);
         let rendered = match self.working_view(physical_frame, &capture, ui.ctx(), cx) {
