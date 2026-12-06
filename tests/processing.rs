@@ -116,7 +116,8 @@ fn ungraded_positive_excludes_photographic_roll_controls_but_preserves_inversion
     let neutral =
         antitone::processing::InputPipeline::new(inp(cal, gamma, balance), matrix).unwrap();
     let reference = Inversion::new(neg(cal, gamma, balance)).unwrap();
-    for input in [cal.dmin * 1.1, cal.dmin, cal.dmax, cal.dmax * 0.5] {
+    let signed = DVec3::new(cal.dmin.x * 1.1, cal.dmax.y, cal.dmax.z);
+    for input in [signed, cal.dmin, cal.dmax, cal.dmax * 0.5] {
         let actual = neutral.apply(input).unwrap();
         let inverted = reference.apply(input).unwrap();
         assert_eq!(actual.rgb, matrix * inverted.rgb);
@@ -135,8 +136,42 @@ fn ungraded_positive_excludes_photographic_roll_controls_but_preserves_inversion
         graded.apply(mid).unwrap().rgb,
         neutral.apply(mid).unwrap().rgb
     );
-    assert!(neutral.apply(cal.dmin * 1.1).unwrap().rgb.min_element() < 0.);
+    assert!(neutral.apply(signed).unwrap().rgb.min_element() < 0.);
     assert!(neutral.apply(cal.dmax * 0.5).unwrap().rgb.max_element() > 1.);
+}
+
+#[test]
+fn negative_working_light_clamps_luminance_not_camera_records_or_channels() {
+    use antitone::processing::InputPipeline;
+
+    let cal = calibration();
+    let negative = neg(cal, 1., Balance::default());
+    let inversion = Inversion::new(negative).unwrap();
+    let y = AP1_TO_XYZ.row(1);
+    let matrix = DMat3::from_cols(-DVec3::Y, DVec3::new(-1., 1., 0.), DVec3::Z);
+    let working = InputPipeline::new(negative, matrix).unwrap();
+    let red = DVec3::new(cal.dmax.x, cal.dmin.y, cal.dmin.z);
+    let green = DVec3::new(cal.dmin.x, cal.dmax.y, cal.dmin.z);
+    close_rgb(inversion.apply(red).unwrap().rgb, DVec3::X);
+    assert_eq!(working.apply(red).unwrap().rgb, DVec3::ZERO);
+    close_rgb(working.apply(green).unwrap().rgb, DVec3::new(-1., 1., 0.));
+
+    let zero_y = DVec3::new(y.y, -y.x, 0.);
+    let matrix = DMat3::from_cols(zero_y, DVec3::Y, DVec3::Z);
+    assert_eq!(y.dot(zero_y), 0.);
+    let working = InputPipeline::new(negative, matrix).unwrap();
+    assert_eq!(working.apply(red).unwrap().rgb, DVec3::ZERO);
+
+    let above_base = cal.dmin * 1.1;
+    assert!(inversion.apply(above_base).unwrap().rgb.max_element() < 0.);
+    assert_eq!(
+        InputPipeline::new(negative, DMat3::IDENTITY)
+            .unwrap()
+            .apply(above_base)
+            .unwrap()
+            .rgb,
+        DVec3::ZERO
+    );
 }
 
 #[test]
@@ -149,6 +184,7 @@ fn digital_input_is_already_positive_and_reuses_the_shared_grade() {
     for input in [
         DVec3::splat(0.18),
         DVec3::new(-0.02, 0.5, 1.7),
+        DVec3::new(0.1, -0.5, 0.2),
         DVec3::splat(0.0),
     ] {
         let actual = pipeline.apply(input).unwrap();
@@ -605,9 +641,10 @@ fn moving_bradford_wb_to_ap1_preserves_the_xyz_operation() {
         },
         ..AdjustmentLayerSettings::default()
     };
-    let scan = DVec3::new(0.05, 0.07, 0.02);
     let interpretation = neg(cal, DEFAULT_GAMMA, Balance::default());
+    let scan = scan_for_positive(cal, interpretation, DVec3::new(0.2, 0.5, 0.8));
     let inverted = Inversion::new(interpretation).unwrap().apply(scan).unwrap();
+    assert!((AP0_TO_XYZ * inverted.rgb).y > 0.);
     let processed = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(photo),
     ])

@@ -472,28 +472,19 @@ pub(super) fn native_image(camera: Value, interpretation: Interpretation) -> Res
     ))
 }
 
-fn working_image(
-    native: Value,
-    interpretation: Interpretation,
-    matrix: glam::DMat3,
-) -> Result<Value, Error> {
-    Ok(Value::from_operation(
-        native.domain(),
-        Some(native),
-        Working::new(interpretation, matrix)?,
-    ))
-}
-
 pub(super) fn interpret_camera(
     camera: Value,
     interpretation: Interpretation,
     matrix: glam::DMat3,
 ) -> Result<Value, Error> {
-    working_image(
-        native_image(camera, interpretation)?,
-        interpretation,
-        matrix,
-    )
+    let working = Working::new(interpretation, matrix)?;
+    let domain = camera.domain();
+    let native = Value::from_operation(
+        domain,
+        Some(camera),
+        Native::for_camera(interpretation, matrix)?,
+    );
+    Ok(Value::from_operation(domain, Some(native), working))
 }
 
 pub(super) fn repair_neutral(

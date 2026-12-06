@@ -5,13 +5,13 @@ use crate::{
         AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline, AdjustmentLayerSnapshot,
         AdjustmentLayerStack,
     },
-    color::{Balance, wb_matrix},
+    color::Balance,
     crop::Crop,
     flat_field::FlatField,
     frame_raster::FrameRaster,
     geometry::{Composition, FramePoint, Orientation, QuarterTurns, SourcePoint, SourceRegion},
     ocio::CpuRenderer,
-    processing::{Calibration, Inversion, InvertedPixel, RollSettings, exposure_multiplier},
+    processing::{Calibration, InputPipeline, InvertedPixel, RollPipeline, RollSettings},
     rendering::OutputTarget,
 };
 use glam::{DMat3, DVec3};
@@ -214,9 +214,8 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnaps
 }
 
 struct Stages {
-    inversion: Inversion,
-    matrix: DMat3,
-
+    input: InputPipeline,
+    roll: RollPipeline,
     layers: AdjustmentLayerStack,
     full: AdjustmentLayerPipeline,
 }
@@ -230,11 +229,9 @@ impl Stages {
                 tint: -0.001,
             },
         };
-        let gain = exposure_multiplier(roll.exposure).unwrap();
         Self {
-            inversion: Inversion::new(source.calibration).unwrap(),
-            // Match the scalar InputPipeline's exposure and white-balance ordering.
-            matrix: wb_matrix(roll.wb).unwrap() * source.matrix * gain,
+            input: InputPipeline::new(source.calibration, source.matrix).unwrap(),
+            roll: RollPipeline::new(roll).unwrap(),
             layers: AdjustmentLayerStack::new(grade.layers().to_vec()).unwrap(),
             full: AdjustmentLayerPipeline::new(source.calibration, roll, grade, source.matrix)
                 .unwrap(),
@@ -242,9 +239,10 @@ impl Stages {
     }
 
     fn before_creative(&self, camera: DVec3) -> InvertedPixel {
-        let mut pixel = self.inversion.apply(camera).unwrap();
-        pixel.rgb = self.matrix * pixel.rgb;
-        pixel
+        let rgb = self.input.apply(camera).unwrap().rgb;
+        InvertedPixel {
+            rgb: self.roll.apply(rgb).unwrap(),
+        }
     }
 
     fn after_creative(&self, pixel: InvertedPixel, point: SourcePoint) -> InvertedPixel {

@@ -2,10 +2,7 @@ const STAGE_SOURCE: u32 = 0u;
 const STAGE_NEGATIVE: u32 = 1u;
 const STAGE_DIGITAL: u32 = 2u;
 
-fn interpret_positive(scan: vec3f) -> vec4f {
-    if parameters.stage == STAGE_DIGITAL {
-        return vec4f(scan, 0.0);
-    }
+fn invert_negative(scan: vec3f) -> vec3f {
     var rgb: vec3f;
     for(var c = 0u; c < 3u; c++) {
         if scan[c] == parameters.dmax[c] && scan[c] > 0.0 {
@@ -24,7 +21,7 @@ fn interpret_positive(scan: vec3f) -> vec4f {
             rgb[c] = invert_film(density, c);
         }
     }
-    return vec4f(rgb, 0.0);
+    return rgb;
 }
 
 // Ordinary f32 evaluation, including the continuous continuation beyond film base.
