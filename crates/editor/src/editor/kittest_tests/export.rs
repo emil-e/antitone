@@ -452,6 +452,63 @@ fn destination_paths_share_a_left_edge_and_choose_stays_on_the_right() {
 }
 
 #[test]
+fn correcting_the_suffix_clears_the_capture_error_and_uses_the_new_filename() {
+    fixture_editor(|mut harness, directory| {
+        let path = directory.path().join("patches_print.tif");
+        std::fs::write(&path, "original output").unwrap();
+
+        open(&mut harness);
+        let text_input = egui::accesskit::Role::TextInput;
+        harness
+            .get_by_role_and_label(text_input, "Suffix")
+            .scroll_to_me();
+        harness.try_run_realtime().unwrap();
+        harness.get_by_role_and_label(text_input, "Suffix").click();
+        harness.step();
+        harness.event(egui::Event::Text("/print".into()));
+        harness.step();
+        harness.get_by_label("Export 1 photo").click();
+        harness.step();
+        harness.try_run_realtime().unwrap();
+        harness.read(|editor| {
+            let draft = &editor.document.export.form.as_ref().unwrap().draft;
+            assert!(draft.error.as_deref().unwrap().contains("filename suffix"));
+            assert!(editor.document.export.operation.is_none());
+        });
+
+        harness.get_by_role_and_label(text_input, "Suffix").click();
+        harness.step();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.event(egui::Event::Text("_print".into()));
+        harness.try_run_realtime().unwrap();
+        harness.read(|editor| {
+            let draft = &editor.document.export.form.as_ref().unwrap().draft;
+            assert!(draft.error.is_none());
+        });
+        assert!(
+            harness
+                .query_by_label("Example: DSC01234_print.tif")
+                .is_some()
+        );
+
+        choose(&mut harness, "Existing files", "Skip");
+        harness.get_by_label("Export 1 photo").click();
+        harness.step();
+        wait_for(&mut harness, |editor| {
+            editor.document.export.summary.is_some()
+        });
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "original output");
+        harness.read(|editor| {
+            let summary = editor.document.export.summary.as_ref().unwrap();
+            assert!(matches!(
+                summary.outcomes.as_slice(),
+                [crate::editor::export::Outcome::Skipped(skipped)] if skipped == &path
+            ));
+        });
+    });
+}
+
+#[test]
 fn narrow_dialog_can_be_cancelled_without_exporting_or_changing_the_document() {
     fixture_editor(|mut harness, directory| {
         let accepted = harness.read(|editor| editor.document.state.project.clone());
