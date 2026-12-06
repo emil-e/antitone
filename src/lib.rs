@@ -75,9 +75,14 @@ pub mod looks;
 #[cfg(all(test, feature = "gpu"))]
 #[path = "../tests/support/numeric_key.rs"]
 mod numeric_fixture;
+#[cfg(feature = "project")]
+pub mod photo_acquisition;
 #[cfg(all(feature = "raw", feature = "project"))]
 pub mod photo_preparation;
 pub mod photographic;
+#[cfg(all(test, feature = "project"))]
+#[path = "../tests/support/recipe.rs"]
+mod recipe_fixture;
 #[cfg(all(
     test,
     feature = "gpu",

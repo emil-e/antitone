@@ -1,14 +1,13 @@
-//! Captured physical inputs. Callers request a source or proxy; resolution and storage stay here.
-use super::{FileKey, Priority, SourceKey, SourceProvider};
+//! Resolve physical inputs and attach the captured photo's starting exposure.
+use super::ResolvedSource;
+use crate::source::{
+    Development, DevelopmentRequest, FileKey, Priority, SourceKey, SourceProvider, SourceRequest,
+    identity::SourceFile,
+};
 use crate::{
-    Error,
-    development_metadata::Capture,
-    exposure_reference::ReferenceExposure,
-    photo_preparation::PreparedSource,
-    processing::InputInterpretation,
-    project::Source,
-    scan::CameraPixels,
-    source::{DevelopmentWhiteBalance, ResolvedSource},
+    Error, development_metadata::Capture, exposure_reference::ReferenceExposure,
+    geometry::Orientation, photo_preparation::PreparedSource, processing::InputInterpretation,
+    project::Source, scan::CameraPixels, source::DevelopmentWhiteBalance,
 };
 use std::{
     path::{Path, PathBuf},
@@ -20,49 +19,46 @@ enum Definition {
     Photo(Arc<Photograph>),
     Reference {
         white_balance: Option<[f64; 4]>,
-        header: Arc<OnceLock<(ResolvedSource, FileKey)>>,
+
         reference: Arc<OnceLock<ReferenceExposure>>,
     },
 }
 
 #[derive(Debug)]
-pub(crate) struct Photograph {
+struct Photograph {
     pub record: Source,
     pub development: Capture,
 }
 
 #[derive(Clone, Debug)]
-pub struct Input {
-    path: PathBuf,
-    file: FileKey,
+pub struct CapturedInput {
+    file: SourceFile,
     input: InputInterpretation,
     definition: Definition,
 }
 
 pub struct Acquired {
-    pub(crate) prepared: PreparedSource,
-    pub(crate) record: ResolvedSource,
-    pub(crate) file: FileKey,
-    #[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
+    prepared: PreparedSource,
+    record: ResolvedSource,
+    key: SourceKey,
+    #[cfg(test)]
     capture_observer: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// Original camera sites and the development that supplied them; no full-image lease is retained.
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 #[derive(Clone)]
 pub struct CameraSamples {
     key: SourceKey,
-    development: crate::source::Development,
+
     pixels: Arc<crate::scan::AnalysisInput>,
 }
 
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 impl CameraSamples {
     pub fn key(&self) -> &SourceKey {
         &self.key
     }
     pub fn development(&self) -> &crate::source::Development {
-        &self.development
+        self.key.development()
     }
     pub fn pixels(&self) -> Arc<crate::scan::AnalysisInput> {
         self.pixels.clone()
@@ -72,22 +68,20 @@ impl CameraSamples {
     }
 }
 
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 impl Acquired {
     pub fn developed(&self) -> &Arc<crate::scan::DevelopedSource> {
         &self.prepared.source
     }
 
     pub fn into_parts(self) -> (PreparedSource, ResolvedSource, FileKey) {
-        (self.prepared, self.record, self.file)
+        (self.prepared, self.record, self.key.file().clone())
     }
 
     pub async fn camera_samples(
         self,
         cancelled: &crate::cancellation::Cancellation,
     ) -> Result<Option<CameraSamples>, Error> {
-        let key = SourceKey::for_load(&self.file.path, self.file.clone(), &self.record.development);
-        let development = self.record.development;
+        let key = self.key;
         let source = self.prepared.source;
         let stopped = cancelled.clone();
         #[cfg(test)]
@@ -102,15 +96,11 @@ impl Acquired {
         })
         .await?
         .flatten();
-        Ok(pixels.map(|pixels| CameraSamples {
-            key,
-            development,
-            pixels,
-        }))
+        Ok(pixels.map(|pixels| CameraSamples { key, pixels }))
     }
 }
 
-impl Input {
+impl CapturedInput {
     pub fn photo(
         path: PathBuf,
         file: FileKey,
@@ -119,8 +109,7 @@ impl Input {
         development: Capture,
     ) -> Self {
         Self {
-            path,
-            file,
+            file: SourceFile::new(path, file),
             input: input.into(),
             definition: Definition::Photo(Arc::new(Photograph {
                 record,
@@ -137,20 +126,18 @@ impl Input {
         reference: Arc<OnceLock<ReferenceExposure>>,
     ) -> Self {
         Self {
-            path,
-            file,
+            file: SourceFile::new(path, file),
             input: input.into(),
             definition: Definition::Reference {
                 white_balance,
-                header: Arc::default(),
+
                 reference,
             },
         }
     }
 
     pub fn same_request(&self, other: &Self) -> bool {
-        self.path == other.path
-            && self.file == other.file
+        self.file == other.file
             && DevelopmentWhiteBalance::for_input(self.input)
                 == DevelopmentWhiteBalance::for_input(other.input)
             && match (&self.definition, &other.definition) {
@@ -168,7 +155,7 @@ impl Input {
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.file.locator
     }
     pub fn reference_exposure(&self) -> Arc<OnceLock<ReferenceExposure>> {
         match &self.definition {
@@ -197,61 +184,57 @@ impl Input {
                     development,
                 })
             }
-            Definition::Reference { header, .. } => header
-                .get()
-                .map(|(record, _)| record.clone())
-                .ok_or(Error::UnusableSample("source has not been acquired")),
+            Definition::Reference { .. } => {
+                Err(Error::UnusableSample("source is not a registered photo"))
+            }
         }
     }
 
     pub fn cached_key(&self) -> Option<SourceKey> {
-        let record = self.record().ok()?;
-        let file = match &self.definition {
-            Definition::Photo(_) => &self.file,
-            Definition::Reference { header, .. } => &header.get()?.1,
-        };
-        Some(SourceKey::for_load(
-            &self.path,
-            file.clone(),
-            &record.development,
-        ))
+        match &self.definition {
+            Definition::Photo(photo) => Some(SourceKey::from_file(
+                self.file.clone(),
+                photo.development.resolved().ok()?.clone(),
+            )),
+            Definition::Reference { .. } => None,
+        }
     }
 
-    async fn key(&self) -> Result<SourceKey, Error> {
+    pub fn known_development(&self) -> Result<&Development, Error> {
+        match &self.definition {
+            Definition::Photo(photo) => photo.development.resolved(),
+            Definition::Reference { .. } => {
+                Err(Error::UnusableSample("source is not a registered photo"))
+            }
+        }
+    }
+
+    async fn inspect(
+        &self,
+        provider: &dyn SourceProvider,
+    ) -> Result<(SourceKey, Orientation), Error> {
         match &self.definition {
             Definition::Photo(photo) => {
-                let development = photo.development.acquire().await?;
-                photo.development.orientation(&photo.record)?;
-                Ok(SourceKey::for_load(
-                    &self.path,
-                    self.file.clone(),
-                    &development,
+                let development = photo.development.acquire(provider).await?;
+                let orientation = photo.development.orientation(&photo.record)?;
+                Ok((
+                    SourceKey::from_file(self.file.clone(), development),
+                    orientation,
                 ))
             }
-            Definition::Reference {
-                white_balance,
-                header,
-                ..
-            } => {
-                if header.get().is_none() {
-                    let path = self.path.clone();
-                    let white_balance = *white_balance;
-                    let mode = DevelopmentWhiteBalance::for_input(self.input);
-                    let (record, file) = crate::background::run(move |_| {
-                        let (record, raw) =
-                            super::metadata::open_source_with_wb(&path, mode, white_balance)?;
-                        Ok::<_, Error>((record, raw.file.clone()))
-                    })
-                    .await
-                    .map_err(|_| Error::UnusableSample("source header worker panicked"))??;
-                    let _ = header.set((record, file));
-                }
-                let (record, file) = header.get().expect("resolved reference header");
-                Ok(SourceKey::for_load(
-                    &self.path,
-                    file.clone(),
-                    &record.development,
-                ))
+            Definition::Reference { white_balance, .. } => {
+                let development =
+                    DevelopmentRequest::new(DevelopmentWhiteBalance::for_input(self.input))
+                        .with_white_balance(*white_balance);
+                let request = SourceRequest::capture(self.path().to_owned(), development).await?;
+                let header = provider.inspect(request).await.map_err(|error| {
+                    Error::Project(format!("{}: {error}", self.path().display()))
+                })?;
+                let orientation = header
+                    .orientation
+                    .clone()
+                    .map_err(|error| Error::Project(error.to_string()))?;
+                Ok((header.into_key(), orientation))
             }
         }
     }
@@ -261,39 +244,46 @@ impl Input {
         provider: &dyn SourceProvider,
         priority: Priority,
     ) -> Result<Acquired, Error> {
-        let key = self
-            .key()
+        let (key, orientation) = self
+            .inspect(provider)
             .await
-            .map_err(|error| Error::Raw(format!("{}: {error}", self.path.display())))?;
-        let file = key.file().clone();
-        let prepared = crate::photo_preparation::acquire(
+            .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))?;
+        self.load_source(provider, key, orientation, priority).await
+    }
+
+    async fn load_source(
+        &self,
+        provider: &dyn SourceProvider,
+        key: SourceKey,
+        orientation: Orientation,
+        priority: Priority,
+    ) -> Result<Acquired, Error> {
+        let prepared = load_photo(
             provider,
-            key,
+            key.clone(),
             priority,
             self.input,
             self.reference_exposure(),
         )
         .await?;
-        let record = self.record()?;
-        let developed = &prepared.source;
-        record.development.require_decoded(developed)?;
-        if let Definition::Photo(photo) = &self.definition {
-            photo.development.observe_preview(
-                developed
-                    .metadata()
-                    .source_preview(developed.white_balance()),
-            );
-        }
+        let mut source = match &self.definition {
+            Definition::Photo(photo) => photo.record.clone(),
+            Definition::Reference { .. } => Source::new(key.path().to_owned()),
+        };
+        source.orientation = Some(orientation);
+        let record = ResolvedSource {
+            source,
+            development: key.development().clone(),
+        };
         Ok(Acquired {
             prepared,
             record,
-            file,
-            #[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
+            key,
+            #[cfg(test)]
             capture_observer: provider.camera_capture_observer(),
         })
     }
 
-    #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
     pub async fn camera_samples(
         &self,
         provider: &dyn SourceProvider,
@@ -309,37 +299,36 @@ impl Input {
                 Ok(None)
             },
             async {
-                self.key()
+                self.inspect(provider)
                     .await
                     .map(Some)
-                    .map_err(|error| Error::Raw(format!("{}: {error}", self.path.display())))
+                    .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))
             },
         )
         .await?;
-        let Some(key) = key else {
+        let Some((key, orientation)) = key else {
             return Ok(None);
         };
         if let Some((stored, pixels)) = cached
             && stored == key
         {
-            let development = self.record()?.development;
-            if pixels.area() != development.layout.active_area.into() {
+            if pixels.area() != key.development().layout.active_area.into() {
                 return Err(Error::InvalidParameter(
                     "captured camera grid differs from source",
                 ));
             }
-            return Ok((!cancelled.is_cancelled()).then_some(CameraSamples {
-                key,
-                development,
-                pixels,
-            }));
+            return Ok((!cancelled.is_cancelled()).then_some(CameraSamples { key, pixels }));
         }
         let acquired = futures_lite::future::or(
             async {
                 cancelled.wait().await;
                 Ok(None)
             },
-            async { self.source(provider, Priority::Foreground).await.map(Some) },
+            async {
+                self.load_source(provider, key, orientation, Priority::Foreground)
+                    .await
+                    .map(Some)
+            },
         )
         .await?;
         let Some(acquired) = acquired else {
@@ -353,10 +342,14 @@ impl Input {
         provider: &dyn SourceProvider,
         priority: Priority,
     ) -> Result<Arc<CameraPixels>, Error> {
-        let key = self.key().await?;
-        let proxy = provider.load_proxy(key, priority).await?;
-        if let Definition::Photo(photo) = &self.definition {
-            photo.development.acquire_preview().await?;
+        let previously_bound = self.cached_key().is_some();
+        let (key, _) = self.inspect(provider).await?;
+        let proxy = provider.load_proxy(key.clone(), priority).await?;
+        if let Definition::Photo(photo) = &self.definition
+            && previously_bound
+            && provider.known_viewing(&key).is_none()
+        {
+            photo.development.inspect(provider).await?;
         }
         Ok(proxy)
     }
@@ -368,10 +361,11 @@ impl Input {
         provider: &dyn SourceProvider,
         priority: Priority,
         cached: Option<Arc<CameraPixels>>,
-    ) -> Result<Arc<CameraPixels>, Error> {
-        let key = self.key().await?;
-        let captured = &recipe.source_development;
-        if !captured.matches_file(key.file.path()) || captured.resolved()? != key.development() {
+    ) -> Result<(Arc<CameraPixels>, Option<ReferenceExposure>), Error> {
+        let (key, _) = self.inspect(provider).await?;
+        let captured = &recipe.binding;
+        if !captured.matches_file(key.file().path()) || captured.development() != key.development()
+        {
             return Err(Error::Raw(
                 "proxy request differs from the photographic recipe".into(),
             ));
@@ -382,42 +376,85 @@ impl Input {
         };
         let identity = crate::acquisition::camera::identity::Identity::proxy(&pixels);
         if !key.matches_proxy(&pixels)
-            || identity.file().is_some_and(|file| file != key.file.path())
+            || identity
+                .file()
+                .is_some_and(|file| file != key.file().path())
             || !identity.matches_development(key.development())
         {
             return Err(Error::Raw("proxy differs from requested source".into()));
         }
         if recipe.input.is_negative() || recipe.starting_exposure().is_some() {
-            return Ok(pixels);
+            return Ok((pixels, recipe.starting_exposure().cloned()));
+        }
+        let reference = self.reference_exposure();
+        if let Some(known) = reference.get() {
+            return Ok((pixels, Some(known.clone())));
         }
         let preview = provider.load_preview(key).await;
         let input = recipe.input;
-        let reference = captured.reference_slot();
         crate::background::run(move |_| {
             crate::photo_preparation::meter_proxy(&reference, input, &pixels, preview);
-            pixels
+            (pixels, reference.get().cloned())
         })
         .await
         .map_err(|_| Error::UnusableSample("proxy preparation worker panicked"))
     }
 
-    pub async fn preview(&self, provider: &dyn SourceProvider) -> super::PreviewResult {
-        let key = self.key().await.map_err(|error| error.to_string())?;
+    pub async fn preview(&self, provider: &dyn SourceProvider) -> crate::source::PreviewResult {
+        let (key, _) = self
+            .inspect(provider)
+            .await
+            .map_err(|error| error.to_string())?;
         provider.load_preview(key).await
     }
 
     pub fn matches(&self, path: &Path, file: &FileKey, record: &ResolvedSource) -> bool {
-        self.path == path
+        self.path() == path
             && self
-                .record()
-                .is_ok_and(|expected| expected.development == record.development)
-            && match &self.definition {
-                Definition::Photo(_) => &self.file == file,
-                Definition::Reference { header, .. } => {
-                    header.get().is_some_and(|(_, expected)| expected == file)
-                }
-            }
+                .known_development()
+                .is_ok_and(|expected| expected == &record.development)
+            && self.cached_key().is_some_and(|key| key.file() == file)
     }
+}
+
+/// Acquire physical inputs before resolving the captured photo's exposure.
+pub(crate) async fn load_photo(
+    provider: &dyn SourceProvider,
+    key: SourceKey,
+    priority: Priority,
+    input: InputInterpretation,
+    reference: Arc<OnceLock<ReferenceExposure>>,
+) -> Result<PreparedSource, Error> {
+    let source = provider.load_source(key.clone(), priority).await?;
+    if !key.matches(&source) {
+        return Err(Error::Project(
+            "prepared source differs from requested development".into(),
+        ));
+    }
+    let preview = if !input.is_negative() && reference.get().is_none() {
+        provider.load_preview(key.clone()).await
+    } else {
+        Ok(None)
+    };
+    let mut proxy = provider.available_proxy(&key);
+    if proxy.is_none() && matches!(&preview, Ok(Some(_))) && reference.get().is_none() {
+        proxy = Some(provider.load_proxy(key, priority).await?);
+    }
+    crate::background::run(move |_| {
+        crate::photo_preparation::prepare_developed(
+            proxy.as_ref(),
+            &reference,
+            input,
+            &source,
+            preview,
+        )
+        .map(|mut prepared| {
+            prepared.proxy = prepared.proxy.or(proxy);
+            prepared
+        })
+    })
+    .await
+    .map_err(|_| Error::UnusableSample("source preparation panicked"))?
 }
 
 #[cfg(test)]
@@ -451,7 +488,7 @@ mod tests {
         }
 
         let file = crate::raw::fixture::bayer_dng();
-        let input = Input::reference(
+        let input = CapturedInput::reference(
             file.path().to_owned(),
             FileKey::new(file.path()),
             Some([1.; 4]),

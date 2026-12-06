@@ -8,7 +8,7 @@ mod workflow_tests;
 
 struct Request {
     key: SourceKey,
-    physical: crate::source::Input,
+    physical: crate::photo_acquisition::CapturedInput,
     sources: Option<Arc<dyn crate::source::SourceProvider>>,
 }
 
@@ -203,7 +203,7 @@ impl EmbeddedPreviews {
         &mut self,
         document: &Document,
         sources: Option<Arc<dyn crate::source::SourceProvider>>,
-        initialization: &crate::source::Initialization,
+        initialization: &crate::photo_acquisition::Initialization,
         context: &egui::Context,
         cx: &UiContext<'scope, T>,
         publish: impl FnOnce(UiContext<'scope, T>, Finished) + 'scope,
@@ -258,7 +258,7 @@ impl EmbeddedPreviews {
         &mut self,
         document: &Document,
         sources: Option<Arc<dyn crate::source::SourceProvider>>,
-        initialization: &crate::source::Initialization,
+        initialization: &crate::photo_acquisition::Initialization,
     ) -> Option<(Request, Arc<AtomicBool>)> {
         if self.pending.is_some() || !self.enabled {
             return None;

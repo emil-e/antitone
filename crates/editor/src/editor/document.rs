@@ -12,7 +12,7 @@ use std::{
 };
 
 #[cfg(test)]
-pub(super) use crate::source::open_source;
+pub(super) use crate::photo_acquisition::open_source;
 mod ids;
 type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -74,10 +74,15 @@ impl Document {
             .map(|entry| entry.development.layout.active_area)
             .unwrap_or_else(|| {
                 let physical = self.source_input(id, &Default::default()).unwrap();
-                pollster::block_on(physical.development().unwrap().acquire())
-                    .unwrap()
-                    .layout
-                    .active_area
+                pollster::block_on(
+                    physical
+                        .development()
+                        .unwrap()
+                        .acquire(&crate::source::SourceLoader::new()),
+                )
+                .unwrap()
+                .layout
+                .active_area
             })
     }
 
@@ -95,7 +100,7 @@ impl Document {
             area,
             glam::DMat3::IDENTITY.to_cols_array_2d(),
         );
-        self.register_resolved(crate::source::ResolvedSource {
+        self.register_resolved(crate::photo_acquisition::ResolvedSource {
             source,
             development,
         })
@@ -129,7 +134,7 @@ impl Document {
     pub fn source_key_with(
         &self,
         id: SourceId,
-        initialization: &crate::source::Initialization,
+        initialization: &crate::photo_acquisition::Initialization,
     ) -> Result<crate::source::SourceKey> {
         self.source_input(id, initialization)?
             .cached_key()
@@ -177,21 +182,21 @@ impl Document {
             crate::source::DevelopmentWhiteBalance::for_input(&self.project.input),
             &self.development_metadata,
         );
-        let area = development.resolved()?.layout.active_area.into();
+
         self.project.image_recipe_in(
             source,
-            development,
+            development.binding()?,
             self.reference_exposure(source).cloned(),
             self.project.film_and_paper_asset(),
-            area,
+            Some(development.orientation(source)?),
         )
     }
 
     pub(super) fn source_input(
         &self,
         id: SourceId,
-        initialization: &crate::source::Initialization,
-    ) -> Result<crate::source::Input> {
+        initialization: &crate::photo_acquisition::Initialization,
+    ) -> Result<crate::photo_acquisition::CapturedInput> {
         let path = self.source_path(id)?;
         let file = self.file_key(&path);
         initialization.input(&self.project, id, path, file, &self.development_metadata)
@@ -205,7 +210,7 @@ impl Document {
 
     pub(super) fn exposure_slot(
         &self,
-        initialization: &crate::source::Initialization,
+        initialization: &crate::photo_acquisition::Initialization,
         id: SourceId,
     ) -> Arc<std::sync::OnceLock<crate::exposure_reference::ReferenceExposure>> {
         initialization.exposures.memo(
@@ -216,7 +221,7 @@ impl Document {
 
     pub(super) fn capture_initialization(
         &mut self,
-        initialization: &crate::source::Initialization,
+        initialization: &crate::photo_acquisition::Initialization,
     ) {
         let mut metadata = self.exposure_metadata.as_ref().clone();
         for entry in initialization
@@ -265,7 +270,7 @@ impl Document {
 
     pub fn spatial_inputs_with(
         &self,
-        initialization: &crate::source::Initialization,
+        initialization: &crate::photo_acquisition::Initialization,
     ) -> Vec<crate::spatial_metadata::Input> {
         self.project
             .sources
@@ -280,9 +285,9 @@ impl Document {
                     development: self
                         .source_input(source.id, initialization)
                         .ok()?
-                        .record()
+                        .known_development()
                         .ok()?
-                        .development,
+                        .clone(),
                     correction: None,
                 })
             })
@@ -382,7 +387,10 @@ impl Document {
     }
 
     #[cfg(test)]
-    pub fn register_resolved(&mut self, source: crate::source::ResolvedSource) -> Result<SourceId> {
+    pub fn register_resolved(
+        &mut self,
+        source: crate::photo_acquisition::ResolvedSource,
+    ) -> Result<SourceId> {
         let id = self.register(source.source)?;
         self.record_development(id, source.development);
         Ok(id)

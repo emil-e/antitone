@@ -171,7 +171,14 @@ impl RawFile {
     }
 
     pub(crate) fn open_with_wb(path: &Path, wb: Option<[f64; 4]>) -> Result<Self, Error> {
-        let file = FileKey::new(path);
+        Self::open_with_identity(path, FileKey::new(path), wb)
+    }
+
+    pub(crate) fn open_with_identity(
+        path: &Path,
+        file: FileKey,
+        wb: Option<[f64; 4]>,
+    ) -> Result<Self, Error> {
         let native = antitone_raw::RawFile::open_with_wb(path, wb)?;
         Ok(Self { native, file })
     }

@@ -35,7 +35,7 @@ pub(super) struct Resources {
     pub hold_correction: Option<super::super::correction::testing::Hold>,
     pub sources: Arc<dyn SourceProvider>,
     pub sampling_inputs: SamplingInputs,
-    pub initialization: Arc<crate::source::Initialization>,
+    pub initialization: Arc<crate::photo_acquisition::Initialization>,
 }
 
 struct Camera {

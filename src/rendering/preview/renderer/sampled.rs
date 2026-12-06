@@ -29,7 +29,7 @@ impl PreviewRenderer {
             return Err(Error::Cancelled);
         }
         PhotographRequest::Recipe(recipe.clone()).require_proxy(proxy)?;
-        crate::photo_preparation::resolve_sampled_reference(&recipe.neutral, proxy)?;
+
         self.sampled(SampledPreview::Proxy(proxy), recipe, target, cancelled)
     }
 
@@ -43,20 +43,7 @@ impl PreviewRenderer {
         let raster = frame
             .product()
             .ok_or(Error::InvalidParameter("no retained camera preview"))?;
-        // A new recipe for the same retained pixels need not reopen the RAW just
-        // because it came from a caller without the document's shared memo.
-        if !recipe.neutral.input.is_negative()
-            && recipe.neutral.starting_exposure().is_none()
-            && let Some(previous) = frame.capture().recipe()
-            && previous.neutral.source_development == recipe.neutral.source_development
-            && let Some(reference) = previous.neutral.starting_exposure()
-        {
-            let _ = recipe
-                .neutral
-                .source_development
-                .reference()
-                .set(reference.clone());
-        }
+
         self.sampled(SampledPreview::Retained(raster), recipe, target, cancelled)
     }
 
@@ -116,17 +103,12 @@ impl PreviewRenderer {
         let transform = targets.get(target);
         let area = recipe
             .neutral
-            .source_development
-            .resolved()?
+            .binding
+            .development()
             .layout
             .active_area
             .into();
-        let mut recipe = recipe;
-        if recipe.neutral.reference.is_none()
-            && let Some(reference) = recipe.neutral.starting_exposure().cloned()
-        {
-            Arc::make_mut(&mut recipe).neutral.reference = Some(reference);
-        }
+
         let capture = PhotographRequest::Recipe(recipe);
         let field = capture.correction(&self.corrections)?;
         match source {

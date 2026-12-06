@@ -9,6 +9,7 @@ use crate::photographic::stages::interpretation::InspectionView;
 ))]
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::project::{Project, Source, SourceId};
+use crate::recipe_fixture::RecipeFixture;
 use glam::{DMat3, DVec3};
 
 #[cfg(all(
@@ -160,7 +161,7 @@ fn fixture_recipe(project: &Project, id: SourceId) -> ImageRecipe {
 }
 
 fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRecipe {
-    let mut recipe = project.image_recipe(id, area.into()).unwrap();
+    let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
     let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
     let development = crate::source::Development::synthetic(
         crate::source::DevelopmentWhiteBalance::for_input(&project.input),
@@ -168,7 +169,7 @@ fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRe
         area,
         matrix.to_cols_array_2d(),
     );
-    recipe.neutral.source_development = development.into();
+    recipe.neutral.binding = development.into();
     recipe
 }
 
@@ -299,8 +300,8 @@ fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction
     };
 
     let recipe = |project: &Project, gain: f64| {
-        let mut recipe = project.image_recipe(id, [0, 0, 3, 1].into()).unwrap();
-        recipe.neutral.source_development = crate::source::Development::synthetic(
+        let mut recipe = project.fixture_recipe(id, [0, 0, 3, 1].into()).unwrap();
+        recipe.neutral.binding = crate::source::Development::synthetic(
             crate::source::DevelopmentWhiteBalance::for_input(&project.input),
             [1.; 4],
             [0, 0, 3, 1],
@@ -620,14 +621,7 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         "measurements must bypass repairs"
     );
 
-    let matrix = DMat3::from_cols_array_2d(
-        &recipe
-            .neutral
-            .source_development
-            .resolved()
-            .unwrap()
-            .camera_to_ap1,
-    );
+    let matrix = DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1);
     let camera = ProcessingSource::new_continuous(
         &device,
         &vec![[16383.75, 32767.5, 49151.25, 0.]; 32 * 24],

@@ -212,10 +212,11 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 (inputs, e.source_provider().unwrap())
             });
             for input in requests {
-                let expected = crate::source::open_source(input.path(), target.development_wb())
-                    .unwrap()
-                    .0
-                    .development;
+                let expected =
+                    crate::photo_acquisition::open_source(input.path(), target.development_wb())
+                        .unwrap()
+                        .0
+                        .development;
                 let (prepared, record, _) = pollster::block_on(
                     input.source(provider.as_ref(), source_loading::Priority::Foreground),
                 )
@@ -452,14 +453,15 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             &metadata,
         );
         let mut recipe = project
-            .image_recipe_with_source(
+            .image_recipe_with_reference(
                 &source,
-                development,
+                development.binding().unwrap(),
                 ready.reference.clone().or(Some(
                     crate::exposure_reference::ReferenceExposure::Unavailable(
                         crate::exposure_reference::UnavailableReference::NoUsablePreview,
                     ),
                 )),
+                Some(development.orientation(&source).unwrap()),
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());

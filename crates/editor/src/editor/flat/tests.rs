@@ -87,8 +87,9 @@ fn removed_reference_preview_does_not_reuse_a_deleted_record() {
                 .source
                 .source(provider.as_ref(), Priority::Foreground),
         )
-        .unwrap();
-        request.source.record().unwrap()
+        .unwrap()
+        .into_parts()
+        .1
     };
 
     editor.document.project.input = crate::processing::InputSettings::Digital {};

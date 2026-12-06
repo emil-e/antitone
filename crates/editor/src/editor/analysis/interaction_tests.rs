@@ -122,7 +122,7 @@ impl Drop for Retirement {
 #[allow(clippy::too_many_arguments)]
 fn held_work<T: Send + 'static>(
     sources: Arc<dyn SourceProvider>,
-    initialization: Arc<crate::source::Initialization>,
+    initialization: Arc<crate::photo_acquisition::Initialization>,
     output: T,
     entered: mpsc::Sender<Weak<crate::scan::DevelopedSource>>,
     release: mpsc::Receiver<()>,

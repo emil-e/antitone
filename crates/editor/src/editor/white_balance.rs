@@ -47,16 +47,19 @@ pub(super) struct LayerInput {
 
 impl LayerInput {
     pub fn capture(editor: &Editor) -> Result<Self, String> {
+        let photo =
+            editor.document.visit.current_source.ok_or_else(|| {
+                Error::UnusableSample("no photographic source selected").to_string()
+            })?;
+        let project = editor.document.project_snapshot();
+        let source = project.source(photo).map_err(|error| error.to_string())?;
         let recipe = editor
-            .positive_recipe(
+            .positive_recipe_for_source(
                 editor.input(),
-                editor.document.project_snapshot().roll,
+                project.roll,
+                source,
                 editor.photo_settings(),
             )
-            .map_err(|error| error.to_string())?;
-        let project = editor.document.project_snapshot();
-        let source = project
-            .source(recipe.neutral.source)
             .map_err(|error| error.to_string())?;
         let Target::Layer(id) = editor.adjustment_layer_target() else {
             return Err("Select an adjustment layer for WB".into());

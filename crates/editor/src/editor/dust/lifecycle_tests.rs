@@ -66,7 +66,7 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     let development = e.document.source_key(source).unwrap().development().clone();
     let other = e
         .document
-        .register_resolved(crate::source::ResolvedSource {
+        .register_resolved(crate::photo_acquisition::ResolvedSource {
             source: other,
             development,
         })

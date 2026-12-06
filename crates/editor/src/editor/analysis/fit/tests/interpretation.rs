@@ -39,9 +39,8 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
                 .image_recipe(id)
                 .unwrap()
                 .neutral
-                .source_development
-                .resolved()
-                .unwrap()
+                .binding
+                .development()
                 .white_balance,
             crate::project::UNITY_WB
         );
@@ -93,7 +92,7 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     document.import(&paths).unwrap();
     document.project.input = request.document.project.input.clone();
     let before = document.project.clone();
-    let initialization = Arc::new(crate::source::Initialization::default());
+    let initialization = Arc::new(crate::photo_acquisition::Initialization::default());
     let (loader, developments) = observed();
     let prepared = pollster::block_on(crate::editor::spatial::preparation::prepare(
         Arc::new(document.clone()),

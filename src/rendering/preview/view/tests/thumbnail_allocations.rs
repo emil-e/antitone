@@ -8,7 +8,7 @@ use crate::rendering::preview::PhotographRequest;
 fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
-    let (source, _) = crate::source::open_source(&path, Some([1.; 4])).unwrap();
+    let (source, _) = crate::photo_acquisition::open_source(&path, Some([1.; 4])).unwrap();
     let mut project = crate::project::Project {
         input: Calibration {
             dmin: DVec3::splat(0.8),
@@ -22,16 +22,11 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let recipe = Arc::new(
-        project
-            .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
-            .unwrap(),
-    );
+    let recipe = Arc::new(project.image_recipe(id, development.into()).unwrap());
     let area: crate::raw::Rect = recipe
         .neutral
-        .source_development
-        .resolved()
-        .unwrap()
+        .binding
+        .development()
         .layout
         .active_area
         .into();
@@ -44,14 +39,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         let camera = ProcessingSource::new_continuous(
             &device,
             &vec![[20000., 30000., 40000., 0.]; size[0] * size[1]],
-            glam::DMat3::from_cols_array_2d(
-                &recipe
-                    .neutral
-                    .source_development
-                    .resolved()
-                    .unwrap()
-                    .camera_to_ap1,
-            ),
+            glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1),
             Some(
                 SourceGeometry::new(
                     [area.x, area.y, area.width, area.height],

@@ -340,7 +340,7 @@ fn cacheless_preparation_does_not_bypass_backend_development_validation() {
     let provider = Arc::new(Existing::new(&source));
     let access: Arc<dyn SourceProvider> = provider.clone();
     assert!(
-        futures_lite::future::block_on(crate::photo_preparation::acquire(
+        futures_lite::future::block_on(crate::photo_acquisition::load_photo(
             access.as_ref(),
             other_key,
             source_loading::Priority::Foreground,

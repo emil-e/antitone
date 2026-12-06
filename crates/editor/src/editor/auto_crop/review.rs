@@ -2,10 +2,11 @@ use crate::{
     Error, auto_crop as framing,
     crop::Crop,
     editor::document::Document,
+    photo_acquisition::Initialization,
     project::{Project, SourceId},
     raw::Rect,
     source::Development,
-    source::{FileKey, Initialization},
+    source::FileKey,
     spatial_metadata::{Input, Metadata},
 };
 use std::{cell::OnceCell, collections::HashSet, sync::Arc};
@@ -64,10 +65,10 @@ impl<'a> Inputs<'a> {
         loaded.is_none_or(|loaded| {
             self.document
                 .source_input(id, self.initialization)
-                .and_then(|input| input.record())
-                .is_ok_and(|source| {
-                    loaded.development == &source.development
-                        && loaded.area == Rect::from(source.development.layout.active_area)
+                .and_then(|input| input.known_development().cloned())
+                .is_ok_and(|development| {
+                    loaded.development == &development
+                        && loaded.area == Rect::from(development.layout.active_area)
                         && loaded.file == file
                 })
         })
@@ -109,8 +110,8 @@ impl Entry {
         let development = inputs
             .document
             .source_input(id, inputs.initialization)?
-            .record()?
-            .development;
+            .known_development()?
+            .clone();
         if regions.input.development != development || file.path() != regions.input.source_path {
             return Err(Error::UnusableSample(
                 "shared picture regions are out of date",
@@ -144,8 +145,8 @@ impl Entry {
             && inputs
                 .document
                 .source_input(self.source, inputs.initialization)
-                .and_then(|input| input.record())
-                .is_ok_and(|resolved| resolved.development == self.development)
+                .and_then(|input| input.known_development().cloned())
+                .is_ok_and(|development| development == self.development)
     }
 
     pub(super) fn crop(&self) -> Crop {
@@ -353,12 +354,8 @@ mod tests {
         );
 
         let foreign_file = FileKey::from_locator(std::path::Path::new("foreign.ARW"));
-        let resolved = document
-            .source_input(target, &initialization)
-            .unwrap()
-            .record()
-            .unwrap();
-        let development = &resolved.development;
+        let physical = document.source_input(target, &initialization).unwrap();
+        let development = physical.known_development().unwrap();
         let selected = SelectedPhoto {
             id: target,
             effective_crop: None,

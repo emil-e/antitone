@@ -19,7 +19,7 @@ impl Fit {
 struct Resources {
     sources: Arc<dyn SourceProvider>,
     sampling_inputs: SamplingInputs,
-    initialization: Arc<crate::source::Initialization>,
+    initialization: Arc<crate::photo_acquisition::Initialization>,
     device: wgpu::Device,
     queue: crate::gpu::submission::Queue,
     renderers: Arc<crate::editor::display::DisplayFixture>,

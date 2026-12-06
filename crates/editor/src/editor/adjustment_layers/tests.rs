@@ -32,7 +32,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
         editor.document.project.rendering.grain.enabled = true;
         let seed = |recipe: &ImageRecipe| {
             assert!(recipe.grain.enabled && recipe.grain.amount > 0.);
-            recipe.neutral.source.0
+            recipe.grain_seed
         };
         let source = editor.document.visit.current_source.unwrap();
         let first = editor
@@ -73,7 +73,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .clone();
         let other = editor
             .document
-            .register_resolved(crate::source::ResolvedSource {
+            .register_resolved(crate::photo_acquisition::ResolvedSource {
                 source: other,
                 development,
             })

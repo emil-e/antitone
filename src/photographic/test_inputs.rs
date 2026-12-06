@@ -203,7 +203,7 @@ impl AuthoredPhotograph {
     ) -> Result<Self, Error> {
         let input = recipe.neutral.input;
         let matrix = input.positive_matrix(
-            DMat3::from_cols_array_2d(&recipe.neutral.source_development.resolved()?.camera_to_ap1),
+            DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1),
             recipe
                 .neutral
                 .reference
@@ -218,8 +218,8 @@ impl AuthoredPhotograph {
             matrix,
             recipe
                 .neutral
-                .source_development
-                .resolved()?
+                .binding
+                .development()
                 .layout
                 .active_area
                 .into(),
@@ -474,7 +474,7 @@ mod tests {
             DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),
         );
         let mut recipe = project
-            .image_recipe_with_source(source, development.clone().into(), None)
+            .image_recipe(source.id, development.clone().into())
             .unwrap();
         recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
             crate::exposure_reference::StartingExposure {
@@ -517,9 +517,7 @@ mod tests {
         assert!(
             AuthoredPhotograph::from_recipe(
                 &wgpu::Limits::default(),
-                &project
-                    .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
-                    .unwrap(),
+                &project.image_recipe(id, development.into()).unwrap(),
             )
             .unwrap()
             .definition()

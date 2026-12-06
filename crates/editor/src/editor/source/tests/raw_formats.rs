@@ -35,7 +35,7 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
         .unwrap();
     assert!(document.project.input.is_negative());
     let loader = source_loading::SourceLoader::new();
-    let initialization = crate::source::Initialization::default();
+    let initialization = crate::photo_acquisition::Initialization::default();
     for input in [InputSettings::Digital {}, InputSettings::default()] {
         document.project.input = input.clone();
         assert_eq!(document.project.input, input);

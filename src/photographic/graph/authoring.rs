@@ -38,7 +38,7 @@ impl Assembly {
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<(), Error> {
         (self.grain, self.halation) = super::composition::film_parameters(recipe)?;
-        self.seed = recipe.neutral.source.0;
+        self.seed = recipe.grain_seed;
         Ok(())
     }
 }

@@ -192,14 +192,19 @@ impl State {
     }
 }
 
-/// Document-scoped optional physical pixel retention. Active leases survive its destruction.
+/// Document-scoped decoder facts and optional physical pixel retention.
+/// Active pixel leases survive its destruction.
 pub struct SourceCache {
     state: Mutex<State>,
+    #[cfg(feature = "gpu")]
+    pub(super) headers: Arc<super::header::Headers>,
 }
 
 impl SourceCache {
     pub fn new(budget: u64) -> Self {
         Self {
+            #[cfg(feature = "gpu")]
+            headers: Default::default(),
             state: Mutex::new(State {
                 entries: VecDeque::new(),
                 protected: Vec::new(),
@@ -207,6 +212,18 @@ impl SourceCache {
                 bytes: 0,
             }),
         }
+    }
+
+    /// None means uninspected; Some(None) means inspected without a usable date.
+    #[cfg(feature = "gpu")]
+    pub fn capture_time(&self, file: &FileKey) -> Option<Option<super::CaptureTime>> {
+        self.headers.capture_time(file)
+    }
+
+    /// Viewing facts retained independently of the camera pixels.
+    #[cfg(feature = "gpu")]
+    pub fn source_viewing(&self, key: &SourceKey) -> Option<crate::raw::SourcePreview> {
+        self.headers.viewing(key)
     }
 
     fn get_resource(&self, key: KeyRef<'_>, kind: Kind) -> Option<Owned> {
@@ -292,6 +309,9 @@ impl SourceCache {
                 "native source differs from its development key".into(),
             ));
         }
+
+        #[cfg(feature = "gpu")]
+        self.headers.observe_developed(&key, &source);
 
         let Some(bytes) = source.retained_bytes() else {
             return Ok(None);

@@ -229,7 +229,10 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
 }
 
 #[cfg(feature = "project")]
-fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::ResolvedSource {
+fn record(
+    scan: &DevelopedSource,
+    path: &std::path::Path,
+) -> antitone::photo_acquisition::ResolvedSource {
     use antitone::{
         project::{Source, SourceId},
         source::Development,
@@ -249,7 +252,7 @@ fn record(scan: &DevelopedSource, path: &std::path::Path) -> antitone::source::R
         orientation: Some(metadata.photo_orientation().unwrap()),
         crop: None,
     };
-    antitone::source::ResolvedSource {
+    antitone::photo_acquisition::ResolvedSource {
         source: registration,
         development,
     }
@@ -326,7 +329,7 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         let source = loaded.source(id).unwrap();
         assert_eq!(source, project.source(id).unwrap());
         let cold = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
-        let recipe = loaded.image_recipe(id, cold.area()).unwrap();
+        let recipe = loaded.image_recipe_for_native(id, &cold, None).unwrap();
         recipe.neutral.require_source(&cold).unwrap();
         assert_eq!(
             [cold.pixel(32, 32).unwrap(), cold.pixel(96, 32).unwrap()],

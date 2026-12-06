@@ -207,7 +207,9 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
     let id = document.project.sources[0].id;
     let header = document.source_input(id).unwrap().development().unwrap();
     assert!(header.resolved().is_err());
-    pollster::block_on(header.acquire()).unwrap();
+    let loader = crate::source::SourceLoader::new();
+    let sources = loader.provider(Some(document.cache.clone()));
+    pollster::block_on(header.acquire(sources.as_ref())).unwrap();
     let preview = document.source_preview(document.project.source(id).unwrap());
     assert_ne!(
         preview.transform(SourceWhiteBalance::AsShot),
@@ -238,7 +240,9 @@ fn source_viewing_metadata_is_rebuilt_lazily_after_open_and_save_as() {
         );
         let loader = crate::source::SourceLoader::new();
         let physical = document.source_input(id).unwrap();
-        pollster::block_on(physical.source(&loader, crate::source::Priority::Foreground)).unwrap();
+        let sources = loader.provider(Some(document.cache.clone()));
+        pollster::block_on(physical.source(sources.as_ref(), crate::source::Priority::Foreground))
+            .unwrap();
         loader.close();
         let actual = document.source_preview(document.project.source(id).unwrap());
         for white in [SourceWhiteBalance::Daylight, SourceWhiteBalance::AsShot] {
@@ -325,7 +329,7 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     assert!(document.project.contains_source(readded));
     assert_eq!(
         document.fixture_area(readded),
-        crate::source::open_source(&removed, None)
+        crate::photo_acquisition::open_source(&removed, None)
             .unwrap()
             .0
             .development
@@ -853,7 +857,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &existing.project.sources {
         assert_eq!(
             existing.fixture_area(source.id),
-            crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
+            crate::photo_acquisition::open_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
                 .0
                 .development
@@ -879,7 +883,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &readded.project.sources {
         assert_eq!(
             readded.fixture_area(source.id),
-            crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
+            crate::photo_acquisition::open_source(&source.path, Some(crate::project::UNITY_WB))
                 .unwrap()
                 .0
                 .development
@@ -965,28 +969,29 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     .image_recipe(document.project.sources[0].id)
                     .unwrap()
                     .neutral
-                    .source_development
-                    .resolved()
-                    .unwrap()
+                    .binding
+                    .development()
                     .camera_to_ap1,
                 document
                     .image_recipe(document.project.sources[1].id)
                     .unwrap()
                     .neutral
-                    .source_development
-                    .resolved()
-                    .unwrap()
+                    .binding
+                    .development()
                     .camera_to_ap1
             );
             for source in &document.project.sources {
                 assert_eq!(
                     document.fixture_area(source.id),
-                    crate::source::open_source(&source.path, Some(crate::project::UNITY_WB))
-                        .unwrap()
-                        .0
-                        .development
-                        .layout
-                        .active_area
+                    crate::photo_acquisition::open_source(
+                        &source.path,
+                        Some(crate::project::UNITY_WB)
+                    )
+                    .unwrap()
+                    .0
+                    .development
+                    .layout
+                    .active_area
                 );
             }
         }

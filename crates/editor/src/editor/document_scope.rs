@@ -28,10 +28,10 @@ impl SamplingInputs {
     pub async fn acquire(
         &self,
         source: SourceId,
-        physical: &crate::source::Input,
+        physical: &crate::photo_acquisition::CapturedInput,
         provider: &dyn crate::source::SourceProvider,
         cancelled: &crate::cancellation::Cancellation,
-    ) -> Result<Option<crate::source::CameraSamples>, crate::Error> {
+    ) -> Result<Option<crate::photo_acquisition::CameraSamples>, crate::Error> {
         let cached = self
             .entries
             .iter()
@@ -40,13 +40,17 @@ impl SamplingInputs {
         physical.camera_samples(provider, cached, cancelled).await
     }
 
-    pub fn contains(&self, source: SourceId, physical: &crate::source::Input) -> bool {
+    pub fn contains(
+        &self,
+        source: SourceId,
+        physical: &crate::photo_acquisition::CapturedInput,
+    ) -> bool {
         physical
             .cached_key()
             .is_some_and(|key| self.get(source, &key).is_some())
     }
 
-    pub fn record(&mut self, source: SourceId, camera: &crate::source::CameraSamples) {
+    pub fn record(&mut self, source: SourceId, camera: &crate::photo_acquisition::CameraSamples) {
         self.insert(source, camera.key().clone(), camera.pixels());
     }
 
@@ -63,7 +67,11 @@ impl SamplingInputs {
         entries.push(SamplingEntry { source, key, input });
     }
 
-    pub fn retain(&mut self, document: &Document, initialization: &crate::source::Initialization) {
+    pub fn retain(
+        &mut self,
+        document: &Document,
+        initialization: &crate::photo_acquisition::Initialization,
+    ) {
         let matches = |e: &SamplingEntry| {
             document
                 .source_input(e.source, initialization)
@@ -117,10 +125,10 @@ pub(super) struct DocumentScope {
     pub hosted_tool: super::tool::Slot,
     pub state: Document,
     pub cache: Arc<crate::source::SourceCache>,
-    pub initialization: Arc<crate::source::Initialization>,
+    pub initialization: Arc<crate::photo_acquisition::Initialization>,
     pub spatial: crate::spatial_metadata::Store,
     pub sampling_inputs: SamplingInputs,
-    pub source_previews: super::viewer_ui::SourcePreviews,
+
     pub spatial_preparing: Option<super::spatial::Pending>,
     #[cfg(test)]
     pub spatial_reply: Option<
@@ -221,7 +229,10 @@ impl DocumentScope {
         self.state.source_key_with(id, &self.initialization)
     }
 
-    pub fn source_input(&self, id: SourceId) -> Result<crate::source::Input, crate::Error> {
+    pub fn source_input(
+        &self,
+        id: SourceId,
+    ) -> Result<crate::photo_acquisition::CapturedInput, crate::Error> {
         self.state.source_input(id, &self.initialization)
     }
 
@@ -253,13 +264,13 @@ impl DocumentScope {
     ) -> Result<crate::image_recipe::ImageRecipe, crate::Error> {
         let source = self.state.project.source(id)?;
         let development = self.development_for(source, self.state.project.input.interpretation());
-        let area = development.resolved()?.layout.active_area.into();
+
         self.state.project.image_recipe_in(
             source,
-            development,
+            development.binding()?,
             self.exposure_value(source),
             self.state.project.film_and_paper_asset(),
-            area,
+            Some(development.orientation(source)?),
         )
     }
 
@@ -310,9 +321,7 @@ impl DocumentScope {
             return Default::default();
         };
         let key = SourceKey::for_load(&path, self.state.file_key(&path), development);
-        capture
-            .source_preview()
-            .unwrap_or_else(|| self.source_previews.get(&key))
+        self.cache.source_viewing(&key).unwrap_or_default()
     }
 
     pub fn cache_ready(&mut self, ready: &Ready) {
@@ -323,16 +332,11 @@ impl DocumentScope {
                 .exposure_slot(&self.initialization, id)
                 .set(reference.clone());
         }
-        let preview = ready
-            .developed
-            .metadata()
-            .source_preview(ready.developed.white_balance());
+
         if let Ok(source) = self.state.project.source(ready.record.source.id) {
             let capture = self.development_for(source, self.state.project.input.interpretation());
-            if capture.mode() == ready.record.development.mode
-                && capture.observe_native(&ready.developed).is_ok()
-            {
-                capture.observe_preview(preview);
+            if capture.mode() == ready.record.development.mode {
+                let _ = capture.observe_native(&ready.developed);
             }
         }
         self.state.capture_initialization(&self.initialization);
@@ -341,7 +345,7 @@ impl DocumentScope {
             ready.file.clone(),
             &ready.record.development,
         );
-        self.source_previews.insert(key.clone(), preview);
+
         if let Err(error) = self
             .cache
             .publish_source(key.clone(), ready.developed.clone())
@@ -359,7 +363,7 @@ impl DocumentScope {
 impl From<Document> for DocumentScope {
     fn from(state: Document) -> Self {
         let cache = Arc::new(crate::source::SourceCache::new(0));
-        let initialization = Arc::new(crate::source::Initialization::new(
+        let initialization = Arc::new(crate::photo_acquisition::Initialization::new(
             crate::exposure_metadata::Store::restored(&state.exposure_metadata, |id| {
                 state.exposure_origin(id)
             }),
@@ -395,7 +399,7 @@ impl From<Document> for DocumentScope {
             spatial: crate::spatial_metadata::Store::restored((*state.spatial_metadata).clone()),
             spatial_preparing: None,
             sampling_inputs: Default::default(),
-            source_previews: Default::default(),
+
             #[cfg(test)]
             spatial_reply: None,
             state,

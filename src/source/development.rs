@@ -1,9 +1,5 @@
 //! Source descriptions for header inspection, developed pixels and acquisition requests.
-use crate::{
-    Error,
-    geometry::SourceRegion,
-    project::{Source, UNITY_WB},
-};
+use crate::{Error, geometry::SourceRegion, project::UNITY_WB};
 #[cfg(feature = "raw")]
 use crate::{
     raw::{RawFile, Rect},
@@ -23,6 +19,15 @@ pub enum DevelopmentWhiteBalance {
 impl DevelopmentWhiteBalance {
     pub fn for_input(input: impl Into<crate::processing::InputInterpretation>) -> Self {
         if input.into().is_negative() {
+            Self::Unity
+        } else {
+            Self::AsShot
+        }
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
+    pub(crate) fn from_white_balance(gains: Option<[f64; 4]>) -> Self {
+        if gains == Some(UNITY_WB) {
             Self::Unity
         } else {
             Self::AsShot
@@ -50,13 +55,6 @@ pub(crate) fn validate_white_balance(gains: [f64; 4]) -> Result<(), Error> {
     Ok(())
 }
 
-/// A registered source bound to the development for one acquisition policy.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ResolvedSource {
-    pub source: Source,
-    pub development: Development,
-}
-
 /// The decoded raster dimensions and the active rectangle within it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,13 +75,24 @@ impl SourceLayout {
     }
 }
 
-/// Requests without an explicit mode can ask for scan-unity or the as-shot camera basis.
-#[cfg(all(feature = "gpu", feature = "raw"))]
-pub(super) fn requested_wb_mode(wb: Option<[f64; 4]>) -> DevelopmentWhiteBalance {
-    if wb == Some(crate::project::UNITY_WB) {
-        DevelopmentWhiteBalance::Unity
-    } else {
-        DevelopmentWhiteBalance::AsShot
+/// Instructions for opening a RAW, before the decoder resolves its development.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DevelopmentRequest {
+    pub mode: DevelopmentWhiteBalance,
+    pub white_balance_override: Option<[f64; 4]>,
+}
+
+impl DevelopmentRequest {
+    pub fn new(mode: DevelopmentWhiteBalance) -> Self {
+        Self {
+            mode,
+            white_balance_override: None,
+        }
+    }
+
+    pub fn with_white_balance(mut self, gains: Option<[f64; 4]>) -> Self {
+        self.white_balance_override = gains;
+        self
     }
 }
 
@@ -137,13 +146,24 @@ impl Development {
     /// Inspect the expected development without decoding pixels. The returned handle
     /// has been opened with the same WB request that determines the SDK camera basis.
     #[cfg(feature = "raw")]
-    pub fn read_header(
+    pub fn read_header(path: &Path, request: DevelopmentRequest) -> Result<(RawFile, Self), Error> {
+        Self::read_header_with(path, None, request)
+    }
+
+    #[cfg(feature = "raw")]
+    pub(super) fn read_header_with(
         path: &Path,
-        mode: DevelopmentWhiteBalance,
-        requested_wb: Option<[f64; 4]>,
+        identity: Option<&super::FileKey>,
+        request: DevelopmentRequest,
     ) -> Result<(RawFile, Self), Error> {
-        let requested_wb = requested_wb.or_else(|| mode.white_balance());
-        let raw = RawFile::open_with_wb(path, requested_wb)?;
+        let mode = request.mode;
+        let requested_wb = request
+            .white_balance_override
+            .or_else(|| mode.white_balance());
+        let raw = match identity {
+            Some(identity) => RawFile::open_with_identity(path, identity.clone(), requested_wb)?,
+            None => RawFile::open_with_wb(path, requested_wb)?,
+        };
         let metadata = &raw.metadata();
         let wb = raw.white_balance(requested_wb.unwrap_or_else(|| metadata.as_shot_wb()));
         let (dimensions, active_area) = raw.source_layout()?;
@@ -162,7 +182,7 @@ impl Development {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(super) fn require_decoded(&self, source: &DevelopedSource) -> Result<(), Error> {
+    pub(crate) fn require_decoded(&self, source: &DevelopedSource) -> Result<(), Error> {
         let actual = Self::from_developed(source, self.mode)?;
         if *self != actual {
             return Err(Error::Project(
@@ -217,8 +237,8 @@ mod tests {
             vec![],
             [1, 1, 1],
         );
-        let (as_shot, _) = crate::source::open_source(file.path(), None).unwrap();
-        let (unity, _) = crate::source::open_source(file.path(), Some([1.; 4])).unwrap();
+        let (as_shot, _) = crate::photo_acquisition::open_source(file.path(), None).unwrap();
+        let (unity, _) = crate::photo_acquisition::open_source(file.path(), Some([1.; 4])).unwrap();
         assert_eq!(
             as_shot.development.white_balance,
             unity.development.white_balance
@@ -239,8 +259,11 @@ mod tests {
             true,
         );
         let wb = Some([1.; 4]);
-        let (raw, expected) =
-            Development::read_header(file.path(), DevelopmentWhiteBalance::Unity, wb).unwrap();
+        let (raw, expected) = Development::read_header(
+            file.path(),
+            DevelopmentRequest::new(DevelopmentWhiteBalance::Unity).with_white_balance(wb),
+        )
+        .unwrap();
         assert!(!raw.metadata().uses_sdk());
         assert!(
             raw.camera_image().is_err(),

@@ -6,16 +6,14 @@ use glam::{DMat3, DVec3};
 
 fn recipe(scan: &DevelopedSource, input: InputSettings) -> crate::image_recipe::ImageRecipe {
     let policy = crate::source::DevelopmentWhiteBalance::for_input(&input);
-    let source = crate::source::developed_record(scan, policy).unwrap();
+    let source = crate::photo_acquisition::developed_record(scan, policy).unwrap();
     let mut project = crate::project::Project {
         input,
         ..Default::default()
     };
     let development = source.development.clone();
     let id = project.add_source(source.source).unwrap();
-    project
-        .image_recipe_with_source(project.source(id).unwrap(), development.into(), None)
-        .unwrap()
+    project.image_recipe(id, development.into()).unwrap()
 }
 
 #[test]
@@ -344,7 +342,7 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
         offset: [40, 0],
     }];
     let recipe_reference = recipe.neutral.reference.clone();
-    let mut recipe = crate::photo_preparation::native_recipe(&scan, None, &recipe).unwrap();
+    let mut recipe = recipe.with_acquired_reference(&scan, None).unwrap();
     assert_eq!(recipe.neutral.reference, recipe_reference);
     let region = SourceRegion::from([66, 86, 9, 9]);
     use crate::photographic::graph::composition::{

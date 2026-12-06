@@ -2,6 +2,9 @@
 
 #[path = "project/camera.rs"]
 mod camera;
+#[path = "support/recipe.rs"]
+mod recipe_fixture;
+use recipe_fixture::RecipeFixture;
 #[path = "project/film.rs"]
 mod film;
 
@@ -552,7 +555,7 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
 
     let [x, y, _, height] = [12, 12, 864, 576];
     let composition = restored
-        .image_recipe(one, [12, 12, 864, 576].into())
+        .fixture_recipe(one, [12, 12, 864, 576].into())
         .unwrap()
         .composition;
     // Roll transposes, then Photo turns counterclockwise: a vertical reflection.
@@ -681,7 +684,7 @@ fn crops_roundtrip_by_source_id_and_reject_outside_fractional_or_empty_coverage(
     let before = replacement.source(one).unwrap().clone();
     assert!(
         replacement
-            .image_recipe(one, [0, 0, 64, 64].into())
+            .fixture_recipe(one, [0, 0, 64, 64].into())
             .is_err()
     );
     replacement.save(&path, Save::Replace).unwrap();
@@ -1109,7 +1112,7 @@ fn mixed_source(path: &str) -> Source {
 }
 
 #[test]
-fn digital_and_negative_recipes_leave_development_unresolved() {
+fn binding_supplied_development_does_not_change_or_require_project_sources() {
     let directory = tempfile::tempdir().unwrap();
     let mut project = Project {
         input: InputSettings::Digital {},
@@ -1127,9 +1130,9 @@ fn digital_and_negative_recipes_leave_development_unresolved() {
         .unwrap();
 
     let recipe = project
-        .image_recipe(second, [0, 0, 900, 600].into())
+        .fixture_recipe(second, [0, 0, 900, 600].into())
         .unwrap();
-    assert!(recipe.neutral.source_development.resolved().is_err());
+    assert_eq!(recipe.composition.area(), [0, 0, 900, 600].into());
     assert_eq!(
         recipe.neutral.input,
         InputSettings::Digital {}.interpretation()
@@ -1139,9 +1142,9 @@ fn digital_and_negative_recipes_leave_development_unresolved() {
     project.input = InputSettings::default();
     serde_json::to_value(&project).unwrap();
     for id in [first, second] {
-        let recipe = project.image_recipe(id, [0, 0, 900, 600].into()).unwrap();
+        let recipe = project.fixture_recipe(id, [0, 0, 900, 600].into()).unwrap();
         assert!(recipe.neutral.input.is_negative());
-        assert!(recipe.neutral.source_development.resolved().is_err());
+        assert_eq!(recipe.composition.area(), [0, 0, 900, 600].into());
     }
     assert_eq!(project.sources, baselines);
     let path = directory.path().join("unresolved.antitone");

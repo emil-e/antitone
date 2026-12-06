@@ -4,6 +4,12 @@ use crate::editor::{
     history::Direction,
 };
 
+fn editor_with_source_provider() -> Editor {
+    let mut editor = crate::editor::tests::fixture();
+    editor.developments = Some(crate::source::SourceLoader::new());
+    editor
+}
+
 fn fixture(names: &[&str]) -> (Editor, tempfile::TempDir) {
     let directory = tempfile::tempdir().unwrap();
     let raw = crate::raw_fixture::bayer_dng();
@@ -15,7 +21,7 @@ fn fixture(names: &[&str]) -> (Editor, tempfile::TempDir) {
             path
         })
         .collect();
-    let mut editor = crate::editor::tests::fixture();
+    let mut editor = editor_with_source_provider();
     editor.document.import(&paths).unwrap();
     (editor, directory)
 }
@@ -82,7 +88,7 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
     document.project.source_mut(new).unwrap().orientation = Some(Default::default());
     let before = directory.path().join("before.antitone");
     document.save(&before, crate::project::Save::New).unwrap();
-    let mut editor = crate::editor::tests::fixture();
+    let mut editor = editor_with_source_provider();
     editor.document.install(Document::open(&before).unwrap());
     editor.document.visit.current_source = Some(old);
     let saved = directory.path().join("sorted.antitone");
@@ -136,7 +142,7 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
         reopened.project.source_ids().collect::<Vec<_>>(),
         [new, old, missing, undated]
     );
-    let mut editor = crate::editor::tests::fixture();
+    let mut editor = editor_with_source_provider();
     editor.document.install(reopened);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| e.sort_photos(Sort::CaptureOldest, cx));
@@ -153,11 +159,11 @@ fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_ro
 }
 
 #[test]
-fn acquired_capture_times_are_reused_without_reading_the_raws_again() {
+fn acquired_capture_times_are_reused_after_switching_input_without_reading_raws_again() {
     let directory = tempfile::tempdir().unwrap();
     let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
     let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
-    let mut editor = crate::editor::tests::fixture();
+    let mut editor = editor_with_source_provider();
     let mut register = |name, raw: &crate::raw_fixture::FixturePath| {
         let path = directory.path().join(name);
         std::fs::copy(raw.path(), &path).unwrap();
@@ -172,15 +178,18 @@ fn acquired_capture_times_are_reused_without_reading_the_raws_again() {
             .development()
             .unwrap();
         assert!(
-            pollster::block_on(header.acquire_capture_time())
-                .unwrap()
-                .is_some()
+            pollster::block_on(
+                header.acquire_capture_time(editor.source_provider().unwrap().as_ref())
+            )
+            .unwrap()
+            .is_some()
         );
         std::fs::remove_file(path).unwrap();
         id
     };
     let newer = register("newer.dng", &newer);
     let older = register("older.dng", &older);
+    editor.document.project.input = crate::processing::InputSettings::Digital {};
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| {
             e.sort_photos(Sort::CaptureOldest, cx);
@@ -212,10 +221,11 @@ fn header_completion_does_not_change_order_without_a_sort_command() {
         .development()
         .unwrap();
     let sorted = by_name(&editor.document.project, false);
+    let sources = editor.source_provider().unwrap();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|e, cx| e.sort_photos(Sort::NameAscending, cx));
         assert_eq!(
-            pollster::block_on(header.acquire_capture_time()).unwrap(),
+            pollster::block_on(header.acquire_capture_time(sources.as_ref())).unwrap(),
             Some(20250101090000.try_into().unwrap())
         );
         app.read(|e| {

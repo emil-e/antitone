@@ -162,8 +162,8 @@ impl PhotographRequest {
                     program.matrix(),
                     recipe
                         .neutral
-                        .source_development
-                        .resolved()?
+                        .binding
+                        .development()
                         .layout
                         .active_area
                         .into(),
@@ -409,14 +409,7 @@ impl PhotographRequest {
     ) -> Result<(), Error> {
         if let (Some(recipe), Some(identity)) = (self.recipe(), identity) {
             Self::require_sampled_source(recipe, identity)?;
-            if identity.file().is_some()
-                && !recipe.neutral.input.is_negative()
-                && recipe.neutral.starting_exposure().is_none()
-            {
-                return Err(Error::UnusableSample(
-                    "Digital proxy is still awaiting its starting exposure",
-                ));
-            }
+            recipe.neutral.require_starting_exposure()?;
         }
         Ok(())
     }
@@ -425,7 +418,7 @@ impl PhotographRequest {
         recipe: &ImageRecipe,
         identity: &crate::acquisition::camera::identity::Identity,
     ) -> Result<(), Error> {
-        let expected = &recipe.neutral.source_development;
+        let expected = &recipe.neutral.binding;
         if identity
             .file()
             .is_some_and(|file| !expected.matches_file(file))
@@ -434,7 +427,7 @@ impl PhotographRequest {
                 "captured recipe belongs to a different source file".into(),
             ));
         }
-        if !identity.matches_development(expected.resolved()?) {
+        if !identity.matches_development(expected.development()) {
             return Err(Error::Raw(
                 "captured recipe differs from proxy development".into(),
             ));
@@ -446,9 +439,8 @@ impl PhotographRequest {
         let recipe = self.recipe().expect("sampled positive has a recipe");
         let identity = crate::acquisition::camera::identity::Identity::proxy(proxy);
         Self::require_sampled_source(recipe, &identity)?;
-        if glam::DMat3::from_cols_array_2d(
-            &recipe.neutral.source_development.resolved()?.camera_to_ap1,
-        ) != proxy.matrix
+        if glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1)
+            != proxy.matrix
         {
             return Err(Error::Gpu(
                 "camera proxy does not match thumbnail source raster".into(),

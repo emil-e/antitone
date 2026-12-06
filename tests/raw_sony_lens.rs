@@ -502,21 +502,17 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
     project.save(&path, Save::New).unwrap();
     let reopened = Project::load(&path).unwrap();
     serde_json::to_value(&reopened).unwrap();
-    let recipe = reopened
-        .image_recipe(id, first_development.layout.active_area.into())
-        .unwrap();
+    let recipe = reopened.image_recipe_for_native(id, &scan, None).unwrap();
     assert_eq!(
         recipe,
-        project
-            .image_recipe(id, first_development.layout.active_area.into())
-            .unwrap()
+        project.image_recipe_for_native(id, &scan, None).unwrap()
     );
     recipe.neutral.require_source(&scan).unwrap();
     assert!(recipe.neutral.require_source(&other).is_err());
     let mut different = recipe.neutral.clone();
-    let mut development = different.source_development.resolved().unwrap().clone();
+    let mut development = different.binding.development().clone();
     development.white_balance[0] *= 2.;
-    different.source_development = development.into();
+    different.binding = development.into();
     assert!(different.require_source(&scan).is_err());
 }
 

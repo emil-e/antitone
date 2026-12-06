@@ -84,7 +84,7 @@ fn negative_preparation_does_not_require_a_file_preview_or_an_exposure_memo() {
 
 #[cfg(all(feature = "gpu", feature = "render"))]
 #[test]
-fn native_and_proxy_preparation_share_captured_reference_precedence_without_mutating_inputs() {
+fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value() {
     use crate::project::Project;
     let file = crate::raw::fixture::bayer_dng();
     let reference = |ev| {
@@ -117,7 +117,7 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
         crop: None,
     };
     let id = project.add_source(source).unwrap();
-    let pixels = CameraPixels::from_source(&developed).unwrap();
+
     for (recorded, expected_ev) in [
         (None, -2.),
         (Some(reference(1.)), 1.),
@@ -126,31 +126,18 @@ fn native_and_proxy_preparation_share_captured_reference_precedence_without_muta
             0.,
         ),
     ] {
-        let mut authored = project.image_recipe(id, developed.area()).unwrap();
-        authored.neutral.reference = recorded.clone();
-        let memo = Arc::new(OnceLock::from(reference(-2.)));
-        authored.neutral.source_development = authored
-            .neutral
-            .source_development
-            .with_reference(memo.clone());
-        let native_recipe = native_recipe(&developed, Some(&available), &authored).unwrap();
-        resolve_sampled_reference(&authored.neutral, &pixels).unwrap();
-        assert_eq!(
-            native_recipe.neutral.reference.as_ref().unwrap().ev(),
-            expected_ev
-        );
-        assert_eq!(
-            authored.neutral.starting_exposure().unwrap().ev(),
-            expected_ev
-        );
-        for prepared in [&native_recipe, &authored] {
-            let (input, matrix) = prepared.neutral.processing_transform().unwrap();
-            assert_eq!(input, InputInterpretation::Digital);
-            assert_eq!(matrix, developed.camera_to_ap1() * expected_ev.exp2());
-        }
+        let authored = project
+            .image_recipe_for_native(id, &developed, recorded.clone())
+            .unwrap();
+        let bound = authored
+            .with_acquired_reference(&developed, Some(&available))
+            .unwrap();
+        assert_eq!(bound.neutral.starting_exposure().unwrap().ev(), expected_ev);
+        let (input, matrix) = bound.neutral.processing_transform().unwrap();
+        assert_eq!(input, InputInterpretation::Digital);
+        assert_eq!(matrix, developed.camera_to_ap1() * expected_ev.exp2());
         assert_eq!(authored.neutral.reference, recorded);
         assert_eq!(available.ev(), -2.);
-        assert_eq!(memo.get().unwrap().ev(), -2.);
     }
 }
 
@@ -197,7 +184,7 @@ fn control(desired: f64, adobe: bool) -> (CameraPixels, Preview) {
             })
         })
         .collect();
-    let preview = embedded_preview::decode(crate::raw::EmbeddedThumbnail {
+    let preview = crate::embedded_preview::decode(crate::raw::EmbeddedThumbnail {
         data,
         rgb_dimensions: Some([96, 64]),
         flip: 0,

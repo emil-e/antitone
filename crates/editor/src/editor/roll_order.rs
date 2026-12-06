@@ -320,11 +320,16 @@ impl Editor {
             .map(|source| {
                 let header =
                     document.development_for(source, document.project.input.interpretation());
-                let facts = header.initial_photo();
+                let known_date = header.initial_photo().and_then(|_| {
+                    let locator = document.state.source_path(source.id).ok()?;
+                    document
+                        .cache
+                        .capture_time(&document.state.file_key(&locator))
+                });
                 PhotoDate {
                     id: source.id,
-                    date: facts.and_then(|facts| facts.capture_time),
-                    header: facts.is_none().then_some(header),
+                    date: known_date.flatten(),
+                    header: known_date.is_none().then_some(header),
                 }
             })
             .collect();
@@ -335,6 +340,10 @@ impl Editor {
             return;
         }
 
+        let Some(sources) = self.source_provider() else {
+            self.status = "Source services unavailable".into();
+            return;
+        };
         let activity =
             self.activities
                 .start(ActivityOptions::new("Reading capture times…").cancellable(
@@ -356,7 +365,11 @@ impl Editor {
                     progress.progress(read, pending);
                     for photo in &mut photos {
                         if let Some(header) = &photo.header {
-                            photo.date = header.acquire_capture_time().await.ok().flatten();
+                            photo.date = header
+                                .acquire_capture_time(sources.as_ref())
+                                .await
+                                .ok()
+                                .flatten();
                             read += 1;
                             progress.progress(read, pending);
                         }

@@ -229,10 +229,12 @@ mod tests {
             },
             camera_to_ap1: glam::DMat3::IDENTITY.to_cols_array_2d(),
         };
+        let id = crate::project::SourceId(1);
+        let file = FileKey::from_locator(std::path::Path::new("/fixture.ARW"));
         let key = SourceKey {
-            id: crate::project::SourceId(1),
-            file: FileKey::from_locator(std::path::Path::new("/fixture.ARW")),
-            development: development.into(),
+            id,
+            development: SourceKey::test_development(id, &file, development),
+            file,
         };
         let proxy = Proxy::from_cached(
             [2, 1],
@@ -281,7 +283,7 @@ mod tests {
         assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
         let mut development = key.development.resolved().unwrap().clone();
         development.white_balance = [2., 1., 1., 1.];
-        key.development = development.into();
+        key.set_test_development(development);
         assert!(cache.load(&key).unwrap().is_none());
     }
 
@@ -327,7 +329,7 @@ mod tests {
         changed = key.clone();
         let mut development = changed.development.resolved().unwrap().clone();
         development.white_balance[0] *= 2.;
-        changed.development = development.into();
+        changed.set_test_development(development);
         assert!(cache.load(&changed).unwrap().is_none());
         assert_eq!(cache.load(&key).unwrap().unwrap().pixels(), proxy.pixels());
     }
@@ -382,7 +384,7 @@ mod tests {
         let mut other = key.clone();
         let mut development = other.development.resolved().unwrap().clone();
         development.camera_to_ap1[0][0] = 2.;
-        other.development = development.into();
+        other.set_test_development(development);
         fs::copy(cache.path(&key).unwrap(), cache.path(&other).unwrap()).unwrap();
         assert!(cache.load(&other).is_err());
     }

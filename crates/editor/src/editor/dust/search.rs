@@ -7,8 +7,7 @@ pub(super) fn prepare<'a>(
     recipe: &crate::image_recipe::ImageRecipe,
 ) -> Result<crate::dust_repair::image_source::Source<'a>, Error> {
     let developed = &context.source;
-    let recipe =
-        crate::photo_preparation::native_recipe(developed, context.reference.as_ref(), recipe)?;
+    let recipe = recipe.with_acquired_reference(developed, context.reference.as_ref())?;
     crate::dust_repair::image_source::Source::from_recipe(
         context.correction.gpu()?,
         &services.evaluation,

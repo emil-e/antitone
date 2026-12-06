@@ -24,7 +24,7 @@ pub(super) fn roll(
     if cancelled() {
         return Err(Error::Cancelled);
     }
-    let input = crate::photo_preparation::native_recipe(source, reference, &input)?;
+    let input = input.with_acquired_reference(source, reference)?;
     let samples = Samples::new(gpu, source, field, coverage, cancelled)?;
 
     roll_from_samples(&samples, &input, cancelled)
@@ -52,7 +52,7 @@ pub(super) fn layer(
     if cancelled() {
         return Err(Error::Cancelled);
     }
-    let recipe = crate::photo_preparation::native_recipe(source, reference, &input.recipe)?;
+    let recipe = input.recipe.with_acquired_reference(source, reference)?;
     let samples = Samples::new(gpu, source, field, coverage, cancelled)?;
 
     let layer = recipe.grade.layers()[input.index];

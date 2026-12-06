@@ -56,7 +56,7 @@ mod render_fixture;
 #[path = "dng_integration/exports.rs"]
 mod exports;
 
-fn record(path: &Path, scan: &DevelopedSource) -> antitone::source::ResolvedSource {
+fn record(path: &Path, scan: &DevelopedSource) -> antitone::photo_acquisition::ResolvedSource {
     let development =
         Development::from_developed(scan, antitone::source::DevelopmentWhiteBalance::AsShot)
             .unwrap();
@@ -74,7 +74,7 @@ fn record(path: &Path, scan: &DevelopedSource) -> antitone::source::ResolvedSour
         orientation: Some(Default::default()),
         crop: None,
     };
-    antitone::source::ResolvedSource {
+    antitone::photo_acquisition::ResolvedSource {
         source: registration,
         development,
     }
@@ -149,8 +149,9 @@ fn linear_rgb_header_describes_the_admitted_continuous_camera_source() {
     .write();
     let (raw, expected) = Development::read_header(
         file.path(),
-        antitone::source::DevelopmentWhiteBalance::AsShot,
-        None,
+        antitone::source::DevelopmentRequest::new(
+            antitone::source::DevelopmentWhiteBalance::AsShot,
+        ),
     )
     .unwrap();
     assert!(raw.camera_image().is_err());
@@ -313,7 +314,7 @@ fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&store.get(&key).unwrap(), &scan));
-    let mut recipe = loaded.image_recipe(id, reopened.area()).unwrap();
+    let mut recipe = loaded.image_recipe_for_native(id, &reopened, None).unwrap();
     recipe.neutral.require_source(&reopened).unwrap();
     let mut wrong = observed;
     wrong.white_balance[0] *= 2.;
@@ -321,7 +322,7 @@ fn sdk_project_roundtrip_reacquires_as_shot_wb_and_cache_checks_development() {
     assert_ne!(stale, key);
     assert!(store.get(&stale).is_none());
     assert!(store.publish_source(stale, scan.clone()).is_err());
-    recipe.neutral.source_development = wrong.into();
+    recipe.neutral.binding = wrong.into();
     assert!(recipe.neutral.require_source(&reopened).is_err());
 }
 
@@ -400,8 +401,10 @@ fn sdk_runtime_wb_rejects_unequal_greens_and_out_of_range_gains_and_normalizes_v
     let requested = Some([4., 2., 3., 2.]);
     let (raw, expected) = Development::read_header(
         file.path(),
-        antitone::source::DevelopmentWhiteBalance::AsShot,
-        requested,
+        antitone::source::DevelopmentRequest::new(
+            antitone::source::DevelopmentWhiteBalance::AsShot,
+        )
+        .with_white_balance(requested),
     )
     .unwrap();
     assert!(raw.metadata().uses_sdk());
@@ -409,8 +412,9 @@ fn sdk_runtime_wb_rejects_unequal_greens_and_out_of_range_gains_and_normalizes_v
 
     let (as_shot_raw, as_shot) = Development::read_header(
         file.path(),
-        antitone::source::DevelopmentWhiteBalance::AsShot,
-        None,
+        antitone::source::DevelopmentRequest::new(
+            antitone::source::DevelopmentWhiteBalance::AsShot,
+        ),
     )
     .unwrap();
     assert_ne!(as_shot.white_balance, expected.white_balance);

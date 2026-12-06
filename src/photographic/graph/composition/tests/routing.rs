@@ -2,6 +2,7 @@ use super::*;
 use crate::acquisition::camera::{ProcessingSource, SourceGeometry};
 use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::graph::view_source::SourceRequest;
+use crate::recipe_fixture::RecipeFixture;
 use crate::rendering::OutputTarget;
 use crate::{
     dust_repair::{RepairMask, RepairOrigin},
@@ -90,14 +91,14 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         .add_source(Source {
             id: SourceId(0),
             path: file.path().into(),
-            starting_ev: None,
+            starting_ev: Some(0.),
             orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
             adjustment_layers: None,
         })
         .unwrap();
-    let recipe = project.image_recipe(id, scan.area()).unwrap();
+    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
@@ -325,7 +326,7 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
         .add_source(Source {
             id: SourceId(0),
             path: file.path().into(),
-            starting_ev: None,
+            starting_ev: Some(0.),
             orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
@@ -335,7 +336,7 @@ fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
     project.rendering.grain.enabled = true;
     project.rendering.grain.amount = 0.;
     project.rendering.halation.enabled = true;
-    let recipe = project.image_recipe(id, scan.area()).unwrap();
+    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
@@ -513,8 +514,8 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     project.roll.exposure = 1.;
     let codes = evaluation::source(Arc::new(Alternating(area.try_into().unwrap())));
     let recipe = |project: &Project| {
-        let mut recipe = project.image_recipe(id, area.into()).unwrap();
-        recipe.neutral.source_development = crate::source::Development::synthetic(
+        let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
+        recipe.neutral.binding = crate::source::Development::synthetic(
             crate::source::DevelopmentWhiteBalance::for_input(&project.input),
             [1.; 4],
             area,

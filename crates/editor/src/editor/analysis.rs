@@ -1019,7 +1019,7 @@ struct FitInput {
     correction: super::correction::Resources,
     sources: Option<Arc<dyn SourceProvider>>,
     sampling_inputs: SamplingInputs,
-    initialization: Arc<crate::source::Initialization>,
+    initialization: Arc<crate::photo_acquisition::Initialization>,
 }
 
 pub(super) struct Confirmation {

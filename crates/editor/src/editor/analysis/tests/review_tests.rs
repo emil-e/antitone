@@ -46,7 +46,7 @@ fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
     editor
         .document
         .state
-        .register_resolved(crate::source::ResolvedSource {
+        .register_resolved(crate::photo_acquisition::ResolvedSource {
             source,
             development,
         })
@@ -274,7 +274,7 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 .clone();
             let other = editor
                 .document
-                .register_resolved(crate::source::ResolvedSource {
+                .register_resolved(crate::photo_acquisition::ResolvedSource {
                     source: other,
                     development,
                 })

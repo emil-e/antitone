@@ -208,7 +208,10 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
             );
             let expected = app.read(|editor| {
                 let scan = crate::scan::DevelopedSource::open(
-                    &editor.document.source_path(recipe.neutral.source).unwrap(),
+                    &editor
+                        .document
+                        .source_path(request.photos[0].recipe.source_id())
+                        .unwrap(),
                     editor.document.project.acquisition_wb(),
                 )
                 .unwrap();

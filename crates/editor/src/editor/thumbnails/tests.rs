@@ -25,7 +25,7 @@ pub(super) fn service_job(
             thumbnails
                 .processed
                 .source_product(&key)
-                .map(|(_, product)| product.clone())
+                .map(|(old, product)| (old.source.id, product.clone()))
         })
         .flatten();
     let resolved_reference = key.recipe.as_ref().ok().and_then(|recipe| {
@@ -41,19 +41,12 @@ pub(super) fn service_job(
         .map_or_else(crate::processing::InputInterpretation::default, |recipe| {
             recipe.neutral.input
         });
-    let physical = crate::source::Input::photo(
+    let physical = crate::photo_acquisition::CapturedInput::photo(
         path,
         key.source.file.clone(),
         input,
         source,
-        key.recipe
-            .as_ref()
-            .ok()
-            .and_then(Option::as_ref)
-            .map_or_else(
-                || key.source.development.clone(),
-                |recipe| recipe.neutral.source_development.clone(),
-            ),
+        key.source.development.clone(),
     );
     let reference = physical.reference_exposure();
     if let Some(resolved) = resolved_reference {
@@ -294,13 +287,13 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
     let mut candidate = original.clone();
     let mut development = original.source.development.resolved().unwrap().clone();
     development.camera_to_ap1[0][0] += 0.1;
-    candidate.source.development = development.into();
-    assert_ne!(candidate, original);
+    candidate.source.set_test_development(development);
+    assert_ne!(candidate.source.store_key(), original.source.store_key());
     candidate = original.clone();
     let mut development = original.source.development.resolved().unwrap().clone();
     development.white_balance = [2., 1., 1., 1.];
-    candidate.source.development = development.into();
-    assert_ne!(candidate, original);
+    candidate.source.set_test_development(development);
+    assert_ne!(candidate.source.store_key(), original.source.store_key());
     candidate = original.clone();
     candidate.source.id = SourceId(42);
     assert_ne!(candidate, original);
@@ -773,9 +766,10 @@ fn source_thumbnails_use_each_photos_viewing_white_and_share_canvas_exposure() {
         .project
         .source_ids()
         .collect::<Vec<_>>();
+    let sources = crate::source::SourceLoader::new().provider(Some(editor.document.cache.clone()));
     for &id in &ids {
         let source = editor.document.source_input(id).unwrap();
-        pollster::block_on(source.development().unwrap().acquire()).unwrap();
+        pollster::block_on(source.development().unwrap().acquire(sources.as_ref())).unwrap();
     }
     let before = editor.document.state.project.clone();
     let keys = ids
@@ -906,7 +900,9 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
         editor.document.source = true;
         editor.source_exposure = 0.37;
         let id = editor.document.state.project.sources[0].id;
-        let source = editor.document.state.project.source(id).unwrap().clone();
+        let record = editor.document.project.source_mut(id).unwrap();
+        record.starting_ev = Some(0.);
+        let source = record.clone();
         assert_eq!(
             crate::raw::RawFile::open(&source.path)
                 .unwrap()

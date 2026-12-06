@@ -74,8 +74,8 @@ fn original_basis(codes: &Value, recipe: &ImageRecipe) -> Result<glam::DMat3, Er
         || crate::geometry::SourceRegion::try_from(codes.domain().finite()?)?
             != recipe
                 .neutral
-                .source_development
-                .resolved()?
+                .binding
+                .development()
                 .layout
                 .active_area
                 .into()
@@ -90,7 +90,7 @@ fn original_basis(codes: &Value, recipe: &ImageRecipe) -> Result<glam::DMat3, Er
 #[cfg(feature = "project")]
 fn recipe_basis(recipe: &ImageRecipe) -> Result<glam::DMat3, Error> {
     Ok(glam::DMat3::from_cols_array_2d(
-        &recipe.neutral.source_development.resolved()?.camera_to_ap1,
+        &recipe.neutral.binding.development().camera_to_ap1,
     ))
 }
 
@@ -199,14 +199,7 @@ fn native_arguments(
             "composition belongs to a different source grid",
         ));
     }
-    if !recipe.neutral.input.is_negative() && recipe.neutral.starting_exposure().is_none() {
-        crate::photo_preparation::native(
-            None,
-            recipe.neutral.source_development.reference(),
-            recipe.neutral.input,
-            developed,
-        )?;
-    }
+
     let source = crate::acquisition::camera::camera_source(developed)?;
     let field = corrections.gpu(recipe.neutral.correction.as_ref())?;
     Ok((source, field))
@@ -259,7 +252,7 @@ fn finish_on_input_grid(
 #[cfg(feature = "project")]
 pub(super) fn film_on_input_grid(graded: Value, recipe: &ImageRecipe) -> Result<Value, Error> {
     let (grain, halation) = film_parameters(recipe)?;
-    film_effects(graded, grain, halation, recipe.neutral.source.0, None)
+    film_effects(graded, grain, halation, recipe.grain_seed, None)
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
@@ -313,8 +306,8 @@ pub(super) fn recipe_grading(
 ) -> Result<Grading, Error> {
     let area = recipe
         .neutral
-        .source_development
-        .resolved()?
+        .binding
+        .development()
         .layout
         .active_area
         .into();
@@ -354,8 +347,8 @@ pub(super) fn plan_sampling(
     InputTransform::from_recipe(&recipe.neutral)?.neutral_parameters()?;
     let area = recipe
         .neutral
-        .source_development
-        .resolved()?
+        .binding
+        .development()
         .layout
         .active_area
         .into();
@@ -375,7 +368,7 @@ pub(super) fn plan_sampling(
                 grading.compose(input)?,
                 grain,
                 halation,
-                recipe.neutral.source.0,
+                recipe.grain_seed,
                 None,
             )
         },
@@ -396,7 +389,7 @@ fn physical_view(
     let matrix = original_basis(&codes, recipe)?;
     let grading = recipe_grading(limits, recipe, Mapping::Originals)?.for_grid(8);
     let (grain, halation) = film_parameters(recipe)?;
-    let seed = recipe.neutral.source.0;
+    let seed = recipe.grain_seed;
     let plan = ViewSampling::new(
         frame,
         preferred_view_pitch(grain, halation),
@@ -628,8 +621,8 @@ pub(crate) fn filtered_recipe(
     let program = InputTransform::from_recipe(&recipe.neutral)?;
     let area = recipe
         .neutral
-        .source_development
-        .resolved()?
+        .binding
+        .development()
         .layout
         .active_area
         .into();
@@ -649,7 +642,7 @@ pub(crate) fn filtered_recipe(
     let coverage = neutral.domain().grid.coverage;
     let grading = grading.for_grid(coverage);
     let (grain, halation) = film_parameters(recipe)?;
-    let seed = recipe.neutral.source.0;
+    let seed = recipe.grain_seed;
     let plan =
         super::sampling::processing_plan(spec, preferred_view_pitch(grain, halation), |input| {
             film_effects(grading.compose(input)?, grain, halation, seed, None)

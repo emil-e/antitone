@@ -164,12 +164,9 @@ impl Editor {
             return Vec::new();
         };
         let prepared = Arc::new(
-            crate::photo_preparation::native_recipe(
-                &context.source,
-                context.reference.as_ref(),
-                completed,
-            )
-            .unwrap(),
+            completed
+                .with_acquired_reference(&context.source, context.reference.as_ref())
+                .unwrap(),
         );
         prepared
             .repairs

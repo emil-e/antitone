@@ -1,6 +1,6 @@
 //! Immutable source acquisition, native execution and optional pixel retention.
 #[cfg(feature = "raw")]
-mod identity;
+pub(crate) mod identity;
 #[cfg(feature = "raw")]
 pub use identity::FileKey;
 
@@ -14,7 +14,7 @@ mod development;
 #[cfg(feature = "project")]
 pub(crate) use development::validate_white_balance;
 #[cfg(feature = "project")]
-pub use development::{Development, DevelopmentWhiteBalance, ResolvedSource, SourceLayout};
+pub use development::{Development, DevelopmentRequest, DevelopmentWhiteBalance, SourceLayout};
 #[cfg(all(feature = "raw", feature = "project"))]
 mod key;
 #[cfg(all(feature = "raw", feature = "project"))]
@@ -40,17 +40,23 @@ pub(crate) use loader::NativePhase;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub use loader::{Priority, SourceLoader};
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-mod metadata;
-#[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) use metadata::developed_record;
+mod header;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub use metadata::open_source;
+pub use header::{InspectedHeader, SourceRequest};
 
 /// Acquires an owning source lease. Dropping the future retires that request;
 /// a native call already in progress keeps its inputs until it finishes.
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub trait SourceProvider: Send + Sync {
+    fn inspect(&self, request: SourceRequest) -> Acquisition<'_, InspectedHeader> {
+        Box::pin(header::read(request))
+    }
+
     fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_>;
+
+    fn known_viewing(&self, _key: &SourceKey) -> Option<crate::raw::SourcePreview> {
+        None
+    }
 
     #[cfg(test)]
     fn camera_capture_observer(&self) -> Option<std::sync::Arc<dyn Fn() + Send + Sync>> {
@@ -87,19 +93,4 @@ pub type PreviewFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = PreviewResult> + Send + 'a>>;
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub(crate) mod input;
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod provider;
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub use input::CameraSamples;
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub use input::{Acquired, Input};
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-mod initialization;
-#[cfg(all(
-    feature = "gpu",
-    feature = "raw",
-    feature = "project",
-    any(all(feature = "gpu", feature = "raw", feature = "project"), test)
-))]
-pub use initialization::Initialization;

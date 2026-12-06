@@ -1,4 +1,5 @@
 use super::*;
+use crate::recipe_fixture::RecipeFixture;
 use crate::{
     exposure_reference::{ReferenceExposure, StartingExposure},
     processing::InputSettings,
@@ -64,7 +65,7 @@ fn starting_ev_round_trips_as_one_optional_number_on_its_source() {
         let mut loaded = Project::load(&path).unwrap();
         assert_eq!(loaded.sources[0].starting_ev, expected);
         let reference = loaded
-            .image_recipe(id, [0, 0, 64, 64].into())
+            .fixture_recipe(id, [0, 0, 64, 64].into())
             .unwrap()
             .neutral
             .reference;

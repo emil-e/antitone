@@ -1,4 +1,6 @@
 #![cfg(feature = "project")]
+#[path = "support/recipe.rs"]
+mod recipe_fixture;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     flat_field::{FlatField, FlatFieldSettings},
@@ -6,6 +8,7 @@ use antitone::{
     project::{Project, Save, Source, SourceId},
 };
 use glam::DVec3;
+use recipe_fixture::RecipeFixture;
 use std::sync::Arc;
 
 fn fixture() -> Project {
@@ -265,7 +268,7 @@ fn digital_roundtrips_without_correction_and_rejects_a_flat_field_key() {
     assert_eq!(reopened, project);
     assert!(
         reopened
-            .image_recipe(reopened.sources[0].id, [12, 12, 800, 600].into())
+            .fixture_recipe(reopened.sources[0].id, [12, 12, 800, 600].into())
             .unwrap()
             .neutral
             .correction
@@ -295,7 +298,7 @@ fn film_recipes_capture_the_same_map_for_independent_active_areas() {
         .zip([[12, 12, 800, 600], [12, 12, 1000, 800]])
     {
         let correction = project
-            .image_recipe(id, area.into())
+            .fixture_recipe(id, area.into())
             .unwrap()
             .neutral
             .correction

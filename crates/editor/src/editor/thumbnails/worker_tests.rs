@@ -25,8 +25,8 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
         None,
         loader.clone(),
     );
-    let render = |ev: f64| {
-        let job = super::tests::service_job(
+    let render = |ev: f64, previous| {
+        let mut job = super::tests::service_job(
             &thumbnails,
             super::tests::key(&document, id),
             file.path().to_owned(),
@@ -55,6 +55,7 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
             .reference_exposure()
             .set(reference.clone())
             .unwrap();
+        job.previous = previous;
         let product = super::tests::run_service_request(&thumbnails, job)
             .expect("completed thumbnail service")
             .image
@@ -75,12 +76,96 @@ fn cold_positive_captures_resolved_starting_exposure_before_authoring_its_graph(
                 .unwrap()
                 * ev.exp2(),
         );
-        crate::preview_readback::image_pixels(&device, &queue, view.texture())
+        (
+            crate::preview_readback::image_pixels(&device, &queue, view.texture()),
+            product,
+        )
     };
-    let full = render(0.);
-    let reduced = render(-1.);
+    let (full, previous) = render(0., None);
+    // Matching camera pixels do not make a different photo's starting exposure authoritative.
+    let (reduced, _) = render(-1., Some((SourceId(id.0 + 1), previous)));
     assert_eq!(full.len(), reduced.len());
     assert!(full.iter().zip(&reduced).any(|(a, b)| a[0] - b[0] > 0.001));
+    loader.close();
+}
+
+#[test]
+fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
+    use crate::source::DevelopmentWhiteBalance::AsShot;
+
+    let file = crate::raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [1, 1, 1]);
+    let mut document = Document::default();
+    document.project.set_dmin(Some([0.8; 3]));
+    document.project.set_dmax(Some([0.02; 3]));
+    document.import(&[file.path().to_owned()]).unwrap();
+    let id = document.project.sources[0].id;
+    let source = document.project.source(id).unwrap().clone();
+    let (device, queue) = super::recipe_tests::gpu();
+    let loader = source_loading::SourceLoader::new();
+    let thumbnails = Thumbnails::with_developments(
+        device.clone(),
+        queue,
+        Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
+        None,
+        loader.clone(),
+    );
+    let job = |document: &Document| {
+        super::tests::service_job(
+            &thumbnails,
+            super::tests::key(document, id),
+            file.path().to_owned(),
+            source.clone(),
+            true,
+        )
+    };
+    let negative = job(&document);
+    let native_key = negative.key.source.store_key().unwrap();
+    let previous = super::tests::run_service_request(&thumbnails, negative)
+        .unwrap()
+        .image
+        .unwrap()
+        .unwrap();
+    assert!(
+        previous
+            .positive()
+            .unwrap()
+            .capture()
+            .recipe()
+            .unwrap()
+            .neutral
+            .starting_exposure()
+            .is_none()
+    );
+
+    document.project.input = crate::processing::InputSettings::Digital {};
+    let scan = DevelopedSource::open(file.path(), None).unwrap();
+    document.record_development(
+        id,
+        crate::source::Development::from_developed(&scan, AsShot).unwrap(),
+    );
+    let mut digital = job(&document);
+    assert_eq!(native_key, digital.key.source.store_key().unwrap());
+    assert!(
+        digital
+            .key
+            .recipe
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .neutral
+            .starting_exposure()
+            .is_none()
+    );
+    digital.previous = Some((id, previous));
+    let rendered = super::tests::run_service_request(&thumbnails, digital)
+        .unwrap()
+        .image
+        .unwrap()
+        .unwrap();
+    let recipe = rendered.positive().unwrap().capture().recipe().unwrap();
+    assert!(!recipe.neutral.input.is_negative());
+    assert!(recipe.neutral.starting_exposure().is_some());
     loader.close();
 }
 

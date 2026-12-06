@@ -1,7 +1,8 @@
-use super::{FileKey, Input};
+use super::CapturedInput;
 use crate::{
     Error, development_metadata, exposure_metadata,
     project::{Project, SourceId},
+    source::FileKey,
 };
 use std::path::PathBuf;
 
@@ -30,11 +31,11 @@ impl Initialization {
         path: PathBuf,
         file: FileKey,
         metadata: &development_metadata::Metadata,
-    ) -> Result<Input, Error> {
+    ) -> Result<CapturedInput, Error> {
         let record = project.source(id)?.clone();
         let interpretation = project.input.interpretation();
         let development = self.development(&record, &file.path, interpretation, metadata);
-        Ok(Input::photo(
+        Ok(CapturedInput::photo(
             path,
             file,
             interpretation,

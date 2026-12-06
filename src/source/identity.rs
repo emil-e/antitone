@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// The captured locator of an immutable RAW, shared by source consumers and caches.
+/// Path identity shared by source consumers and caches. Canonical when available.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "project", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
@@ -29,5 +29,20 @@ impl FileKey {
         Self {
             path: path.to_owned(),
         }
+    }
+}
+
+/// The path a caller asked to open and the identity already captured for reuse.
+#[cfg(feature = "project")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SourceFile {
+    pub locator: PathBuf,
+    pub key: FileKey,
+}
+
+#[cfg(feature = "project")]
+impl SourceFile {
+    pub fn new(locator: PathBuf, key: FileKey) -> Self {
+        Self { locator, key }
     }
 }

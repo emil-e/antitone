@@ -93,8 +93,7 @@ impl Editor {
             .unwrap_or_else(|| source.repairs.repairs().to_vec());
         Ok(crate::image_recipe::ImageRecipe {
             neutral: crate::image_recipe::SourceRecipe {
-                source: source.id,
-                source_development: development,
+                binding: development.binding()?,
                 input: interpretation,
                 reference: self.document.exposure_value(source),
                 correction: input.flat_field().map(|correction| correction.map.clone()),
@@ -109,6 +108,7 @@ impl Editor {
                 source.crop,
             )?,
             grain: project.rendering.grain,
+            grain_seed: source.id.0,
             halation: project.rendering.halation,
             luts: project.luts(),
             repairs,
