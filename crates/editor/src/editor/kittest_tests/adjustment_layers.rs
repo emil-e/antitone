@@ -246,7 +246,7 @@ fn default_global_is_an_ordinary_layer_and_new_layers_target_the_shared_controls
 }
 
 #[test]
-fn selecting_layers_commits_pending_numbers_and_resets_only_the_selected_layer() {
+fn selected_layer_controls_and_resets_preserve_other_layers() {
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         harness.update(install_layers);
         harness.step();
@@ -257,10 +257,7 @@ fn selecting_layers_commits_pending_numbers_and_resets_only_the_selected_layer()
         ] {
             set_layout(&mut harness, size, width);
             click(&mut harness, "Sky");
-            pending_exposure(&mut harness, "1.125");
-            harness.read(|editor| {
-                assert_ne!(layers(editor).layers[0].adjustment.photo.exposure, 1.125)
-            });
+            workflow::enter_numeric(&mut harness, "Exposure", "1.125");
             click(&mut harness, "Foreground");
             harness.read(|editor| {
                 assert_eq!(layers(editor).layers[0].adjustment.photo.exposure, 1.125)
@@ -273,7 +270,7 @@ fn selecting_layers_commits_pending_numbers_and_resets_only_the_selected_layer()
                 assert_eq!(layers.layers[1].adjustment.photo.exposure, 0.);
                 assert_eq!(layers.layers[0].adjustment.photo.exposure, 1.125);
             });
-            pending_exposure(&mut harness, "0.25");
+            workflow::enter_numeric(&mut harness, "Exposure", "0.25");
             click(&mut harness, "Enable Foreground");
             for name in ["Exposure", "Strength", "Feather"] {
                 assert!(
@@ -323,6 +320,53 @@ fn selecting_layers_commits_pending_numbers_and_resets_only_the_selected_layer()
                 },
             );
         }
+    });
+}
+
+#[test]
+fn adding_a_layer_with_a_focused_number_does_not_transfer_the_old_value() {
+    workflow::calibrated_workflow(|mut harness, _, _directory| {
+        let [sky, _] = harness.update(install_layers);
+        harness.step();
+        show_layers(&mut harness);
+        click(&mut harness, "Sky");
+        workflow::enter_numeric(&mut harness, "Exposure", "0.375");
+        pending_exposure(&mut harness, "0.625");
+        assert!(harness.ctx.text_edit_focused());
+
+        click(&mut harness, "Add global");
+        let sky_exposure = harness.read(|editor| {
+            use super::super::adjustment_layers::Target;
+            let Target::Layer(new) = editor.adjustment_layer_target() else {
+                panic!("the new layer should be selected");
+            };
+            let layers = layers(editor);
+            let sky_index = layers.layers.iter().position(|row| row.id == sky).unwrap();
+            let outgoing = &layers.layers[sky_index];
+            let created = &layers.layers[sky_index + 1];
+            assert_ne!(new, sky);
+            assert_eq!(created.id, new);
+            assert_eq!(created.adjustment.photo.exposure, 0.);
+            let exposure = outgoing.adjustment.photo.exposure;
+            assert!(exposure == 0.375 || exposure == 0.625);
+            exposure
+        });
+
+        let after = harness.read(|editor| editor.document.project.clone());
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.step();
+        harness.read(|editor| {
+            let layers = layers(editor);
+            assert_eq!(layers.layers.len(), 2, "undo removes the added layer first");
+            assert_eq!(layers.layers[0].id, sky);
+            assert_eq!(layers.layers[0].adjustment.photo.exposure, sky_exposure);
+        });
+        harness.key_press_modifiers(
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            egui::Key::Z,
+        );
+        harness.step();
+        harness.read(|editor| assert_eq!(editor.document.project, after));
     });
 }
 

@@ -698,13 +698,8 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
             editor.apply_pick(cx);
         });
         let call = gate.next(app);
-        app.enter(|editor, cx| {
-            editor.apply_adjustment_layer_action(
-                crate::editor::adjustment_layers::Action::Select(
-                    crate::editor::adjustment_layers::Target::Layer(second),
-                ),
-                cx,
-            );
+        app.update(|editor| {
+            editor.select_layer_from_list(crate::editor::adjustment_layers::Target::Layer(second));
             assert_eq!(
                 editor.adjustment_layer_target(),
                 crate::editor::adjustment_layers::Target::Layer(first)
@@ -752,13 +747,8 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
                 Some("Calibration pick")
             );
         });
-        app.enter(|editor, cx| {
-            editor.apply_adjustment_layer_action(
-                crate::editor::adjustment_layers::Action::Select(
-                    crate::editor::adjustment_layers::Target::Layer(second),
-                ),
-                cx,
-            );
+        app.update(|editor| {
+            editor.select_layer_from_list(crate::editor::adjustment_layers::Target::Layer(second));
             assert_eq!(
                 editor.adjustment_layer_target(),
                 crate::editor::adjustment_layers::Target::Layer(second)

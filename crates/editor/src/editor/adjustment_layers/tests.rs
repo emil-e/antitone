@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    list::{DropPosition, OrderKey, apply_drop},
+    *,
+};
 
 use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
 use crate::image_recipe::ImageRecipe;
@@ -111,10 +114,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         let id = editor.document.visit.current_source.unwrap();
         let order = ids(&editor);
         editor.reveal_adjustment_layers();
-        editor.apply_adjustment_layer_action(
-            Action::Select(Target::Layer(order[0])),
-            &UiContext::render_only(),
-        );
+        editor.select_layer_from_list(Target::Layer(order[0]));
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(order[0]));
         let accepted = editor
             .validated_positive_recipe(
@@ -124,10 +124,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
             )
             .unwrap();
         let revision = editor.document.visit.canvas.original.continuation();
-        editor.apply_adjustment_layer_action(
-            Action::Rename(order[0], "Sky".into()),
-            &UiContext::render_only(),
-        );
+        editor.rename_layer(order[0], "Sky".into());
         assert_eq!(
             editor.document.visit.canvas.original.continuation(),
             revision,
@@ -155,10 +152,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
                 .clone(),
             accepted.clone()
         );
-        editor.apply_adjustment_layer_action(
-            Action::Enable(order[0], false),
-            &UiContext::render_only(),
-        );
+        editor.set_layer_enabled(order[0], false);
         let source = editor.document.state.project.source(id).unwrap();
         assert!(
             !source.adjustment_layers.as_ref().unwrap().layers[1]
@@ -180,10 +174,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
             editor.document.visit.canvas.original.continuation(),
             revision
         );
-        editor.apply_adjustment_layer_action(
-            Action::Rename(order[0], "  ".into()),
-            &UiContext::render_only(),
-        );
+        editor.rename_layer(order[0], "  ".into());
         assert_eq!(editor.document.state.project, before);
         reorder_layer(
             &mut editor,
@@ -192,12 +183,8 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         );
         assert_eq!(editor.document.state.project, before);
         editor.set_test_busy(true);
-        editor
-            .apply_adjustment_layer_action(Action::Select(Target::None), &UiContext::render_only());
-        editor.apply_adjustment_layer_action(
-            Action::Enable(order[0], true),
-            &UiContext::render_only(),
-        );
+        editor.select_layer_from_list(Target::None);
+        editor.set_layer_enabled(order[0], true);
         assert_eq!(editor.document.state.project, before);
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(order[0]));
         editor.document.visit.current_source = None;
@@ -449,8 +436,7 @@ fn independent_tool_start_preserves_layer_workspace() {
             let (mut editor, _, _) = processing::tests::fixture().await;
             let id = ids(&editor)[1];
             let source = editor.document.visit.current_source.unwrap();
-            editor
-                .apply_adjustment_layer_action(Action::RenameStart(id), &UiContext::render_only());
+            editor.begin_layer_rename(id);
             let rename = (source, id, "Private layer name".to_owned());
             editor.document.visit.adjustment_layers.rename = Some(rename.clone());
             editor.document.visit.adjustment_layers.show_coverage = true;
@@ -559,7 +545,7 @@ fn input_switch_keeps_the_photo_and_accepted_layers_but_resets_its_workspace() {
 }
 
 #[test]
-fn deferred_layer_actions_cannot_mutate_the_stack_after_leaving_the_photo_stage() {
+fn an_inactive_layer_list_cannot_reorder_or_change_the_stack() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let id = ids(&editor)[0];
@@ -567,14 +553,11 @@ fn deferred_layer_actions_cannot_mutate_the_stack_after_leaving_the_photo_stage(
         let key = begin_reorder(&mut editor, id);
         editor.tab = 0;
         let before = editor.document.state.project.clone();
-        editor.apply_adjustment_layer_action(Action::Enable(id, false), &UiContext::render_only());
+        editor.set_layer_enabled(id, false);
         let target = ids(&editor)[1];
         apply_drop(&mut editor, key, DropPosition::Above(target));
-        editor.apply_adjustment_layer_action(Action::Delete(id), &UiContext::render_only());
-        editor.apply_adjustment_layer_action(
-            Action::Select(Target::Layer(id)),
-            &UiContext::render_only(),
-        );
+        editor.delete_layer(id, &UiContext::render_only());
+        editor.select_layer_from_list(Target::Layer(id));
         assert!(!editor.dialogs.is_open());
         assert!(!(editor.tab == 1));
         assert_eq!(editor.document.state.project, before);
@@ -745,10 +728,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                 let first = ids(&editor)[0];
                 reorder_layer(&mut editor, subject, DropPosition::Below(first));
             } else {
-                editor.apply_adjustment_layer_action(
-                    Action::Enable(subject, true),
-                    &UiContext::render_only(),
-                );
+                editor.set_layer_enabled(subject, true);
             }
             assert_ne!(editor.document.state.project, before);
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(subject));
@@ -828,10 +808,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
             )
             .unwrap();
         let viewport = editor.document.visit.canvas.viewport;
-        editor.apply_adjustment_layer_action(
-            Action::Enable(subject, true),
-            &UiContext::render_only(),
-        );
+        editor.set_layer_enabled(subject, true);
         let layers = editor
             .document
             .state
@@ -885,7 +862,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
             .adjustment
             .mask;
         editor.reveal_adjustment_layers();
-        editor.apply_adjustment_layer_action(Action::Enable(id, false), &UiContext::render_only());
+        editor.set_layer_enabled(id, false);
         editor
             .edit_adjustment_layers(|layers| {
                 record_mut(layers, id)?.adjustment.photo.exposure = 1.25;
@@ -907,7 +884,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
         assert_eq!(adjustment.photo.exposure, 1.25);
         assert!(!adjustment.enabled);
         assert!(matches!(mask, AdjustmentLayerCoverage::Linear { .. }));
-        editor.apply_adjustment_layer_action(Action::Enable(id, true), &UiContext::render_only());
+        editor.set_layer_enabled(id, true);
         assert!(
             editor
                 .document
