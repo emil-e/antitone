@@ -21,14 +21,14 @@ pub struct Entry {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InitialPhoto {
-    pub orientation: crate::geometry::Orientation,
+    pub orientation: Option<crate::geometry::Orientation>,
     pub capture_time: Option<CaptureTime>,
 }
 
 impl InitialPhoto {
     pub fn apply_to(self, source: &mut Source) {
         source.capture_time = source.capture_time.or(self.capture_time);
-        source.orientation.get_or_insert(self.orientation);
+        source.orientation = source.orientation.or(self.orientation);
     }
 }
 
@@ -89,7 +89,7 @@ impl Capture {
             })
             .map(|entry| entry.development.clone());
         let mut capture = Self::new(source.id, origin.to_owned(), mode, recorded);
-        if source.orientation.is_none() {
+        if source.orientation.is_none() || source.capture_time.is_none() {
             let known = metadata
                 .entries
                 .iter()
@@ -187,7 +187,7 @@ impl Capture {
             return Ok(orientation);
         }
         self.initial_photo()
-            .map(|photo| photo.orientation)
+            .and_then(|photo| photo.orientation)
             .ok_or(Error::UnusableSample(
                 "photo orientation has not been acquired",
             ))
@@ -244,6 +244,18 @@ impl Capture {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
+    pub async fn acquire_capture_time(&self) -> Result<Option<CaptureTime>, Error> {
+        if self
+            .initial_photo
+            .as_ref()
+            .is_some_and(|slot| slot.get().is_none())
+        {
+            self.resolve_header().await?;
+        }
+        Ok(self.initial_photo().and_then(|photo| photo.capture_time))
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
     pub fn source_preview(&self) -> Option<crate::raw::SourcePreview> {
         self.preview.get().copied()
     }
@@ -290,7 +302,7 @@ impl Capture {
                             let viewing = metadata.source_preview(development.white_balance);
                             let initial = if needs_first_header {
                                 Some(InitialPhoto {
-                                    orientation: metadata.photo_orientation()?,
+                                    orientation: metadata.photo_orientation().ok(),
                                     capture_time: metadata.capture_time(),
                                 })
                             } else {

@@ -61,7 +61,7 @@ impl Editor {
         modifiers: egui::Modifiers,
         cx: &UiContext<'_, Self>,
     ) {
-        let order = self.document.displayed_order();
+        let order: Vec<_> = self.document.project.source_ids().collect();
         let Some(&id) = order.get(index) else {
             return;
         };
@@ -120,14 +120,10 @@ impl Editor {
     }
 
     pub(super) fn browse_adjacent_roll_photo(&mut self, step: isize, cx: &UiContext<'_, Self>) {
-        let order = self.document.displayed_order();
-        let active = order
-            .iter()
-            .position(|id| Some(*id) == self.document.visit.current_source)
-            .unwrap_or(0);
+        let active = self.document.active_index().unwrap_or(0);
         if let Some(index) = active
             .checked_add_signed(step)
-            .filter(|&index| index < order.len())
+            .filter(|&index| index < self.document.project.sources.len())
         {
             self.select_roll_photo(index, egui::Modifiers::NONE, cx);
         }
@@ -217,12 +213,7 @@ impl Editor {
                 return;
             }
         };
-        let index = self
-            .document
-            .displayed_order()
-            .iter()
-            .position(|id| Some(*id) == self.document.visit.current_source)
-            .unwrap_or(0);
+        let index = self.document.active_index().unwrap_or(0);
         draft.update(|project| {
             for id in ids {
                 project
@@ -238,9 +229,12 @@ impl Editor {
         scope
             .sampling_inputs
             .retain(&scope.state, &scope.initialization);
-        self.document.roll_selection = RollSelection::default();
-        let order = self.document.displayed_order();
-        if let Some(&id) = order.get(index.min(order.len().saturating_sub(1))) {
+        scope.roll_selection = RollSelection::default();
+        let sources = &scope.project.sources;
+        if let Some(id) = sources
+            .get(index.min(sources.len().saturating_sub(1)))
+            .map(|source| source.id)
+        {
             self.document.roll_selection.only(id);
             self.browse_photo(id, cx);
         } else {

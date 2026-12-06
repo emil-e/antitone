@@ -6,7 +6,7 @@ New projects and Save As use the `.antitone` extension; the document contents ar
 
 ## Store sources in filmstrip order
 
-Each registered source has a stable ID and owns its adjustment layers, composition and committed Dust repairs. The `sources` list is the custom filmstrip order; the active sort choice belongs to the editor session. Files store the IDs on existing records, not the counters for assigning new IDs. The open document owns the counters: they start above the largest retained ID per collection and stay live across Undo and Redo. Removing a photo deletes its source record; adding the RAW again registers a new source. Every source is an ordinary filmstrip photo; flat-field provenance is independent of this collection. [Selection/removal](editor.md#select-and-remove-roll-photos) is controlled by the editor.
+Each registered source has a stable ID and owns its adjustment layers, composition and committed Dust repairs. The `sources` list is the filmstrip order. Sorting and dragging edit that list; there is no separate sort mode. Files store the IDs on existing records, not the counters for assigning new IDs. The open document owns the counters: they start above the largest retained ID per collection and stay live across Undo and Redo. Removing a photo deletes its source record; adding the RAW again registers a new source. Every source is an ordinary filmstrip photo; flat-field provenance is independent of this collection. [Selection/removal](editor.md#select-and-remove-roll-photos) is controlled by the editor.
 
 Estimating a flat field stores its numeric map and reference filename, without importing the reference as a photo. Dmin/Dmax themselves are RGB values: their continued use does not depend on reopening the photo from which they were picked. Paths locate external files — a path or stable ID is not proof of photographic capture identity.
 
@@ -60,7 +60,7 @@ Registered RAWs are treated as immutable across sessions. Keep originals at thei
 
 [Import](../crates/editor/src/editor/files.rs) adds paths and IDs in one undoable edit, ignoring duplicates without reading RAW headers. Adding photos leaves the active visit in place; an empty document selects its first photo through ordinary nonblocking loading. Unreadable photos keep their rows and report a failure when requested.
 
-The first successful header read supplies initial orientation and any valid Exif `DateTimeOriginal` (camera-local time to the second). These facts survive undo and redo of the import without adding an edit. Save records known orientation, including identity, and any known capture time; an uninspected photo can round-trip without either. Capture Time uses dates already available and puts undated photos last; sorting does not read headers.
+The first successful header read supplies initial orientation and any valid Exif `DateTimeOriginal` (camera-local time to the second). These facts survive undo and redo of the import without adding an edit. Save records known orientation, including identity, and any known capture time; an uninspected photo can round-trip without either. An explicit [Capture time sort](editor.md#select-and-remove-roll-photos) can request timestamps before a photo is viewed.
 
 ## Prepare before replacing
 

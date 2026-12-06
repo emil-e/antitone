@@ -221,6 +221,7 @@ impl Input {
         match &self.definition {
             Definition::Photo(photo) => {
                 let development = photo.development.acquire().await?;
+                photo.development.orientation(&photo.record)?;
                 Ok(SourceKey::for_load(
                     &self.path,
                     self.file.clone(),

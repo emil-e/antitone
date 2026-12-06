@@ -1,6 +1,6 @@
 use super::{
     Editor, SourceId, UiContext,
-    roll_order::{Drag, View},
+    roll_order::{self, Drag, Sort, View},
     roll_selection::take_navigation_step,
     thumbnails,
     tool::RollPreview,
@@ -72,6 +72,9 @@ fn show_preview(
         editor.document.filmstrip.focus_photo = Some(target);
         ui.ctx().request_repaint();
     }
+    if let Some(sort) = actions.sort {
+        editor.sort_photos(sort, cx);
+    }
     thumbnails
 }
 
@@ -81,6 +84,7 @@ struct Actions {
     navigate: Option<(usize, SourceId)>,
     remove: bool,
     drop_slot: Option<usize>,
+    sort: Option<Sort>,
 }
 
 fn show_cards(
@@ -91,20 +95,20 @@ fn show_cards(
 ) -> Actions {
     let mut actions = Actions::default();
     let resized_height = panel(ui, editor.preferences.filmstrip_height, |ui, layout| {
-        let has_capture_time = editor
-            .document
-            .project
-            .sources
-            .iter()
-            .any(|source| editor.document.capture_time(source).is_some());
-        editor.document.roll_order.control(ui, has_capture_time);
+        let project = editor.document.state.project.clone();
+        let can_drag = ui.is_enabled() && project.sources.len() > 1 && editor.reorder_available();
+        actions.sort =
+            roll_order::sort_control(ui, can_drag && editor.document.roll_order.drag.is_none());
         ui.add(egui::Separator::default().spacing(1.));
 
-        let project = editor.document.state.project.clone();
-        let order = editor.document.displayed_order();
-        let can_drag = ui.is_enabled() && order.len() > 1 && editor.reorder_available();
+        let order: Vec<_> = project.source_ids().collect();
         let view = &mut editor.document.roll_order;
-        if !can_drag || view.drag.as_ref().is_some_and(|drag| !drag.current(&order)) {
+        if !can_drag
+            || view
+                .drag
+                .as_ref()
+                .is_some_and(|drag| !drag.current(order.iter().copied()))
+        {
             view.cancel_drag(ui.ctx());
         }
 
@@ -311,7 +315,7 @@ fn drag_feedback(view: &mut View, ui: &egui::Ui, content: egui::Rect, pitch: f32
         if released {
             return Some(slot);
         }
-        drag.paint(ui, content, pitch, slot, view.sort);
+        drag.paint(ui, content, pitch, slot);
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
     if !held || !focused {

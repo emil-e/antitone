@@ -73,7 +73,7 @@ impl Editor {
         let preferred_width = TILE_WIDTHS[self.document.lightbox.size];
         let mut action = None;
         let active = self.document.visit.current_source;
-        let order = self.document.displayed_order();
+        let order: Vec<_> = self.document.project.source_ids().collect();
         let tiles = ui.id().with("lightbox-photo");
         egui::Frame::new().inner_margin(12).show(ui, |ui| {
             let width = ui.available_width().max(1.);

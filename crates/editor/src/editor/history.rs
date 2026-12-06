@@ -228,9 +228,7 @@ impl Editor {
                     .iter()
                     .all(|source| previous.get(&source.id) == Some(&source))
             };
-        if reordered {
-            self.document.roll_order.sort = Default::default();
-        }
+
         self.document
             .sampling_inputs
             .retain(&self.document.state, &self.document.initialization);

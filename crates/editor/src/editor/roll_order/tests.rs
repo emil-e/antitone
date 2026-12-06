@@ -32,70 +32,201 @@ fn property_sorts_are_stable_and_keep_undated_photos_last_in_both_directions() {
             Some(timestamp.try_into().unwrap());
     }
     let project = &editor.document.project;
-    assert_eq!(Sort::NameAscending.ids(project).as_ref(), [d, b, c, a]);
-    assert_eq!(Sort::NameDescending.ids(project).as_ref(), [a, c, b, d]);
-    assert_eq!(Sort::CaptureOldest.ids(project).as_ref(), [d, b, a, c]);
-    assert_eq!(Sort::CaptureNewest.ids(project).as_ref(), [b, d, a, c]);
+    assert_eq!(by_name(project, false), [d, b, c, a]);
+    assert_eq!(by_name(project, true), [a, c, b, d]);
+    let dates = || {
+        project
+            .sources
+            .iter()
+            .map(|source| PhotoDate {
+                id: source.id,
+                date: source.capture_time,
+                header: None,
+            })
+            .collect()
+    };
+    assert_eq!(by_date(dates(), false), [d, b, a, c]);
+    assert_eq!(by_date(dates(), true), [b, d, a, c]);
     assert_eq!(project.source_ids().collect::<Vec<_>>(), [a, b, c, d]);
 }
 
 #[test]
-fn capture_sort_uses_dates_from_completed_headers_without_requesting_other_headers() {
-    let raw = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
-    let other = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
-    let mut document = Document::default();
-    document
-        .import_with_progress(
-            &[other.path().into(), raw.path().into()],
-            &Default::default(),
-            |_, _| {},
-        )
-        .unwrap();
+fn capture_sort_reads_cold_headers_then_saves_one_order_and_keeps_unavailable_rows() {
     let directory = tempfile::tempdir().unwrap();
+    let older = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
+    let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
+    let undated = crate::raw_fixture::bayer_dng();
+    let mut document = Document::default();
+    let paths = [
+        older.path().into(),
+        directory.path().join("missing.dng"),
+        newer.path().into(),
+        undated.path().into(),
+    ];
+    document
+        .import_with_progress(&paths, &Default::default(), |_, _| {})
+        .unwrap();
+    let [old, missing, new, undated] = document.project.source_ids().collect::<Vec<_>>()[..] else {
+        panic!("four photos");
+    };
+    document.project.source_mut(new).unwrap().orientation = Some(Default::default());
     let before = directory.path().join("before.antitone");
     document.save(&before, crate::project::Save::New).unwrap();
-    let mut scope =
-        super::super::document_scope::DocumentScope::from(Document::open(&before).unwrap());
-    let [first, second] = scope.project.source_ids().collect::<Vec<_>>()[..] else {
-        panic!("two photos")
-    };
-    let waiting = scope.source_input(first).unwrap();
-    let dated = scope.source_input(second).unwrap();
-    scope.roll_order.sort = Sort::CaptureOldest;
-    assert_eq!(scope.displayed_order(), [first, second]);
-    pollster::block_on(dated.development().unwrap().acquire()).unwrap();
-    assert_eq!(scope.displayed_order(), [second, first]);
-    assert!(waiting.cached_key().is_none());
-    assert!(!scope.dirty());
-
-    let path = directory.path().join("roll.antitone");
-    scope
-        .capture()
-        .save(&path, crate::project::Save::New)
-        .unwrap();
-    let opened = Document::open(&path).unwrap();
-    assert_eq!(opened.project.source(first).unwrap().capture_time, None);
-    assert_eq!(
-        opened.project.source(second).unwrap().capture_time,
-        Some(20250102090000.try_into().unwrap())
-    );
-    assert_eq!(
-        opened.project.source_ids().collect::<Vec<_>>(),
-        [first, second]
-    );
+    let mut editor = crate::editor::tests::fixture();
+    editor.document.install(Document::open(&before).unwrap());
+    editor.document.visit.current_source = Some(old);
+    crate::application::test_support::with_application(editor, |app| {
+        let visit = app.enter(|e, cx| {
+            e.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
+            let visit = e.visit_lifetime();
+            assert!(e.document.source_input(new).unwrap().cached_key().is_none());
+            e.sort_photos(Sort::CaptureNewest, cx);
+            assert!(e.document.roll_order.sorting());
+            assert!(!e.interaction_blocked());
+            assert_eq!(e.export_ids(Scope::All), [old, missing, new, undated]);
+            assert_eq!(e.history_label(Direction::Undo), None);
+            visit
+        });
+        app.run_until(std::time::Duration::from_secs(15), |e| {
+            !e.document.roll_order.sorting()
+        });
+        let saved = directory.path().join("sorted.antitone");
+        app.read(|e| {
+            assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]);
+            assert_eq!(e.export_ids(Scope::Selected), [old, missing]);
+            assert_eq!(e.document.visit.current_source, Some(old));
+            assert_eq!(
+                e.history_label(Direction::Undo),
+                Some("Sort by capture time")
+            );
+            assert!(e.document.dirty());
+            e.document
+                .capture()
+                .save(&saved, crate::project::Save::New)
+                .unwrap();
+        });
+        assert!(visit.upgrade().is_some());
+        let reopened = Document::open(&saved).unwrap();
+        assert_eq!(
+            reopened.project.source_ids().collect::<Vec<_>>(),
+            [new, old, missing, undated]
+        );
+        assert_eq!(
+            reopened.project.source(new).unwrap().capture_time,
+            Some(20250102090000.try_into().unwrap())
+        );
+        app.enter(|e, cx| e.restore_history(Direction::Undo, cx));
+        app.read(|e| {
+            assert_eq!(e.export_ids(Scope::All), [old, missing, new, undated]);
+            assert_eq!(e.history_label(Direction::Undo), None);
+            assert!(!e.document.dirty());
+        });
+        app.enter(|e, cx| e.restore_history(Direction::Redo, cx));
+        app.read(|e| assert_eq!(e.export_ids(Scope::All), [new, old, missing, undated]));
+    });
 }
 
 #[test]
-fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_sequence() {
+fn saved_capture_times_sort_and_undo_without_the_raws() {
+    let mut editor = crate::editor::tests::fixture();
+    let mut register = |name: &str, timestamp| {
+        let mut source = crate::project::Source::new(name.into());
+        source.capture_time = Some(CaptureTime::try_from(timestamp).unwrap());
+        editor.document.register(source).unwrap()
+    };
+    let newer = register("absent-newer.dng", 20250102090000_u64);
+    let older = register("absent-older.dng", 20250101090000);
+    crate::application::test_support::with_application(editor, |app| {
+        app.enter(|e, cx| {
+            e.sort_photos(Sort::CaptureOldest, cx);
+            assert!(!e.document.roll_order.sorting());
+            assert_eq!(e.export_ids(Scope::All), [older, newer]);
+            e.sort_photos(Sort::CaptureOldest, cx);
+            e.restore_history(Direction::Undo, cx);
+            assert_eq!(e.export_ids(Scope::All), [newer, older]);
+            assert_eq!(e.history_label(Direction::Undo), None);
+        });
+    });
+}
+
+#[test]
+fn header_completion_does_not_change_order_without_a_sort_command() {
+    let (mut editor, directory) = fixture(&["frame10.dng", "frame2.dng"]);
+    let first = editor.document.project.sources[0].id;
+    let other = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:01 09:00:00\0");
+    let path = directory.path().join("uninspected.dng");
+    std::fs::copy(other.path(), &path).unwrap();
+    let last = editor
+        .document
+        .register(crate::project::Source::new(path))
+        .unwrap();
+    let header = editor
+        .document
+        .source_input(last)
+        .unwrap()
+        .development()
+        .unwrap();
+    let sorted = by_name(&editor.document.project, false);
+    crate::application::test_support::with_application(editor, |app| {
+        app.enter(|e, cx| e.sort_photos(Sort::NameAscending, cx));
+        assert_eq!(
+            pollster::block_on(header.acquire_capture_time()).unwrap(),
+            Some(20250101090000.try_into().unwrap())
+        );
+        app.read(|e| {
+            assert_eq!(e.export_ids(Scope::All), sorted);
+            assert_eq!(e.export_ids(Scope::All)[1..], [first, last]);
+            assert_eq!(e.history_label(Direction::Undo), Some("Sort by file name"));
+        });
+    });
+}
+
+#[test]
+fn cancelling_or_changing_the_roll_while_reading_dates_cannot_publish_a_sort() {
+    for cancel in [true, false] {
+        let (editor, directory) = fixture(&["frame10.dng", "frame2.dng"]);
+        let newer = crate::raw_fixture::bayer_dng_with_exif_date(36867, b"2025:01:02 09:00:00\0");
+        std::fs::copy(newer.path(), directory.path().join("frame2.dng")).unwrap();
+        crate::application::test_support::with_application(editor, |app| {
+            let expected = app.enter(|e, cx| {
+                e.sort_photos(Sort::CaptureNewest, cx);
+                assert!(e.document.roll_order.sorting());
+                if cancel {
+                    e.activities.view().unwrap().request_cancel();
+                } else {
+                    e.document
+                        .register(crate::project::Source::new("added.dng".into()))
+                        .unwrap();
+                }
+                e.export_ids(Scope::All)
+            });
+            app.run_until(std::time::Duration::from_secs(15), |e| {
+                !e.document.roll_order.sorting()
+            });
+            app.read(|e| {
+                assert_eq!(e.export_ids(Scope::All), expected);
+                assert_eq!(e.history_label(Direction::Undo), None);
+                assert!(e.status.starts_with(if cancel {
+                    "Sort cancelled"
+                } else {
+                    "Sort not applied"
+                }));
+            });
+        });
+    }
+}
+
+#[test]
+fn dropping_a_selected_block_and_sort_each_make_one_history_entry() {
     let (mut editor, directory) =
         fixture(&["frame10.dng", "frame2.dng", "frame3.dng", "frame1.dng"]);
     let [a, b, c, d] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
         panic!("four photos")
     };
     editor.document.visit.current_source = Some(a);
-    editor.document.roll_order.sort = Sort::NameAscending;
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
+            editor.sort_photos(Sort::NameAscending, cx);
             editor.select_roll_photo(0, egui::Modifiers::COMMAND, cx);
             let visit = editor.visit_lifetime();
             assert_eq!(editor.export_ids(Scope::All), [d, b, c, a]);
@@ -104,14 +235,13 @@ fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_s
             draft.scope = Scope::All;
             let export = editor.capture_export(&draft).unwrap();
             editor.document.roll_order.drag = Some(Drag::new(
-                editor.document.displayed_order(),
+                editor.document.project.source_ids().collect(),
                 d,
                 &editor.document.roll_selection,
                 String::new(),
                 None,
             ));
             editor.drop_photo_order(2);
-            assert_eq!(editor.document.roll_order.sort, Sort::Custom);
             assert_eq!(
                 editor.document.project.source_ids().collect::<Vec<_>>(),
                 [b, d, a, c]
@@ -130,36 +260,32 @@ fn dropping_a_selected_block_uses_display_order_and_history_restores_the_saved_s
                 Some("Reorder photos")
             );
 
-            editor.document.roll_order.sort = Sort::NameDescending;
             editor.restore_history(Direction::Undo, cx);
             assert_eq!(
                 editor.document.project.source_ids().collect::<Vec<_>>(),
-                [a, b, c, d]
+                [d, b, c, a]
             );
-            assert_eq!(editor.document.roll_order.sort, Sort::Custom);
             assert_eq!(editor.document.visit.current_source, Some(a));
-            assert_eq!(editor.export_ids(Scope::Selected), [a, d]);
+            assert_eq!(editor.export_ids(Scope::Selected), [d, a]);
 
             editor.restore_history(Direction::Redo, cx);
             assert_eq!(
                 editor.document.project.source_ids().collect::<Vec<_>>(),
                 [b, d, a, c]
             );
-            assert_eq!(editor.document.roll_order.sort, Sort::Custom);
         });
     });
 }
 
 #[test]
-fn dropping_at_the_same_position_does_not_replace_custom_or_switch_view() {
+fn dropping_at_the_same_position_is_not_an_edit() {
     let (mut editor, _directory) = fixture(&["frame10.dng", "frame2.dng"]);
     let [a, b] = editor.document.project.source_ids().collect::<Vec<_>>()[..] else {
         panic!("two photos")
     };
-    editor.document.roll_order.sort = Sort::NameAscending;
     editor.document.roll_order.drag = Some(Drag::new(
-        vec![b, a],
-        b,
+        vec![a, b],
+        a,
         &editor.document.roll_selection,
         String::new(),
         None,
@@ -169,6 +295,6 @@ fn dropping_at_the_same_position_does_not_replace_custom_or_switch_view() {
         editor.document.project.source_ids().collect::<Vec<_>>(),
         [a, b]
     );
-    assert_eq!(editor.document.roll_order.sort, Sort::NameAscending);
+
     assert_eq!(editor.history_label(Direction::Undo), None);
 }

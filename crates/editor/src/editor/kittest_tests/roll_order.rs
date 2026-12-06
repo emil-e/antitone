@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::{export::Scope, history::Direction, roll_order::Sort};
+use crate::editor::{export::Scope, history::Direction};
 
 fn primary(h: &mut Harness<'_, Editor>, pos: egui::Pos2, pressed: bool) {
     h.event(egui::Event::PointerMoved(pos));
@@ -41,7 +41,7 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         h.get_by_label("Sort photos").click();
         h.run_steps(3);
         assert!(
-            h.get_by_label("Oldest first")
+            !h.get_by_label("Oldest first")
                 .accesskit_node()
                 .is_disabled()
         );
@@ -49,9 +49,12 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         h.step();
         h.step();
         h.read(|e| {
-            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), ids);
+            assert_eq!(
+                e.document.project.source_ids().collect::<Vec<_>>(),
+                [d, b, c, a]
+            );
             assert_eq!(e.export_ids(Scope::All), [d, b, c, a]);
-            assert_eq!(e.history_label(Direction::Undo), Some("Import photos"));
+            assert_eq!(e.history_label(Direction::Undo), Some("Sort by file name"));
         });
         assert!(visit.upgrade().is_some());
         assert!(
@@ -105,8 +108,10 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         });
         primary(&mut h, target, false);
         h.read(|e| {
-            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), ids);
-            assert_eq!(e.document.roll_order.sort, Sort::NameAscending);
+            assert_eq!(
+                e.document.project.source_ids().collect::<Vec<_>>(),
+                [d, b, c, a]
+            );
         });
         h.key_press(egui::Key::Escape);
         h.step();
@@ -121,7 +126,6 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
                 e.document.project.source_ids().collect::<Vec<_>>(),
                 [b, c, d, a]
             );
-            assert_eq!(e.document.roll_order.sort, Sort::Custom);
             assert_eq!(e.document.visit.current_source, Some(b));
             assert_eq!(e.export_ids(Scope::Selected), [b, c, a]);
             assert_eq!(e.history_label(Direction::Undo), Some("Reorder photos"));
@@ -137,15 +141,17 @@ fn filmstrip_sort_controls_navigation_and_reordering() {
         );
         h.enter(|e, cx| e.restore_history(Direction::Undo, cx));
         h.read(|e| {
-            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), ids);
-            assert_eq!(e.document.roll_order.sort, Sort::Custom);
+            assert_eq!(
+                e.document.project.source_ids().collect::<Vec<_>>(),
+                [d, b, c, a]
+            );
             assert_eq!(e.document.visit.current_source, Some(b));
         });
     });
 }
 
 #[test]
-fn capture_sort_and_edge_scroll_use_the_same_displayed_ids() {
+fn capture_sort_and_edge_scroll_use_the_saved_sequence() {
     let directory = tempfile::tempdir().unwrap();
     let older = crate::raw_fixture::bayer_dng_with_exif_date(0x9003, b"2024:02:29 15:07:18\0");
     let newer = crate::raw_fixture::bayer_dng_with_exif_date(0x9003, b"2025:03:01 13:50:39\0");
@@ -168,21 +174,21 @@ fn capture_sort_and_edge_scroll_use_the_same_displayed_ids() {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
         let custom = h.read(|e| e.document.project.source_ids().collect::<Vec<_>>());
-        wait_for(&mut h, |e| {
-            e.document
-                .capture_time(e.document.project.source(custom[10]).unwrap())
-                .is_some()
-        });
+
         h.get_by_label("Sort photos").click();
         h.run_steps(3);
         h.get_by_label("Newest first").click();
-        h.run_steps(3);
+        wait_for(&mut h, |e| {
+            !e.document.roll_order.sorting()
+                && e.history_label(Direction::Undo) == Some("Sort by capture time")
+        });
         h.read(|e| {
             let shown = e.export_ids(Scope::All);
             assert_eq!(&shown[..2], [custom[10], custom[0]]);
             assert_eq!(&shown[2..11], &custom[1..10]);
             assert_eq!(&shown[11..], &custom[11..]);
         });
+        let sorted = h.read(|e| e.document.project.source_ids().collect::<Vec<_>>());
         let start = h.get_by_label("frame-10.dng").rect().center();
         let before = h.get_by_label("frame-3.dng").rect().left();
         assert!(start.x < before);
@@ -198,8 +204,7 @@ fn capture_sort_and_edge_scroll_use_the_same_displayed_ids() {
         primary(&mut h, edge - egui::vec2(0., 180.), false);
         h.read(|e| {
             assert!(e.document.roll_order.drag.is_none());
-            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), custom);
-            assert_eq!(e.document.roll_order.sort, Sort::CaptureNewest);
+            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), sorted);
         });
 
         let start = h.get_by_label("frame-3.dng").rect().center();
@@ -212,9 +217,9 @@ fn capture_sort_and_edge_scroll_use_the_same_displayed_ids() {
         h.read(|e| {
             assert!(e.fullscreen_requested());
             assert!(e.document.roll_order.drag.is_none());
-            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), custom);
+            assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), sorted);
         });
         primary(&mut h, start, false);
-        h.read(|e| assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), custom));
+        h.read(|e| assert_eq!(e.document.project.source_ids().collect::<Vec<_>>(), sorted));
     });
 }

@@ -1,73 +1,85 @@
 use super::*;
+use crate::{development_metadata::Capture, project::CaptureTime};
 use std::{cmp::Ordering, collections::HashSet};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Sort {
-    #[default]
-    Custom,
     NameAscending,
     NameDescending,
     CaptureOldest,
     CaptureNewest,
 }
 
-impl Sort {
-    #[cfg(test)]
-    pub(super) fn ids(self, project: &crate::project::Project) -> Vec<SourceId> {
-        self.ids_by(project, |source| source.capture_time)
-    }
+fn by_name(project: &crate::project::Project, descending: bool) -> Vec<SourceId> {
+    let mut names: Vec<_> = project
+        .sources
+        .iter()
+        .map(|source| {
+            let name = source.path.file_name().unwrap_or_default();
+            (source.id, name.to_string_lossy().to_lowercase())
+        })
+        .collect();
+    names.sort_by(|(_, left), (_, right)| {
+        let order = natural_cmp(left.as_bytes(), right.as_bytes());
+        if descending { order.reverse() } else { order }
+    });
+    names.into_iter().map(|(id, _)| id).collect()
+}
 
-    pub(super) fn ids_by(
-        self,
-        project: &crate::project::Project,
-        capture_time: impl Fn(&crate::project::Source) -> Option<crate::project::CaptureTime>,
-    ) -> Vec<SourceId> {
-        // Stable sorts retain custom order for ties, including unknown dates.
-        let ordered = project.sources.iter();
-        match self {
-            Self::NameAscending | Self::NameDescending => {
-                let mut named: Vec<_> = ordered
-                    .map(|source| {
-                        let name = source.path.file_name().unwrap_or_default();
-                        (source.id, name.to_string_lossy().to_lowercase())
-                    })
-                    .collect();
-                named.sort_by(|(_, left), (_, right)| {
-                    let order = natural_cmp(left.as_bytes(), right.as_bytes());
-                    if self == Self::NameAscending {
-                        order
-                    } else {
-                        order.reverse()
-                    }
-                });
-                named.into_iter().map(|(id, _)| id).collect()
-            }
-            Self::CaptureOldest | Self::CaptureNewest => {
-                let mut dated: Vec<_> = ordered
-                    .map(|source| (source.id, capture_time(source)))
-                    .collect();
-                dated.sort_by(|(_, left), (_, right)| match (left, right) {
-                    (Some(left), Some(right)) if self == Self::CaptureOldest => left.cmp(right),
-                    (Some(left), Some(right)) => right.cmp(left),
-                    (Some(_), None) => Ordering::Less,
-                    (None, Some(_)) => Ordering::Greater,
-                    (None, None) => Ordering::Equal,
-                });
-                dated.into_iter().map(|(id, _)| id).collect()
-            }
-            Self::Custom => project.source_ids().collect(),
-        }
-    }
+struct PhotoDate {
+    id: SourceId,
+    date: Option<CaptureTime>,
+    header: Option<Capture>,
+}
 
-    fn description(self) -> &'static str {
-        match self {
-            Self::Custom => "Custom",
-            Self::NameAscending => "File name, A to Z",
-            Self::NameDescending => "File name, Z to A",
-            Self::CaptureOldest => "Capture time, oldest first",
-            Self::CaptureNewest => "Capture time, newest first",
-        }
-    }
+fn by_date(mut photos: Vec<PhotoDate>, newest_first: bool) -> Vec<SourceId> {
+    // Stable sort preserves current order for equal or missing dates.
+    photos.sort_by(|left, right| match (left.date, right.date) {
+        (Some(left), Some(right)) if newest_first => right.cmp(&left),
+        (Some(left), Some(right)) => left.cmp(&right),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    });
+    photos.into_iter().map(|photo| photo.id).collect()
+}
+
+pub(super) fn sort_control(ui: &mut egui::Ui, enabled: bool) -> Option<Sort> {
+    let button = ui::icons::button(
+        ui,
+        ui::icons::Icon::Sort,
+        enabled,
+        "Sort photos",
+        "Sort photos",
+    );
+    egui::Popup::menu(&button)
+        .align(egui::RectAlign::TOP_START)
+        .show(|ui| {
+            ui.label("File name");
+            for (sort, label) in [
+                (Sort::NameAscending, "A to Z"),
+                (Sort::NameDescending, "Z to A"),
+            ] {
+                if ui.button(label).clicked() {
+                    ui.close();
+                    return Some(sort);
+                }
+            }
+
+            ui.separator();
+            ui.label("Capture time");
+            for (sort, label) in [
+                (Sort::CaptureOldest, "Oldest first"),
+                (Sort::CaptureNewest, "Newest first"),
+            ] {
+                if ui.button(label).clicked() {
+                    ui.close();
+                    return Some(sort);
+                }
+            }
+            None
+        })
+        .and_then(|response| response.inner)
 }
 
 fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {
@@ -102,7 +114,7 @@ fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {
 
 #[derive(Default)]
 pub(super) struct View {
-    pub sort: Sort,
+    sort_task: Option<async_executor::Task<()>>,
     pub drag: Option<Drag>,
 }
 
@@ -131,40 +143,8 @@ impl View {
         }
     }
 
-    pub fn control(&mut self, ui: &mut egui::Ui, has_capture_time: bool) {
-        let button = ui::icons::button(
-            ui,
-            ui::icons::Icon::Sort,
-            self.drag.is_none(),
-            "Sort photos",
-            &format!("Sort photos · {}", self.sort.description()),
-        );
-        if self.sort != Sort::Custom {
-            ui.painter().rect_stroke(
-                button.rect.shrink(1.),
-                4.,
-                egui::Stroke::new(1., ui.visuals().selection.stroke.color),
-                egui::StrokeKind::Inside,
-            );
-        }
-        egui::Popup::menu(&button)
-            .align(egui::RectAlign::TOP_START)
-            .show(|ui| {
-                ui.selectable_value(&mut self.sort, Sort::Custom, "Custom");
-                ui.separator();
-                ui.label("File name");
-                ui.selectable_value(&mut self.sort, Sort::NameAscending, "A to Z");
-                ui.selectable_value(&mut self.sort, Sort::NameDescending, "Z to A");
-                ui.separator();
-                ui.label("Capture time");
-                ui.add_enabled_ui(has_capture_time, |ui| {
-                    ui.selectable_value(&mut self.sort, Sort::CaptureOldest, "Oldest first");
-                    ui.selectable_value(&mut self.sort, Sort::CaptureNewest, "Newest first");
-                });
-                if !has_capture_time {
-                    ui.weak("No capture times recorded");
-                }
-            });
+    pub fn sorting(&self) -> bool {
+        self.sort_task.is_some()
     }
 }
 
@@ -204,11 +184,11 @@ impl Drag {
         self.moved.contains(&id)
     }
 
-    pub fn current(&self, displayed: &[SourceId]) -> bool {
-        self.order == displayed
+    pub fn current(&self, order: impl IntoIterator<Item = SourceId>) -> bool {
+        self.order.iter().copied().eq(order)
     }
 
-    /// `slot` lies between cards in the displayed order, before removing any moved photo.
+    /// `slot` lies between cards in the filmstrip order, before removing any moved photo.
     fn reordered(&self, slot: usize) -> Option<Vec<SourceId>> {
         let (before, after) = self.order.split_at(slot);
         let remain = |id: &&SourceId| !self.moved.contains(id);
@@ -244,7 +224,7 @@ impl Drag {
         Some(slot)
     }
 
-    pub fn paint(&self, ui: &egui::Ui, content: egui::Rect, pitch: f32, slot: usize, sort: Sort) {
+    pub fn paint(&self, ui: &egui::Ui, content: egui::Rect, pitch: f32, slot: usize) {
         let ink = ui.visuals().selection.stroke.color;
         let x = (content.left() + slot as f32 * pitch - 6.).max(content.left() + 1.);
         let painter = ui.painter();
@@ -265,11 +245,7 @@ impl Drag {
         } else {
             self.name.clone()
         };
-        let label = if sort == Sort::Custom {
-            label
-        } else {
-            format!("{label}\nDrop to set Custom order")
-        };
+
         let galley = foreground.layout_no_wrap(
             label,
             egui::FontId::proportional(12.),
@@ -314,28 +290,154 @@ impl Drag {
 
 impl Editor {
     pub(super) fn reorder_available(&self) -> bool {
-        !self.editing() && !self.workspace_input.is_blocked()
+        !self.editing() && !self.workspace_input.is_blocked() && !self.document.roll_order.sorting()
+    }
+
+    pub(super) fn sort_photos(&mut self, sort: Sort, cx: &UiContext<'_, Self>) {
+        if !self.reorder_available()
+            || self.document.roll_order.drag.is_some()
+            || self.document.project.sources.len() < 2
+        {
+            return;
+        }
+        match sort {
+            Sort::NameAscending | Sort::NameDescending => {
+                let order = by_name(&self.document.project, sort == Sort::NameDescending);
+                self.apply_photo_order("Sort by file name", &order);
+            }
+            Sort::CaptureOldest | Sort::CaptureNewest => {
+                self.sort_by_capture_time(sort == Sort::CaptureNewest, cx);
+            }
+        }
+    }
+
+    fn sort_by_capture_time(&mut self, newest_first: bool, cx: &UiContext<'_, Self>) {
+        let document = &self.document;
+        let photos: Vec<_> = document
+            .project
+            .sources
+            .iter()
+            .map(|source| {
+                let mut photo = PhotoDate {
+                    id: source.id,
+                    date: source.capture_time,
+                    header: None,
+                };
+                if photo.date.is_none() {
+                    let header =
+                        document.development_for(source, document.project.input.interpretation());
+                    match header.initial_photo() {
+                        Some(facts) => photo.date = facts.capture_time,
+                        None => photo.header = Some(header),
+                    }
+                }
+                photo
+            })
+            .collect();
+
+        let pending = photos.iter().filter(|photo| photo.header.is_some()).count();
+        if pending == 0 {
+            self.apply_capture_order(photos, newest_first);
+            return;
+        }
+
+        let activity =
+            self.activities
+                .start(ActivityOptions::new("Reading capture times…").cancellable(
+                    "Cancel sorting",
+                    "Cancelling sort…",
+                    crate::cancellation::Cancellation::default(),
+                ));
+        let task = cx.spawn(move |cx| async move {
+            let before: Vec<_> = photos.iter().map(|photo| photo.id).collect();
+            let progress = activity.reporter();
+            let photos = futures_lite::future::or(
+                async {
+                    activity.cancelled().await;
+                    None
+                },
+                async {
+                    let mut photos = photos;
+                    let mut read = 0;
+                    progress.progress(read, pending);
+                    for photo in &mut photos {
+                        if let Some(header) = &photo.header {
+                            photo.date = header.acquire_capture_time().await.ok().flatten();
+                            read += 1;
+                            progress.progress(read, pending);
+                        }
+                    }
+                    Some(photos)
+                },
+            )
+            .await;
+            drop(activity);
+
+            cx.update(|editor| {
+                editor.document.roll_order.sort_task = None;
+                match photos {
+                    None => editor.status = "Sort cancelled".into(),
+                    Some(photos)
+                        if editor.reorder_available()
+                            && editor.document.project.source_ids().eq(before) =>
+                    {
+                        editor.apply_capture_order(photos, newest_first)
+                    }
+                    Some(_) => {
+                        editor.status = "Sort not applied; the roll or active edit changed".into()
+                    }
+                }
+            });
+        });
+        if task.is_none() {
+            self.status = "Application stopped".into();
+        }
+        self.document.roll_order.sort_task = task;
+    }
+
+    fn apply_capture_order(&mut self, photos: Vec<PhotoDate>, newest_first: bool) {
+        let undated = photos.iter().filter(|photo| photo.date.is_none()).count();
+        if undated == photos.len() {
+            self.status = "No capture times found; order unchanged".into();
+            return;
+        }
+        let order = by_date(photos, newest_first);
+        if self.apply_photo_order("Sort by capture time", &order) {
+            self.status = if undated == 0 {
+                "Sorted by capture time".into()
+            } else {
+                format!("Sorted by capture time; undated photos at the end ({undated})")
+            };
+        }
     }
 
     pub(super) fn drop_photo_order(&mut self, slot: usize) {
         let Some(drag) = self.document.roll_order.drag.take() else {
             return;
         };
-        if !self.reorder_available() || !drag.current(&self.document.displayed_order()) {
+        if !self.reorder_available() || !drag.current(self.document.project.source_ids()) {
             return;
         }
-        let Some(order) = drag.reordered(slot) else {
-            return;
-        };
+        if let Some(order) = drag.reordered(slot) {
+            self.apply_photo_order("Reorder photos", &order);
+        }
+    }
+
+    fn apply_photo_order(&mut self, label: &'static str, order: &[SourceId]) -> bool {
+        if self.document.project.source_ids().eq(order.iter().copied()) {
+            return true;
+        }
+
         let result = (|| {
-            let mut edit = self.edit_project("Reorder photos")?;
-            edit.update(|project| project.reorder_photos(&order))?;
+            let mut edit = self.edit_project(label)?;
+            edit.update(|project| project.reorder_photos(order))?;
             self.commit_project(edit)
         })();
-        match result {
-            Ok(()) => self.document.roll_order.sort = Sort::Custom,
-            Err(error) => self.status = error.to_string(),
+        if let Err(error) = result {
+            self.status = error.to_string();
+            return false;
         }
+        true
     }
 }
 
