@@ -4,6 +4,7 @@ build-app = "build --locked --release --package antitone-editor --bin antitone"
 xtask = "run --locked --package xtask --"
 
 [env]
+LIBTORCH = { value = ".cache/native-deps/libtorch-2.15.0", relative = true }
 # Scope compiler selection to the implemented target, not future Windows builds.
 CC_aarch64_apple_darwin = { value = "/usr/bin/clang", force = true }
 CXX_aarch64_apple_darwin = { value = "/usr/bin/clang++", force = true }

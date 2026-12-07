@@ -34,6 +34,43 @@ fn native_matches_reference() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+#[ignore = "requires a trial RAW, registered window and frozen models"]
+fn trial_groups_cover_spot_only_locations_across_sensitivity() {
+    let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
+    let frame: [u32; 4] =
+        serde_json::from_str(&std::env::var("ANTITONE_TRIAL_WINDOW").unwrap()).unwrap();
+    let source = crate::scan::DevelopedSource::open(Path::new(&path), Some([1.; 4])).unwrap();
+    let composition = crate::geometry::Composition::with_crop(
+        source.area(),
+        Default::default(),
+        Default::default(),
+        Some(crate::crop::Crop::from_region(frame.into())),
+    )
+    .unwrap();
+    let cancel = Cancellation::default();
+    let spots = cells::find(&source, composition, &cancel).unwrap();
+    let combined =
+        trial::find(&StrandModels::default(), &source, composition, &[], &cancel).unwrap();
+    assert!(spots.iter().any(|p| p.score < CALIBRATED_SCORE));
+    for setting in 0..=100 {
+        let minimum = cutoff(f64::from(setting));
+        let covered: std::collections::HashSet<_> = combined
+            .iter()
+            .filter(|g| g.spot_score.is_none_or(|s| s >= minimum))
+            .flat_map(|g| g.members.iter().copied())
+            .collect();
+        for spot in spots.iter().filter(|p| p.score >= minimum) {
+            assert!(
+                covered.contains(&spot.point),
+                "missing {:?} at {setting}",
+                spot.point
+            );
+        }
+    }
+}
+
+#[test]
 fn changed_framing_prevents_stale_inspection_and_approval() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let area = editor.selected_area().unwrap();
@@ -73,7 +110,10 @@ fn set_review_candidate(review: &Review, point: [u32; 2]) {
     };
     choice.candidates = vec![Candidate {
         point,
-        score: CALIBRATED_SCORE,
+        spot_score: Some(CALIBRATED_SCORE),
+        members: vec![point],
+        mask: None,
+        outline: vec![],
         thumbnail: None,
         checked: true,
     }];
@@ -201,14 +241,47 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
 #[test]
 fn threshold_includes_the_boundary_and_can_show_none() {
     let candidates = [CALIBRATED_SCORE, MIN_SCORE].map(|score| Candidate {
-        score,
+        spot_score: Some(score),
+        members: vec![[1, 1]],
+        mask: None,
+        outline: vec![],
         checked: true,
         point: [1, 1],
         thumbnail: None,
     });
-    assert_eq!(visible_count(&candidates, 0.), 0);
-    assert_eq!(visible_count(&candidates, 50.), 1);
-    assert_eq!(visible_count(&candidates, 100.), 2);
+    assert_eq!(visible_indices(&candidates, 0.).count(), 0);
+    assert_eq!(visible_indices(&candidates, 50.).count(), 1);
+    assert_eq!(visible_indices(&candidates, 100.).count(), 2);
+}
+
+#[test]
+fn tightening_spot_admission_keeps_strands_and_does_not_retarget_checked_items() {
+    let items = [
+        Some(CALIBRATED_SCORE + 3.),
+        Some(CALIBRATED_SCORE),
+        None,
+        Some(MIN_SCORE),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, spot_score)| Candidate {
+        point: [i as u32, 0],
+        spot_score,
+        checked: i != 0,
+        members: vec![],
+        mask: None,
+        outline: vec![],
+        thumbnail: None,
+    })
+    .collect::<Vec<_>>();
+    let checked = |s| {
+        Review::checked(&items, s)
+            .map(|(rank, c)| (rank, c.point[0]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(checked(0.), [(2, 2)]);
+    assert_eq!(checked(50.), [(2, 1), (3, 2)]);
+    assert_eq!(checked(100.), [(2, 1), (3, 2), (4, 3)]);
 }
 
 #[test]
@@ -227,12 +300,17 @@ fn private_scan_review_approval_and_single_undo() {
         });
         let selected = match &*review.phase.borrow() {
             Phase::Choosing(Choosing { candidates: c, .. }) => {
-                assert!(c.iter().filter(|c| c.score >= CALIBRATED_SCORE).count() >= 3);
-                assert!(c.windows(2).all(|p| p[0].score >= p[1].score));
+                assert!(
+                    c.iter()
+                        .filter(|c| c.spot_score.is_some_and(|s| s >= CALIBRATED_SCORE))
+                        .count()
+                        >= 3
+                );
+                assert!(c.windows(2).all(|p| p[0].spot_score >= p[1].spot_score));
                 c.iter()
                     .enumerate()
                     .take(12)
-                    .map(|(i, c)| (i + 1, c.point))
+                    .map(|(i, c)| (i + 1, c.point, c.mask.clone()))
                     .collect()
             }
             _ => panic!("{}", app.read(|e| e.status.clone())),

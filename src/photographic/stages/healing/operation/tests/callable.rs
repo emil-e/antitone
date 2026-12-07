@@ -568,6 +568,43 @@ fn packed_replacements_cover_bin_edges_collisions_and_overlapping_unselected_env
     }
 }
 
+#[test]
+fn shared_pixels_take_the_last_successful_repair_in_array_order() {
+    let (device, queue, _) = crate::photographic::test_support::render_context();
+    let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
+    let base = source(Arc::new(Background));
+    let make = |x, color| {
+        let mask = RepairMask::new([x, 24], [3, 1], vec![true; 3]).unwrap();
+        let image = Value::from_operation(base.domain(), [base.clone()], Tint(color));
+        (mask, image)
+    };
+    let a = [3., 1., 0., 0.75];
+    let b = [-2., 4., 1., 0.75];
+    let none = [2., -0.5, 0.25, 0.75];
+    let first = make(62, a);
+    let last = make(63, b);
+    let mut invalid = repair([64, 24], [0, 0]);
+    invalid.mask = RepairMask::new([64, 24], [3, 1], vec![true; 3]).unwrap();
+    let failed = (
+        invalid.mask.clone(),
+        healing_image(&base, &invalid).unwrap(),
+    );
+    for (records, expected) in [
+        (vec![first.clone()], [a, a, a, none, none]),
+        (
+            vec![first.clone(), last.clone(), failed],
+            [a, b, b, b, none],
+        ),
+        (vec![last, first], [a, a, a, b, none]),
+    ] {
+        let root = compose_images(base.clone(), records).unwrap();
+        assert_eq!(
+            pixels(&context, &queue, root, [62, 24, 5, 1].into()).unwrap(),
+            expected
+        );
+    }
+}
+
 struct HostValue(Arc<AtomicUsize>);
 impl Operation for HostValue {
     fn key(&self) -> Option<RetainedKey> {

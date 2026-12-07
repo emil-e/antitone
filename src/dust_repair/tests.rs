@@ -41,13 +41,10 @@ fn repair_set_keeps_stable_independent_repairs() {
     let unchanged = set.repairs()[1].clone();
     set.set_offset(first, [4, -2]).unwrap();
     assert_eq!(set.repairs()[1], unchanged);
-    assert!(
-        set.set_mask(
-            first,
-            RepairMask::new([19, 19], [3, 3], vec![true; 9]).unwrap()
-        )
-        .is_err()
-    );
+    let overlapping = RepairMask::new([19, 19], [3, 3], vec![true; 9]).unwrap();
+    set.set_mask(first, overlapping.clone()).unwrap();
+    assert_eq!(set.repairs()[0].mask, overlapping);
+    assert_eq!(set.repairs()[1], unchanged);
     set.set_mask(first, a).unwrap();
     assert_eq!(set.remove(first).unwrap().id, first);
     assert_eq!(set.repairs(), &[unchanged]);

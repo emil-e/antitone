@@ -109,14 +109,6 @@ impl RepairSet {
             repair.mask.validate()?;
         }
 
-        for (index, repair) in self.repairs.iter().enumerate() {
-            if self.repairs[..index]
-                .iter()
-                .any(|other| other.mask.intersects(&repair.mask))
-            {
-                return Err(Error::InvalidParameter("repair masks overlap"));
-            }
-        }
         Ok(())
     }
 
@@ -171,7 +163,6 @@ impl RepairSet {
         if repair.id.0 == 0 || self.repairs.iter().any(|existing| existing.id == repair.id) {
             return Err(Error::InvalidParameter("duplicate or invalid repair ID"));
         }
-        self.require_independent(&repair.mask, None)?;
         self.repairs.push(repair);
         Ok(())
     }
@@ -191,7 +182,6 @@ impl RepairSet {
     }
 
     pub fn set_mask(&mut self, id: RepairId, mask: RepairMask) -> Result<(), Error> {
-        self.require_independent(&mask, Some(id))?;
         self.repair_mut(id)?.mask = mask;
         Ok(())
     }
@@ -201,21 +191,6 @@ impl RepairSet {
             .iter_mut()
             .find(|repair| repair.id == id)
             .ok_or(Error::InvalidParameter("unknown repair ID"))
-    }
-
-    fn require_independent(
-        &self,
-        mask: &RepairMask,
-        except: Option<RepairId>,
-    ) -> Result<(), Error> {
-        if self
-            .repairs
-            .iter()
-            .any(|repair| Some(repair.id) != except && repair.mask.intersects(mask))
-        {
-            return Err(Error::InvalidParameter("repair masks overlap"));
-        }
-        Ok(())
     }
 }
 

@@ -2,13 +2,15 @@
 
 The [detector](../../crates/dust-detection/src/lib.rs) ranks possible defects in unhealed, scene-linear AP1 transmission before inversion or grading. The editor supplies native rows and the four crop corners in the original raster. It owns [review and approval](../../docs/editor.md#provisional-dust-cleanup); a suggestion is a location, not a repair or a donor.
 
-## What the classifier sees
+The local macOS trial keeps this spot classifier and adds a separate [strand classifier](#learning-to-recognize-strands). The refit commands below are for spots only.
+
+## What the spot classifier sees
 
 1. **Find possible locations.** Within the crop's bounding rectangle, subtract a fine Gaussian blur of log green (σ 1.6 original pixels) from a broader blur (σ 8). Normalize by local RMS response (σ 20) plus 0.012. Keep up to 1,200 strongest local maxima above 1, excluding the frame and crop edges. There is no input downsampling.
 2. **Measure each location.** The [local measurements](../../crates/dust-detection/src/features.rs) compare the dark core to its surroundings at three radii and trace the connected dark shape at two contrast levels. The [wider measurements](../../crates/dust-detection/src/surround.rs) look for similar shapes and contrasts 52–96 original pixels away. This helps distinguish a speck from repeated scene detail. The model learns how strongly to use these measurements; a nearby repetition does not automatically disqualify a candidate.
 3. **Rank for review.** Standardize the 42 measurements, clip each to ±5, then apply the [logistic coefficients](../../crates/dust-detection/model/classifier.json). The score is a decision value, not a calibrated probability. Keep the highest-scoring candidate within a 32-pixel suppression radius. Sensitivity filters this ordering by score rather than imposing a per-photo quota.
 
-## Refit or check a model
+## Refit or check the spot model
 
 Use the same [measurement implementation](measure.rs) for fitting and inference. For a private scan, supply a JSON array of four crop corners in **original developed pixel coordinates**, including the active-area origin, before canvas orientation. The executable uses unity white balance for negative development. Its `features` output holds the original point and ordered feature vector before suppression; `rank` outputs points and scores after suppression with the bundled weights.
 
@@ -32,3 +34,34 @@ Keep inputs, labels, feature tables and catalog references private. Split **whol
 The [fit](train.py) balances the two classes and, within each class, the contributing rolls. It includes a squared-weight penalty on the standardized measurements and leaves the intercept unpenalized. The shipped model used 470 positives and 120 reviewed negatives from 44 training rolls. Only aggregate coefficients are bundled, not the private dataset.
 
 [Calibration](calibrate.py) proposes a default cutoff for a pooled validation budget (eight per photograph on average) after suppression. Inspect per-roll counts, empty lists and longer lists at the actual cutoff. Compare distinct manual targets and blind reviews of suggestions on identical photographs at equal review cost. Freeze representation, weights and cutoff before the final reserve check. Keep scanner results separate from camera-scan evidence. To check a candidate, replace the model JSON and calibrated cutoff on a test branch, rebuild, and compare `rank` with the offline ordering on development inputs before opening a reserve.
+
+## Learning to recognize strands
+
+The trial aims to add removable marks without filling review lists with photographed lines. The training question (“is this a strand?”) and the editing question (“would you remove this?”) have different answers for a speck. Keep the original editing judgment, optional subtype and feature identity together:
+
+| Reviewed target | Use in a strand comparison |
+| --- | --- |
+| M, strand | Positive site; useful suggestion |
+| M, other dust | Non-strand site; **still a useful suggestion** |
+| M, unspecified | Useful suggestion; subtype unknown |
+| L | Unwanted suggestion at this target |
+| ? / ungraded | Uncertain judgment / no judgment; keep separate |
+
+A site label is not a segmentation mask. A strand can lie across peeling paint, fur or wire. Labeling the surroundings as scene pixels, or treating the whole patch as a clean synthetic background, can train against the very distinction the model needs to learn. Keep unmarked pixels unknown. Neither a catalog stroke nor an unchecked box in the editor is an adjudicated subtype label.
+
+### Why keep the local CNN and the context verifier?
+
+The corrected baseline uses a CNN trained from scratch with site labels, partial real pixel labels and paired synthetic insertions. Its local-only readout is a cheap filter; the final readout uses the same local features **plus** frozen DINOv2 detail and wider-context features. Spots bypass the filter. The CNN's response map is recognition evidence, not the editor's repair mask.
+
+The reason to keep DINO is whole-photo behavior, not a better score at known centers. On 48 ordinary photos from 12 familiar rolls, the full model gave 281 grouped items versus 2,193 for local-only at their respective calibrated cutoffs. Even at 281 visits each, the full model found at least 15 more distinct removable marks in the blind comparison. The local filter skipped 96.2% of DINO locations without changing a default list on those photos, but rejected one full-model positive on the separate calibration panel. Compare a new cascade to its **ungated** counterpart to detect this failure.
+
+More labels or finer spatial features did not automatically improve the ranking. Adding 46 subtype-informative site labels raised admissions at 22 omitted-roll strand centers from 10 to 17, yet tripled raw visits on 20 previously checked photos (132 to 398). At equal pooled workload the enriched model found fewer known removable marks and more non-dust. Holding the final classifier's training labels fixed while changing the CNN was enough to reproduce the flood. These are matched comparisons on familiar material, not evidence against adding expert labels or changing the architecture.
+
+### What would make the next comparison informative?
+
+- **Acquire contrasts on fitting rolls.** Seek independently located missed strands on textured backgrounds and confirmed high-ranking photographed lines that the current model actually confuses with them. Repeated points on one crack are one feature, not a diverse negative set. Check the complete photo before calling a supplied-center rejection a miss: a different center on the same strand may already be suggested.
+- **Assign roles before inspecting images.** Keep whole rolls together, check for rescans, and distinguish fitting, stopping, cutoff calibration and final comparison. Fresh captures on familiar rolls are not new-roll evidence. Preserve the existing review cohorts for comparisons, not fitting or threshold selection.
+- **Replay before changing anything.** Match the baseline's initialization, sampling, synthetic backgrounds, partial masks, stopping rule and calibration. Compare a data-only change first; test architecture on identical data. Synthetic before/after pairs can isolate a response to an insertion but cannot demonstrate recognition of natural marks.
+- **Evaluate the actual review.** Freeze the model and cutoff, then search complete photos with the spot path unchanged. Review registered native detail and context, unaided before reveal, with complete primary lists before comparison-only targets. Report distinct M/L/? and ungraded features, repeats, empty and worst lists, and concentration by photo and roll. Compare both at calibrated cutoffs and at equal *pooled* review workload; the latter is diagnostic, not a per-photo quota. Separate nomination misses, classifier rejections, grouping errors and incomplete heals.
+
+The [asset manifest](../../native/libtorch/models.sha256) identifies the inference files; it is not a training checkpoint or dataset. The private `FIND-DUST-HANDOFF.md` indexes the split and correction ledgers, registered training arrays and pre-export checkpoints needed to resume fitting. These are kept separately from the repository.

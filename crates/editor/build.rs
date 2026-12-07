@@ -14,6 +14,13 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         let directory = runtime.parent().expect("OpenMP library directory");
         println!("cargo:rustc-link-arg=-Wl,-rpath,{}", directory.display());
+        println!("cargo:rerun-if-env-changed=LIBTORCH");
+        let torch =
+            PathBuf::from(std::env::var_os("LIBTORCH").expect("Cargo sets the LibTorch prefix"));
+        println!(
+            "cargo:rustc-link-arg=-Wl,-rpath,{}",
+            torch.join("lib").display()
+        );
         println!("cargo:rustc-link-arg=-mmacosx-version-min=14.0");
     }
     #[cfg(windows)]

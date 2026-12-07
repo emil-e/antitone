@@ -35,7 +35,7 @@ The editor presents through Vulkan, so the display driver must provide it; the b
 
 ## Build and run
 
-Run native setup once from the repository root: `./scripts/setup-native.sh` on macOS or `powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1` on Windows. Both setup scripts install the pinned CPU ONNX Runtime used by Analyze. The macOS setup also includes OpenColorIO for opt-in reference checks.
+Run native setup once from the repository root: `./scripts/setup-native.sh` on macOS or `powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1` on Windows. Windows setup installs ONNX Runtime for Analyze. macOS setup installs the pinned LibTorch headers and libraries for Analyze and Find dust, plus OpenColorIO for opt-in reference checks. Development builds read the four frozen inference models from [`assets/models/`](../assets/models/). Packaging verifies the [SHA-256 manifest](../native/libtorch/models.sha256) and copies those resources into `Contents/Resources/Models/`; no separate model download or training data is needed.
 
 Then, on either platform:
 

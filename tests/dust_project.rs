@@ -40,7 +40,7 @@ fn with_repairs() -> (Project, SourceId) {
     )
     .unwrap();
     set.insert(
-        RepairMask::new([150, 60], [2, 2], vec![true; 4]).unwrap(),
+        RepairMask::new([61, 60], [2, 2], vec![true; 4]).unwrap(),
         RepairOrigin::Detected,
         [-40, 30],
     )
@@ -124,7 +124,6 @@ fn malformed_repairs_reject_without_replacing_an_existing_file() {
         ("/sources/0/repairs/0/mask/size", json!([u32::MAX, 2])),
         ("/sources/0/repairs/0/mask/size", json!([513, 512])),
         ("/sources/0/repairs/0/mask/origin", json!([u32::MAX, 1])),
-        ("/sources/0/repairs/1/mask/origin", json!([60, 60])),
         ("/sources/0/repairs/0/origin", json!("future_detector")),
         (
             "/sources/0/repairs/0/mask",

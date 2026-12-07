@@ -58,7 +58,7 @@ The [batch tool](../crates/editor/src/editor/auto_crop.rs) owns its preparation 
 
 ### Provisional dust cleanup
 
-**Find dust** reviews suggestions for one photograph. Sensitivity filters a stable set of scored locations, including previously unchecked ones. The canvas rings mark where to look, not where healing will change pixels. Select a colour patch to inspect at 100%, or hold H to hide the rings. **Create repairs** fits repair masks and searches for donors only for the checked, visible suggestions. Successful repairs are individually editable in Dust repair; one undo removes the batch.
+**Find dust** reviews suggestions for one photograph. Sensitivity filters a stable set of scored locations, including previously unchecked ones. The outlines mark locations rather than healing footprints. Click an outline to reveal its patch without moving the canvas; Option-click (Alt-click on Windows) also unchecks it. Recheck it in the list to include it again. Select a patch to inspect at 100%, or hold H to hide the outlines. **Create repairs** searches for donors for the checked, visible suggestions. Successful repairs are individually editable in Dust repair; one undo removes the batch.
 
 The [CPU detector and its trained classifier](../crates/dust-detection/src/lib.rs) ship with the application. The editor supplies unhealed transmission from the developed source in its original coordinate frame; the [training guide](../scripts/find-dust/README.md) describes the model and its inputs. Visible patches use the original-resolution photographic assembly with a local exposure adjustment before looks and sRGB display rendering; the canvas keeps the authored exposure.
 

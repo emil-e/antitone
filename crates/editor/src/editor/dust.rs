@@ -15,6 +15,8 @@ use std::{
 
 mod feedback;
 mod review;
+#[cfg(target_os = "macos")]
+pub(super) use review::{StrandModels, check_dust_runtime};
 mod search;
 use search::SearchInput;
 
@@ -210,8 +212,7 @@ fn brush_dab(
     size: u32,
     erase: bool,
     active: SourceRegion,
-    blocked: &[RepairMask],
-) -> Result<(bool, bool), Error> {
+) -> Result<(), Error> {
     let radius = (f64::from(size) * 0.5).max(0.75);
     let x0 = (center[0] - radius).floor() as i64;
     let y0 = (center[1] - radius).floor() as i64;
@@ -222,7 +223,6 @@ fn brush_dab(
     let active_x1 = active_x0 + i64::from(active.width);
     let active_y1 = active_y0 + i64::from(active.height);
     let mut candidates = BTreeSet::new();
-    let mut touched_blocked = false;
     for y in y0.max(active_y0)..y1.min(active_y1) {
         for x in x0.max(active_x0)..x1.min(active_x1) {
             let dx = x as f64 + 0.5 - center[0];
@@ -231,26 +231,21 @@ fn brush_dab(
                 continue;
             }
             let point = [x as u32, y as u32];
-            if !erase && blocked.iter().any(|mask| mask.contains(point)) {
-                touched_blocked = true;
-            } else {
-                candidates.insert(point);
-            }
+            candidates.insert(point);
         }
     }
     if erase {
-        let before = draft.pixels.len();
         for point in candidates {
             draft.pixels.remove(&point);
         }
-        return Ok((draft.pixels.len() != before, false));
+        return Ok(());
     }
     let added = candidates
         .iter()
         .filter(|point| !draft.pixels.contains(*point))
         .count();
     if added == 0 {
-        return Ok((false, touched_blocked));
+        return Ok(());
     }
     let min_x = draft
         .pixels
@@ -287,7 +282,7 @@ fn brush_dab(
         return Err(Error::InvalidParameter("dust repair mask is too large"));
     }
     draft.pixels.extend(candidates);
-    Ok((true, touched_blocked))
+    Ok(())
 }
 
 fn brush_stroke(
@@ -296,25 +291,20 @@ fn brush_stroke(
     size: u32,
     erase: bool,
     active: SourceRegion,
-    blocked: &[RepairMask],
-) -> Result<(bool, bool), Error> {
+) -> Result<(), Error> {
     let start = draft.last.unwrap_or(point);
     draft.last = Some(point);
     let distance = ((point[0] - start[0]).powi(2) + (point[1] - start[1]).powi(2)).sqrt();
     let steps = (distance / (f64::from(size) * 0.25).max(1.)).ceil() as usize;
-    let mut changed = false;
-    let mut touched_blocked = false;
     for step in 0..=steps.max(1) {
         let t = step as f64 / steps.max(1) as f64;
         let center = [
             start[0] + (point[0] - start[0]) * t,
             start[1] + (point[1] - start[1]) * t,
         ];
-        let result = brush_dab(draft, center, size, erase, active, blocked)?;
-        changed |= result.0;
-        touched_blocked |= result.1;
+        brush_dab(draft, center, size, erase, active)?;
     }
-    Ok((changed, touched_blocked))
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1136,41 +1126,18 @@ impl DustTool {
             self.end_dust_stroke();
             return;
         };
-        let Some(source) = editor.document.visit.current_source else {
+        let Some(mut draft) = self.mask_draft_mut() else {
             return;
         };
-        if self.mask_draft().is_some_and(|draft| draft.rejected) {
+        if draft.rejected {
             return;
         }
-        let Some(target) = self.mask_draft().map(|draft| draft.target()) else {
-            return;
-        };
-        let blocked = editor
-            .dust_repairs(source)
-            .into_iter()
-            .flat_map(RepairSet::repairs)
-            .filter(|repair| Some(repair.id) != target)
-            .map(|repair| repair.mask.clone())
-            .chain(editor.dust_pending_masks(source))
-            .collect::<Vec<_>>();
         let active = editor.selected_area().expect("selected photo geometry");
         let erase = temporary_erase;
         let brush_size = editor.document.visit.dust.brush_size;
-        let result = brush_stroke(
-            &mut self.mask_draft_mut().unwrap(),
-            position,
-            brush_size,
-            erase,
-            active,
-            &blocked,
-        );
-        match result {
-            Ok((_, true)) => editor.status = "Dust masks cannot overlap another repair".into(),
-            Ok(_) => {}
-            Err(_) => {
-                self.mask_draft_mut().unwrap().rejected = true;
-                editor.status = "Dust stroke too large; release to discard it".into();
-            }
+        if brush_stroke(&mut draft, position, brush_size, erase, active).is_err() {
+            draft.rejected = true;
+            editor.status = "Dust stroke too large; release to discard it".into();
         }
     }
 
@@ -1719,7 +1686,7 @@ impl DustTool {
     }
 }
 
-/// Released mask remains visible and blocks overlapping edits while its task runs.
+/// Released mask remains visible while its task runs.
 #[derive(Clone)]
 pub(super) struct PendingStroke {
     pub source: SourceId,
@@ -2025,11 +1992,7 @@ mod tests {
             height: 30,
         };
         let mut draft = MaskDraft::new(None);
-        assert!(
-            brush_dab(&mut draft, [110., 208.], 6, false, active, &[])
-                .unwrap()
-                .0
-        );
+        brush_dab(&mut draft, [110., 208.], 6, false, active).unwrap();
         let mask = draft.mask().unwrap();
         assert_eq!(mask.origin(), [107, 205]);
         assert_eq!(mask.size(), [6, 6]);
@@ -2047,7 +2010,7 @@ mod tests {
     }
 
     #[test]
-    fn brush_strokes_are_continuous_erasable_and_skip_other_repairs() {
+    fn brush_strokes_are_continuous_and_erasable() {
         let active = SourceRegion {
             x: 0,
             y: 0,
@@ -2055,21 +2018,14 @@ mod tests {
             height: 100,
         };
         let mut draft = MaskDraft::new(None);
-        brush_stroke(&mut draft, [10.5, 10.5], 4, false, active, &[]).unwrap();
-        brush_stroke(&mut draft, [30.5, 10.5], 4, false, active, &[]).unwrap();
+        brush_stroke(&mut draft, [10.5, 10.5], 4, false, active).unwrap();
+        brush_stroke(&mut draft, [30.5, 10.5], 4, false, active).unwrap();
         for x in 10..=30 {
             assert!(draft.pixels.contains(&[x, 10]));
         }
         draft.clear_stroke();
-        brush_stroke(&mut draft, [20.5, 10.5], 4, true, active, &[]).unwrap();
+        brush_stroke(&mut draft, [20.5, 10.5], 4, true, active).unwrap();
         assert!(!draft.pixels.contains(&[20, 10]));
-
-        let blocked = RepairMask::new([40, 10], [1, 1], vec![true]).unwrap();
-        draft.clear_stroke();
-        let (_, touched_blocked) =
-            brush_stroke(&mut draft, [40.5, 10.5], 1, false, active, &[blocked]).unwrap();
-        assert!(touched_blocked);
-        assert!(!draft.pixels.contains(&[40, 10]));
     }
 
     #[test]

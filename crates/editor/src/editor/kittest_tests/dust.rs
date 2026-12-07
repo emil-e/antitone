@@ -76,6 +76,32 @@ fn key(h: &mut Harness<'_, Editor>, key: egui::Key) {
 }
 
 #[test]
+fn neighboring_brush_strokes_keep_both_full_masks_and_undo_separately() {
+    tools::calibrated_harness(|mut h| {
+        stage(&mut h, "Photo");
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
+            .click();
+        h.step();
+        h.update(|e| e.document.visit.dust.brush_size = 24);
+        click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
+        ready(&mut h, 1);
+        let source = h.read(|e| e.document.visit.current_source.unwrap());
+        let first = h.read(|e| e.dust_repairs(source).unwrap().repairs()[0].clone());
+        click(&mut h, egui::pos2(114., 32.), egui::Modifiers::NONE);
+        ready(&mut h, 2);
+        h.read(|e| {
+            let repairs = e.dust_repairs(source).unwrap().repairs();
+            assert_eq!(repairs[0], first);
+            assert!(repairs[1].mask.intersects(&first.mask));
+            assert_ne!(repairs[1].id, first.id);
+        });
+        h.enter(|e, cx| e.restore_history(Direction::Undo, cx));
+        ready(&mut h, 1);
+        h.read(|e| assert_eq!(e.dust_repairs(source).unwrap().repairs(), &[first]));
+    });
+}
+
+#[test]
 fn delete_targets_the_focused_canvas_or_filmstrip() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Photo");

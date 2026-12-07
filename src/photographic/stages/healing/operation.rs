@@ -40,10 +40,8 @@ pub(crate) fn compose_images(
     for (mask, image) in replacements {
         mask.validate()?;
         let region = bounds(&mask);
-        if !active.contains_region(region) || masks.iter().any(|other| other.intersects(&mask)) {
-            return Err(Error::InvalidParameter(
-                "repair masks overlap or exceed the source",
-            ));
+        if !active.contains_region(region) {
+            return Err(Error::InvalidParameter("repair mask exceeds the source"));
         }
         if !image.domain().same_grid(base.domain())
             || !image.domain().contains_region(region.try_into()?)
@@ -74,9 +72,7 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
     let active = crate::geometry::SourceRegion::try_from(base.domain().finite()?)?;
     let bounds = bounds(&repair.mask);
     if !active.contains_region(bounds) {
-        return Err(Error::InvalidParameter(
-            "repair masks overlap or exceed the source",
-        ));
+        return Err(Error::InvalidParameter("repair mask exceeds the source"));
     }
     let region = bounds.try_into()?;
     let calculation = Heal {

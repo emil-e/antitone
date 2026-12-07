@@ -1,17 +1,19 @@
 //! Translate between developed-source coordinates and the detector's active-relative grid.
 use super::*;
 
+#[cfg(any(test, not(target_os = "macos")))]
 #[cfg_attr(test, derive(serde::Deserialize))]
 pub(super) struct SourceSuggestion {
     pub point: [u32; 2],
     pub score: f64,
 }
 
-pub(super) fn find(
+type Nominees = (Vec<antitone_dust_detection::Candidate>, [[f64; 2]; 4]);
+pub(super) fn nominate(
     source: &crate::scan::DevelopedSource,
     composition: crate::geometry::Composition,
     cancel: &Cancellation,
-) -> Result<Vec<SourceSuggestion>, String> {
+) -> Result<Nominees, String> {
     let area = source.area();
     if composition.area() != area {
         return Err("Dust search and developed source have different frames".into());
@@ -32,6 +34,17 @@ pub(super) fn find(
         },
         || cancel.is_cancelled(),
     )?;
+    Ok((candidates, crop))
+}
+
+#[cfg(any(test, not(target_os = "macos")))]
+pub(super) fn find(
+    source: &crate::scan::DevelopedSource,
+    composition: crate::geometry::Composition,
+    cancel: &Cancellation,
+) -> Result<Vec<SourceSuggestion>, String> {
+    let area = source.area();
+    let (candidates, _) = nominate(source, composition, cancel)?;
     let ranked = antitone_dust_detection::rank(&candidates, MIN_SCORE);
     Ok(ranked
         .into_iter()
