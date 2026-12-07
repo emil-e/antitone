@@ -147,9 +147,11 @@ pub(super) struct DocumentScope {
     pub dust: super::dust::State,
     #[cfg(test)]
     pub analysis_preparation_work:
-        Option<super::analysis::testing::Work<super::analysis::Approved>>,
+        Option<super::analysis::testing::Work<Document, super::analysis::Approved>>,
     #[cfg(test)]
-    pub analysis_fit_work: Option<super::analysis::testing::Work<Box<super::analysis::Outcome>>>,
+    pub analysis_fit_work: Option<
+        super::analysis::testing::Work<super::analysis::Request, Box<super::analysis::Outcome>>,
+    >,
 }
 
 impl DocumentScope {

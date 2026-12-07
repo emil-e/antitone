@@ -62,10 +62,6 @@ fn prepare(
         Some((cache, file)),
     )
     .unwrap();
-    assert_eq!(
-        prepared.0.analysis_support, None,
-        "ordinary source preparation must not request support"
-    );
     prepared
 }
 
@@ -564,7 +560,6 @@ fn source_readiness_leaves_support_lazy_and_explicit_service_preserves_exact_sam
             )
             .await
             .unwrap();
-        assert_eq!(ready.analysis_support, None);
         let support = crate::background::run(move |_| {
             crate::flat_field::reference::suggest_region(&ready.developed)
         })

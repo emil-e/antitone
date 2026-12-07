@@ -151,7 +151,6 @@ struct Ready {
     path: PathBuf,
     area: Rect,
     // None: not requested; Some(None): no local hint (or explicit roll-search reset).
-    analysis_support: Option<Option<Rect>>,
     proxy: crate::rendering::preview::GpuProxy,
     record: ResolvedSource,
 }

@@ -40,7 +40,7 @@ fn confirmation_after_history_freezes_reviewed_areas_and_captures_the_restored_d
             (reviewed, reply)
         });
         let request = testing::request(app, &mut reply);
-        let captured = request.areas.unwrap();
+        let captured = request.areas;
         assert_eq!(captured.entries, reviewed.entries);
         assert_eq!(request.document.project, before);
         reply

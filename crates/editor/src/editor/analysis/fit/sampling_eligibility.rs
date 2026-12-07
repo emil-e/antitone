@@ -3,7 +3,7 @@ use crate::spatial_metadata::{Boundary, Plane, SourceRegions};
 
 pub(super) struct SamplingEligibility<'a> {
     active: Rect,
-    reviewed: Option<&'a Areas>,
+    reviewed: &'a Areas,
     regions: Option<&'a SourceRegions>,
     film: Vec<Plane>,
     picture: Vec<Plane>,
@@ -15,12 +15,10 @@ pub(super) struct SamplingEligibility<'a> {
 impl<'a> SamplingEligibility<'a> {
     pub(super) fn new(
         active: Rect,
-        reviewed: Option<&'a Areas>,
+        reviewed: &'a Areas,
         regions: Option<&'a SourceRegions>,
     ) -> Result<Self, Error> {
-        if let Some(areas) = reviewed {
-            areas.validate(active)?;
-        }
+        reviewed.validate(active)?;
         let measured = |boundary: &Boundary| match boundary {
             Boundary::Measured { plane } => Some(*plane),
             _ => None,
@@ -78,13 +76,13 @@ impl<'a> SamplingEligibility<'a> {
     }
 
     pub(super) fn picture(&self, footprint: Rect) -> bool {
-        if let (Some(areas), Some(material)) = (self.reviewed, self.material(footprint)) {
-            return self.reviewed_picture(footprint, areas)
-                && areas.respects_authored_opening(footprint)
+        if let Some(material) = self.material(footprint) {
+            return self.reviewed_picture(footprint, self.reviewed)
+                && self.reviewed.respects_authored_opening(footprint)
                 && material != FilmSample::Excluded;
         }
         self.reviewed
-            .is_none_or(|a| a.contains_footprint(footprint, self.active, true))
+            .contains_footprint(footprint, self.active, true)
             && self.on_film(footprint)
             && inside_film(footprint, &self.picture, 0.)
     }
@@ -97,9 +95,7 @@ impl<'a> SamplingEligibility<'a> {
             .any(|plane| inside_film(footprint, std::slice::from_ref(plane), self.inset))
             && inside_film(footprint, &self.film, self.inset)
             && inside_film(footprint, &self.holder, self.inset)
-            && self
-                .reviewed
-                .is_none_or(|a| a.respects_authored_opening(footprint))
+            && self.reviewed.respects_authored_opening(footprint)
             && self.material(footprint) == Some(FilmSample::Clear)
     }
 }

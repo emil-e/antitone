@@ -1,22 +1,18 @@
 use super::*;
 use std::pin::Pin;
 
-pub(in crate::editor) type Work<T> = Box<
-    dyn FnOnce(
-        analysis::Request,
-        Cancellation,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<T>, String>>>>,
->;
+pub(in crate::editor) type Work<I, T> =
+    Box<dyn FnOnce(I, Cancellation) -> Pin<Box<dyn Future<Output = Result<Option<T>, String>>>>>;
 
-pub(in crate::editor) struct Reply<T> {
+pub(in crate::editor) struct Reply<I, T> {
     pub result: oneshot::Sender<Result<Option<T>, String>>,
-    pub request: oneshot::Receiver<analysis::Request>,
+    pub request: oneshot::Receiver<I>,
 }
 
-fn reply<T: 'static>() -> (Work<T>, Reply<T>) {
+fn reply<I: 'static, T: 'static>() -> (Work<I, T>, Reply<I, T>) {
     let (result, receive) = oneshot::channel();
     let (capture, request) = oneshot::channel();
-    let work: Work<T> = Box::new(move |request, _| {
+    let work: Work<I, T> = Box::new(move |request, _| {
         Box::pin(async move {
             let _ = capture.send(request);
             receive
@@ -27,10 +23,10 @@ fn reply<T: 'static>() -> (Work<T>, Reply<T>) {
     (work, Reply { result, request })
 }
 
-pub(in crate::editor) fn request<T>(
+pub(in crate::editor) fn request<I, T>(
     app: &mut crate::application::test_support::TestApplication<'_, Editor>,
-    reply: &mut Reply<T>,
-) -> analysis::Request {
+    reply: &mut Reply<I, T>,
+) -> I {
     let captured = std::cell::RefCell::new(None);
     let request = std::cell::RefCell::new(&mut reply.request);
     app.run_until(super::workflow_tests::LIMIT, |_| {
@@ -43,13 +39,13 @@ pub(in crate::editor) fn request<T>(
     captured.into_inner().unwrap()
 }
 
-pub(in crate::editor) fn preparation(editor: &mut Editor) -> Reply<analysis::Approved> {
+pub(in crate::editor) fn preparation(editor: &mut Editor) -> Reply<Document, Approved> {
     let (work, reply) = reply();
     editor.document.analysis_preparation_work = Some(work);
     reply
 }
 
-pub(in crate::editor) fn fitting(editor: &mut Editor) -> Reply<Box<analysis::Outcome>> {
+pub(in crate::editor) fn fitting(editor: &mut Editor) -> Reply<Request, Box<Outcome>> {
     let (work, reply) = reply();
     editor.document.analysis_fit_work = Some(work);
     reply
@@ -142,10 +138,45 @@ impl AuthoredRebate {
     }
 }
 
+pub(in crate::editor) fn reviewed(
+    document: Document,
+    areas: impl FnMut(SourceId) -> Areas,
+) -> Request {
+    let areas = authored_areas(&document, areas);
+    Request { document, areas }
+}
+
+pub(super) fn authored_areas(
+    document: &Document,
+    mut areas: impl FnMut(SourceId) -> Areas,
+) -> Approved {
+    let entries = document
+        .project
+        .source_ids()
+        .map(|source| ReviewedPhoto {
+            source,
+            areas: areas(source),
+            file: document.file_key(&document.source_path(source).unwrap()),
+        })
+        .collect();
+    Approved { entries }
+}
+
 impl Editor {
+    pub(in crate::editor) fn analysis_request(&self) -> Option<Document> {
+        self.can_request_analysis().then(|| self.document.capture())
+    }
+
+    pub(in crate::editor) fn begin_analysis(&mut self, cx: &UiContext<'_, Self>) {
+        let Some(request) = self.analysis_request() else {
+            return;
+        };
+        self.start_reviewed_fit(reviewed(request, |_| Areas::default()), cx);
+    }
+
     pub(in crate::editor) fn prepare_analysis_review(
         &mut self,
-        request: analysis::Request,
+        document: Document,
         cx: &UiContext<'_, Self>,
     ) {
         self.document
@@ -160,15 +191,14 @@ impl Editor {
         let retire = cancelled.cancel_on_drop();
         let task = cx.spawn(move |cx| async move {
             let _retire = retire;
-            sampling_review(request, activity, cancelled, cx).await;
+            sampling_review(document, activity, cancelled, cx).await;
         });
         self.document.analysis_operation_mut().unwrap().task = task;
     }
 
     pub(in crate::editor) fn prepared_analysis_review(
         &mut self,
-        request: analysis::Request,
-        approved: analysis::Approved,
+        approved: Approved,
         cx: &UiContext<'_, Self>,
     ) {
         let operation = Operation::new(Phase::Review);
@@ -178,16 +208,16 @@ impl Editor {
         let decision = self.open_analysis_review(Ok(Some(approved)));
         let task = cx.spawn(move |cx| async move {
             let _retire = retire;
-            await_review(request, decision, cancelled, &cx).await;
+            await_review(decision, cancelled, &cx).await;
         });
         if let Some(operation) = self.document.analysis_operation_mut() {
             operation.task = task;
         }
     }
 
-    pub(in crate::editor) fn start_analysis(
+    pub(in crate::editor) fn start_reviewed_fit(
         &mut self,
-        request: analysis::Request,
+        request: Request,
         cx: &UiContext<'_, Self>,
     ) {
         let operation = Operation::new(Phase::Review);

@@ -626,7 +626,6 @@ fn flat_fixture(editor: &mut Editor) {
         thumbnail: None,
         path: record.source.path.clone(),
         area: ready.area,
-        analysis_support: None,
         proxy: ready.proxy.clone(),
         record,
     };

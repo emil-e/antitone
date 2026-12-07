@@ -20,7 +20,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     }
     document.spatial_metadata = Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
     request.document = document;
-    approved(&mut request);
+    request.areas = approved(&request.document);
     let (loader, developments) = observed();
     let resources = Resources {
         sources: loader.provider(),
@@ -113,7 +113,7 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
         "the snapshot must not already contain the independently acquired initialization facts"
     );
     request.document = document;
-    approved(&mut request);
+    request.areas = approved(&request.document);
     loader.close();
     let resources = Resources {
         sources: loader.provider(),
@@ -253,8 +253,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         request.document = scope.capture();
         request.document.spatial_metadata =
             Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
-        request.selected = scope.project.sources[0].id;
-        approved(&mut request);
+        request.areas = approved(&request.document);
         let resources = Resources {
             sources,
             sampling_inputs,

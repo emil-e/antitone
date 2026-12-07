@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    editor::analysis::preparation_tests::{observed, request},
+    editor::analysis::preparation_tests::{fixture_document, observed},
     scan::DevelopedSource,
     scan_regions::Areas,
 };
@@ -116,26 +116,25 @@ async fn run(
     }
 }
 
-fn approved(request: &mut Request) {
-    let entries = request
-        .document
-        .project
-        .source_ids()
-        .map(|id| {
-            let active = request.document.fixture_area(id).into();
-            let mut areas = Areas::default();
-            areas.edit_opening(Coverage::rectangle(active));
-            areas.edit_picture(Coverage::rectangle(rect([96, 96, 320, 320])));
-            analysis::ReviewedPhoto {
-                source: id,
-                areas,
-                file: request
-                    .document
-                    .file_key(&request.document.source_path(id).unwrap()),
-            }
-        })
-        .collect();
-    request.areas = Some(analysis::Approved { entries });
+fn request() -> (
+    Request,
+    tempfile::TempDir,
+    wgpu::Device,
+    crate::gpu::submission::Queue,
+) {
+    let (document, directory, device, queue) = fixture_document();
+    let areas = approved(&document);
+    (Request { document, areas }, directory, device, queue)
+}
+
+fn approved(document: &Document) -> Approved {
+    testing::authored_areas(document, |id| {
+        let active = document.fixture_area(id).into();
+        let mut areas = Areas::default();
+        areas.edit_opening(Coverage::rectangle(active));
+        areas.edit_picture(Coverage::rectangle(rect([96, 96, 320, 320])));
+        areas
+    })
 }
 
 fn input(services: &Resources, request: &Request) -> Option<Arc<Correction>> {
@@ -148,38 +147,11 @@ fn input(services: &Resources, request: &Request) -> Option<Arc<Correction>> {
 }
 
 #[test]
-fn local_support_finds_the_bare_light_opening_and_reuses_acquisition_for_sampling() {
-    let (mut request, _directory, device, queue) = request();
-    let file = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-        .join("tests/fixtures/raw/bare-light.dng");
-    request.document = crate::editor::document::Document::default();
-    request.document.import(&[file]).unwrap();
-    request.selected = request.document.project.sources[0].id;
-    request.local_support = true;
-
-    let (scheduler, developments) = observed();
-    let services = Resources {
-        sources: scheduler.provider(),
-        sampling_inputs: Default::default(),
-        initialization: Arc::default(),
-        renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
-        device,
-        queue,
-    };
-    let fit = services.fit(request, None).unwrap();
-    assert_eq!(fit.support, Some([10, 10, 364, 300].into()));
-    assert_eq!(fit.cameras.len(), 1);
-    assert_eq!(developments.load(std::sync::atomic::Ordering::Relaxed), 1);
-    scheduler.close();
-}
-
-#[test]
 fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_frame() {
     let (mut request, _directory, device, queue) = request();
     request.document.spatial_metadata =
         Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
-    approved(&mut request);
-    request.areas.as_mut().unwrap().entries[0]
+    request.areas.entries[0]
         .areas
         .edit_picture(Coverage::rectangle(rect([360, 96, 320, 320])));
     request.document.project.sources.reverse();
@@ -196,7 +168,6 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     };
     let captured = input(&services, &request);
     let mut state = services.fit(request.clone(), captured.clone()).unwrap();
-    state.geometry().unwrap();
     for id in before.source_ids() {
         let physical = request
             .document
@@ -212,7 +183,6 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
         services.sampling_inputs.record(id, &retained);
     }
     let mut retained_state = services.fit(request.clone(), captured.clone()).unwrap();
-    retained_state.geometry().unwrap();
 
     let mut other = crate::editor::Document::default();
     let wrong = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -230,7 +200,6 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     .unwrap()
     .pixels();
     let mut rejected = services.fit(request.clone(), captured.clone()).unwrap();
-    rejected.geometry().unwrap();
     assert!(matches!(
         rejected.sample_input(0, wrong_grid, || false),
         Err(Error::InvalidParameter(
@@ -307,8 +276,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
 
 #[test]
 fn cancellation_after_sampling_cannot_return_a_partially_fitted_document() {
-    let (mut request, _directory, device, queue) = request();
-    approved(&mut request);
+    let (request, _directory, device, queue) = request();
     let before = request.document.project.clone();
     let (scheduler, _) = observed();
     let services = Resources {

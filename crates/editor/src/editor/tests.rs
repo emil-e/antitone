@@ -670,7 +670,6 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         thumbnail: None,
         path: record.source.path.clone(),
         area: record.development.layout.active_area.into(),
-        analysis_support: None,
         proxy,
         record,
     });
