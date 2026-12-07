@@ -48,7 +48,7 @@ pub(super) fn fixture_with_provider(provider: Arc<dyn SourceProvider>) -> Editor
     let owner = RefCell::new(Some(editor));
     {
         let mut app = TestApplication::new(&owner, || {});
-        app.enter(|e, cx| e.load(paths[0].clone(), cx));
+        app.enter(|e, cx| e.browse_photo(e.document.project.sources[0].id, cx));
         app.run_until(LIMIT, |e| !e.document.visit.source.pending());
         app.read(|e| assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status));
         app.close_execution();

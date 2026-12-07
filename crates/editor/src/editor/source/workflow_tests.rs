@@ -251,7 +251,7 @@ fn held_provider() -> (Arc<ProviderFixture>, HeldSources) {
 
 fn start(app: &TestApplication<'_, Editor>) {
     app.enter(|editor, access| {
-        editor.load(path(), access);
+        editor.browse_photo(editor.document.project.sources[0].id, access);
     });
 }
 
@@ -267,7 +267,11 @@ fn retiring_source_ownership_does_not_clear_an_unrelated_document_activity() {
     let editor = super::super::tests::fixture();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.load("not-opened.dng".into(), cx);
+            let id = editor
+                .document
+                .register(crate::project::Source::new("not-opened.dng".into()))
+                .unwrap();
+            editor.browse_photo(id, cx);
             let _activity = editor
                 .activities
                 .start(crate::editor::ActivityOptions::new("Document work").modal());
@@ -318,20 +322,35 @@ fn requested_source_becomes_ready_without_painting_and_preserves_authored_pixels
 }
 
 #[test]
-fn retired_visit_cannot_publish_an_acquired_source_or_block_unrelated_cpu_work() {
+fn browsing_retires_acquired_source_delivery_without_blocking_unrelated_cpu_work() {
     let (provider, control) = ProviderFixture::holding_after_acquisition(
         source_loading::SourceLoader::new().provider(None),
         |key, _| key.path() == path(),
     );
-    let editor = editor(provider);
+    let mut editor = editor(provider);
+    let next_path = path().with_file_name("bare-light.dng");
+    editor
+        .document
+        .import(std::slice::from_ref(&next_path))
+        .unwrap();
+    let next = editor.document.project.sources[1].id;
     with_application(editor, |app| {
         start(app);
         let held = wait_selected(&control, app);
-        app.update(|e| {
-            e.replace_photo_scope(e.document.visit.current_source);
-            e.status = "new visit".into();
-        });
+        let visit = app.read(Editor::visit_lifetime);
+
+        app.enter(|editor, cx| editor.select_roll_photo(0, egui::Modifiers::NONE, cx));
         app.pump();
+        assert!(visit.upgrade().is_some());
+        assert!(!held.is_retired());
+        assert!(
+            control.take().is_none(),
+            "reselection must not start another load"
+        );
+
+        app.enter(|editor, cx| editor.select_roll_photo(1, egui::Modifiers::NONE, cx));
+        app.pump();
+        assert!(visit.upgrade().is_none());
         assert!(held.is_retired());
         let (entered, observed) = mpsc::channel();
         let access = app.access();
@@ -348,9 +367,15 @@ fn retired_visit_cannot_publish_an_acquired_source_or_block_unrelated_cpu_work()
             "a late reply cannot reach the retired visit"
         );
         drop(probe);
+        app.run_until(Duration::from_secs(10), |e| {
+            !e.document.visit.source.pending()
+        });
         app.read(|e| {
-            assert!(e.document.visit.canvas.ready.is_none());
-            assert_eq!(e.status, "new visit");
+            assert_eq!(e.document.visit.current_source, Some(next));
+            assert_eq!(
+                e.document.visit.canvas.ready.as_ref().unwrap().path,
+                next_path
+            );
         });
     });
 }
@@ -426,11 +451,10 @@ fn input_switch_retires_old_source_presentations_in_both_completion_orders() {
     for (complete_first, late_error) in [(true, false), (false, false), (false, true)] {
         let editor = super::super::tests::authored_fixture(&["patches.dng"]);
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap().clone();
-        let path = ready.path.clone();
         let accepted = editor.document.state.project.sources.clone();
         with_application(editor, |app| {
             let (old_view, reply) = app.enter(|editor, cx| {
-                editor.load(path, cx);
+                editor.document.visit.canvas.ready = None;
                 let reply = super::testing::pending(editor, cx);
                 (editor.visit_lifetime(), reply)
             });
@@ -510,13 +534,15 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
     for complete_first in [false, true] {
         let editor = super::super::tests::authored_fixture(&["patches.dng"]);
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap().clone();
-        let source_path = ready.path.clone();
+        let id = editor.document.visit.current_source.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("written.antitone");
         let hold = crate::background::testing::pause();
         with_application(editor, |app| {
             let (view, captured) = app.enter(|e, cx| {
-                e.load(source_path, cx);
+                e.document.visit.canvas.ready = None;
+                e.start_source_acquisition(id, cx);
+                assert!(e.document.visit.source.pending());
                 let view = e.visit_lifetime();
                 let expected = e.document.capture();
                 let mut captured = expected.project.clone();

@@ -469,19 +469,6 @@ impl Editor {
             !self.document.project.input.ready() || self.correction().error().is_some();
     }
 
-    #[cfg(test)]
-    pub(super) fn load(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
-        let id = self.document.find_source(&path).unwrap_or_else(|| {
-            self.document
-                .register(crate::project::Source::new(path))
-                .unwrap()
-        });
-        self.load_photo(id, cx);
-        self.document.visit.canvas.viewport.fit();
-        self.document.source =
-            !self.document.project.input.ready() || self.correction().error().is_some();
-    }
-
     fn load_photo(&mut self, selected: crate::project::SourceId, cx: &UiContext<'_, Self>) {
         let started = std::time::Instant::now();
         self.seed_thumbnail();

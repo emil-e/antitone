@@ -173,7 +173,7 @@ fn cold_loading_and_failed_selected_raw_retain_selection_and_filename() {
                 .source_mut(selected)
                 .unwrap()
                 .path = name.into();
-            editor.load(editor.document.source_path(selected).unwrap(), cx);
+            editor.browse_photo(selected, cx);
             assert!(editor.document.visit.source.pending());
             assert!(
                 !editor.interaction_blocked()
@@ -307,13 +307,7 @@ fn a_working_modal_blocks_navigation_while_a_selected_load_is_pending() {
         app.enter(|editor, cx| {
             *editor.document = super::tests::fixture();
             truncate_filmstrip(editor, 2);
-            editor.load(
-                editor
-                    .document
-                    .source_path(editor.document.state.project.sources[0].id)
-                    .unwrap(),
-                cx,
-            );
+            editor.browse_photo(editor.document.project.sources[0].id, cx);
             assert!(editor.document.visit.source.pending());
             editor.set_test_busy(true);
             let context = egui::Context::default();
@@ -486,7 +480,7 @@ fn pending_photo_loading_accepts_mouse_and_keyboard_replacement_and_ignores_old_
                 truncate_filmstrip(editor, 2);
                 let first = editor.document.state.project.sources[0].id;
                 let second = editor.document.state.project.sources[1].id;
-                editor.load(editor.document.source_path(first).unwrap(), cx);
+                editor.browse_photo(first, cx);
                 let original = editor.visit_lifetime();
                 let obsolete = crate::editor::source::testing::pending(editor, cx);
                 assert!(editor.document.visit.source.pending());

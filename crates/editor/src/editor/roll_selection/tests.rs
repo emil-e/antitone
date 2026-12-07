@@ -376,7 +376,7 @@ fn an_ordinary_picker_preserves_multiselection_and_anchor() {
 
 #[test]
 fn selecting_the_active_photo_preserves_pending_and_failed_acquisition_and_its_crop() {
-    let editor = fixture(0);
+    let editor = fixture(1);
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             let ids = editor
@@ -387,7 +387,7 @@ fn selecting_the_active_photo_preserves_pending_and_failed_acquisition_and_its_c
                 .collect::<Vec<_>>();
             let before = editor.document.state.project.clone();
             let history = editor.history_label(history::Direction::Undo);
-            editor.load(editor.document.source_path(ids[0]).unwrap(), cx);
+            editor.select_roll_photo(0, egui::Modifiers::NONE, cx);
             editor.begin_crop();
             assert!(editor.cropping() && editor.document.visit.source.pending());
             let visit = editor.visit_lifetime();

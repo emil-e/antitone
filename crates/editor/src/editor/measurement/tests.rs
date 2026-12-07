@@ -319,6 +319,10 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
             key.path() == replacement_path
         });
         services.sources = provider;
+        let replacement = editor
+            .document
+            .register(crate::project::Source::new(fixture("patches.dng")))
+            .unwrap();
         let hold = crate::background::testing::pause();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, access| editor.begin_test_picker(PickerCase::Dmin, access));
@@ -337,7 +341,7 @@ fn cancelling_or_replacing_a_queued_measurement_does_not_finish_new_work() {
             assert!(app.read(Editor::measurement_pending));
             app.enter(|editor, cx| {
                 if replace {
-                    editor.load(fixture("patches.dng"), cx);
+                    editor.browse_photo(replacement, cx);
                     assert!(editor.document.visit.source.pending());
                 } else {
                     editor.activities.view().unwrap().request_cancel();

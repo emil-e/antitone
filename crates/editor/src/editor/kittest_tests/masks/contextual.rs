@@ -238,11 +238,8 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         h.read(|editor| {
             assert!(editor.mask_dragging());
         });
-        let next = h.read(|editor| {
-            let id = editor.document.project.sources[1].id;
-            editor.document.source_path(id).unwrap()
-        });
-        h.enter(|editor, cx| editor.load(next, cx));
+        let next = h.read(|editor| editor.document.project.sources[1].id);
+        h.enter(|editor, cx| editor.browse_photo(next, cx));
         pointer(&mut h, end, false);
         wait_for(&mut h, |editor| {
             !editor.document.visit.source.pending() && editor.active_canvas().last_layout.is_some()

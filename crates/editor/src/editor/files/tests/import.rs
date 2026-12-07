@@ -260,8 +260,9 @@ fn adding_photos_does_not_retire_a_selected_source_request() {
         });
     services.sources = provider;
     e.document.import(std::slice::from_ref(&first)).unwrap();
+    let id = e.document.project.sources[0].id;
     with_application(e, |app| {
-        app.enter(|e, cx| e.load(first, cx));
+        app.enter(|e, cx| e.browse_photo(id, cx));
         let request = held.wait_in(app, Duration::from_secs(10));
         held.allow_future();
         let (view, selected) = app.read(|e| (e.visit_lifetime(), e.document.visit.current_source));

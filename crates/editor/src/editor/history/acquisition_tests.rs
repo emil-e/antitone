@@ -23,7 +23,7 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
     with_application(editor, |app| {
         app.enter(|editor, cx| {
             let second = editor.document.project.sources[1].id;
-            editor.load(editor.document.source_path(second).unwrap(), cx);
+            editor.browse_photo(second, cx);
             let before = editor.history_snapshot();
             editor.document.project.roll.exposure = 0.75;
             editor.record_edit(before, "Roll exposure", None);

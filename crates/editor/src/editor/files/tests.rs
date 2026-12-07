@@ -900,10 +900,10 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 .adjustment
                 .photo;
             let other_id = editor.document.register(other).unwrap();
-            editor.load("second.ARW".into(), cx);
+            editor.browse_photo(other_id, cx);
             assert_eq!(editor.document.visit.current_source, Some(other_id));
             assert_eq!(editor.photo_settings(), other_photo);
-            editor.load("fixture.ARW".into(), cx);
+            editor.browse_photo(id, cx);
             assert_eq!(editor.document.visit.current_source, Some(id));
             assert_eq!(
                 (
@@ -914,11 +914,15 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 ),
                 grade
             );
-            editor.load("temporary-reference.ARW".into(), cx);
+            let ungraded = editor
+                .document
+                .register(Source::new("ungraded.ARW".into()))
+                .unwrap();
+            editor.browse_photo(ungraded, cx);
             assert_eq!(editor.photo_settings(), AdjustmentLayerSettings::default());
             assert_eq!(editor.photo_orientation(), Orientation::default());
             assert!(editor.photo_crop().is_none());
-            editor.load("fixture.ARW".into(), cx);
+            editor.browse_photo(id, cx);
             assert_eq!(editor.photo_orientation(), orientation);
             assert_eq!(editor.photo_crop(), crop);
             assert_eq!(
@@ -1068,6 +1072,10 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
     let editor = fixture();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
+            let second = editor
+                .document
+                .register(Source::new("second.ARW".into()))
+                .unwrap();
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("project.antitone.json");
             *editor.document = editor
@@ -1083,13 +1091,14 @@ fn navigation_and_view_state_do_not_dirty_a_saved_document() {
                 width: 32,
                 height: 32,
             })));
-            let source_path = editor
-                .document
-                .source_path(editor.document.visit.current_source.unwrap())
-                .unwrap();
-            let request = editor.reference_request(source_path.clone());
-            editor.load(source_path, cx);
+            let current = editor.document.visit.current_source.unwrap();
+            let source_path = editor.document.source_path(current).unwrap();
+            let request = editor.reference_request(source_path);
+            editor.browse_photo(second, cx);
+            assert_eq!(editor.document.visit.current_source, Some(second));
+            editor.browse_photo(current, cx);
             let selected = editor.document.visit.current_source.unwrap();
+            assert_eq!(selected, current);
             assert!(
                 request
                     .source

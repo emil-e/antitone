@@ -969,10 +969,12 @@ fn correction_estimation_toggle_and_removal_do_not_load_an_unavailable_selected_
     with_application(editor(), |app| {
         import(app);
         let (selected, visit) = app.enter(|e, cx| {
-            let selected = e.document.visit.current_source.unwrap();
             let missing = directory.path().join("missing-selected.dng");
-            e.document.project.source_mut(selected).unwrap().path = missing.clone();
-            e.load(missing, cx);
+            let selected = e
+                .document
+                .register(crate::project::Source::new(missing))
+                .unwrap();
+            e.browse_photo(selected, cx);
             (selected, e.visit_lifetime())
         });
         app.run_until(Duration::from_secs(20), |e| {
