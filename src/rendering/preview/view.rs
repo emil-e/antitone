@@ -100,7 +100,7 @@ fn underlay_frame(detail: FrameRaster) -> Result<FrameRaster, Error> {
     Ok(frame)
 }
 
-pub(crate) use raster::PreparedRaster;
+pub(crate) use raster::{PreparedRaster, UploadedCameraProxy};
 
 /// Target-linear output for one captured request; writes may still need submitting.
 pub struct DisplayFrame {
@@ -264,6 +264,7 @@ impl DisplayFrame {
 
     pub fn allocation_overhead() -> usize {
         std::mem::size_of::<PreparedRaster>()
+            + std::mem::size_of::<UploadedCameraProxy>()
             + std::mem::size_of::<Self>()
             + 2 * std::mem::size_of::<PhotographRequest>()
     }
@@ -346,36 +347,6 @@ impl DisplayFrame {
             previous,
             PhotographRequest::Fixture(input.clone()),
         )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn render_from_retained(
-        queue: &crate::gpu::submission::Queue,
-        source: Arc<PreparedRaster>,
-        capture: PhotographRequest,
-        field: Option<Arc<GpuFlatField>>,
-        looks: &crate::photographic::stages::look::Looks,
-        transform: &crate::photographic::stages::display_rendering::Target,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Arc<Self>, Error> {
-        let device = source.context().device();
-        let (definition, spec) = capture.retained_output(
-            &device.limits(),
-            &source.definition,
-            field,
-            &source.spec,
-            looks,
-            transform,
-        )?;
-        let image = PreparedRaster::on_worker(
-            source.context().clone(),
-            source.kernels().clone(),
-            spec,
-            definition,
-            queue,
-            cancelled,
-        )?;
-        Self::from_image(device, image, capture, transform.output_target())
     }
 
     #[cfg(all(

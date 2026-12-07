@@ -27,14 +27,8 @@ pub(crate) type Complete<'a> = dyn FnMut() -> Result<(), Error> + 'a;
 
 #[cfg(test)]
 use crate::{
-    acquisition::ValidOutput,
     frame_raster::FrameRaster,
-    geometry::{Composition, SourceRegion},
-};
-#[cfg(test)]
-use crate::{
-    acquisition::{Plan, Request as AcquisitionRequest, Sampling, SourceRead, SourceSupport},
-    geometry::FramePoint,
+    geometry::{Composition, FramePoint, SourceRegion},
 };
 #[cfg(test)]
 use wgpu::util::DeviceExt;

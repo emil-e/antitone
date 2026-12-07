@@ -7,8 +7,7 @@ use crate::{
 };
 
 #[test]
-fn source_identity_layout_capacity_and_presentation_footprint_are_distinct() {
-    use crate::acquisition::Sampling;
+fn source_identity_is_independent_of_the_requested_footprint() {
     let composition = Composition::new(
         [100, 80, 40, 30].into(),
         Default::default(),
@@ -23,74 +22,7 @@ fn source_identity_layout_capacity_and_presentation_footprint_are_distinct() {
     )
     .unwrap();
     let base = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None).unwrap();
-    let small = base
-        .clone()
-        .with_definition({
-            let mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 2. };
-            let pitch = [Some(mtf.sigma / 0.6)]
-                .into_iter()
-                .flatten()
-                .reduce(f64::min);
-            crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
-                image = mtf.compose(image)?;
-                if let Some(output) = output {
-                    image = output.compose(image)?;
-                }
-                Ok(image)
-            })
-            .with_view_pitch(pitch)
-        })
-        .unwrap();
-    let large = base
-        .clone()
-        .with_definition({
-            let mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 3. };
-            let pitch = [Some(mtf.sigma / 0.6)]
-                .into_iter()
-                .flatten()
-                .reduce(f64::min);
-            crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
-                image = mtf.compose(image)?;
-                if let Some(output) = output {
-                    image = output.compose(image)?;
-                }
-                Ok(image)
-            })
-            .with_view_pitch(pitch)
-        })
-        .unwrap();
-    assert!(small.same_source(&large));
-    assert!(!small.same_acquisition(&large));
-    assert!(large.plan().can_supply(small.plan()));
-    assert!(!small.plan().can_supply(large.plan()));
-    let finer = base
-        .clone()
-        .with_definition({
-            let mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 0.6 };
-            let pitch = [Some(mtf.sigma / 0.6)]
-                .into_iter()
-                .flatten()
-                .reduce(f64::min);
-            crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
-                image = mtf.compose(image)?;
-                if let Some(output) = output {
-                    image = output.compose(image)?;
-                }
-                Ok(image)
-            })
-            .with_view_pitch(pitch)
-        })
-        .unwrap();
-    assert!(finer.plan().output().output[0] > large.plan().output().output[0]);
-    assert!(
-        !large.plan().can_supply(finer.plan()),
-        "extra coarse neighbours cannot satisfy a finer sampling request"
-    );
-    assert!(
-        finer.definition().processing_plan(&large).is_err(),
-        "a coarse fallback must not run a finer effect request"
-    );
-    let moved = large
+    let moved = base
         .clone()
         .with_frame(FrameRaster {
             min: FramePoint([6., 4.]),
@@ -98,27 +30,9 @@ fn source_identity_layout_capacity_and_presentation_footprint_are_distinct() {
             ..frame
         })
         .unwrap();
-    assert!(large.same_source(&moved));
-    assert!(
-        moved.definition().processing_plan(&large).is_ok(),
-        "the retained footprint can still be graded as a navigation fallback"
-    );
-    assert!(
-        !large.plan().can_supply(moved.plan()),
-        "fallback coverage is not the newly requested output"
-    );
-    let proxy = large
-        .clone()
-        .with_sampling(Sampling::CameraProxy {
-            region: composition.area(),
-            size: [10, 10],
-        })
-        .unwrap();
-    assert!(large.same_source(&proxy));
-    assert!(
-        !large.plan().can_supply(proxy.plan()),
-        "equal source identity does not substitute a different sample representation"
-    );
+    assert!(base.same_source(&moved));
+    assert_ne!(base.frame(), moved.frame());
+    assert!(!base.same_acquisition(&moved));
     let other = FrameRaster::full(
         Composition::new(
             [101, 80, 40, 30].into(),

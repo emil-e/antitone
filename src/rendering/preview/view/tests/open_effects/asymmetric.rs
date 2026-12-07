@@ -107,19 +107,12 @@ fn asymmetric_frame_reads_acquire_real_neighbours_and_preserve_output_addressing
     let make = |acquire_neighbours: bool| -> Result<Vec<[f32; 4]>, crate::Error> {
         let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)?;
         let spec = if acquire_neighbours {
-            spec.with_definition(input.definition())?
+            // The two shifted reads extend three columns right and two rows down.
+            spec.with_sample_window(crate::evaluation::CellRegion::new([0, 0], [11, 8]))
         } else {
             spec
         };
         let sampled = spec.input_frame()?;
-        if acquire_neighbours {
-            assert_eq!(sampled.output, [11, 8]);
-            assert_eq!(
-                spec.plan().output_offset(),
-                Some([0, 0]),
-                "all extra neighbours are on the right/bottom"
-            );
-        }
         let values = (0..sampled.output[1])
             .flat_map(|y| {
                 (0..sampled.output[0]).map(move |x| {
@@ -175,8 +168,9 @@ fn asymmetric_frame_reads_acquire_real_neighbours_and_preserve_output_addressing
         (f64::from(actual[0][0]) - 1.11).abs() > 0.04,
         "control: using only the center is observably different"
     );
+    let clipped = make(false).unwrap();
     assert!(
-        matches!(make(false), Err(crate::Error::InvalidParameter(_))),
-        "missing far-side neighbours must reject rather than become viewport edges"
+        (clipped.last().unwrap()[0] - actual.last().unwrap()[0]).abs() > 0.04,
+        "control: a finite viewport loses the declared far-side neighbours"
     );
 }

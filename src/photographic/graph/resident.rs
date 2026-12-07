@@ -1,37 +1,21 @@
 //! Photographs over already-sampled camera cells. The source owns their raster declaration.
 
 use super::*;
+use crate::acquisition::raster::Raster;
 use crate::photographic::stages::interpretation::{InputTransform, InspectionView};
-use crate::{
-    acquisition::raster::Raster,
-    acquisition::{Plan, Request, Sampling},
-    frame_raster::FrameRaster,
-    geometry::Composition,
-};
 
-pub(crate) fn raster(source: &ProcessingSource, layout: [u32; 2]) -> Result<Raster, Error> {
-    let Some(geometry) = source.geometry() else {
-        return Ok(Raster::native([0, 0, layout[0], layout[1]].into()));
-    };
-    let region = geometry.region();
-    let size = geometry.size();
-    let composition = Composition::new(region, Default::default(), Default::default())?;
-    let output = FrameRaster {
-        output: size,
-        ..FrameRaster::full(composition)?
-    };
-    let plan = Plan::new(Request {
-        output,
-        sampling: Sampling::CameraCells { region, size },
-    })?;
-    Ok(Raster::planned(&plan))
+pub(crate) fn raster(source: &ProcessingSource, layout: [u32; 2]) -> Raster {
+    match source.geometry() {
+        Some(geometry) => Raster::region(geometry.region(), geometry.size()),
+        None => Raster::native([0, 0, layout[0], layout[1]].into()),
+    }
 }
 
 pub(crate) fn codes(source: &ProcessingSource, raster: Raster) -> Result<Value, Error> {
     if u64::from(raster.size()[0]) * u64::from(raster.size()[1]) != u64::from(source.pixel_count())
     {
         return Err(Error::InvalidParameter(
-            "processing source layout differs from plan",
+            "camera sample count differs from raster",
         ));
     }
     let domain = Domain {
@@ -101,4 +85,25 @@ pub(crate) fn inspection(
         source.continuous,
         view,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acquisition::camera::SourceGeometry;
+    use crate::evaluation::Grid;
+    use glam::DMat3;
+
+    #[test]
+    fn resident_camera_value_uses_the_uploaded_raster_geometry() {
+        let (device, _, _) = crate::photographic::test_support::render_context();
+        let geometry = SourceGeometry::new([17, 23, 10, 6], [4, 2]).unwrap();
+        let source =
+            ProcessingSource::new(&device, &[[0; 4]; 8], DMat3::IDENTITY, Some(geometry)).unwrap();
+
+        let value = codes(&source, raster(&source, [2, 4])).unwrap();
+        let domain = value.domain();
+        assert_eq!(domain.bounds, Some(CellRegion::new([0, 0], [4, 2])));
+        assert_eq!(domain.grid, Grid::axis_aligned([17., 23.], [2.5, 3.]));
+    }
 }

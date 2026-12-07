@@ -2,7 +2,6 @@
 
 use super::view_source::SourceRequest;
 use super::*;
-use crate::acquisition::Sampling;
 use crate::acquisition::camera::camera_source;
 use crate::image_recipe::{
     ImageRecipe,
@@ -176,43 +175,6 @@ impl PhotographRequest {
         }
     }
 
-    pub(crate) fn plan_sampling(
-        &self,
-        request: SourceRequest,
-        sampling: Sampling,
-    ) -> Result<SourceRequest, Error> {
-        let frame = request.frame();
-        let layout = match self {
-            Self::Recipe(recipe) => composition::plan_sampling(recipe, frame, sampling)?,
-            Self::Inspection(_, _) => {
-                super::sampling::ViewSampling::new(frame, None, sampling, |input| {
-                    let graded = Grading::roll_image(input, Default::default())?;
-                    super::composition::film_effects(graded, None, None, 0, None)
-                })?
-            }
-            #[cfg(test)]
-            Self::Fixture(_) => request.definition().view_sampling(frame, sampling)?,
-        };
-        Ok(request.with_layout(layout))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn source_request(
-        &self,
-        frame: crate::frame_raster::FrameRaster,
-    ) -> Result<SourceRequest, Error> {
-        match self {
-            Self::Recipe(_) => self.plan_sampling(
-                SourceRequest::for_frame(frame)?,
-                Sampling::NeutralFootprints,
-            ),
-            Self::Fixture(input) if input.is_positive() => {
-                SourceRequest::for_processing(frame, input)
-            }
-            Self::Inspection(_, _) | Self::Fixture(_) => SourceRequest::for_frame(frame),
-        }
-    }
-
     pub(crate) fn input_transform(
         &self,
     ) -> Result<crate::photographic::stages::interpretation::InputTransform, Error> {
@@ -306,39 +268,30 @@ impl PhotographRequest {
         )
     }
 
-    pub(crate) fn sampled_view(
-        &self,
-        limits: &wgpu::Limits,
-        source: &ProcessingSource,
-        field: Option<Arc<GpuFlatField>>,
-        spec: SourceRequest,
-    ) -> Result<(Value, SourceRequest), Error> {
-        let baseline = self.sampled_prefix(source, field, &spec)?;
-        let (processed, plan) = self.filtered(limits, &spec, baseline)?;
-        Ok((processed, spec.with_plan(plan)))
-    }
-
-    pub(crate) fn retained_view(
-        &self,
-        limits: &wgpu::Limits,
-        baseline: &Value,
-        field: Option<Arc<GpuFlatField>>,
-        request: &SourceRequest,
-    ) -> Result<(Value, SourceRequest), Error> {
-        let baseline = self.retained_prefix(baseline, field, request)?;
-        let (processed, plan) = self.filtered(limits, request, baseline)?;
-        Ok((processed, request.clone().with_plan(plan)))
-    }
-
-    pub(crate) fn sampled_prefix(
+    pub(crate) fn proxy_prefix(
         &self,
         source: &ProcessingSource,
         field: Option<Arc<GpuFlatField>>,
-        spec: &SourceRequest,
+        frame: crate::frame_raster::FrameRaster,
+    ) -> Result<Value, Error> {
+        let root = self.proxy_neutral(source, field, frame.composition.area())?;
+        reconstruct_view_input(root, frame)
+    }
+
+    fn proxy_neutral(
+        &self,
+        source: &ProcessingSource,
+        field: Option<Arc<GpuFlatField>>,
+        area: crate::geometry::SourceRegion,
     ) -> Result<Value, Error> {
         let geometry = source
             .geometry()
             .ok_or_else(|| Error::Gpu("preview source has no geometry".into()))?;
+        if geometry.region() != area {
+            return Err(Error::Gpu(
+                "preview source geometry differs from the view frame".into(),
+            ));
+        }
         #[cfg(test)]
         if let Self::Fixture(input) = self
             && (!input.repairs.is_empty() || !input.replacements.is_empty())
@@ -349,8 +302,8 @@ impl PhotographRequest {
         }
         let raster = crate::acquisition::raster::Raster::region(geometry.region(), geometry.size());
         let codes = resident::codes(source, raster)?;
-        let root = if let Some(recipe) = self.recipe() {
-            composition::sampled_unrepaired(codes, source, field, recipe)?
+        if let Some(recipe) = self.recipe() {
+            composition::sampled_unrepaired(codes, source, field, recipe)
         } else {
             self.neutral(
                 codes,
@@ -359,48 +312,8 @@ impl PhotographRequest {
                 source.camera_matrix(),
                 source.continuous,
                 Quality::CameraProxy,
-            )?
-        };
-        Self::sampled_domain(root, spec)
-    }
-
-    fn sampled_domain(root: Value, spec: &SourceRequest) -> Result<Value, Error> {
-        let output = match spec.plan().sampling() {
-            crate::acquisition::Sampling::CameraCells { .. } => Domain {
-                grid: Grid {
-                    coverage: 8,
-                    ..root.domain().grid
-                },
-                ..root.domain()
-            },
-            _ => Domain {
-                bounds: None,
-                grid: Grid {
-                    coverage: 8,
-                    ..Grid::from(spec.plan().output())
-                },
-            },
-        };
-        crate::reconstruction::reconstruct(root, output)
-    }
-
-    pub(crate) fn retained_prefix(
-        &self,
-        source: &Value,
-        field: Option<Arc<GpuFlatField>>,
-        spec: &SourceRequest,
-    ) -> Result<Value, Error> {
-        let program = self.input_transform()?;
-        let (codes, mapping, continuous) = resident_camera_argument(source)?;
-        let root = self.neutral(
-            codes.clone(),
-            field,
-            mapping,
-            program.matrix(),
-            continuous,
-            Quality::CameraProxy,
-        )?;
-        Self::sampled_domain(root, spec)
+            )
+        }
     }
 
     pub(crate) fn require_sampled(
@@ -450,32 +363,15 @@ impl PhotographRequest {
     }
 
     #[cfg(test)]
-    fn filtered_fixture(
+    pub(crate) fn filtered_fixture(
         limits: &wgpu::Limits,
         spec: &SourceRequest,
         neutral: Value,
         input: &AuthoredPhotograph,
-    ) -> Result<(Value, crate::acquisition::Plan), Error> {
+    ) -> Result<Value, Error> {
         let presentation = spec.frame();
         if spec.is_inspection() {
-            let parameters = input.parameters();
-            let matrix = glam::DMat3::from_cols(
-                parameters.post[0].truncate().as_dvec3(),
-                parameters.post[1].truncate().as_dvec3(),
-                parameters.post[2].truncate().as_dvec3(),
-            );
-            let expected = ProcessingParameters::source_with_matrix(matrix)?;
-            if input.grade().is_some()
-                || !matrix.is_finite()
-                || matrix.determinant() == 0.
-                || bytemuck::bytes_of(&expected) != bytemuck::bytes_of(&parameters)
-            {
-                return Err(Error::Gpu(
-                    "physical-view source inspection identity differs".into(),
-                ));
-            }
-            let root = composition::inspection_view(neutral, parameters, presentation)?;
-            return Ok((root, spec.plan().clone()));
+            return Self::inspection_fixture(neutral, input, presentation);
         }
         let program = input.source_transform().ok_or_else(|| {
             Error::Gpu("positive view requires captured source interpretation".into())
@@ -486,32 +382,35 @@ impl PhotographRequest {
         input.grade().unwrap().require_extent(spec.area)?;
         input.validate_controls(limits)?;
         let stages = input.definition();
-        let plan = stages.processing_plan(spec)?;
         let grading = input
             .grade()
             .unwrap()
             .for_grid(neutral.domain().grid.coverage);
-        let root = authoring::filtered(&grading, neutral, &stages, presentation, plan.output())?;
-        Ok((root, plan))
+        authoring::filtered(
+            &grading,
+            neutral,
+            &stages,
+            presentation,
+            spec.working_frame(),
+        )
     }
 
-    pub(crate) fn filtered(
-        &self,
-        limits: &wgpu::Limits,
-        spec: &SourceRequest,
-        neutral: crate::evaluation::Value,
-    ) -> Result<(crate::evaluation::Value, crate::acquisition::Plan), Error> {
-        match self {
-            Self::Recipe(recipe) => composition::filtered_recipe(limits, spec, neutral, recipe),
-            Self::Inspection(view, _) => Ok((
-                composition::inspection_view(neutral, view.parameters()?, spec.frame())?,
-                spec.plan().clone(),
-            )),
-            #[cfg(test)]
-            Self::Fixture(input) => Self::filtered_fixture(limits, spec, neutral, input),
+    #[cfg(test)]
+    fn inspection_fixture(
+        neutral: Value,
+        input: &AuthoredPhotograph,
+        frame: crate::frame_raster::FrameRaster,
+    ) -> Result<Value, Error> {
+        if input.grade().is_some() {
+            return Err(Error::Gpu(
+                "physical-view source inspection identity differs".into(),
+            ));
         }
+        let view = InspectionView::from_parameters(input.parameters())?;
+        composition::inspection_view(neutral, view.parameters()?, frame)
     }
 
+    #[cfg(test)]
     pub(crate) fn source_view(
         &self,
         developed: &Arc<DevelopedSource>,
@@ -520,9 +419,7 @@ impl PhotographRequest {
     ) -> Result<Value, Error> {
         let neutral =
             self.original_neutral(camera_source(developed)?, field, developed.camera_to_ap1())?;
-        let mut grid = Grid::from(spec.plan().output());
-        grid.coverage = 8;
-        crate::reconstruction::reconstruct(neutral, Domain { bounds: None, grid })
+        reconstruct_view_input(neutral, spec.working_frame())
     }
 
     #[cfg(test)]
@@ -548,12 +445,12 @@ impl PhotographRequest {
                 composition::processed_resident(limits, source, layout, field, recipe)?
             }
             Self::Inspection(view, _) => {
-                let raster = resident::raster(source, layout)?;
+                let raster = resident::raster(source, layout);
                 resident::inspection(resident::codes(source, raster)?, source, field, *view)?
             }
             #[cfg(test)]
             Self::Fixture(input) => {
-                let raster = resident::raster(source, layout)?;
+                let raster = resident::raster(source, layout);
                 let codes = resident::codes(source, raster)?;
                 if let Some(program) = input.source_transform() {
                     input.definition().compose(resident::photograph(
@@ -596,32 +493,49 @@ impl PhotographRequest {
         )
     }
 
-    pub(crate) fn sampled_output(
+    pub(crate) fn proxy_output(
         &self,
         limits: &wgpu::Limits,
         source: &ProcessingSource,
         field: Option<Arc<GpuFlatField>>,
-        spec: SourceRequest,
-        looks: &Looks,
-        target: &drt::Target,
-    ) -> Result<(Value, SourceRequest), Error> {
-        self.require_sampled(Some(&spec.identity))?;
-        let (processed, spec) = self.sampled_view(limits, source, field, spec)?;
-        Ok((self.display(processed, looks, target)?, spec))
-    }
-
-    pub(crate) fn retained_output(
-        &self,
-        limits: &wgpu::Limits,
-        source: &Value,
-        field: Option<Arc<GpuFlatField>>,
         spec: &SourceRequest,
         looks: &Looks,
         target: &drt::Target,
-    ) -> Result<(Value, SourceRequest), Error> {
+    ) -> Result<Value, Error> {
         self.require_sampled(Some(&spec.identity))?;
-        let (processed, spec) = self.retained_view(limits, source, field, spec)?;
-        Ok((self.display(processed, looks, target)?, spec))
+        let processed = self.proxy_processed(limits, source, field, spec.frame())?;
+        self.display(processed, looks, target)
+    }
+
+    pub(crate) fn proxy_processed(
+        &self,
+        limits: &wgpu::Limits,
+        source: &ProcessingSource,
+        field: Option<Arc<GpuFlatField>>,
+        frame: crate::frame_raster::FrameRaster,
+    ) -> Result<Value, Error> {
+        let neutral = self.proxy_prefix(source, field, frame)?;
+        let processed = match self {
+            Self::Recipe(recipe) => {
+                composition::grade_display_grid(limits, neutral, recipe, frame)?
+            }
+            Self::Inspection(view, _) => {
+                composition::inspection_view(neutral, view.parameters()?, frame)?
+            }
+            #[cfg(test)]
+            Self::Fixture(input) if input.is_positive() => {
+                input.validate_controls(limits)?;
+                let grading = input
+                    .grade()
+                    .unwrap()
+                    .for_grid(neutral.domain().grid.coverage);
+                grading.require_extent(frame.composition.area())?;
+                authoring::filtered(&grading, neutral, &input.definition(), frame, frame)?
+            }
+            #[cfg(test)]
+            Self::Fixture(input) => Self::inspection_fixture(neutral, input, frame)?,
+        };
+        Ok(processed)
     }
 
     pub(crate) fn preview_output(
@@ -629,40 +543,54 @@ impl PhotographRequest {
         device: &wgpu::Device,
         corrections: &crate::photographic::stages::flat_field::resources::Cache,
         developed: &Arc<DevelopedSource>,
-        (spec, quality): (SourceRequest, PreviewQuality),
+        (spec, quality): (&SourceRequest, PreviewQuality),
         looks: &Looks,
         target: &drt::Target,
-    ) -> Result<(Value, SourceRequest), Error> {
+    ) -> Result<Value, Error> {
         let limits = &device.limits();
-        let (image, spec) = match self {
-            Self::Recipe(recipe) => (
-                composition::preview(
-                    limits,
-                    corrections,
-                    developed,
-                    recipe,
-                    (spec.frame(), quality),
-                )?,
-                spec,
-            ),
+        let image = match self {
+            Self::Recipe(recipe) => composition::preview(
+                limits,
+                corrections,
+                developed,
+                recipe,
+                (spec.frame(), quality),
+            )?,
             #[cfg(test)]
             Self::Fixture(input) if input.is_positive() => {
-                let (graph, plan) = authoring::PhotographTaps::preview_with_input(
+                authoring::PhotographTaps::preview_with_input(
                     limits,
                     camera_source(developed)?,
                     input.field.clone(),
                     input,
                     spec.frame(),
-                    None,
-                )?;
-                (graph.processed, spec.with_plan(plan))
+                )?
+                .processed
             }
-            _ => {
-                let source = self.source_view(developed, self.correction(corrections)?, &spec)?;
-                let (image, plan) = self.filtered(limits, &spec, source)?;
-                (image, spec.with_plan(plan))
+            Self::Inspection(view, _) => {
+                let neutral = self.original_neutral(
+                    camera_source(developed)?,
+                    self.correction(corrections)?,
+                    developed.camera_to_ap1(),
+                )?;
+                let neutral = reconstruct_view_input(neutral, spec.frame())?;
+                composition::inspection_view(neutral, view.parameters()?, spec.frame())?
+            }
+            #[cfg(test)]
+            Self::Fixture(input) => {
+                let source = self.source_view(developed, self.correction(corrections)?, spec)?;
+                Self::filtered_fixture(limits, spec, source, input)?
             }
         };
-        Ok((self.display(image, looks, target)?, spec))
+        self.display(image, looks, target)
     }
+}
+
+fn reconstruct_view_input(
+    input: Value,
+    frame: crate::frame_raster::FrameRaster,
+) -> Result<Value, Error> {
+    let mut grid = Grid::from(frame);
+    grid.coverage = 8;
+    crate::reconstruction::reconstruct(input, Domain { bounds: None, grid })
 }

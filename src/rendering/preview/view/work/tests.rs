@@ -647,7 +647,7 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     let renderer = PreviewRenderer::new(context, queue.clone(), Arc::new(Looks::new(&device)));
     let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
     let file = crate::dng_fixture::Fixture {
-        side: 384,
+        side: 768,
         ..Default::default()
     }
     .write();
@@ -669,6 +669,9 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
             adjustment_layers: None,
         })
         .unwrap();
+    project.rendering.grain.enabled = true;
+    project.rendering.grain.amount = 0.;
+    project.rendering.halation.enabled = true;
     let prepared =
         crate::photo_preparation::native(None, &Default::default(), &project.input, &scan).unwrap();
     let recipe = Arc::new(
@@ -678,9 +681,10 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     );
     let proxy = renderer.developed_proxy(&scan, 1024).unwrap();
     let frame = FrameRaster {
-        output: proxy.size(),
+        output: [320; 2],
         ..FrameRaster::full(recipe.composition).unwrap()
     };
+    assert!(proxy.size()[0] >= 2 * frame.output[0]);
     let capture = PhotographRequest::Recipe(recipe);
     let target = OutputTarget::Srgb;
     // Force natural work units so the test cannot pass via inline recording.
@@ -707,6 +711,23 @@ fn deferred_proxy_produces_the_bound_capture_without_an_egui_painter() {
     assert!(view.matches_photograph(&capture));
     assert_eq!(view.frame(), frame);
     assert_eq!(view.target(), target);
+    let definition = &view.product().unwrap().definition;
+    let on_view_grid = crate::evaluation::Grid {
+        coverage: 8,
+        ..frame.into()
+    };
+    assert!(
+        definition
+            .ancestors()
+            .any(|node| node.domain().bounds.is_none())
+    );
+    assert!(
+        definition
+            .ancestors()
+            .filter(|node| node.domain().bounds.is_none())
+            .all(|node| node.domain().grid == on_view_grid),
+        "there must be no finer working grid even when the proxy could supply one"
+    );
     view.ensure_submitted(&device, &queue, &|| {});
     let pixels = image_pixels(&device, &queue, view.texture());
     assert_eq!(pixels.len(), (frame.output[0] * frame.output[1]) as usize);

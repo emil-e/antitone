@@ -49,10 +49,6 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
         // Resolve sigma directly to isolate boundary handling from crop-relative recipe assembly.
         let input = AuthoredPhotograph::from(grade).with_definition({
             let mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 2. };
-            let pitch = [Some(mtf.sigma / 0.6)]
-                .into_iter()
-                .flatten()
-                .reduce(f64::min);
             crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
                 image = mtf.compose(image)?;
                 if let Some(output) = output {
@@ -60,16 +56,11 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
                 }
                 Ok(image)
             })
-            .with_view_pitch(pitch)
         });
         let make = |frame: FrameRaster, padded: bool| {
             let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
                 .unwrap();
-            let spec = if padded {
-                spec.with_definition(input.definition()).unwrap()
-            } else {
-                spec
-            };
+            let spec = spec.with_margin(if padded { 8 } else { 0 });
             let sampled = spec.input_frame().unwrap();
             let mut values: Vec<[f32; 4]> = Vec::new();
             for y in 0..sampled.output[1] {
@@ -98,9 +89,10 @@ fn viewport_and_accepted_crop_edges_do_not_become_filter_boundaries() {
         };
         let a = make(small, true).unwrap();
         let b = make(wide, true).unwrap();
+        let clipped = make(small, false).unwrap();
         assert!(
-            matches!(make(small, false), Err(Error::InvalidParameter(_))),
-            "missing neighbours must reject processing rather than turn the viewport into a filter edge"
+            (clipped[0][0] - a[0][0]).abs() > 0.1,
+            "control: supplying only the viewport clips the real Gaussian neighbours"
         );
         let radius = 8;
         let mass: f64 = (-radius..=radius)
@@ -164,17 +156,24 @@ fn rotated_rasters_preserve_declared_pitch_and_finite_dependencies_through_paddi
     ] {
         let frame = rotated_frame(pitch);
         let mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 2. };
-        let plan = crate::acquisition::Plan::for_graph(
-            crate::acquisition::Request {
-                output: frame,
-                sampling: crate::acquisition::Sampling::NeutralFootprints,
-            },
-            |input| mtf.compose(input),
-        )
-        .unwrap();
-        let raster = crate::acquisition::raster::Raster::planned(&plan);
-        assert_eq!(raster.pitch(), pitch.map(|v| v as f32));
-        assert_eq!(plan.output_offset(), Some(radius));
+        use crate::evaluation::{CellRegion, Domain, Grid, borrowed_input};
+
+        let input = borrowed_input(Domain {
+            bounds: None,
+            grid: Grid::from(frame),
+        });
+        let image = mtf.compose(input.clone()).unwrap();
+        let wanted = CellRegion::new([0, 0], frame.output);
+        let [dx, dy] = radius;
+        let expected = CellRegion::new([-dx, -dy], [64 + 2 * dx as u32, 64 + 2 * dy as u32]);
+        assert_eq!(image.region_for(&input, wanted).unwrap(), Some(expected));
+        let padded = frame
+            .processing_region(
+                [f64::from(expected.x), f64::from(expected.y)],
+                [expected.width, expected.height],
+            )
+            .unwrap();
+        assert_eq!(padded.cell_pitch(), pitch);
     }
 }
 
@@ -211,9 +210,7 @@ fn rotated_unit_pitch_gaussian_obeys_declared_radius_at_the_acquisition_boundary
         );
         let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
             .unwrap()
-            .with_definition(input.definition())
-            .unwrap();
-        assert_eq!(spec.plan().output_offset(), Some([8, 8]));
+            .with_margin(8);
         let size = spec.input_frame().unwrap().output;
         // A signed/HDR stripe exactly eight cells before the requested left edge.
         // A spurious ninth tap clamps to it instead of reading the absent real neighbour.
@@ -299,10 +296,10 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
         None,
     )
     .unwrap()
-    .with_definition(processing.definition())
-    .unwrap();
+    .with_working_size(frame.output.map(|n| n * 2))
+    .with_margin(16);
     let upstream = spec.input_frame().unwrap();
-    let offset = spec.plan().output_offset().unwrap();
+    let offset = [16; 2];
     let [width, height] = upstream.output;
     assert!(offset[0] > 0 && offset[1] > 0);
     let values: Vec<[f32; 4]> = (0..height)
@@ -320,9 +317,9 @@ fn independent_halation_acquires_real_neighbours_beyond_a_rotated_physical_view(
         .unwrap()
         .unwrap()
         .sigma;
-    let pitch = spec.plan().pitch();
+    let pitch = spec.working_frame().cell_pitch();
     let scale: [f64; 2] = std::array::from_fn(|i| {
-        f64::from(spec.plan().output().output[i]) / f64::from(frame.output[i])
+        f64::from(spec.working_frame().output[i]) / f64::from(frame.output[i])
     });
     let expected = reference::apply(
         &values.iter().map(|p| p.map(f64::from)).collect::<Vec<_>>(),

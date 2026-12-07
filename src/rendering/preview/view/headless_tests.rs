@@ -260,17 +260,40 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
             .unwrap(),
     );
     recipe.neutral.require_source(&developed).unwrap();
+    evaluation.set_retention_limit(0);
     let changed = renderer
         .render_retained_proxy(&baseline, recipe.clone(), target, &|| false)
         .unwrap();
+    let uploads = |frame: &DisplayFrame| {
+        crate::photographic::graph::resident_camera_buffers(&frame.product().unwrap().definition)
+    };
+    let uploads_before = uploads(&baseline);
+    assert_eq!(uploads_before.len(), 1);
+    assert_eq!(
+        uploads(&changed),
+        uploads_before,
+        "regrading must reuse the camera upload"
+    );
+    drop(baseline);
     changed.ensure_submitted(&device, &queue, &|| {});
     let after = image_pixels(&device, &queue, &changed.image);
+
+    let fresh = renderer
+        .render_camera_proxy(&proxy, recipe.clone(), target, &|| false)
+        .unwrap();
+    assert_ne!(
+        uploads(&fresh),
+        uploads_before,
+        "control: a fresh proxy uploads new storage"
+    );
+    fresh.ensure_submitted(&device, &queue, &|| {});
+    assert_eq!(after, image_pixels(&device, &queue, &fresh.image));
 
     assert_eq!(
         changed.capture.recipe().map(Arc::as_ref),
         Some(recipe.as_ref())
     );
-    assert_eq!(changed.spec.frame(), baseline.spec.frame());
+    assert_eq!(changed.spec.frame(), fresh.spec.frame());
     assert!(before[centre][1] > 0. && after[centre][1] > before[centre][1]);
     assert_eq!(after[centre][3], 1.);
 }

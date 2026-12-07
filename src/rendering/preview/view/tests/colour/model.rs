@@ -429,19 +429,9 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
             .unwrap();
             let mut presentation = frame(&scan);
             presentation.output = proxy.dimensions();
-            let spec = SourceRequest::for_processing(
-                presentation,
-                &capture.processing(&device.limits()).unwrap(),
-            )
-            .unwrap()
-            .with_sampling(crate::acquisition::Sampling::CameraCells {
-                region: scan.area(),
-                size: proxy.dimensions(),
-            })
-            .unwrap();
-            let baseline = capture.sampled_prefix(&camera, None, &spec).unwrap();
-            let (processed, _) = capture
-                .sampled_view(&device.limits(), &camera, None, spec)
+            let baseline = capture.proxy_prefix(&camera, None, presentation).unwrap();
+            let processed = capture
+                .proxy_processed(&device.limits(), &camera, None, presentation)
                 .unwrap();
             assert!(
                 processed
@@ -455,7 +445,9 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
                 (processed, expected * 2.),
             ] {
                 let domain = image.domain();
-                let region = domain.finite().unwrap();
+                let region = domain
+                    .bounds
+                    .unwrap_or_else(|| e::CellRegion::new([0, 0], presentation.output));
                 let evaluation = renderer
                     .evaluation()
                     .request(

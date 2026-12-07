@@ -414,12 +414,8 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
         feature = "render"
     ))]
     {
-        let spec = crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(
-            recipe.clone(),
-        ))
-        .source_request(crate::frame_raster::FrameRaster::full(recipe.composition).unwrap())
-        .unwrap();
-        assert!(filtered_recipe(&device.limits(), &spec, positive.clone(), &recipe).is_ok());
+        let frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
+        assert!(grade_display_grid(&device.limits(), positive.clone(), &recipe, frame).is_ok());
     }
     for branch in [positive, inspection] {
         assert!(
@@ -553,15 +549,12 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         (frame, PreviewQuality::Detail),
     )
     .unwrap();
-    let display_grid = direct.definition().with_view_pitch(Some(f64::MAX));
-    let direct = direct.with_definition(display_grid);
-    let (view_direct, _) = authoring::PhotographTaps::preview_with_input(
+    let view_direct = authoring::PhotographTaps::preview_with_input(
         &device.limits(),
         codes,
         None,
         &direct,
         frame,
-        None,
     )
     .unwrap();
     assert_eq!(view.domain(), view_domain(frame, 8));
@@ -668,18 +661,9 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = [32, 24];
     let request = super::super::request::PhotographRequest::Recipe(Arc::new(recipe.clone()));
-    let spec = request
-        .plan_sampling(
-            request.source_request(frame).unwrap(),
-            crate::acquisition::Sampling::CameraCells {
-                region: area,
-                size: [32, 24],
-            },
-        )
-        .unwrap();
-    let baseline = request.sampled_prefix(&camera, None, &spec).unwrap();
-    let (processed, spec) = request
-        .sampled_view(&device.limits(), &camera, None, spec)
+    let baseline = request.proxy_prefix(&camera, None, frame).unwrap();
+    let processed = request
+        .proxy_processed(&device.limits(), &camera, None, frame)
         .unwrap();
     assert_eq!(request.recipe().unwrap().repairs, recipe.repairs);
     let pixels = read(
@@ -695,12 +679,10 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     let clean = fixture_recipe_in(&project, id, [0, 0, 64, 48]);
     assert_ne!(recipe, clean);
     let clean_request = super::super::request::PhotographRequest::Recipe(Arc::new(clean));
-    let (clean, clean_spec) = clean_request
-        .sampled_view(&device.limits(), &camera, None, spec.clone())
+    let clean = clean_request
+        .proxy_processed(&device.limits(), &camera, None, frame)
         .unwrap();
-    let clean_prefix = clean_request
-        .sampled_prefix(&camera, None, &clean_spec)
-        .unwrap();
+    let clean_prefix = clean_request.proxy_prefix(&camera, None, frame).unwrap();
     assert!(baseline.same_definition(&clean_prefix));
     assert!(processed.same_definition(&clean));
     renderer.evaluation().set_retention_limit(0);
@@ -723,8 +705,8 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
         Some(SourceGeometry::new([area.x, area.y, area.width, area.height], [32, 24]).unwrap()),
     )
     .unwrap();
-    let (changed, _) = clean_request
-        .sampled_view(&device.limits(), &changed_camera, None, spec)
+    let changed = clean_request
+        .proxy_processed(&device.limits(), &changed_camera, None, frame)
         .unwrap();
     let changed = reuse::materialize(&renderer, &queue, &scope, changed, bounds);
     assert!(!Arc::ptr_eq(&repaired_proxy.image, &changed.image));
@@ -742,12 +724,11 @@ fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     feature = "render"
 ))]
 #[test]
-fn filtered_recipe_keeps_the_photographs_mask_extent_instead_of_redefining_it_from_demand() {
+fn display_grid_grading_preserves_the_photographs_mask_extent() {
     use crate::adjustment_layers::{
         AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings,
     };
     use crate::geometry::{Composition, SourcePoint};
-    use crate::photographic::graph::view_source::SourceRequest;
 
     let (device, _queue, _renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
@@ -767,17 +748,11 @@ fn filtered_recipe_keeps_the_photographs_mask_extent_instead_of_redefining_it_fr
     let recipe = fixture_recipe(&project, id);
     let codes = evaluation::source(Arc::new(CameraCodes));
     let neutral = original_unrepaired(codes, None, &recipe).unwrap();
-    let full =
-        crate::photographic::graph::request::PhotographRequest::Recipe(Arc::new(recipe.clone()))
-            .source_request(crate::frame_raster::FrameRaster::full(recipe.composition).unwrap())
-            .unwrap();
-    assert!(filtered_recipe(&device.limits(), &full, neutral.clone(), &recipe).is_ok());
-    let other_extent = SourceRequest::for_frame(
-        crate::frame_raster::FrameRaster::full(
-            Composition::new([1, 0, 1, 1].into(), Default::default(), Default::default()).unwrap(),
-        )
-        .unwrap(),
+    let full = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
+    assert!(grade_display_grid(&device.limits(), neutral.clone(), &recipe, full).is_ok());
+    let other_extent = crate::frame_raster::FrameRaster::full(
+        Composition::new([1, 0, 1, 1].into(), Default::default(), Default::default()).unwrap(),
     )
     .unwrap();
-    assert!(filtered_recipe(&device.limits(), &other_extent, neutral, &recipe).is_err());
+    assert!(grade_display_grid(&device.limits(), neutral, &recipe, other_extent).is_err());
 }

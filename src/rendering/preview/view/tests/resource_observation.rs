@@ -96,11 +96,9 @@ fn acquisition_execution_resources() {
             ))
             .with_definition(crate::photographic::graph::authoring::Assembly::emulation(settings,Default::default(),composition.crop().size,17).unwrap())
         };
-        let input = make_input(0.);
-        let spec = SourceRequest::new( frame, InputSettings::Digital {}, matrix, None)
+        let spec = SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
             .unwrap()
-            .with_definition(input.definition())
-            .unwrap();
+            .with_margin(16);
         let start = Instant::now();
         peak.store(0, Ordering::Relaxed);
         let (mut sources, work) = diagnostics::record(|| {
@@ -111,7 +109,7 @@ fn acquisition_execution_resources() {
                 kernels.clone(),
                 &scan,
                 None,
-                vec![spec.clone(), spec.underlay().unwrap()],
+                vec![spec.clone(), spec.underlay().unwrap().with_margin(16)],
                 || monitor.check().is_err(),
             )
             .unwrap()

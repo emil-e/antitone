@@ -328,10 +328,7 @@ fn resident_camera_execution_resources() {
             film, Default::default(), [side; 2], 17,
         ).unwrap();
         let input = AuthoredPhotograph::from(pipeline.clone()).with_definition(effects);
-        let plan = crate::rendering::execution::raster::resident_plan(&source, &input)
-            .unwrap()
-            .unwrap();
-        let raster = crate::acquisition::raster::Raster::planned(&plan);
+        let raster = crate::photographic::graph::resident::raster(&source, [side; 2]);
         let gate = queue.clone();
         let peak = Arc::new(AtomicU64::new(0));
         let observed = peak.clone();
@@ -359,10 +356,14 @@ fn resident_camera_execution_resources() {
                 let mut encoder = device.create_command_encoder(&Default::default());
                 let (prepared, measured) = crate::evaluation::diagnostics::record(|| {
                     if common {
-                        let request = crate::rendering::execution::raster::Request::new(
-                            &source, &input, Some(&plan), raster.size(),
-                        );
-                        request.encode(renderer.evaluation(), &mut encoder, &output).unwrap()
+                        let root = PhotographTaps::from_resident_fixture(
+                            &device.limits(), &source, &input, raster,
+                        ).unwrap().processed;
+                        let prepared = crate::rendering::recorded_image::Prepared::from_composition(
+                            device, raster, root, renderer.evaluation.clone(),
+                        ).unwrap();
+                        prepared.encode_from(device, &mut encoder, &source.input, &output).unwrap();
+                        prepared
                     } else {
                         let prepared = crate::rendering::recorded_image::Prepared::with_context(
                             device,

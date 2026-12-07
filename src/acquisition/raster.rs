@@ -13,7 +13,9 @@
     )
 ))]
 use crate::Error;
-use crate::{frame_raster::FrameRaster, geometry::SourceRegion};
+#[cfg(test)]
+use crate::frame_raster::FrameRaster;
+use crate::geometry::SourceRegion;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -67,30 +69,12 @@ impl Raster {
         }
     }
 
-    pub fn planned(plan: &crate::acquisition::Plan) -> Self {
-        let mut raster =
-            if let crate::acquisition::Sampling::CameraCells { region, size } = plan.sampling() {
-                // Every supplied camera cell exists, so no footprint coverage bit is needed.
-                Self::region(region, size)
-            } else {
-                match plan.input() {
-                    crate::acquisition::ProcessingRaster::Originals(region) => Self::native(region),
-                    crate::acquisition::ProcessingRaster::Frame(frame) => Self::frame(frame),
-                }
-            };
-        let pitch = plan.pitch().map(|value| value as f32);
-        raster.axis_x[2] = pitch[0];
-        raster.axis_y[2] = pitch[1];
-        raster
-    }
-
+    #[cfg(test)]
     pub fn frame(frame: FrameRaster) -> Self {
         let origin = frame.source_point([0.5, 0.5]).0;
         let x = frame.source_point([1.5, 0.5]).0;
         let y = frame.source_point([0.5, 1.5]).0;
-        let pitch = crate::acquisition::ProcessingRaster::Frame(frame)
-            .pitch()
-            .map(|value| value as f32);
+        let pitch = frame.cell_pitch().map(|value| value as f32);
         Self {
             dimensions: [frame.output[0], frame.output[1], 8, 0],
             origin: [origin[0] as f32, origin[1] as f32, 0., 0.],
@@ -110,8 +94,8 @@ impl Raster {
     }
 
     pub fn region(region: SourceRegion, size: [u32; 2]) -> Self {
-        let dx = region.width as f32 / size[0] as f32;
-        let dy = region.height as f32 / size[1] as f32;
+        let dx = (f64::from(region.width) / f64::from(size[0])) as f32;
+        let dy = (f64::from(region.height) / f64::from(size[1])) as f32;
         Self {
             dimensions: [size[0], size[1], 0, 0],
             origin: [

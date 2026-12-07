@@ -13,9 +13,6 @@ pub(crate) use originals::{TILE, execute};
 #[cfg(feature = "raw")]
 pub(crate) use request::{OutputBlock, Request, SampleEncoding};
 
-#[cfg(test)]
-pub(crate) mod raster;
-
 #[cfg(all(test, feature = "raw"))]
 pub(crate) mod test_support;
 

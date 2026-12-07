@@ -1,5 +1,4 @@
 use super::*;
-use crate::acquisition::camera::{ProcessingSource, SourceGeometry};
 use crate::evaluation::ImageDelivery;
 use crate::rendering::OutputTarget;
 use crate::rendering::preview::PhotographRequest;
@@ -30,57 +29,35 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         .layout
         .active_area
         .into();
-    let size = [128, 96];
+    let size = [128_u32, 96_u32];
+    let proxy = crate::scan::CameraPixels::from_cached(
+        size,
+        vec![[20000., 30000., 40000., 0.]; (size[0] * size[1]) as usize],
+        glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1),
+    )
+    .unwrap();
     let mut expected = None;
     for produce in [false, true] {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
         renderer.evaluation().set_retention_limit(0);
         let kernels = pollster::block_on(ViewKernels::new(&device)).unwrap();
-        let camera = ProcessingSource::new_continuous(
-            &device,
-            &vec![[20000., 30000., 40000., 0.]; size[0] * size[1]],
-            glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1),
-            Some(
-                SourceGeometry::new(
-                    [area.x, area.y, area.width, area.height],
-                    size.map(|v| v as u32),
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap();
-        let mut frame = crate::frame_raster::FrameRaster::full(
-            Composition::new(area, Default::default(), Default::default()).unwrap(),
-        )
-        .unwrap();
-        frame.output = size.map(|v| v as u32);
-        let capture = PhotographRequest::Recipe(recipe.clone());
-        let spec = capture
-            .plan_sampling(
-                SourceRequest::for_frame(frame).unwrap(),
-                crate::acquisition::Sampling::CameraCells {
-                    region: area,
-                    size: frame.output,
-                },
-            )
-            .unwrap();
-        let (definition, spec) = capture
-            .sampled_output(
-                &device.limits(),
-                &camera,
-                None,
-                spec,
+        let camera = UploadedCameraProxy::upload(&device, &proxy, area).unwrap();
+        let definition = camera
+            .definition(
+                &device,
+                &crate::photographic::stages::flat_field::resources::Cache::new(&device),
+                &recipe,
                 renderer.looks(),
                 renderer.drt(OutputTarget::Srgb),
             )
             .unwrap();
+        let capture = PhotographRequest::Recipe(recipe.clone());
         let context = renderer.evaluation();
         let evaluation = PreparedRaster::evaluation(context, definition.clone()).unwrap();
         let (recorded, measurement) = crate::evaluation::diagnostics::record(|| {
             if produce {
                 let pixels =
-                    crate::acquisition::raster::buffer(&device, frame.output, "thumbnail result")
-                        .unwrap();
+                    crate::acquisition::raster::buffer(&device, size, "thumbnail result").unwrap();
                 assert!(
                     context
                         .produce_into(&queue, &evaluation, &pixels, || false)
@@ -97,7 +74,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
                 images.remove(0)
             }
         });
-        let final_bytes = recorded.buffer().size() + camera.input.size();
+        let final_bytes = recorded.buffer().size() + u64::from(size[0] * size[1]) * 16;
         let dependencies = recorded.pending_image_inputs();
         if produce {
             assert!(
@@ -110,9 +87,8 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
                 "control: recording owns GPU dependencies"
             );
         }
-        let region = definition.domain().finite().unwrap();
         let image =
-            PreparedRaster::from_recorded(kernels, spec, definition, region, recorded).unwrap();
+            PreparedRaster::recorded_thumbnail(kernels, camera, definition, recorded).unwrap();
         if produce {
             assert_eq!(image.byte_len(), final_bytes);
         } else {
@@ -129,7 +105,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         assert!(dependencies.iter().all(|input| input.upgrade().is_none()));
         let pixels =
             crate::rendering::preview::readback::image_pixels(&device, &queue, &view.image);
-        assert_eq!(pixels.len(), size[0] * size[1]);
+        assert_eq!(pixels.len(), (size[0] * size[1]) as usize);
         assert!(
             pixels
                 .iter()

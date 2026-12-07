@@ -118,8 +118,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
                 None,
             )
             .unwrap()
-            .with_definition(pipeline)
-            .unwrap(),
+            .with_margin(1),
         ],
         || false,
     )

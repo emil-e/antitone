@@ -6,16 +6,11 @@ use crate::{
     photographic::graph::request::PhotographRequest,
     rendering::preview::{
         CameraCalculation,
-        view::{DisplayFrame, PreparedRaster, ViewKernels},
+        view::{DisplayFrame, PreparedRaster, UploadedCameraProxy, ViewKernels},
     },
     scan::CameraPixels,
 };
 use std::sync::Arc;
-
-pub(crate) enum SampledPreview<'a> {
-    Proxy(&'a CameraPixels),
-    Retained(&'a Arc<PreparedRaster>),
-}
 
 impl PreviewRenderer {
     pub fn render_camera_proxy(
@@ -29,8 +24,15 @@ impl PreviewRenderer {
             return Err(Error::Cancelled);
         }
         PhotographRequest::Recipe(recipe.clone()).require_proxy(proxy)?;
-
-        self.sampled(SampledPreview::Proxy(proxy), recipe, target, cancelled)
+        let area = recipe
+            .neutral
+            .binding
+            .development()
+            .layout
+            .active_area
+            .into();
+        let camera = UploadedCameraProxy::upload(self.evaluation.device(), proxy, area)?;
+        self.render_thumbnail(camera, recipe, target, cancelled)
     }
 
     pub fn render_retained_proxy(
@@ -40,11 +42,11 @@ impl PreviewRenderer {
         target: OutputTarget,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Arc<DisplayFrame>, Error> {
-        let raster = frame
+        let camera = frame
             .product()
+            .and_then(|raster| raster.thumbnail_proxy.clone())
             .ok_or(Error::InvalidParameter("no retained camera preview"))?;
-
-        self.sampled(SampledPreview::Retained(raster), recipe, target, cancelled)
+        self.render_thumbnail(camera, recipe, target, cancelled)
     }
 
     /// Complete a background product without involving a desktop paint pass.
@@ -92,55 +94,33 @@ impl PreviewRenderer {
         })
     }
 
-    pub(crate) fn sampled(
+    fn render_thumbnail(
         &self,
-        source: SampledPreview<'_>,
+        camera: Arc<UploadedCameraProxy>,
         recipe: Arc<ImageRecipe>,
         target: OutputTarget,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Arc<DisplayFrame>, Error> {
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let device = self.evaluation.device();
         let targets = self.targets()?;
         let transform = targets.get(target);
-        let area = recipe
-            .neutral
-            .binding
-            .development()
-            .layout
-            .active_area
-            .into();
-
-        let capture = PhotographRequest::Recipe(recipe);
-        let field = capture.correction(&self.corrections)?;
-        match source {
-            SampledPreview::Proxy(proxy) => {
-                let device = self.evaluation.device();
-                let kernels = self
-                    .proxy_kernels
-                    .get_or_init(|| pollster::block_on(ViewKernels::new(device)))
-                    .clone()?;
-                let prepared = PreparedRaster::camera_preview(
-                    self.evaluation.clone(),
-                    &self.queue,
-                    &self.looks,
-                    transform,
-                    kernels,
-                    proxy,
-                    field,
-                    area,
-                    &capture,
-                    cancelled,
-                )?;
-                DisplayFrame::from_image(device, prepared, capture, transform.output_target())
-            }
-            SampledPreview::Retained(source) => DisplayFrame::render_from_retained(
-                &self.queue,
-                source.clone(),
-                capture,
-                field,
-                &self.looks,
-                transform,
-                cancelled,
-            ),
-        }
+        let definition =
+            camera.definition(device, &self.corrections, &recipe, &self.looks, transform)?;
+        let kernels = self
+            .proxy_kernels
+            .get_or_init(|| pollster::block_on(ViewKernels::new(device)))
+            .clone()?;
+        let prepared = PreparedRaster::thumbnail_on_worker(
+            &self.evaluation,
+            kernels,
+            camera,
+            definition,
+            &self.queue,
+            cancelled,
+        )?;
+        DisplayFrame::from_image(device, prepared, PhotographRequest::Recipe(recipe), target)
     }
 }

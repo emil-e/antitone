@@ -5,8 +5,66 @@ use crate::acquisition::camera::SourceGeometry;
 use crate::evaluation::{self as e, RecordedImage, Value};
 use crate::geometry::Composition;
 
+/// The uploaded input of a graded thumbnail, independent of any grade.
+pub(crate) struct UploadedCameraProxy {
+    spec: SourceRequest,
+    source: ProcessingSource,
+}
+
+impl UploadedCameraProxy {
+    pub(crate) fn upload(
+        device: &wgpu::Device,
+        proxy: &crate::scan::CameraPixels,
+        area: crate::geometry::SourceRegion,
+    ) -> Result<Arc<Self>, Error> {
+        let size = proxy.dimensions();
+        if size
+            .into_iter()
+            .any(|edge| edge > crate::scan::CameraPixels::MAX_EDGE)
+            || proxy.pixels.len() as u64 != u64::from(size[0]) * u64::from(size[1])
+        {
+            return Err(Error::Gpu(
+                "camera proxy does not match thumbnail source raster".into(),
+            ));
+        }
+        let composition = Composition::new(area, Default::default(), Default::default())?;
+        let frame = FrameRaster {
+            output: size,
+            ..FrameRaster::full(composition)?
+        };
+        let spec = SourceRequest::for_frame(frame)?
+            .capture(crate::acquisition::camera::identity::Identity::proxy(proxy))?;
+        let geometry = SourceGeometry::new([area.x, area.y, area.width, area.height], size)?;
+        let source =
+            ProcessingSource::new_continuous(device, &proxy.pixels, proxy.matrix, Some(geometry))?;
+        Ok(Arc::new(Self { spec, source }))
+    }
+
+    pub(crate) fn definition(
+        &self,
+        device: &wgpu::Device,
+        corrections: &crate::photographic::stages::flat_field::resources::Cache,
+        recipe: &Arc<crate::image_recipe::ImageRecipe>,
+        looks: &crate::photographic::stages::look::Looks,
+        target: &crate::photographic::stages::display_rendering::Target,
+    ) -> Result<Value, Error> {
+        let capture = PhotographRequest::Recipe(recipe.clone());
+        capture.require_sampled(Some(&self.spec.identity))?;
+        let field = capture.correction(corrections)?;
+        let processed = crate::photographic::graph::composition::thumbnail(
+            &device.limits(),
+            &self.source,
+            field,
+            recipe,
+            self.spec.frame(),
+        )?;
+        capture.display(processed, looks, target)
+    }
+}
+
 pub(crate) struct PreparedRaster {
     pub spec: SourceRequest,
+    pub(crate) thumbnail_proxy: Option<Arc<UploadedCameraProxy>>,
     #[cfg(all(
         test,
         feature = "gpu",
@@ -30,88 +88,6 @@ pub(crate) struct PreparedRaster {
 }
 
 impl PreparedRaster {
-    /// Navigation positives process the already-sampled camera raster, not the originals.
-    #[allow(clippy::too_many_arguments)]
-    pub fn camera_preview(
-        context: e::Context,
-        queue: &crate::gpu::submission::Queue,
-        looks: &crate::photographic::stages::look::Looks,
-        transform: &crate::photographic::stages::display_rendering::Target,
-        kernels: Arc<ViewKernels>,
-        proxy: &crate::scan::CameraPixels,
-        field: Option<Arc<GpuFlatField>>,
-        area: crate::geometry::SourceRegion,
-        request: &PhotographRequest,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Arc<Self>, Error> {
-        let mut frame = FrameRaster::full(Composition::new(
-            area,
-            Default::default(),
-            Default::default(),
-        )?)?;
-        frame.output = proxy.dimensions();
-        let spec = SourceRequest::for_frame(frame)?
-            .capture(crate::acquisition::camera::identity::Identity::proxy(proxy))?;
-        if proxy.width.max(proxy.height) > crate::scan::CameraPixels::MAX_EDGE
-            || proxy.pixels.len() as u64 != u64::from(proxy.width) * u64::from(proxy.height)
-        {
-            return Err(Error::Gpu(
-                "camera proxy does not match thumbnail source raster".into(),
-            ));
-        }
-        let spec = request.plan_sampling(
-            spec,
-            crate::acquisition::Sampling::CameraCells {
-                region: area,
-                size: proxy.dimensions(),
-            },
-        )?;
-        let device = context.device();
-        let camera = ProcessingSource::new_continuous(
-            device,
-            &proxy.pixels,
-            proxy.matrix,
-            Some(SourceGeometry::new(
-                [spec.area.x, spec.area.y, spec.area.width, spec.area.height],
-                proxy.dimensions(),
-            )?),
-        )?;
-        let (root, spec) =
-            request.sampled_output(&device.limits(), &camera, field, spec, looks, transform)?;
-        Self::on_worker(context, kernels, spec, root, queue, cancelled)
-    }
-
-    pub(super) fn proxy_request(
-        source: &Arc<ProcessingSource>,
-        capture: &PhotographRequest,
-        spec: SourceRequest,
-    ) -> Result<SourceRequest, Error> {
-        let spec = if spec.identity.captured() {
-            spec
-        } else {
-            spec.capture(crate::acquisition::camera::identity::Identity::Resident(
-                Arc::downgrade(source),
-            ))?
-        };
-        let geometry = source
-            .geometry()
-            .ok_or_else(|| Error::Gpu("preview source has no geometry".into()))?;
-        if geometry.region() != [spec.area.x, spec.area.y, spec.area.width, spec.area.height].into()
-        {
-            return Err(Error::Gpu(
-                "preview source geometry differs from the view frame".into(),
-            ));
-        }
-        let area = spec.area;
-        capture.plan_sampling(
-            spec,
-            crate::acquisition::Sampling::CameraProxy {
-                region: area,
-                size: geometry.size(),
-            },
-        )
-    }
-
     pub(crate) fn kernels(&self) -> &Arc<ViewKernels> {
         &self.kernels
     }
@@ -140,7 +116,17 @@ impl PreparedRaster {
         region: e::CellRegion,
         image: RecordedImage,
     ) -> Result<Arc<Self>, Error> {
-        let image = Arc::new(Self {
+        Self::recorded(kernels, spec, definition, region, image).map(Arc::new)
+    }
+
+    fn recorded(
+        kernels: Arc<ViewKernels>,
+        spec: SourceRequest,
+        definition: Value,
+        region: e::CellRegion,
+        image: RecordedImage,
+    ) -> Result<Self, Error> {
+        let image = Self {
             #[cfg(all(
                 test,
                 feature = "gpu",
@@ -151,6 +137,7 @@ impl PreparedRaster {
             fixture_display: None,
             kernels,
             spec,
+            thumbnail_proxy: None,
             definition,
             region,
             image,
@@ -162,7 +149,7 @@ impl PreparedRaster {
                 feature = "render"
             ))]
             argument: None,
-        });
+        };
         image.supplied()?;
         Ok(image)
     }
@@ -174,21 +161,34 @@ impl PreparedRaster {
     }
 
     /// Existing workers can fulfil missing production without queueing another worker.
-    pub(crate) fn on_worker(
-        context: e::Context,
+    pub(crate) fn thumbnail_on_worker(
+        context: &e::Context,
         kernels: Arc<ViewKernels>,
-        spec: SourceRequest,
+        proxy: Arc<UploadedCameraProxy>,
         definition: Value,
         gpu: &crate::gpu::submission::Queue,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Arc<Self>, Error> {
         let image = context.request_image_on_worker(
-            Self::evaluation(&context, definition.clone())?,
+            Self::evaluation(context, definition.clone())?,
             gpu,
             cancelled,
         )?;
+        Self::recorded_thumbnail(kernels, proxy, definition, image)
+    }
+
+    pub(super) fn recorded_thumbnail(
+        kernels: Arc<ViewKernels>,
+        proxy: Arc<UploadedCameraProxy>,
+        definition: Value,
+        image: RecordedImage,
+    ) -> Result<Arc<Self>, Error> {
         let region = definition.domain().finite()?;
-        Self::from_recorded(kernels, spec, definition, region, image)
+        let spec = proxy.spec.clone();
+        Ok(Arc::new(Self {
+            thumbnail_proxy: Some(proxy),
+            ..Self::recorded(kernels, spec, definition, region, image)?
+        }))
     }
 
     pub(crate) fn context(&self) -> &e::Context {
@@ -198,8 +198,12 @@ impl PreparedRaster {
     pub(crate) fn byte_len(&self) -> u64 {
         let mut allocations = e::Allocations::default();
         self.image.allocations(&mut allocations);
-        for camera in crate::photographic::graph::resident_camera_buffers(&self.definition) {
-            allocations.buffer(&camera);
+        if let Some(proxy) = &self.thumbnail_proxy {
+            allocations.buffer(&proxy.source.input);
+        } else {
+            for camera in crate::photographic::graph::resident_camera_buffers(&self.definition) {
+                allocations.buffer(&camera);
+            }
         }
         allocations.bytes()
     }

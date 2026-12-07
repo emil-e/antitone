@@ -1,9 +1,7 @@
 //! Fixture graph authoring uses the ordinary operation functions.
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 use super::composition::reconstruct_neutral;
-use super::composition::{
-    PresentationMapping, film_effects, interpret_camera, preferred_view_pitch, repair_neutral,
-};
+use super::composition::{PresentationMapping, film_effects, interpret_camera, repair_neutral};
 use super::*;
 #[cfg(feature = "project")]
 use crate::image_recipe::ImageRecipe;
@@ -27,7 +25,6 @@ pub(crate) struct Assembly {
     pub halation: Option<crate::photographic::stages::halation::HalationParameters>,
     pub seed: u64,
     pub author: Option<Arc<Author>>,
-    pub preferred_pitch: Option<f64>,
     pub replacements: Vec<crate::photographic::stages::healing::fixtures::Replacement>,
 }
 
@@ -115,20 +112,14 @@ impl Assembly {
         images: SourceImages,
         mapping: Mapping,
         frame: crate::frame_raster::FrameRaster,
-        native_grid: Option<crate::frame_raster::FrameRaster>,
-    ) -> Result<(PhotographTaps, crate::acquisition::Plan), Error> {
-        let layout = self
-            .view_sampling(frame, crate::acquisition::Sampling::NeutralFootprints)?
-            .with_native_grid(native_grid, |input| self.sampling_image(input))?;
-        let plan = layout.plan;
+    ) -> Result<PhotographTaps, Error> {
         let repaired = self.repair(images.unrepaired.clone(), mapping)?;
-        let neutral = reconstruct_neutral(repaired, plan.output())?;
+        let neutral = reconstruct_neutral(repaired, frame)?;
         self.grading = self.grading.map(|grading| grading.for_grid(8));
-        let output = PresentationMapping::new(layout.presentation, plan.output(), 8);
-        let graph = images.finish(neutral, self.grading.as_ref(), |graded| {
+        let output = PresentationMapping::new(frame, frame, 8);
+        images.finish(neutral, self.grading.as_ref(), |graded| {
             self.processed(graded, Some(output))
-        })?;
-        Ok((graph, plan))
+        })
     }
 
     fn repair(&self, image: Value, mapping: Mapping) -> Result<Value, Error> {
@@ -144,39 +135,6 @@ impl Assembly {
             return author(image, output);
         }
         film_effects(image, self.grain, self.halation, self.seed, output)
-    }
-
-    pub(crate) fn sampling_image(&self, input: Value) -> Result<Value, Error> {
-        let graded = match &self.grading {
-            Some(grading) => grading.compose(input)?,
-            None => Grading::roll_image(input, Default::default())?,
-        };
-        self.processed(graded, None)
-    }
-
-    #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-    pub(crate) fn processing_plan(
-        &self,
-        source: &super::view_source::SourceRequest,
-    ) -> Result<crate::acquisition::Plan, Error> {
-        super::sampling::processing_plan(source, self.view_pitch(), |input| {
-            self.sampling_image(input)
-        })
-    }
-
-    pub(crate) fn view_sampling(
-        &self,
-        frame: crate::frame_raster::FrameRaster,
-        sampling: crate::acquisition::Sampling,
-    ) -> Result<super::sampling::ViewSampling, Error> {
-        super::sampling::ViewSampling::new(frame, self.view_pitch(), sampling, |input| {
-            self.sampling_image(input)
-        })
-    }
-
-    fn view_pitch(&self) -> Option<f64> {
-        self.preferred_pitch
-            .or_else(|| preferred_view_pitch(self.grain, self.halation))
     }
 }
 
@@ -221,11 +179,6 @@ impl Assembly {
             author: Some(Arc::new(author)),
             ..Self::default()
         }
-    }
-
-    pub(crate) fn with_view_pitch(mut self, pitch: Option<f64>) -> Self {
-        self.preferred_pitch = pitch;
-        self
     }
 
     pub(crate) fn film(
@@ -306,27 +259,6 @@ pub(crate) fn with_suffix<T>(compose: Suffix, author: impl FnOnce() -> T) -> T {
     author()
 }
 
-#[cfg(any(
-    test,
-    all(
-        feature = "gpu",
-        feature = "raw",
-        feature = "project",
-        feature = "render"
-    )
-))]
-impl crate::acquisition::Plan {
-    pub(crate) fn for_definition(&self, definition: &Assembly) -> Result<Self, Error> {
-        Self::for_graph(
-            crate::acquisition::Request {
-                output: self.output(),
-                sampling: self.sampling(),
-            },
-            |input| definition.sampling_image(input),
-        )
-    }
-}
-
 impl PhotographTaps {
     #[cfg(feature = "project")]
     pub(crate) fn from_recipe(
@@ -373,7 +305,6 @@ impl PhotographTaps {
         assembly.halation = definition.halation;
         assembly.seed = definition.seed;
         assembly.author = definition.author.clone();
-        assembly.preferred_pitch = definition.preferred_pitch;
         assembly.photograph(images, Mapping::Originals)
     }
 
@@ -384,8 +315,7 @@ impl PhotographTaps {
         field: Option<Arc<GpuFlatField>>,
         input: &AuthoredPhotograph,
         frame: crate::frame_raster::FrameRaster,
-        native_grid: Option<crate::frame_raster::FrameRaster>,
-    ) -> Result<(Self, crate::acquisition::Plan), Error> {
+    ) -> Result<Self, Error> {
         let program = input.source_transform().ok_or(Error::InvalidParameter(
             "working photograph has no captured source interpretation",
         ))?;
@@ -398,7 +328,7 @@ impl PhotographTaps {
         }
         let (assembly, images) =
             Self::original_fixture(limits, source, field, input, program.matrix())?;
-        assembly.preview(images, Mapping::Originals, frame, native_grid)
+        assembly.preview(images, Mapping::Originals, frame)
     }
 
     fn original_fixture(
