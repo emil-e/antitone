@@ -1,7 +1,7 @@
 use crate::Error;
-use crate::acquisition::camera::ProcessingSource;
-use crate::acquisition::camera::SourceGeometry;
 use crate::gpu::instance;
+use crate::photographic::camera::ProcessingSource;
+use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::test_support::CameraFixture;
 use crate::photographic::parameters::CameraMatrix;
 use crate::photographic::parameters::ProcessingParameters;
@@ -193,7 +193,7 @@ fn native_and_continuous_transport_preserve_normalization_and_source_addressing(
                 &codes[..1],
                 DMat3::IDENTITY,
                 Some(
-                    crate::acquisition::camera::SourceGeometry::new([0, 0, 2, 1], [2, 1]).unwrap()
+                    crate::photographic::camera::SourceGeometry::new([0, 0, 2, 1], [2, 1]).unwrap()
                 )
             )
             .is_err()

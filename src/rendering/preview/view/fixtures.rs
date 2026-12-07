@@ -149,7 +149,7 @@ impl PreparedRaster {
         let spec = if spec.identity.captured() {
             spec
         } else {
-            spec.capture(crate::acquisition::camera::identity::Identity::Resident(
+            spec.capture(crate::photographic::camera::identity::Identity::Resident(
                 Arc::downgrade(&source),
             ))?
         };
@@ -226,7 +226,7 @@ impl PreparedRaster {
             return Ok(None);
         }
         renderer.evaluation().require_device(device)?;
-        let identity = crate::acquisition::camera::identity::Identity::camera(source.identity());
+        let identity = crate::photographic::camera::identity::Identity::camera(source.identity());
         let specs = specs
             .into_iter()
             .map(|spec| spec.capture(identity.clone()))

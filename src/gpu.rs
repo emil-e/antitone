@@ -99,9 +99,9 @@ pub(crate) fn fullscreen_pipeline(
 }
 
 // Compatibility paths; these features own their implementations.
-pub use crate::acquisition::camera as source;
 pub use crate::evaluation;
 pub use crate::gaussian::operation as gaussian;
+pub use crate::photographic::camera as source;
 pub use crate::photographic::parameters;
 pub use crate::photographic::stages::flat_field as flat;
 pub use crate::photographic::stages::{grading, interpretation};

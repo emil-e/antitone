@@ -2,8 +2,8 @@
 
 use super::{GpuFlatField, shader};
 use crate::{
-    acquisition::camera::{Mapping, SourceGeometry},
     evaluation::*,
+    photographic::camera::{Mapping, SourceGeometry},
 };
 use std::{
     hash::{Hash, Hasher},

@@ -151,11 +151,11 @@ fn padded_f32_grids_near_zero_origins_preserve_valid_composed_mappings() {
         let padded = source.spec.input_frame().unwrap();
         let domain = crate::evaluation::Domain {
             bounds: Some(crate::evaluation::CellRegion::new([0, 0], padded.output)),
-            grid: crate::evaluation::Grid::from(crate::acquisition::raster::Raster::frame(padded)),
+            grid: crate::evaluation::Grid::from(crate::photographic::raster::Raster::frame(padded)),
         };
         let output = crate::evaluation::Domain {
             bounds: Some([0, 0, 50, 50].into()),
-            grid: crate::evaluation::Grid::from(crate::acquisition::raster::Raster::frame(frame)),
+            grid: crate::evaluation::Grid::from(crate::photographic::raster::Raster::frame(frame)),
         };
         let offset = [f64::from(margin); 2];
         let scale = [4.; 2];

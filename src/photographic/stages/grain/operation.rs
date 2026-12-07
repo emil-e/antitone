@@ -2,11 +2,11 @@
 
 use super::GrainParameters;
 use crate::{
-    acquisition::raster::Raster,
     evaluation::{
         CellRegion, Domain, Operation, Read, RetainedKey, Tiling, Value,
         value::{self, Access, Calculation},
     },
+    photographic::raster::Raster,
 };
 use std::sync::Arc;
 
@@ -120,7 +120,7 @@ impl Operation for GrainOperation {
         let inputs = Calculation::references(inputs);
         let raster = Raster::from_grid(domain.grid, output);
         let code = [
-            include_str!("../../../acquisition/raster.wgsl"),
+            include_str!("../../raster.wgsl"),
             include_str!("../working_range.wgsl"),
             include_str!("parameters.wgsl"),
             include_str!("apply.wgsl"),

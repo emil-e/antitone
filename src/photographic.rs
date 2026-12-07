@@ -1,8 +1,12 @@
-//! Photographic stages, grading mathematics and graph composition.
+//! Camera inputs, photographic stages, and graph composition.
+#[cfg(feature = "gpu")]
+pub mod camera;
 #[cfg(feature = "gpu")]
 pub mod graph;
 #[cfg(feature = "gpu")]
 pub mod parameters;
+#[cfg(feature = "gpu")]
+pub(crate) mod raster;
 pub mod stages;
 
 #[cfg(all(test, feature = "gpu"))]

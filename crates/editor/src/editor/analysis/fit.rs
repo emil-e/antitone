@@ -489,7 +489,7 @@ impl Fit {
                     self.cameras[index].camera_to_ap1,
                     crate::processing::MAX_SOURCE_GAIN,
                 )?;
-                crate::acquisition::camera::SourceGeometry::new(
+                crate::photographic::camera::SourceGeometry::new(
                     [area.x, area.y, area.width, area.height],
                     [1, 1],
                 )?;

@@ -391,7 +391,7 @@ fn a_tighter_crop_reduces_the_source_gaussian_instead_of_magnifying_uncropped_bl
         let values: Vec<[f32; 4]> = (0..65)
             .map(|x| [if x >= 32 { 0.4 } else { -0.03 }, 0.18, 1.5, 0.])
             .collect();
-        let raster = crate::acquisition::raster::Raster::native([100, 80, 65, 1].into());
+        let raster = crate::photographic::raster::Raster::native([100, 80, 65, 1].into());
         let mut results = Vec::new();
         // Independent expected sigmas: 0.040% of shorter crop side 6000 / 3000.
         for (frame_size, sigma) in [([8000, 6000], 2.4_f64), ([4000, 3000], 1.2)] {

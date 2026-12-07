@@ -4,7 +4,7 @@
 use crate::evaluation::{Function, Value, value};
 use crate::{Error, processing::InputInterpretation};
 use crate::{
-    acquisition::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
+    photographic::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
 };
 use glam::DMat3;
 
@@ -156,7 +156,7 @@ impl InputTransform {
         &self,
         device: &wgpu::Device,
         pixels: &[[f32; 4]],
-        geometry: Option<crate::acquisition::camera::SourceGeometry>,
+        geometry: Option<crate::photographic::camera::SourceGeometry>,
     ) -> Result<ProcessingSource, Error> {
         ProcessingSource::new_continuous(device, pixels, self.matrix, geometry)
     }

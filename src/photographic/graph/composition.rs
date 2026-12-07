@@ -200,7 +200,7 @@ fn native_arguments(
         ));
     }
 
-    let source = crate::acquisition::camera::camera_source(developed)?;
+    let source = crate::photographic::camera::camera_source(developed)?;
     let field = corrections.gpu(recipe.neutral.correction.as_ref())?;
     Ok((source, field))
 }
@@ -381,7 +381,7 @@ fn sampled_raster(
     source: &ProcessingSource,
     recipe: &ImageRecipe,
     layout: [u32; 2],
-) -> Result<crate::acquisition::raster::Raster, Error> {
+) -> Result<crate::photographic::raster::Raster, Error> {
     if source.geometry().is_none()
         && (recipe
             .grain
@@ -539,7 +539,7 @@ pub(crate) fn thumbnail(
     frame: FrameRaster,
 ) -> Result<Value, Error> {
     let area = frame.composition.area();
-    let raster = crate::acquisition::raster::Raster::region(area, frame.output);
+    let raster = crate::photographic::raster::Raster::region(area, frame.output);
     let codes = resident::codes(source, raster)?;
     let neutral = covered_camera_cells(sampled_unrepaired(codes, source, field, recipe)?)?;
     grade_display_grid(limits, neutral, recipe, frame)

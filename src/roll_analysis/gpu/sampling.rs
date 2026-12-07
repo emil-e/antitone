@@ -1,7 +1,7 @@
 //! Original-coordinate camera samples from the shared, source-owned analysis raster.
 use super::*;
 use crate::{
-    acquisition::camera::ProcessingSource, photographic::stages::flat_field::GpuFlatField,
+    photographic::camera::ProcessingSource, photographic::stages::flat_field::GpuFlatField,
     roll_analysis::AnalysisSamples, scan::AnalysisInput,
 };
 

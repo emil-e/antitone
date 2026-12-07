@@ -29,9 +29,9 @@ Where each area's implementation lives — navigation, not specification. Follow
 
 | Area | Start here | Responsibility |
 | --- | --- | --- |
-| Processing | [processing](../src/processing.rs), [photographic calculations](../src/photographic/graph.rs), [colour](../src/color.rs) | Response, grading, stage composition and numerical admission |
+| Processing | [processing](../src/processing.rs), [photographic calculations](../src/photographic/graph.rs), [camera adapter](../src/photographic/camera.rs), [colour](../src/color.rs) | Camera inputs to evaluation, response, grading and stage composition |
 | Adjustment layers | [controls and masks](../src/adjustment_layers.rs), [Grading stage](../src/photographic/stages/grading.rs), [editor routing](../crates/editor/src/editor/processing.rs) | Immutable snapshots, analytic masks, source-owned layers and consumer-local numerical admission |
-| RAW source | [development package](../crates/raw/src/lib.rs), [core adapters](../src/raw.rs), [scan](../src/scan.rs), [source acquisition](../src/source/mod.rs), [GPU camera source](../src/acquisition/camera/native.rs) | Native decode and immutable camera RGB, source identity and consumer leases |
+| RAW source | [development package](../crates/raw/src/lib.rs), [core adapters](../src/raw.rs), [scan](../src/scan.rs), [source acquisition](../src/source/mod.rs) | Native decode and immutable camera RGB, source identity and consumer leases |
 | DNG backend | [adapter](../crates/dng-sdk/src/lib.rs), [native owner](../crates/dng-sdk/native/dng_bridge.cpp) | Direct SDK development and decode-free inspection in the shared source model |
 | Scan correction | [flat-field model](../src/flat_field.rs), [correction stage](../src/photographic/stages/flat_field.rs) | Source-coordinate illumination gains |
 | Image recipe and repairs | [captured recipe](../src/image_recipe.rs), [repair model](../src/dust_repair.rs), [interaction/search](../crates/editor/src/editor/dust.rs), [healing stage](../src/photographic/stages/healing.rs) | Captured intent, donor search, fixed-donor healing |

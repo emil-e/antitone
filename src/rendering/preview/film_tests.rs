@@ -1,5 +1,5 @@
 use super::*;
-use crate::acquisition::camera::SourceGeometry;
+use crate::photographic::camera::SourceGeometry;
 use crate::render_fixture::RenderFixture;
 use glam::DMat3;
 use std::sync::Arc;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Error, acquisition::camera::camera_source, evaluation::*};
+use crate::{Error, evaluation::*, photographic::camera::camera_source};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},

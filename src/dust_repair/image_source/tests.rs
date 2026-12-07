@@ -193,7 +193,7 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
     assert!(scalar.apply(DVec3::ZERO).unwrap().rgb.min_element() > f64::from(f32::MAX));
     let graph = crate::photographic::graph::authoring::PhotographTaps::authored_original(
         &device.limits(),
-        crate::acquisition::camera::camera_source(&scan).unwrap(),
+        crate::photographic::camera::camera_source(&scan).unwrap(),
         None,
         crate::photographic::stages::interpretation::InputTransform::new(input, matrix).unwrap(),
         crate::photographic::stages::grading::Grading::new(
@@ -349,7 +349,7 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
         original_neutral, original_unrepaired, processed_originals,
     };
 
-    let codes = crate::acquisition::camera::camera_source(&scan).unwrap();
+    let codes = crate::photographic::camera::camera_source(&scan).unwrap();
     let original = original_unrepaired(codes.clone(), None, &recipe).unwrap();
     let read = |image| {
         Source::from_image(renderer.evaluation(), &queue, image)

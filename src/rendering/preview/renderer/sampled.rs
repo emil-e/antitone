@@ -76,7 +76,7 @@ impl PreviewRenderer {
     ) -> Result<Arc<CameraCalculation>, Error> {
         let targets = self.targets()?;
         let size = proxy.dimensions();
-        let geometry = crate::acquisition::camera::SourceGeometry::new(area, size)?;
+        let geometry = crate::photographic::camera::SourceGeometry::new(area, size)?;
         pollster::block_on(CameraCalculation::new_continuous_shared(
             self.evaluation.clone(),
             self.looks.clone(),
@@ -89,7 +89,7 @@ impl PreviewRenderer {
         .map(|image| {
             Arc::new(image.with_source(
                 self.corrections.clone(),
-                crate::acquisition::camera::identity::Identity::proxy(proxy),
+                crate::photographic::camera::identity::Identity::proxy(proxy),
             ))
         })
     }

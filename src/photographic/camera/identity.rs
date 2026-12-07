@@ -1,6 +1,7 @@
 //! Captured sample provenance; neither visit epochs nor publication tickets are content.
 
-use crate::{acquisition::camera::ProcessingSource, scan::CameraIdentity};
+use super::ProcessingSource;
+use crate::scan::CameraIdentity;
 use std::sync::{Arc, Weak};
 
 #[derive(Clone)]

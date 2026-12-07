@@ -1,6 +1,6 @@
 #![cfg(feature = "gpu")]
-use crate::acquisition::camera::ProcessingSource;
-use crate::acquisition::camera::SourceGeometry;
+use crate::photographic::camera::ProcessingSource;
+use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::test_support::CameraFixture;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::reference;

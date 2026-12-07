@@ -60,7 +60,7 @@ impl OriginalControls<'_> {
         }
         let photograph = PhotographTaps::authored_original(
             &device.limits(),
-            crate::acquisition::camera::camera_source(self.source)?,
+            crate::photographic::camera::camera_source(self.source)?,
             self.field,
             InputTransform::for_source(self.source, self.input, self.reference_ev)?,
             Grading::new(&device.limits(), self.roll, self.grade, self.source.area())?,

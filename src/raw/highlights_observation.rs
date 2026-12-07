@@ -155,7 +155,7 @@ fn supplied_early_highlights_source_observation() {
             .unwrap();
             let image = original_image(
                 &device.limits(),
-                crate::acquisition::camera::camera_source(&scan).unwrap(),
+                crate::photographic::camera::camera_source(&scan).unwrap(),
                 None,
                 program,
                 grading,

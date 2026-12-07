@@ -1,7 +1,6 @@
 //! Immutable physical-view acquisition and rendering. Originals remain reference/export authority.
 
 use crate::Error;
-use crate::acquisition::camera::ProcessingSource;
 #[cfg(all(
     test,
     feature = "gpu",
@@ -10,6 +9,7 @@ use crate::acquisition::camera::ProcessingSource;
     feature = "render"
 ))]
 use crate::adjustment_layers::AdjustmentLayerSnapshot;
+use crate::photographic::camera::ProcessingSource;
 use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 #[cfg(all(
@@ -198,7 +198,7 @@ impl DisplayFrame {
 
     pub fn matches_camera(&self, source: &crate::scan::DevelopedSource) -> bool {
         self.spec.identity
-            == crate::acquisition::camera::identity::Identity::camera(source.identity())
+            == crate::photographic::camera::identity::Identity::camera(source.identity())
     }
 
     pub fn is_inspection(&self) -> bool {

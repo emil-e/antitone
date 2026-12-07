@@ -1,5 +1,5 @@
 use super::*;
-use crate::acquisition::camera::SourceGeometry;
+use crate::photographic::camera::SourceGeometry;
 use crate::{
     authored_operations::{SignedCurve, TentConvolution},
     frame_raster::FrameRaster,

@@ -22,7 +22,7 @@ mod tests {
         grading::{AdjustmentLayerContext, AdjustmentLayerParameters},
     };
     use crate::{
-        acquisition::camera::coordinates::{self, SourceCoordinates},
+        photographic::camera::coordinates::{self, SourceCoordinates},
         photographic::parameters::{CameraMatrix, ProcessingParameters},
     };
     use naga::{AddressSpace, TypeInner};

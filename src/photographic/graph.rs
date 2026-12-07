@@ -1,8 +1,8 @@
 //! Photographic image boundaries and their contracted camera-cell implementations.
 
 use crate::Error;
-use crate::acquisition::camera::{Mapping, ProcessingSource};
 use crate::evaluation::*;
+use crate::photographic::camera::{Mapping, ProcessingSource};
 #[cfg(any(test, all(feature = "render", feature = "raw", feature = "project")))]
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::flat_field::{GpuFlatField, operation::apply as camera_image};

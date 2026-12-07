@@ -4,7 +4,7 @@
 use crate::evaluation::CellRegion;
 #[cfg(test)]
 use crate::photographic::stages::interpretation::InputTransform;
-use crate::{Error, acquisition::camera::SourceGeometry, frame_raster::FrameRaster};
+use crate::{Error, frame_raster::FrameRaster, photographic::camera::SourceGeometry};
 #[cfg(test)]
 use glam::DMat3;
 #[cfg(test)]
@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) struct SourceRequest {
-    pub identity: crate::acquisition::camera::identity::Identity,
+    pub identity: crate::photographic::camera::identity::Identity,
     pub area: crate::raw::Rect,
     #[cfg(test)]
     fixture: Option<SourceFixture>,
@@ -71,7 +71,7 @@ impl SourceRequest {
 
     pub fn with_identity(
         mut self,
-        identity: crate::acquisition::camera::identity::Identity,
+        identity: crate::photographic::camera::identity::Identity,
     ) -> Self {
         self.identity = identity;
         self
@@ -79,7 +79,7 @@ impl SourceRequest {
 
     pub fn capture(
         mut self,
-        identity: crate::acquisition::camera::identity::Identity,
+        identity: crate::photographic::camera::identity::Identity,
     ) -> Result<Self, Error> {
         if self.identity.captured() && self.identity != identity {
             return Err(Error::Gpu(
@@ -246,7 +246,7 @@ impl SourceRequest {
             [area.width, area.height],
         )?;
         Ok(Self {
-            identity: crate::acquisition::camera::identity::Identity::unbound(),
+            identity: crate::photographic::camera::identity::Identity::unbound(),
             area,
             #[cfg(test)]
             fixture: None,

@@ -3,7 +3,7 @@
 use crate::Error;
 #[cfg(test)]
 use crate::photographic::graph::authoring::Assembly;
-use crate::{acquisition::raster::Raster, evaluation};
+use crate::{evaluation, photographic::raster::Raster};
 
 pub(crate) struct Prepared {
     execution: Option<evaluation::Recorded>,
@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn inspection_transforms_only_covered_signed_hdr_light_and_preserves_metadata() {
         let (device, queue, renderer) = crate::photographic::test_support::render_context();
-        let raster = crate::acquisition::raster::Raster::frame(
+        let raster = crate::photographic::raster::Raster::frame(
             crate::frame_raster::FrameRaster::full(
                 crate::geometry::Composition::new(
                     [11, 17, 3, 2].into(),

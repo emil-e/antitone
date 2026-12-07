@@ -1,5 +1,5 @@
 use super::*;
-use crate::acquisition::camera::SourceGeometry;
+use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::test_inputs::AuthoredPhotograph;

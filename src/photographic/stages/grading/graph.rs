@@ -61,12 +61,12 @@ enum GradeDefinition {
         layers: crate::adjustment_layers::AdjustmentLayerSnapshot,
         area: crate::geometry::SourceRegion,
         coverage: u32,
-        coordinates: Option<crate::acquisition::camera::SourceGeometry>,
+        coordinates: Option<crate::photographic::camera::SourceGeometry>,
     },
 }
 
 impl Grade {
-    fn coordinates(&self) -> Option<crate::acquisition::camera::SourceGeometry> {
+    fn coordinates(&self) -> Option<crate::photographic::camera::SourceGeometry> {
         match self.definition {
             GradeDefinition::Layers { coordinates, .. } => coordinates,
             GradeDefinition::Roll(..) => None,
@@ -97,7 +97,7 @@ impl Operation for Grade {
         let operation = if let Some(geometry) = self.coordinates() {
             let code = Grading::camera_shader(&self.function.code);
             let function =
-                crate::acquisition::camera::coordinates::bind(self.function.clone(), geometry);
+                crate::photographic::camera::coordinates::bind(self.function.clone(), geometry);
             value::Operation::new(
                 "camera-coordinate grading v1",
                 self.definition.clone(),
@@ -133,7 +133,7 @@ impl Grading {
         let mut images = Vec::new();
         for coordinates in [
             None,
-            Some(crate::acquisition::camera::SourceGeometry::new(
+            Some(crate::photographic::camera::SourceGeometry::new(
                 [0, 0, 1, 1],
                 [1, 1],
             )?),
@@ -155,7 +155,7 @@ impl Grading {
     pub(crate) fn camera_shader(grading: &str) -> String {
         [
             grading,
-            &crate::acquisition::camera::coordinates::shader(),
+            &crate::photographic::camera::coordinates::shader(),
             include_str!("camera_adjustments.wgsl"),
         ]
         .join("\n")
@@ -178,7 +178,7 @@ impl Grading {
 
     pub(crate) fn with_camera_coordinates(
         mut self,
-        geometry: Option<crate::acquisition::camera::SourceGeometry>,
+        geometry: Option<crate::photographic::camera::SourceGeometry>,
     ) -> Self {
         self.coordinates = geometry;
         self

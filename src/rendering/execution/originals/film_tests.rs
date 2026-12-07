@@ -71,7 +71,7 @@ fn processed_pixels(
     let prepared = crate::rendering::recorded_image::Prepared::new(
         device,
         pipeline,
-        crate::acquisition::raster::Raster::native(bounds),
+        crate::photographic::raster::Raster::native(bounds),
     )
     .unwrap();
     prepared.encode(device, &mut encoder, &working).unwrap();

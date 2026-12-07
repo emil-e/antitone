@@ -1,4 +1,4 @@
-//! Developed camera samples, native acquisition and resident source geometry.
+//! Developed camera samples and their source geometry for photographic evaluation.
 
 use crate::photographic::parameters::CameraMatrix;
 

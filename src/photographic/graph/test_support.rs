@@ -1,5 +1,5 @@
 use super::*;
-use crate::acquisition::camera::ProcessingSource;
+use crate::photographic::camera::ProcessingSource;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::{
     adjustment_layers::{
@@ -63,11 +63,11 @@ impl CameraFixture {
         Self { context }
     }
 
-    fn raster(source: &ProcessingSource) -> crate::acquisition::raster::Raster {
+    fn raster(source: &ProcessingSource) -> crate::photographic::raster::Raster {
         if let Some(geometry) = source.geometry() {
-            crate::acquisition::raster::Raster::region(geometry.region(), geometry.size())
+            crate::photographic::raster::Raster::region(geometry.region(), geometry.size())
         } else {
-            crate::acquisition::raster::Raster::native([0, 0, source.pixel_count(), 1].into())
+            crate::photographic::raster::Raster::native([0, 0, source.pixel_count(), 1].into())
         }
     }
 

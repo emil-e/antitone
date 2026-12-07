@@ -99,7 +99,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
         let (device, queue, renderer, kernels) = context().await;
         let scan = scan();
         let frame = frame(&scan);
-        let identity = crate::acquisition::camera::identity::Identity::camera(scan.identity());
+        let identity = crate::photographic::camera::identity::Identity::camera(scan.identity());
         let spec = SourceRequest::inspection_fixture(frame, scan.camera_to_ap1(), None)
             .unwrap()
             .with_identity(identity.clone());

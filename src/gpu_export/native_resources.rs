@@ -86,7 +86,7 @@ fn native_output_resources() {
                 let photograph =
                     crate::photographic::graph::authoring::PhotographTaps::authored_original(
                         &device.limits(),
-                        crate::acquisition::camera::camera_source(&scan)?,
+                        crate::photographic::camera::camera_source(&scan)?,
                         None,
                         crate::photographic::stages::interpretation::InputTransform::for_source(
                             &scan,

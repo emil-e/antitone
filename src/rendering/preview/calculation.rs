@@ -2,10 +2,10 @@
 
 use super::DisplayTexture;
 use crate::Error;
-use crate::acquisition::camera::{ProcessingSource, SourceGeometry};
 use crate::evaluation::{self, Value};
 use crate::gpu::allocation::DeviceAllocationExt;
 use crate::looks::LutChain;
+use crate::photographic::camera::{ProcessingSource, SourceGeometry};
 use crate::photographic::graph::resident;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::{
@@ -16,7 +16,7 @@ use crate::photographic::stages::{
 };
 #[cfg(test)]
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::{acquisition::raster::Raster, rendering::OutputTarget};
+use crate::{photographic::raster::Raster, rendering::OutputTarget};
 use glam::DMat3;
 use std::sync::Arc;
 
@@ -29,7 +29,7 @@ pub struct CameraCalculation {
     #[cfg(all(feature = "raw", feature = "project"))]
     corrections: Arc<crate::photographic::stages::flat_field::resources::Cache>,
     #[cfg(all(feature = "raw", feature = "project"))]
-    identity: Option<crate::acquisition::camera::identity::Identity>,
+    identity: Option<crate::photographic::camera::identity::Identity>,
     working: wgpu::Buffer,
     recording: std::sync::Mutex<Option<crate::rendering::recorded_image::Texture>>,
     camera: std::sync::Mutex<Option<crate::evaluation::Value>>,
@@ -274,7 +274,7 @@ impl CameraCalculation {
     pub(super) fn with_source(
         mut self,
         corrections: Arc<crate::photographic::stages::flat_field::resources::Cache>,
-        identity: crate::acquisition::camera::identity::Identity,
+        identity: crate::photographic::camera::identity::Identity,
     ) -> Self {
         self.corrections = corrections;
         self.identity = Some(identity);

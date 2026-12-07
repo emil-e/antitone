@@ -22,11 +22,11 @@ fn max_error(expected: &[DVec3], actual: &[[f32; 4]]) -> f64 {
         .fold(0., f64::max)
 }
 
-#[cfg(feature = "ocio-reference")]
-use crate::acquisition::camera::SourceGeometry;
 use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::geometry::Composition;
 use crate::geometry::FramePoint;
+#[cfg(feature = "ocio-reference")]
+use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::authoring::Assembly;
 use crate::photographic::graph::test_effects::NeighbourEffect;
 use crate::photographic::test_inputs::AuthoredPhotograph;
