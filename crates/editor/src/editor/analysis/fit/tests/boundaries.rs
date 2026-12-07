@@ -39,7 +39,7 @@ fn proposal(fit: &Fit) -> roll_analysis::Proposal {
             .owned
             .iter()
             .map(|frame| roll_analysis::FrameStatistics {
-                film_samples: frame.film.pixels.len(),
+                film_samples: frame.rebate.pixels.len(),
                 picture_samples: frame.picture.pixels.len(),
                 balance_eligible: frame.picture.pixels.len(),
                 balance_samples: MIN_BALANCE_SAMPLES,
@@ -236,6 +236,9 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         let before = editor.document.project.clone();
         let mut captured = request.clone();
         captured.document = editor.document.capture();
+        captured.document.development_metadata = request.document.development_metadata.clone();
+        captured.document.spatial_metadata =
+            Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
         approved(&mut captured);
         with_application(editor, |app| {
             app.enter(|editor, cx| editor.start_analysis(captured, cx));

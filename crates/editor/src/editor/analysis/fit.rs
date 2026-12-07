@@ -3,14 +3,20 @@ use crate::{
     evaluation,
     photographic::graph::camera_response,
     photographic::stages::display_rendering as drt,
+    processing::NegativeInput,
     rendering::OutputTarget,
     roll_analysis::gpu::{CameraSampler, ResponseModel},
     scan_regions::FilmSample,
 };
+use glam::DVec3;
+
+mod sampling_eligibility;
+mod shadows;
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
 
 use super::*;
+use sampling_eligibility::SamplingEligibility;
 
 fn inside_film(footprint: Rect, planes: &[crate::spatial_metadata::Plane], inset: f64) -> bool {
     let corners = [
@@ -230,82 +236,15 @@ impl Fit {
         if let Some(picture) = self.picture {
             require_picture_bounds(picture, active)?;
         }
-        let source = self.request.document.project.sources[index].id;
-        let frame_areas = self.request.areas.as_ref().map(|approved| {
-            &approved
-                .entry(source)
-                .expect("verified reviewed photo")
-                .areas
-        });
-        if let Some(areas) = frame_areas {
-            areas.validate(active)?;
-        }
-        let regions = self
-            .request
-            .document
-            .spatial_metadata
-            .groups
-            .iter()
-            .flat_map(|group| &group.sources)
-            .find(|row| row.input.source == source);
-        let film_planes: Vec<_> = regions
-            .and_then(|row| row.film.as_ref())
-            .into_iter()
-            .flat_map(|film| &film.boundaries)
-            .filter_map(|boundary| match boundary {
-                crate::spatial_metadata::Boundary::Measured { plane } => Some(*plane),
-                _ => None,
-            })
-            .collect();
-        let picture_planes: Vec<_> = regions
-            .and_then(|row| row.picture.as_ref())
-            .into_iter()
-            .flat_map(|picture| &picture.boundaries)
-            .filter_map(crate::spatial_metadata::Boundary::plane)
-            .collect();
-        let holder_planes: Vec<_> = regions
-            .and_then(|row| row.holder_opening.as_ref())
-            .into_iter()
-            .flat_map(|holder| &holder.boundaries)
-            .filter_map(crate::spatial_metadata::Boundary::plane)
-            .collect();
-        let inset = sampling_inset(active);
-        let on_film = |f| {
-            inside_film(f, &film_planes, inset)
-                && inside_film(f, &holder_planes, inset)
-                && regions
-                    .and_then(|row| row.material.as_ref())
-                    .is_none_or(|m| m.contains_footprint(f, active, inset))
-        };
-        let classify_film = regions.and_then(|row| row.sampling.film_classifier(active, inset));
-        let in_picture = |f, areas: &Areas| {
-            areas.contains_picture_sample(f) && inside_film(f, &picture_planes, 0.)
-        };
-        // Sample one union on the canonical grid, so clear sites inside the picture
-        // carry no more weight than clear sites anywhere else.
-        let film_samples = sampler.sample(
-            if frame_areas.is_some() {
-                active
-            } else {
-                self.film.expect("film geometry")
-            },
+        let frame_areas = self.reviewed_areas(index);
+        let support = self.sampling_eligibility(index, active)?;
+        let Some(rebate) = sampler.sample(
+            active,
             MAX_SAMPLES_PER_FRAME,
-            |f| {
-                if let (Some(areas), Some(classify)) = (frame_areas, &classify_film) {
-                    areas.respects_authored_opening(f)
-                        && match classify(f) {
-                            FilmSample::Clear => true,
-                            FilmSample::Attenuated => in_picture(f, areas),
-                            FilmSample::Excluded => false,
-                        }
-                } else {
-                    frame_areas.is_none_or(|areas| areas.contains_footprint(f, active, false))
-                        && on_film(f)
-                }
-            },
+            |f| support.rebate(f),
             &cancelled,
-        )?;
-        let Some(film) = film_samples else {
+        )?
+        else {
             return Ok(false);
         };
         let picture_samples = if frame_areas.is_some_and(|areas| areas.picture.is_none()) {
@@ -318,17 +257,7 @@ impl Fit {
                     self.picture.expect("legacy picture geometry")
                 },
                 MAX_SAMPLES_PER_FRAME,
-                |f| {
-                    if let (Some(areas), Some(classify)) = (frame_areas, &classify_film) {
-                        in_picture(f, areas)
-                            && areas.respects_authored_opening(f)
-                            && classify(f) != FilmSample::Excluded
-                    } else {
-                        frame_areas.is_none_or(|areas| areas.contains_footprint(f, active, true))
-                            && on_film(f)
-                            && inside_film(f, &picture_planes, 0.)
-                    }
-                },
+                |f| support.picture(f),
                 &cancelled,
             )?
         };
@@ -337,10 +266,67 @@ impl Fit {
         };
         self.owned.push(FrameMeasurements {
             camera_to_ap1: self.cameras[index].camera_to_ap1,
-            film,
+            rebate,
             picture,
         });
         Ok(true)
+    }
+
+    fn reviewed_areas(&self, index: usize) -> Option<&Areas> {
+        let source = self.request.document.project.sources[index].id;
+        self.request.areas.as_ref().map(|approved| {
+            &approved
+                .entry(source)
+                .expect("verified reviewed photo")
+                .areas
+        })
+    }
+
+    fn sampling_eligibility(
+        &self,
+        index: usize,
+        active: Rect,
+    ) -> Result<SamplingEligibility<'_>, Error> {
+        let source = self.request.document.project.sources[index].id;
+        let regions = self
+            .request
+            .document
+            .spatial_metadata
+            .groups
+            .iter()
+            .flat_map(|group| &group.sources)
+            .find(|row| row.input.source == source);
+        SamplingEligibility::new(active, self.reviewed_areas(index), regions)
+    }
+
+    fn guard_shadows(
+        &self,
+        mut negative: NegativeInput,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Option<NegativeInput>, Error> {
+        let mut scale = 1.;
+        let map = self.correction.as_ref().map(|c| c.gpu.field().as_ref());
+        for (index, camera) in self.cameras.iter().enumerate() {
+            if cancelled() {
+                return Ok(None);
+            }
+            if !self
+                .reviewed_areas(index)
+                .is_some_and(|areas| areas.picture.is_some())
+            {
+                continue;
+            }
+            let support = self.sampling_eligibility(index, camera.pixels.area())?;
+            let Some(frame_scale) =
+                shadows::frame_scale(camera, map, &support, negative, cancelled)?
+            else {
+                return Ok(None);
+            };
+            scale = f64::max(scale, frame_scale);
+        }
+        log::debug!(scale; "analysis_shadow_guard");
+        negative.calibration.dmin *= scale;
+        Ok(Some(negative))
     }
 
     fn finish(
@@ -353,12 +339,6 @@ impl Fit {
         }
         let request = &self.request;
         let project = &request.document.project;
-        let film_count = self.owned.iter().map(|frame| frame.film.pixels.len()).sum();
-        if film_count < MIN_ROLL_FILM_SAMPLES {
-            return Err(Error::UnusableSample(
-                "too few eligible roll film samples for Dmin",
-            ));
-        }
         let picture_floor =
             picture_sample_floor(self.owned.iter().map(|f| f.picture.pixels.len()))?;
         let frames: Vec<_> = self
@@ -366,7 +346,7 @@ impl Fit {
             .iter()
             .map(|frame| FrameSamples {
                 camera_to_ap1: frame.camera_to_ap1,
-                film: &frame.film.pixels,
+                film: &frame.rebate.pixels,
                 picture: if frame.picture.pixels.len() >= picture_floor {
                     &frame.picture.pixels
                 } else {
@@ -374,16 +354,34 @@ impl Fit {
                 },
             })
             .collect();
+        let rebate: Vec<_> = self
+            .owned
+            .iter()
+            .flat_map(|f| f.rebate.pixels.iter().copied())
+            .collect();
+        let film_base = shadows::rebate_reference(&rebate).ok_or(Error::UnusableSample(
+            "too few clear film rebate samples for Dmin",
+        ))?;
+        let Some(measured) = roll_analysis::estimate_anchors(
+            &frames,
+            project.input.interpretation(),
+            film_base,
+            &mut || cancelled(),
+        )?
+        else {
+            return Ok(None);
+        };
+        log::debug!(rebate_samples = rebate.len(); "analysis_film_base");
+        let Some(effective) = self.guard_shadows(measured, &cancelled)? else {
+            return Ok(None);
+        };
         let mut model = ResponseModel::new(&self.evaluation, &self.queue);
-        let Some(mut proposal) =
-            model.estimate_anchor_spans(&frames, project.input.interpretation(), &mut || {
-                cancelled()
-            })?
+        let Some(mut proposal) = model.grade_anchors(&frames, effective, &mut || cancelled())?
         else {
             return Ok(None);
         };
         // Validate capture support before semantic filtering, which may abstain on an individual photo.
-        require_statistics(film_count, &proposal.frames)?;
+        require_statistics(&proposal.frames)?;
         if cancelled() {
             return Ok(None);
         }

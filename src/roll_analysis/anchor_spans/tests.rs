@@ -1,5 +1,18 @@
 use super::*;
 
+fn estimate_anchor_spans(
+    frames: &[FrameSamples<'_>],
+    input: InputInterpretation,
+    base: DVec3,
+    model: &mut impl ForwardModel,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Option<Proposal>, Error> {
+    let Some(negative) = estimate_anchors(frames, input, base, cancelled)? else {
+        return Ok(None);
+    };
+    grade_anchors(frames, negative, model, cancelled)
+}
+
 #[test]
 fn independent_sample_contributions_still_grade_the_entire_roll() {
     let base = DVec3::splat(0.5);
@@ -23,7 +36,13 @@ fn independent_sample_contributions_still_grade_the_entire_roll() {
     })
     .into();
     let analyze = |frames: &[FrameSamples<'_>]| {
-        estimate_anchor_spans(frames, input, &mut model::ScalarReference, &mut || false)
+        estimate_anchor_spans(
+            frames,
+            input,
+            base,
+            &mut model::ScalarReference,
+            &mut || false,
+        )
     };
     let proposal = analyze(&frames).unwrap().unwrap();
     let reference = analyze(&[frames[3], frames[1], frames[0]])
@@ -67,6 +86,7 @@ fn anchor_spans_set_proportional_channel_gammas_without_moving_the_anchors() {
             dmax: dense,
         })
         .into(),
+        base,
         &mut model::ScalarReference,
         &mut || false,
     )
@@ -86,11 +106,10 @@ fn anchor_spans_set_proportional_channel_gammas_without_moving_the_anchors() {
 }
 
 #[test]
-fn isolated_black_pixels_do_not_block_calibration_but_a_black_anchor_does() {
+fn isolated_black_picture_pixels_do_not_block_calibration_but_a_black_anchor_does() {
     let base = DVec3::splat(0.5);
     let dense = DVec3::splat(0.05);
-    let mut film = [base; 1024];
-    film[0] = DVec3::ZERO;
+    let film = [base; 1024];
     let mut picture = [dense; 1024];
     picture[0] = DVec3::ZERO;
     let estimate = |picture: &[DVec3]| {
@@ -105,6 +124,7 @@ fn isolated_black_pixels_do_not_block_calibration_but_a_black_anchor_does() {
                 dmax: dense,
             })
             .into(),
+            base,
             &mut model::ScalarReference,
             &mut || false,
         )
@@ -118,6 +138,32 @@ fn isolated_black_pixels_do_not_block_calibration_but_a_black_anchor_does() {
     picture[..8].fill(DVec3::ZERO);
     assert!(matches!(
         estimate(&picture),
+        Err(Error::InvalidCalibration { .. })
+    ));
+}
+
+#[test]
+fn measured_rebate_is_used_as_dmin_or_rejected_without_using_other_film_samples() {
+    let base = DVec3::new(0.52, 0.4, 0.22);
+    let dense = base * 0.1;
+    let film = [base * 1.12; 512];
+    let picture = [dense; 512];
+    let frames = [FrameSamples {
+        camera_to_ap1: DMat3::IDENTITY,
+        film: &film,
+        picture: &picture,
+    }];
+    let input = NegativeInput::from(Calibration {
+        dmin: base,
+        dmax: dense,
+    })
+    .into();
+    let anchors = |rebate| estimate_anchors(&frames, input, rebate, &mut || false);
+    let measured = anchors(base).unwrap().unwrap().calibration;
+    assert_eq!(measured.dmin, base);
+    assert!((measured.dmax - dense).abs().max_element() < 1e-14);
+    assert!(matches!(
+        anchors(dense * 0.9),
         Err(Error::InvalidCalibration { .. })
     ));
 }
@@ -144,6 +190,7 @@ fn unrepresentable_anchor_spans_keep_the_incoming_balance_without_clamping() {
     let result = estimate_anchor_spans(
         &frames,
         input.into(),
+        base,
         &mut model::ScalarReference,
         &mut || false,
     )

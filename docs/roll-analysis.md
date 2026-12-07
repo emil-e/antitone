@@ -6,8 +6,8 @@ The distinction from [processing](processing.md) matters: processing transforms 
 
 ```text
 eligible camera samples
-  → Dmin and independent-channel Dmax
-  → Dmin-to-Dmax density spans; one shared channel balance
+  → measured film base and independent-channel Dmax
+  → density spans for channel balance; picture shadows for effective Dmin
   → picture log-chroma; coordinate-median shared Roll WB
   → per-photo luminance medians
   → shared Roll EV from their median; Photo EV zero
@@ -17,7 +17,7 @@ eligible camera samples
 
 Analysis retains one regular raster of uncorrected original camera samples per source, currently capped at a 1024-pixel long edge. It stores RGB f32 camera codes and implicit original coordinates, without interpolation or upscaling. Accepted scan correction is evaluated at those coordinates when measurements are requested — never on a displayed preview or embedded camera JPEG.
 
-Film and picture statistics select bounded two-dimensional strata on this source-wide grid, then mask them against reviewed support. Film samples supply the low-density reference; picture samples supply dense tails, WB and exposure statistics. Reviewed regions can move or resize without recapturing either population.
+Rebate and picture statistics select bounded two-dimensional strata on this source-wide grid, then check their respective support. Rebate samples supply the low-density reference; picture samples supply dense tails, WB and exposure statistics. Reviewed regions can move or resize without recapturing either population.
 
 Spatial support excludes the holder and unsuitable material. Statistical anchors and median exposure statistics limit the influence of isolated extremes.
 
@@ -27,11 +27,11 @@ The suggestions assume photographs from one actual roll/stock and a consistent s
 
 Picture edits replace the suggestion for that run without moving shared physical boundaries. Each new review starts from automatic suggestions, reusing compatible detection when available. Picture statistics still obey known picture boundaries.
 
-When framing supports a film-base colour, Analyze uses it to distinguish likely clear film, attenuated film and excluded cells in the spatial preview. The full sample footprint and a source-scaled safety band must fit the mask. Dmin uses the union of clear-film sites and eligible picture sites, counted once on the original-camera grid. A bright opening in the film can be excluded without identifying a sprocket pattern or fitting a film edge. The preview supplies eligibility, never the numerical samples. If no base estimate is available, Analyze uses the geometry and material support it has. A photo can supply film samples, picture samples, both or neither; any installed grade applies to every ordered photo.
+When framing supports a film-base colour, Analyze uses it to distinguish likely clear film, attenuated film and excluded cells in the spatial preview. The full sample footprint and a source-scaled safety band must fit the mask. A bright opening can be excluded without identifying a sprocket pattern. The preview supplies eligibility, never the numerical samples. A photo can supply rebate samples, picture samples, both or neither; any installed grade applies to every ordered photo.
 
 ## 2. Estimate the two anchors
 
-**Dmin** uses the high-transmission film samples pooled across the roll, without preferring samples inside or outside the picture. For each channel, it averages the interpolated 98–99.5% quantile band. A band avoids letting one brightest value determine the reference, while looking toward the least dense sampled film.
+**Film base** is the per-channel median of clear-film samples on the rebate side of measured picture boundaries. Analyze needs at least 64 qualifying rebate samples across the roll. If there are too few, it reports the missing evidence and leaves the grade unchanged.
 
 **Dmax** uses each channel's 0.5% picture quantile, after equal-count sampling gives contributing photos equal population weight. The fit uses the largest set whose equal-count sample budget can resolve the tail, so a tiny window cannot reduce the resolution of the whole fit. Each channel is estimated independently: requiring a single RGB pixel to supply all three anchors would couple the result to that object's colour.
 
@@ -39,13 +39,19 @@ The quantiles use finite camera readings, including near-zero values. The result
 
 ## 3. Estimate channel balance from the anchors
 
-Each channel’s span is `ln(Dmin / Dmax)`, using the same camera transmissions that anchor inversion. The balance uses only the relative widths of the three spans; it does not move either anchor or require a shared pixel.
+Each channel’s span is `ln(base / Dmax)`. Balance uses the relative widths of the three measured spans; it does not require a shared pixel. The black-point adjustment below does not change those spans.
 
 Channel gammas are proportional to their spans: a channel that travelled farther gets a larger divisor when inverting. Their geometric mean stays at the selected global gamma. If the spans are unusable or suggest a balance outside the control range, Analyze keeps the incoming balance. Different scenes or capture conditions can still set the two ends of a span; the estimate is not a measured film slope.
 
+### Protect supported picture shadows
+
+Residual illumination or lens shading can make a picture shadow transmit more measured light than the rebate. Analyze checks overlapping three-by-three patches on the original-sample grid with the accepted correction. Patches must fit within eligible picture support, and a majority of samples must reach the clamp. This allows narrow shadows to count without letting isolated specks drive the roll.
+
+If needed, Analyze raises all three Dmin channels by the same small factor so the supported shadow patch medians sit just above the clamp. The roll shares one effective Dmin; Dmax and the measured channel balance stay fixed. A patch requiring more than a 25% shift cannot set the roll black point. This guards the baseline against clipping, rather than correcting residual shading.
+
 ## 4. Set shared photographic WB
 
-After setting gamma, Analyze initially estimates WB and exposure from the full eligible picture population. The [photographic graph](../src/photographic/graph/camera_response.rs) uses that provisional grade to build a target-linear sRGB endpoint. Analyze orients and encodes those pixels for CPU segmentation. The segmentation vetoes confident sky, vegetation and earth at original WB sample sites; it does not treat other materials as neutral. Chroma comes from the original camera samples after inversion and that photograph's camera mapping, not from the previews.
+With the effective anchors and gamma, Analyze initially estimates WB and exposure from the full eligible picture population. The [photographic graph](../src/photographic/graph/camera_response.rs) uses that provisional grade to build a target-linear sRGB endpoint. Analyze orients and encodes those pixels for CPU segmentation. The segmentation vetoes confident sky, vegetation and earth at original WB sample sites; it does not treat other materials as neutral. Chroma comes from the original camera samples after inversion and that photograph's camera mapping, not from the previews.
 
 Each photo with at least 256 retained sites contributes one negative mean log-chroma vote. The coordinate-wise median of these votes sets the shared Roll WB, limited to the control range. If fewer than half the picture contributors can vote, Analyze keeps the unfiltered grade. If no photo has usable colour measurements in the initial fit, Analyze declines to install a grade.
 
@@ -70,7 +76,7 @@ The document-placed [Analyze tool](../crates/editor/src/editor/analysis.rs) owns
 
 Shared preparation captures the camera raster while each original is available, then releases its lease. Document-owned rasters are keyed by source development, independent of reviewed regions, flat-field choices and the optional full-image LRU. Closing the document or removing a source releases them. Payload is at most 12 MiB per source, excluding ownership overhead; reported retained bytes are not process memory.
 
-Before numerical fitting, Analyze acquires every captured photograph's camera raster, reusing matching retained evidence and resolving missing interpretation facts through source acquisition. Each raster retains its photograph's acquired camera-to-AP1 matrix for WB, metering, classifier rendering and final numerical admission; RGB anchors and Roll settings are shared. Fitting owns bounded original-camera rasters rather than full-image leases. The fit reuses the Dmin and Dmax measurements for channel balance, without requesting another picture sample population.
+Before numerical fitting, Analyze acquires every captured photograph's camera raster, reusing matching retained evidence and resolving missing interpretation facts through source acquisition. Each raster retains its photograph's acquired camera-to-AP1 matrix for WB, metering, classifier rendering and final numerical admission; RGB anchors and Roll settings are shared. Fitting owns bounded original-camera rasters rather than full-image leases. The shadow check reuses these camera rasters without reacquiring a RAW.
 
 Review needs only geometry and material classification; it does not develop RAWs or run image-based refinement. Within an open document, Auto-crop reuses ready regions without acquiring pixels; Analyze collects missing camera rasters on demand. Reopening starts without regions, and either feature can trigger shared preparation.
 
@@ -88,7 +94,7 @@ Faint/off-image or scene-confounded boundaries can defeat area suggestions; hold
 
 ## Working on this area
 
-- [Original camera evidence](../src/scan/analysis/input.rs), [GPU camera sampling](../src/roll_analysis/gpu/sampling.rs) and [Dmin estimator](../src/sampling.rs): eligible original pixels and endpoint statistics.
+- [Original camera evidence](../src/scan/analysis/input.rs) and [GPU camera sampling](../src/roll_analysis/gpu/sampling.rs): eligible original pixels.
 - [Anchor span estimator](../src/roll_analysis/anchor_spans.rs) and [roll analysis](../src/roll_analysis.rs): the editor proposal and shared anchor/EV measurements.
 - [Spatial hypotheses](../src/scan_regions.rs), [shared preparation](../crates/editor/src/editor/spatial/preparation.rs) and [document retention](../crates/editor/src/editor/document_scope.rs): reusable source-owned support and original sampling inputs.
 - [Editor Analyze](../crates/editor/src/editor/analysis.rs): tool interaction, review assembly, awaited preparation, cancellation acknowledgement and atomic installation of the grade.

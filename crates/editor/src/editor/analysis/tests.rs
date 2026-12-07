@@ -44,7 +44,9 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             angle: 0.05,
         });
         let before = editor.document.state.project.clone();
-        editor = click_analyze(editor, Duration::from_secs(60), |review| {
+        editor = click_analyze(editor, Duration::from_secs(60), |editor| {
+            testing::AuthoredRebate::Roll.install(editor);
+            let review = editor.document.analysis_review_mut().unwrap();
             let picture = Coverage::rectangle(rect([96, 96, 320, 320]));
             for entry in &mut review.approved.entries {
                 entry.areas.edit_picture(picture);
@@ -712,7 +714,7 @@ fn sparse_eligibility_is_rejected_before_any_grade_installation() {
     let mut editor = state();
     let before = editor.document.state.project.clone();
     let request = capture_request(&editor);
-    let error = require_statistics(MIN_ROLL_FILM_SAMPLES, &[]).unwrap_err();
+    let error = require_statistics(&[]).unwrap_err();
     editor.accept_analysis(
         &request,
         Err(error.to_string()),
@@ -728,25 +730,18 @@ fn sparse_eligibility_is_rejected_before_any_grade_installation() {
         exposure_samples: 512,
         grayness: None,
     };
-    assert!(require_statistics(1, std::slice::from_ref(&enough)).is_err());
     assert!(
-        require_statistics(
-            2048,
-            &[roll_analysis::FrameStatistics {
-                balance_samples: 1,
-                ..enough.clone()
-            }]
-        )
+        require_statistics(&[roll_analysis::FrameStatistics {
+            balance_samples: 1,
+            ..enough.clone()
+        }])
         .is_err()
     );
     assert!(
-        require_statistics(
-            2048,
-            &[roll_analysis::FrameStatistics {
-                exposure_samples: 1,
-                ..enough.clone()
-            }]
-        )
+        require_statistics(&[roll_analysis::FrameStatistics {
+            exposure_samples: 1,
+            ..enough.clone()
+        }])
         .is_err()
     );
     let partial = roll_analysis::FrameStatistics {
@@ -761,7 +756,7 @@ fn sparse_eligibility_is_rejected_before_any_grade_installation() {
         exposure_samples: 0,
         ..partial.clone()
     };
-    assert!(require_statistics(2048, &[partial.clone(), neither, partial]).is_ok());
+    assert!(require_statistics(&[partial.clone(), neither, partial]).is_ok());
 }
 
 #[test]
@@ -811,7 +806,8 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             .state
             .fixture_area(before.sources[0].id)
             .into();
-        editor = click_analyze(editor, Duration::from_secs(180), |review| {
+        editor = click_analyze(editor, Duration::from_secs(180), |editor| {
+            let review = editor.document.analysis_review().unwrap();
             let areas = &review.approved.entries[0].areas;
             assert!(areas.opening_shared && !areas.opening_edited);
             let coverage =
@@ -907,7 +903,11 @@ fn click_label(
     }
 }
 
-fn click_analyze(editor: Editor, limit: Duration, review: impl FnOnce(&mut Review)) -> Editor {
+pub(super) fn click_analyze(
+    editor: Editor,
+    limit: Duration,
+    review: impl FnOnce(&mut Editor),
+) -> Editor {
     let owner = std::cell::RefCell::new(Some(editor));
     {
         let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
@@ -918,7 +918,7 @@ fn click_analyze(editor: Editor, limit: Duration, review: impl FnOnce(&mut Revie
         });
         app.update(|e| {
             assert!(e.document.analysis_review().is_some(), "{}", e.status);
-            review(e.document.analysis_review_mut().unwrap());
+            review(e);
         });
         click_label(&mut app, &ctx, "Analyze roll");
         assert!(app.read(|e| e.analysis_fitting()));

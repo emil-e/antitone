@@ -41,20 +41,11 @@ pub(super) mod preparation_tests;
 pub(super) mod testing;
 #[cfg(test)]
 mod workflow_tests;
-// Resolve the 0.5% picture tail and 1.5% film band with more than singleton ranks.
+// Resolve the 0.5% picture tail with more than a singleton rank.
 const MIN_PICTURE_SAMPLES: usize = 512;
-const MIN_ROLL_FILM_SAMPLES: usize = 2048;
 const MIN_BALANCE_SAMPLES: usize = 256;
 
-fn require_statistics(
-    film_count: usize,
-    frames: &[roll_analysis::FrameStatistics],
-) -> Result<(), Error> {
-    if film_count < MIN_ROLL_FILM_SAMPLES {
-        return Err(Error::UnusableSample(
-            "too few eligible roll film samples for Dmin",
-        ));
-    }
+fn require_statistics(frames: &[roll_analysis::FrameStatistics]) -> Result<(), Error> {
     if frames.iter().map(|f| f.balance_samples).sum::<usize>() < MIN_BALANCE_SAMPLES {
         return Err(Error::UnusableSample(
             "too few usable roll picture samples for white balance",
@@ -89,7 +80,7 @@ fn picture_sample_floor(counts: impl IntoIterator<Item = usize>) -> Result<usize
 
 struct FrameMeasurements {
     camera_to_ap1: glam::DMat3,
-    film: AnalysisSamples,
+    rebate: AnalysisSamples,
     picture: AnalysisSamples,
 }
 

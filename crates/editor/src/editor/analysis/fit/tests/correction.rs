@@ -32,6 +32,57 @@ fn pending_map(request: &mut Request, device: &wgpu::Device) -> CorrectionResour
 }
 
 #[test]
+fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
+    let fixture = |name| {
+        std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/raw"
+        ))
+        .join(name)
+    };
+    let light = DevelopedSource::open(&fixture("bare-light.dng"), None).unwrap();
+    let field = crate::flat_field::reference::estimate(&light, rect([16, 16, 352, 288])).unwrap();
+    let mut document = Document::default();
+    document
+        .import(&[fixture("illuminated-patches.dng")])
+        .unwrap();
+    let input = document
+        .source_input(document.project.sources[0].id, &Default::default())
+        .unwrap();
+    let samples = pollster::block_on(input.camera_samples(
+        &SourceLoader::new(),
+        None,
+        &Cancellation::default(),
+    ))
+    .unwrap()
+    .unwrap();
+    let camera = Camera {
+        pixels: samples.pixels(),
+        camera_to_ap1: glam::DMat3::from_cols_array_2d(&samples.development().camera_to_ap1),
+        orientation: Default::default(),
+    };
+    // The lower-left 3000-code neutral patch is above base in measured luma
+    // without correction. Put the reference just beyond its nominal transmission.
+    let mut areas = Areas::default();
+    areas.edit_picture(Coverage::rectangle(rect([28, 284, 8, 8])));
+    let support = SamplingEligibility::new(camera.pixels.area(), Some(&areas), None).unwrap();
+    let negative = NegativeInput::from(crate::processing::Calibration {
+        dmin: glam::DVec3::splat(1.005 * 3000. / 4031.),
+        dmax: glam::DVec3::splat(128. / 4031.),
+    });
+    let scale = |map| {
+        shadows::frame_scale(&camera, map, &support, negative, &|| false)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(
+        scale(None) > 1.02,
+        "the uncorrected picture must need the guard"
+    );
+    assert_eq!(scale(Some(&field)), 1.);
+}
+
+#[test]
 fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
     let (mut request, _directory, device, queue) = request();
     approved(&mut request);

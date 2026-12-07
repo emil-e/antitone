@@ -1,10 +1,7 @@
 //! GPU sampling and photographic response for roll analysis.
 
 use super::{ForwardModel, FrameSamples, Proposal};
-use crate::{
-    Error, evaluation,
-    processing::{InputInterpretation, NegativeInput},
-};
+use crate::{Error, evaluation, processing::NegativeInput};
 use glam::DVec3;
 use std::{
     cell::{Cell, RefCell},
@@ -30,13 +27,13 @@ impl<'a> ResponseModel<'a> {
         }
     }
 
-    pub fn estimate_anchor_spans(
+    pub fn grade_anchors(
         &mut self,
         frames: &[FrameSamples<'_>],
-        input: InputInterpretation,
+        negative: NegativeInput,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Option<Proposal>, Error> {
-        super::estimate_anchor_spans(frames, input, self, cancelled)
+        super::grade_anchors(frames, negative, self, cancelled)
     }
 
     pub fn semantic_refit(

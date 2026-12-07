@@ -176,6 +176,8 @@ fn local_support_finds_the_bare_light_opening_and_reuses_acquisition_for_samplin
 #[test]
 fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_frame() {
     let (mut request, _directory, device, queue) = request();
+    request.document.spatial_metadata =
+        Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
     approved(&mut request);
     request.areas.as_mut().unwrap().entries[0]
         .areas
@@ -245,7 +247,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
         assert!(retained_state.sample_acquired(index).unwrap());
         let frame = &state.owned[index];
         let reused = &retained_state.owned[index];
-        assert_eq!(reused.film.pixels, frame.film.pixels);
+        assert_eq!(reused.rebate.pixels, frame.rebate.pixels);
         assert_eq!(reused.picture.pixels, frame.picture.pixels);
         let reviewed_x = if index == 0 { 96..416 } else { 360..680 };
         assert!(!frame.picture.positions.is_empty());
@@ -256,7 +258,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
                 .iter()
                 .all(|[x, _]| reviewed_x.contains(x))
         );
-        assert!(frame.film.pixels.len() <= MAX_SAMPLES_PER_FRAME);
+        assert!(frame.rebate.pixels.len() <= MAX_SAMPLES_PER_FRAME);
         assert!(
             (MIN_PICTURE_SAMPLES..=MAX_SAMPLES_PER_FRAME).contains(&frame.picture.pixels.len())
         );

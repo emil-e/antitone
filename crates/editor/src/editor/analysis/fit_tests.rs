@@ -19,6 +19,7 @@ fn review(app: &mut TestApplication<'_, Editor>) {
 
 fn confirm(app: &TestApplication<'_, Editor>) {
     app.enter(|e, access| {
+        testing::AuthoredRebate::Roll.install(e);
         e.confirm_analysis_review(access);
         assert!(e.analysis_fitting(), "{}", e.status);
     });

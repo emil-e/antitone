@@ -66,8 +66,13 @@ impl AnalysisInput {
         self.grid.size()
     }
 
-    pub(crate) fn position(&self, index: usize) -> Result<[u32; 2]> {
-        let [w, _] = self.size();
+    pub fn position(&self, index: usize) -> Result<[u32; 2]> {
+        let [w, h] = self.size();
+        if index >= w as usize * h as usize {
+            return Err(Error::InvalidParameter(
+                "camera position is outside captured source grid",
+            ));
+        }
         self.grid.source_pixel([index as u32 % w, index as u32 / w])
     }
 
@@ -76,6 +81,12 @@ impl AnalysisInput {
             "camera sample is outside captured source grid",
         ))?;
         Ok([p[0], p[1], p[2], 0.])
+    }
+
+    /// Original camera light in units of nominal sensor white, before correction.
+    pub fn camera_light(&self, index: usize) -> Result<DVec3> {
+        let [r, g, b, _] = self.pixel(index)?.map(f64::from);
+        Ok(DVec3::new(r, g, b) / 65535.)
     }
 
     /// Explicit owned payload; excludes Arc/allocator bookkeeping and process/driver memory.

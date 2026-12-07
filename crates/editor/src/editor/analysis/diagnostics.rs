@@ -17,10 +17,6 @@ struct Case {
     area: Option<[u32; 4]>,
 }
 
-fn wait(editor: Editor, start: impl FnOnce(&mut Editor, &UiContext<'_, Editor>)) -> Editor {
-    crate::editor::tests::complete_analysis_operation(editor, Duration::from_secs(300), start)
-}
-
 fn write_preview(
     path: &Path,
     size: [u32; 2],
@@ -187,11 +183,23 @@ fn diagnose_sample_rolls() {
             }
             let before = editor.document.state.project.clone();
             let started = std::time::Instant::now();
+            let mut picture = case.area.map(rect);
             if prepared {
-                editor = wait(editor, |editor, cx| {
-                    if let Some(mut request) = editor.analysis_request() {
-                        request.picture = case.area.map(rect);
-                        editor.start_analysis(request, cx);
+                let selected = editor.document.visit.current_source.unwrap();
+                let active = editor.document.visit.canvas.ready.as_ref().unwrap().area;
+                editor = tests::click_analyze(editor, Duration::from_secs(300), |editor| {
+                    let review = editor.document.analysis_review_mut().unwrap();
+                    if let Some(area) = picture {
+                        for entry in &mut review.approved.entries {
+                            entry.areas.edit_picture(Coverage::rectangle(area));
+                        }
+                    } else {
+                        picture = review
+                            .approved
+                            .entry(selected)
+                            .and_then(|entry| entry.areas.picture)
+                            .and_then(|corners| Areas::coverage(corners).ok())
+                            .and_then(|coverage| coverage.bounds(active).ok());
                     }
                 });
             }
@@ -217,8 +225,8 @@ fn diagnose_sample_rolls() {
                 assert_eq!(editor.document.state.project, before);
             }
             let render = if installed {
-                picture_area(case.area.map(rect), editor.analysis_support())
-                    .map_err(Into::into)
+                picture
+                    .ok_or_else(|| "no reviewed picture for preview statistics".into())
                     .and_then(|picture| render_roll(&editor, &directory, picture))
             } else {
                 Ok(Vec::new())
