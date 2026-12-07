@@ -504,7 +504,7 @@ impl Change {
                     editor.commit_document(self.edit).expect("current document edit");
                     editor.document.correction = correction.into();
                     editor.status = "Project ready. Flat-field changes keep Dmin/Dmax RGB; re-pick calibration for this setup.".into();
-                    editor.acquire_working(cx);
+                    editor.start_working_preview(cx);
                 }
                 Err(error) => {
                     editor.status = error.clone();

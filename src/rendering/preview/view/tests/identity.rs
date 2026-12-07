@@ -32,7 +32,7 @@ fn source_identity_is_independent_of_the_requested_footprint() {
         .unwrap();
     assert!(base.same_source(&moved));
     assert_ne!(base.frame(), moved.frame());
-    assert!(!base.same_acquisition(&moved));
+    assert!(base != moved);
     let other = FrameRaster::full(
         Composition::new(
             [101, 80, 40, 30].into(),

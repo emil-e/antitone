@@ -44,11 +44,17 @@ mod header;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub use header::{InspectedHeader, SourceRequest};
 
+#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
+use futures_util::future::BoxFuture;
+
 /// Acquires an owning source lease. Dropping the future retires that request;
 /// a native call already in progress keeps its inputs until it finishes.
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 pub trait SourceProvider: Send + Sync {
-    fn inspect(&self, request: SourceRequest) -> Acquisition<'_, InspectedHeader> {
+    fn inspect(
+        &self,
+        request: SourceRequest,
+    ) -> BoxFuture<'_, Result<InspectedHeader, crate::Error>> {
         Box::pin(header::read(request))
     }
 
@@ -74,7 +80,7 @@ pub trait SourceProvider: Send + Sync {
         &self,
         key: SourceKey,
         priority: Priority,
-    ) -> Acquisition<'_, std::sync::Arc<crate::scan::CameraPixels>> {
+    ) -> BoxFuture<'_, Result<std::sync::Arc<crate::scan::CameraPixels>, crate::Error>> {
         Box::pin(provider::proxy(self, None, key, priority))
     }
 
@@ -84,13 +90,10 @@ pub trait SourceProvider: Send + Sync {
 }
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub type Acquisition<'a, T> =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, crate::Error>> + Send + 'a>>;
+pub type SourceFuture<'a> =
+    BoxFuture<'a, Result<std::sync::Arc<crate::scan::DevelopedSource>, crate::Error>>;
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub type SourceFuture<'a> = Acquisition<'a, std::sync::Arc<crate::scan::DevelopedSource>>;
-#[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
-pub type PreviewFuture<'a> =
-    std::pin::Pin<Box<dyn std::future::Future<Output = PreviewResult> + Send + 'a>>;
+pub type PreviewFuture<'a> = BoxFuture<'a, PreviewResult>;
 
 #[cfg(all(feature = "gpu", feature = "raw", feature = "project"))]
 mod provider;

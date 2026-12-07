@@ -283,7 +283,7 @@ impl Thumbnails {
         next
     }
 
-    pub(super) fn acquisition(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
+    pub(super) fn source_provider(&self) -> Option<Arc<dyn crate::source::SourceProvider>> {
         self.backend
             .as_ref()
             .map(|backend| self.sources.provider(backend.clone()))
@@ -878,7 +878,7 @@ fn start_next_embedded_preview(
         return;
     }
 
-    let sources = document.thumbnails.acquisition();
+    let sources = document.thumbnails.source_provider();
     let presentation = context.clone();
     document.thumbnails.embedded.start(
         &document.state,
@@ -932,7 +932,7 @@ impl Editor {
         cx: &UiContext<'_, Self>,
     ) {
         let physical = self.thumbnail_source_input(&key);
-        let sources = self.document.thumbnails.acquisition();
+        let sources = self.document.thumbnails.source_provider();
         let processed = &mut self.document.thumbnails.processed;
         let Some((request, task)) = processed.request(key, physical, render, priority, sources)
         else {

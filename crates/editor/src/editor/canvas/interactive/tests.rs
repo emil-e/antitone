@@ -147,7 +147,7 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             let mut working = WorkingView::new(device.clone(), queue.clone());
             let mailbox = working.mailbox.clone();
             working.request(first.clone());
-            let complete = acquire_images(
+            let complete = prepare_images(
                 &mailbox,
                 renderer.evaluation(),
                 &PreviewRenderer::new(
@@ -161,7 +161,7 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
             )
             .await
             .unwrap();
-            working.acquired(complete);
+            working.complete_preparation(complete);
             let acquired = Arc::downgrade(mailbox.0.lock().unwrap().completed.as_ref().unwrap());
             assert!(working.support_ready());
             let initial_detail = working.source().unwrap().clone();
@@ -262,7 +262,7 @@ fn demand_coalesces_navigation_and_rejects_stale_products() {
             == Some(last.frame)
     );
 
-    working.acquired(Completion {
+    working.complete_preparation(Completion {
         owner: Arc::downgrade(&working.mailbox),
         demand: Arc::new(first),
         result: Err(Error::Gpu("obsolete failure".into())),
@@ -270,7 +270,7 @@ fn demand_coalesces_navigation_and_rejects_stale_products() {
     working.request(last.clone());
     assert!(working.error.is_none());
     assert!(working.failed.is_none());
-    working.acquired(Completion {
+    working.complete_preparation(Completion {
         owner: Arc::downgrade(&working.mailbox),
         demand: Arc::new(last.clone()),
         result: Err(Error::Gpu("current failure".into())),
@@ -283,7 +283,7 @@ fn demand_coalesces_navigation_and_rejects_stale_products() {
         Some(&Error::Gpu("current failure".into()))
     );
     assert!(
-        working.acquisition().is_none(),
+        working.preview_preparation().is_none(),
         "unchanged failure does not spin retries"
     );
 
@@ -306,14 +306,14 @@ fn the_same_captured_demand_does_not_give_a_departed_owner_continuation_rights()
     let mut current = former.for_visit();
     current.request(captured.clone());
     drop(former);
-    current.acquired(Completion {
+    current.complete_preparation(Completion {
         owner: departed,
         demand: Arc::new(captured.clone()),
         result: Err(Error::Gpu("departed failure".into())),
     });
     assert!(current.error.is_none());
     assert!(current.failed.is_none());
-    current.acquired(Completion {
+    current.complete_preparation(Completion {
         owner: Arc::downgrade(&current.mailbox),
         demand: Arc::new(captured),
         result: Err(Error::Gpu("live failure".into())),
@@ -362,7 +362,7 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
         ..original
     }));
     working.request(latest.clone());
-    working.acquired(departed);
+    working.complete_preparation(departed);
     assert!(working.error.is_none());
     assert!(working.failed.is_none());
     let current = Completion {
@@ -370,14 +370,14 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
         demand: working.mailbox.0.lock().unwrap().demand.clone().unwrap(),
         result: Err(Error::Gpu("current downstream failure".into())),
     };
-    working.acquired(current);
+    working.complete_preparation(current);
     assert_eq!(
         working.error.as_ref(),
         Some(&Error::Gpu("current downstream failure".into()))
     );
     working.request(latest);
     assert!(
-        working.acquisition().is_none(),
+        working.preview_preparation().is_none(),
         "unchanged failed capture must not spin"
     );
 }
@@ -420,20 +420,20 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
     let wanted = working.wanted.clone().unwrap();
     let error = Error::GpuOutOfMemory("injected allocation failure".into());
     assert!(wanted.rendering.set(Err(error.clone())).is_ok());
-    working.acquisition_failed(error.clone());
-    assert!(working.acquisition().is_none());
+    working.preparation_failed(error.clone());
+    assert!(working.preview_preparation().is_none());
 
     working.request((*wanted).clone());
     assert_eq!(working.error, Some(error.clone()));
     assert!(Arc::ptr_eq(working.wanted.as_ref().unwrap(), &wanted));
     assert!(
-        working.acquisition().is_none(),
+        working.preview_preparation().is_none(),
         "unchanged demand must stay failed"
     );
 
     working.request(demand(spec(8.), pixels, inspection(0.)));
     assert!(working.error.is_none());
-    assert!(working.acquisition().is_some());
+    assert!(working.preview_preparation().is_some());
     let changed = working.wanted.as_ref().unwrap();
     assert!(!wanted.same_calculation(changed));
     assert!(
@@ -441,7 +441,7 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
         "the new request must not inherit a cached error"
     );
 
-    working.acquired(Completion {
+    working.complete_preparation(Completion {
         owner: Arc::downgrade(&working.mailbox),
         demand: wanted,
         result: Err(error),
@@ -450,14 +450,14 @@ fn changed_demand_retires_failure_but_repaints_do_not_restart_it() {
         working.error.is_none(),
         "a superseded failure cannot fail the new request"
     );
-    assert!(working.acquisition().is_some());
+    assert!(working.preview_preparation().is_some());
 
-    working.acquisition_failed(Error::Gpu("injected calculation failure".into()));
+    working.preparation_failed(Error::Gpu("injected calculation failure".into()));
     let mut revisit = working.for_visit();
     assert!(revisit.error.is_none());
     revisit.request((*working.wanted.as_ref().unwrap().as_ref()).clone());
     assert!(
-        revisit.acquisition().is_some(),
+        revisit.preview_preparation().is_some(),
         "a new visit must not inherit a failure"
     );
 }

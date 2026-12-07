@@ -461,7 +461,7 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                 std::thread::sleep(delay.min(Duration::from_millis(10)));
                 output = frame(app);
             };
-            let provider = app.read(|editor| editor.document.thumbnails.acquisition().unwrap());
+            let provider = app.read(|editor| editor.document.thumbnails.source_provider().unwrap());
             let outcome =
                 pollster::block_on(worker.clone().process(submission.job, provider)).unwrap();
             assert!(submission.reply.send(outcome).is_ok());

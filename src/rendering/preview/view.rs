@@ -489,8 +489,7 @@ impl DisplayFrame {
             .as_ref()
             .zip(other.product.as_ref())
             .is_some_and(|(a, b)| {
-                if !a.spec.same_acquisition(&b.spec)
-                    || self.capture.is_inspection() != other.capture.is_inspection()
+                if a.spec != b.spec || self.capture.is_inspection() != other.capture.is_inspection()
                 {
                     return false;
                 }

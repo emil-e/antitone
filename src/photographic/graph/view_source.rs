@@ -34,7 +34,7 @@ enum SourceFixture {
 
 impl PartialEq for SourceRequest {
     fn eq(&self, other: &Self) -> bool {
-        self.same_acquisition(other)
+        self.same_source(other) && self.presentation == other.presentation
     }
 }
 
@@ -92,10 +92,6 @@ impl SourceRequest {
 
     pub fn same_source(&self, other: &Self) -> bool {
         self.identity == other.identity && self.area == other.area
-    }
-
-    pub fn same_acquisition(&self, other: &Self) -> bool {
-        self.same_source(other) && self.presentation == other.presentation
     }
 
     #[cfg(test)]

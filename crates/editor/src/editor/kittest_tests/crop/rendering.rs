@@ -114,7 +114,7 @@ fn proxy_then_rendering(repaired: bool) {
                 .document
                 .visit
                 .working_view
-                .acquisition_failed(Error::Gpu("Fixture rendering failure".into()))
+                .preparation_failed(Error::Gpu("Fixture rendering failure".into()))
         });
         h.run_steps(2);
         let error =

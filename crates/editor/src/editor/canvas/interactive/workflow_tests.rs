@@ -133,7 +133,7 @@ fn parked_support_growth_rejects_stale_products_and_recovers_with_the_latest_cap
             assert_display_capture(&held_frame, &small);
             assert!(!held_frame.matches_photograph(&latest.capture));
 
-            working.acquired(Completion {
+            working.complete_preparation(Completion {
                 owner: Arc::downgrade(&working.mailbox),
                 demand: Arc::new(queued.clone()),
                 result: Ok(old.clone()),
@@ -143,7 +143,7 @@ fn parked_support_growth_rejects_stale_products_and_recovers_with_the_latest_cap
                 "obsolete completion cannot fail current demand"
             );
 
-            working.acquired(Completion {
+            working.complete_preparation(Completion {
                 owner: Arc::downgrade(&working.mailbox),
                 demand: Arc::new(latest.clone()),
                 result: Ok(old.clone()),
@@ -238,7 +238,7 @@ fn departed_working_owner_cannot_publish_equal_captured_pixels_or_fail_a_revisit
             let working = &mut editor.document.visit.working_view;
             working.request(wanted.clone());
             assert!(!working.support_ready());
-            working.acquired(Completion {
+            working.complete_preparation(Completion {
                 owner: departed.clone(),
                 demand: Arc::new(wanted.clone()),
                 result: Ok(frame.clone()),
@@ -247,14 +247,14 @@ fn departed_working_owner_cannot_publish_equal_captured_pixels_or_fail_a_revisit
                 working.source().is_none(),
                 "a matching calculation must arrive through its live owner"
             );
-            working.acquired(Completion {
+            working.complete_preparation(Completion {
                 owner: departed.clone(),
                 demand: Arc::new(wanted.clone()),
                 result: Err(Error::Gpu("departed failure".into())),
             });
             assert!(working.error.is_none());
         });
-        app.enter(|editor, cx| editor.acquire_working(cx));
+        app.enter(|editor, cx| editor.start_working_preview(cx));
         app.run_until(Duration::from_secs(15), |e| {
             e.document.visit.working_view.support_ready()
         });
@@ -263,7 +263,7 @@ fn departed_working_owner_cannot_publish_equal_captured_pixels_or_fail_a_revisit
             let accepted = working.frame.as_ref().unwrap().clone();
             assert_eq!(accepted.source.frame(), frame.source.frame());
             assert!(accepted.request.same_calculation(&wanted));
-            working.acquired(Completion {
+            working.complete_preparation(Completion {
                 owner: departed,
                 demand: Arc::new(wanted),
                 result: Err(Error::Gpu("late departed failure".into())),
