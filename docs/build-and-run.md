@@ -35,7 +35,9 @@ The editor presents through Vulkan, so the display driver must provide it; the b
 
 ## Build and run
 
-Run native setup once from the repository root: `./scripts/setup-native.sh` on macOS or `powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1` on Windows. Windows setup installs ONNX Runtime for Analyze. macOS setup installs the pinned LibTorch headers and libraries for Analyze and Find dust, plus OpenColorIO for opt-in reference checks. Development builds read the four frozen inference models from [`assets/models/`](../assets/models/). Packaging verifies the [SHA-256 manifest](../native/libtorch/models.sha256) and copies those resources into `Contents/Resources/Models/`; no separate model download or training data is needed.
+Run native setup once from the repository root: `./scripts/setup-native.sh` on macOS or `powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1` on Windows. macOS setup also installs OpenColorIO for opt-in reference checks. Analyze and Find dust use Burn. Cargo checks the [frozen model graphs](../assets/models/inference.sha256), generates Rust models and embeds their weights. No model download, Python inference runtime or training data is needed.
+
+Burn uses Metal on macOS and Vulkan on Windows, with its Flex CPU backend if inference-device initialization fails. Set `ANTITONE_INFERENCE_CPU=1` before launch to run inference on CPU explicitly; the editor's renderer still needs a GPU.
 
 Then, on either platform:
 
@@ -64,13 +66,13 @@ For an existing compatible native build or a separate worktree, see [reusing nat
 
 ### Local delivery on Windows
 
-After native setup, build and package with:
+After native setup, with Python 3.11 or later on PATH for the license inventory, build and package with:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1
 ```
 
-The outputs are `.cache/dist/Antitone-windows-x64.zip` and `.cache/dist/SHA256SUMS`. The ZIP includes the app-local Visual C++ CRT, LLVM OpenMP and ONNX Runtime; packaging smoke-tests both staging and a freshly extracted copy. Use `-SkipBuild` to package an existing release binary.
+The outputs are `.cache/dist/Antitone-windows-x64.zip` and `.cache/dist/SHA256SUMS`. The ZIP includes the app-local Visual C++ CRT, LLVM OpenMP and component notices. Packaging smoke-tests Burn CPU inference in both staging and a freshly extracted copy. Use `-SkipBuild` to package an existing release binary.
 
 ### End-to-end local delivery on macOS
 

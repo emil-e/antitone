@@ -12,11 +12,11 @@ pub(super) struct Views {
 }
 impl Views {
     pub(super) fn prepare(
-        source: &crate::scan::DevelopedSource,
+        size: [u32; 2],
         crop: [[f64; 2]; 4],
-        cancel: &Cancellation,
+        read: impl Fn([u32; 2]) -> Result<[f64; 3], String>,
+        cancelled: &impl Fn() -> bool,
     ) -> Result<Self, String> {
-        let area = source.area();
         let bounds = |axis: usize, limit: u32| {
             let v = crop.map(|p| p[axis]);
             [
@@ -30,25 +30,17 @@ impl Views {
                     .clamp(0., limit.into()) as u32,
             ]
         };
-        let [x, end_x] = bounds(0, area.width);
-        let [y, end_y] = bounds(1, area.height);
+        let [x, end_x] = bounds(0, size[0]);
+        let [y, end_y] = bounds(1, size[1]);
         let w = end_x - x;
         let h = end_y - y;
         if w == 0 || h == 0 {
             return Err("Empty strand search window".into());
         }
-        let camera = source.camera_image().map_err(|e| e.to_string())?;
-        let log_rgb = |u, v| {
-            camera
-                .pixel(area.x + x + u, area.y + y + v)
-                .map(|p| p.to_array().map(|c| c.max(1e-8).ln()))
-                .map_err(|e| e.to_string())
-        };
+        let log_rgb = |u, v| read([x + u, y + v]).map(|p| p.map(|c| c.max(1e-8).ln()));
         let mut samples: [Vec<f64>; 3] = Default::default();
         for v in (0..h).step_by(37) {
-            if cancel.is_cancelled() {
-                return Err("Cancelled".into());
-            }
+            check(cancelled)?;
             for u in (0..w).step_by(37) {
                 for (s, c) in samples.iter_mut().zip(log_rgb(u, v)?) {
                     s.push(c)
@@ -63,7 +55,7 @@ impl Views {
         let (w, h) = (w as usize, h as usize);
         let mut rgb = Vec::with_capacity(w * h);
         for v in 0..h {
-            check(cancel)?;
+            check(cancelled)?;
             for u in 0..w {
                 let sample = log_rgb(u as u32, v as u32)?;
                 rgb.push(std::array::from_fn(|k| {
@@ -77,7 +69,7 @@ impl Views {
         let ch = (h / 4).max(1);
         let mut small = Vec::with_capacity(cw * ch);
         for v in 0..ch {
-            check(cancel)?;
+            check(cancelled)?;
             for u in 0..cw {
                 let mut sum = [0u32; 3];
                 for dy in 0..4 {

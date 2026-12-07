@@ -11,6 +11,8 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
+from rust_notices import collect_rust_notices
+
 SPEC = importlib.util.spec_from_file_location(
     "package_macos", Path(__file__).with_name("package-macos.py")
 )
@@ -223,7 +225,7 @@ class NoticeCollection(unittest.TestCase):
                 "manifest_path": str(crate / "Cargo.toml"),
             }
             output = root / "output"
-            files = packager.collect_rust_notices(package, output, [])
+            files = collect_rust_notices(package, output, [])
             self.assertEqual(
                 set(files),
                 {
@@ -256,11 +258,11 @@ class NoticeCollection(unittest.TestCase):
             licenses.mkdir()
             shutil.copy2(packager.ROOT / "licenses/MIT-permission.txt", licenses)
             self.assertEqual(
-                packager.collect_rust_notices(package, root / "out", supplement, licenses),
+                collect_rust_notices(package, root / "out", supplement, licenses),
                 [],
             )
             package["version"] = "1"
-            files = packager.collect_rust_notices(package, root / "out", supplement, licenses)
+            files = collect_rust_notices(package, root / "out", supplement, licenses)
             self.assertIn("LICENSE-MIT-supplemental.txt", files)
             notice = (root / "out/LICENSE-MIT-supplemental.txt").read_text()
             self.assertIn("Copyright fixture author", notice)
@@ -288,9 +290,7 @@ class NoticeCollection(unittest.TestCase):
             notice = root / "licenses" / "fixture-LICENSE.md"
             notice.parent.mkdir()
             notice.write_text("upstream pointer notice bytes\n")
-            files = packager.collect_rust_notices(
-                package, root / "out", supplement, root / "licenses"
-            )
+            files = collect_rust_notices(package, root / "out", supplement, root / "licenses")
             self.assertIn("fixture-LICENSE.md", files)
             self.assertEqual((root / "out/fixture-LICENSE.md").read_bytes(), notice.read_bytes())
             self.assertFalse((root / "out/LICENSE-MIT-supplemental.txt").exists())
@@ -304,20 +304,32 @@ class NoticeCollection(unittest.TestCase):
 
 
 class ModelResources(unittest.TestCase):
-    def test_checkout_supplies_inference_resources_without_training_traces(self):
-        files = packager.verify_models(packager.ROOT / "assets/models")
+    def test_inference_inputs_are_sha_pinned(self):
+        assets = packager.ROOT / "assets"
+        manifest = (assets / "models/inference.sha256").read_text().splitlines()
+        paths = set()
+        for line in manifest:
+            expected, path = line.split("  ", 1)
+            self.assertNotIn(path, paths)
+            paths.add(path)
+            self.assertEqual(hashlib.sha256((assets / path).read_bytes()).hexdigest(), expected)
         self.assertEqual(
-            {p.name for p in files},
-            {"dino.pt", "local.pt", "verify.pt", "seg.pt", "DINOv2-LICENSE"},
+            paths,
+            {
+                "models/local.onnx",
+                "models/dino.onnx",
+                "models/verify.onnx",
+                "analysis/segformer-b0.onnx",
+            },
         )
-        for path in files:
-            if path.suffix == ".pt":
-                with self.subTest(model=path.name), zipfile.ZipFile(path) as model:
-                    for member in model.namelist():
-                        self.assertFalse(
-                            member.endswith((".debug_pkl", "/traced_inputs.pkl")), member
-                        )
-                        self.assertNotIn("/traced_inputs/", member)
+
+    def test_export_sources_exclude_training_traces(self):
+        for name in ("local", "dino", "verify"):
+            path = packager.ROOT / f"assets/models/{name}.pt"
+            with self.subTest(model=path.name), zipfile.ZipFile(path) as model:
+                for member in model.namelist():
+                    self.assertFalse(member.endswith((".debug_pkl", "/traced_inputs.pkl")), member)
+                    self.assertNotIn("/traced_inputs/", member)
 
 
 class VendoredSource(unittest.TestCase):
@@ -343,22 +355,11 @@ class RelocatedBundle(unittest.TestCase):
             bundle = root / "Antitone.app"
             binary = bundle / "Contents/MacOS/antitone"
             runtime = bundle / "Contents/Frameworks/libomp.dylib"
-            libraries = [runtime.with_name(n) for n in packager.TORCH_LIBRARIES]
-            notices = bundle / "Contents/Resources/Licenses/LibTorch"
-            resources = bundle / "Contents/Resources/Models"
-            resources.mkdir(parents=True)
-            (resources / "seg.pt").write_bytes(b"fixture")
-            pins = root / "native/libtorch/models.sha256"
-            pins.parent.mkdir(parents=True)
-            pins.write_text(f"{hashlib.sha256(b'fixture').hexdigest()}  seg.pt\n")
-            patched = patch.object(packager, "ROOT", root)
-            patched.start()
-            self.addCleanup(patched.stop)
+            notice = bundle / "Contents/Resources/Licenses/DINOv2/DINOv2-LICENSE"
             binary.parent.mkdir(parents=True)
             runtime.parent.mkdir(parents=True)
-            notices.mkdir(parents=True)
-            for name in ("LICENSE", "pins.txt"):
-                (notices / name).write_text("upstream notice fixture")
+            notice.parent.mkdir(parents=True)
+            notice.write_text("upstream notice fixture")
             (root / "runtime.c").write_text("int fixture_value(void) { return 7; }\n")
             (root / "main.c").write_text(
                 """#include <dlfcn.h>
@@ -372,7 +373,7 @@ int fixture_value(void);
 int main(int argc, char **argv) {
     if (argc != 2 || fixture_value() != 7) return 1;
     if (strcmp(argv[1], "--check-semantic-wb-runtime") == 0 || strcmp(argv[1], "--check-dust-runtime") == 0) {
-        return 0;
+        puts("Burn Flex");
     } else if (strcmp(argv[1], "--lightroom-protocol-version") == 0) {
         puts("2");
     } else {
@@ -393,22 +394,12 @@ int main(int argc, char **argv) {
                 "-o",
                 runtime,
                 "-Wl,-install_name,@rpath/libomp.dylib",
+                "-Wl,-headerpad_max_install_names",
             )
-            for lib in libraries:
-                run(
-                    "clang",
-                    "-dynamiclib",
-                    root / "runtime.c",
-                    "-o",
-                    lib,
-                    f"-Wl,-install_name,@rpath/{lib.name}",
-                    "-Wl,-headerpad_max_install_names",
-                )
             run(
                 "clang",
                 root / "main.c",
                 runtime,
-                *(f"-Wl,-needed_library,{lib}" for lib in libraries),
                 "-o",
                 binary,
                 "-Wl,-rpath,@executable_path/../Frameworks",
@@ -423,22 +414,19 @@ int main(int argc, char **argv) {
                     },
                     file,
                 )
-            for path in (runtime, *libraries, bundle):
+            for path in (runtime, bundle):
                 run("codesign", "--force", "--sign", "-", path)
             self.assertEqual(packager.verify_bundle(bundle, "fixture"), 2)
-            notice = notices / "LICENSE"
             notice.rename(root / notice.name)
-            with self.assertRaisesRegex(RuntimeError, "notice is missing: LICENSE"):
+            with self.assertRaisesRegex(RuntimeError, "DINOv2 license is missing"):
                 packager.verify_bundle(bundle, "fixture")
             (root / notice.name).rename(notice)
-            run("install_name_tool", "-add_rpath", str(root / "checkout"), libraries[0])
-            with self.assertRaisesRegex(RuntimeError, "search paths.*libtorch"):
+            run("install_name_tool", "-add_rpath", str(root / "checkout"), runtime)
+            with self.assertRaisesRegex(RuntimeError, "search paths.*libomp"):
                 packager.verify_bundle(bundle, "fixture")
+            run("install_name_tool", "-delete_rpath", str(root / "checkout"), runtime)
             run("install_name_tool", "-add_rpath", str(root / "checkout"), binary)
             with self.assertRaisesRegex(RuntimeError, "search paths.*MacOS/antitone"):
-                packager.verify_bundle(bundle, "fixture")
-            libraries[0].unlink()
-            with self.assertRaisesRegex(RuntimeError, "missing: libtorch"):
                 packager.verify_bundle(bundle, "fixture")
             runtime.unlink()
             with self.assertRaisesRegex(RuntimeError, "missing: libomp"):

@@ -14,20 +14,20 @@ Antitone's original code is licensed under the MIT license; see `LICENSE`. You m
 - RawSpeed, revision [`804ae3bcc70c`](https://github.com/darktable-org/rawspeed/tree/804ae3bcc70c9362518dab8a039310d26516af1d): LGPL; original license and credits accompany packages. The embedded camera database is retained unmodified under CC BY-SA 3.0, with attribution to RawSpeed contributors and its original license declaration.
 - pugixml 1.15: MIT, copyright Arseny Kapoulkine; the original license accompanies packages.
 - LLVM OpenMP 22.1.8: the original LLVM OpenMP license accompanies the bundled runtime.
-- ONNX Runtime 1.23.2 (Windows): MIT; its original license and third-party notices accompany the runtime.
-- LibTorch 2.15.0 (macOS): the PyTorch license and bundled third-party notices are retained under `Licenses/LibTorch/`. Find dust includes Meta’s pretrained DINOv2 ViT-S/14 backbone, exported to TorchScript for feature extraction. Its Apache 2.0 license accompanies the model as `DINOv2-LICENSE`.
+- Burn and CubeCL: production Rust license files and declarations are included in the dependency inventory.
+- DINOv2: Find dust includes Meta’s pretrained ViT-S/14 backbone. Its Apache 2.0 license accompanies the embedded Burn model under `Licenses/DINOv2/`.
 - SegFormer-B0 ADE20K: conversion of the pinned KerasHub preset. The published weights notice and model provenance are in `assets/analysis/`.
 - IBM Plex fonts: SIL Open Font License 1.1, retained in `assets/fonts/OFL.txt`.
 - OpenColorIO-derived rendering algorithms: retained notice in `assets/ocio/LICENSE-OpenColorIO.txt`. The production executable does not dynamically link the OCIO reference library.
 - spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, revision `3bb2c2d2801ff68b92019cf1dbcbb133d60832bc`: native algorithm ports are GPLv3; evaluated upstream colour-profile/LUT derivatives are CC BY-SA 4.0. Retained licenses, attribution and modifications are in `assets/spektrafilm/`. The top-level MIT license does not relicense these components.
 - Historical Academy APD/ADX reference, S-2008-002 v1.1 (2010): source and original notices remain retained for the frozen calibration target's ancestry and earlier distributed reference-derived components in `assets/spektrafilm/NOTICE-Academy-APD.txt`, copied into packages under `Licenses/spektrafilm/`.
 - Independently sourced B&W materials: following Spektrafilm’s approach to manufacturer datasheets, Antitone publishes numeric readings and reconstructed profiles, not the original ILFORD, FOMA or Kodak publications. The accompanying `papers/` and `negatives/` source records identify the publications, process conditions and reconstruction choices. The profiles are Antitone’s reconstructions, not official manufacturer profiles. Negative reconstruction reuses the separately licensed Hanatos spectrum family.
-- Rust dependencies: the selected production dependency graph's declared licenses and supplied license/notice files are inventoried in packaged `Contents/Resources/Licenses/`.
+- Rust dependencies: the selected production dependency graph's declared licenses and supplied license/notice files are inventoried in the packaged `Licenses/` directory (`Contents/Resources/Licenses/` on Mac).
 
 ## Local packages versus public releases
 
 The maintained package command currently produces local test artifacts, not a declaration of release clearance. The generated license inventory is evidence for review, not a legal compatibility decision. Native bundled components, Cargo dependencies and asset provenance all matter; Spektrafilm-derived code and assets retain the separate terms documented in `assets/spektrafilm/README.md`.
 
-RawSpeed is statically linked and the LGPL DHT shader is embedded. Before public binary distribution, supply the corresponding source/relinking materials their LGPL terms require; bundled license text alone is insufficient.
+RawSpeed is statically linked and the LGPL DHT shader is embedded. Before public binary distribution, supply the corresponding source/relinking materials their LGPL terms require and make the corresponding source of MPL-covered code such as `buildid` available. Bundled license text alone is insufficient.
 
 Before publishing binaries publicly, review the dependency and asset license inventory again: match each bundled component's own terms, keep its notices, and re-check the Adobe SDK commercial-distribution clause. Release also involves Developer ID signing/notarization if chosen, clean-machine execution and broader platform acceptance. Do not infer release clearance from a green build or a valid ad-hoc signature.

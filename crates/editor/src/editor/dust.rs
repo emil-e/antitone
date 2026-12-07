@@ -15,8 +15,6 @@ use std::{
 
 mod feedback;
 mod review;
-#[cfg(target_os = "macos")]
-pub(super) use review::{StrandModels, check_dust_runtime};
 mod search;
 use search::SearchInput;
 

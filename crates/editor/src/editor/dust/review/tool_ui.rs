@@ -58,11 +58,7 @@ impl tool::Tool for Review {
                     _ => None,
                 };
                 let project = |choice: &Choosing, layout: crate::viewport::CanvasLayout| {
-                    let radius = if tool.trial {
-                        24. * layout.scale
-                    } else {
-                        (80. * layout.scale).max(8.)
-                    };
+                    let radius = 24. * layout.scale;
                     locations::project(&choice.candidates, tool.sensitivity, layout, radius)
                 };
                 let pointer = canvas.response.hover_pos().filter(|_| {

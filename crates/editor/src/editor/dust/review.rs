@@ -3,19 +3,12 @@ use antitone_dust_detection::CALIBRATED_SCORE;
 use std::sync::Arc;
 
 mod cells;
+mod findings;
 mod locations;
-mod patches;
-#[cfg(target_os = "macos")]
-mod strand;
-#[cfg(target_os = "macos")]
-pub(in crate::editor) use strand::{StrandModels, check_dust_runtime};
-#[cfg(any(test, target_os = "macos"))]
 mod outline;
-type Outline = Vec<Vec<[f64; 2]>>;
-mod trial;
-#[cfg(not(target_os = "macos"))]
-use trial::Finding;
+mod patches;
 mod tool_ui;
+type Outline = Vec<Vec<[f64; 2]>>;
 const MIN_SCORE: f64 = cutoff(100.);
 const fn cutoff(sensitivity: f64) -> f64 {
     if sensitivity <= 50. {
@@ -67,7 +60,6 @@ pub(super) struct Review {
     selected: Option<[u32; 2]>,
     reveal_selected: bool,
     sensitivity: f64,
-    trial: bool,
     outlines: bool,
 }
 impl Review {
@@ -153,8 +145,6 @@ impl Review {
                 editor.photo_settings(),
             )
             .map_err(|e| e.to_string())?;
-        let trial = cfg!(target_os = "macos");
-        #[cfg(target_os = "macos")]
         let models = editor.strand_models.clone();
         let phase = Rc::new(RefCell::new(Phase::Finding));
         let state = phase.clone();
@@ -172,27 +162,8 @@ impl Review {
                 let work = async {
                     let context = source_context.await?;
                     let developed = context.source.clone();
-                    let points: Vec<trial::Finding> = crate::background::run(move |cancel| {
-                        #[cfg(target_os = "macos")]
-                        {
-                            trial::find(&models, &developed, composition, &masks, &cancel)
-                        }
-                        #[cfg(not(target_os = "macos"))]
-                        {
-                            Ok::<_, String>(
-                                cells::find(&developed, composition, &cancel)?
-                                    .into_iter()
-                                    .filter(|p| !masks.iter().any(|m| m.contains(p.point)))
-                                    .map(|p| Finding {
-                                        point: p.point,
-                                        spot_score: Some(p.score),
-                                        members: vec![p.point],
-                                        mask: None,
-                                        outline: vec![],
-                                    })
-                                    .collect(),
-                            )
-                        }
+                    let points = crate::background::run(move |cancel| {
+                        findings::find(&models, &developed, composition, &masks, &cancel)
                     })
                     .await
                     .map_err(|_| "Dust detector worker panicked".to_owned())??;
@@ -266,7 +237,6 @@ impl Review {
             composition,
             phase,
             sensitivity: 50.,
-            trial,
             outlines: true,
             inspect: None,
             selected: None,
@@ -297,20 +267,13 @@ impl Review {
                     } else {
                         "Click an outline to select it. Alt-click to uncheck."
                     });
-                    let help = if self.trial {
-                        "Higher sensitivity includes weaker spots. Strand suggestions stay visible."
-                    } else {
-                        "Higher sensitivity includes weaker suggestions."
-                    };
                     ui::ParameterRow::new("dust-sensitivity", "Sensitivity", 0.0..=100.0)
                         .default_value(50.)
                         .step(1.)
                         .decimals(0)
-                        .help(help)
+                        .help("Higher sensitivity includes weaker spots. Strand suggestions stay visible.")
                         .show(ui, &mut self.sensitivity);
-                    if self.trial {
-                        ui.checkbox(&mut self.outlines, "Show location outlines");
-                    }
+                    ui.checkbox(&mut self.outlines, "Show location outlines");
                     let indices: Vec<_> = visible_indices(candidates, self.sensitivity).collect();
                     let visible = indices.len();
                     ui.horizontal(|ui| {
@@ -445,7 +408,6 @@ impl Review {
             .ok_or("No selected scan")?;
         let active = editor.selected_area().ok_or("Missing source geometry")?;
 
-        let use_fitted_masks = self.trial;
         let context = editor.capture_source_context()?;
         let recipe = editor
             .positive_recipe(
@@ -479,7 +441,6 @@ impl Review {
                     let context = context.await?;
                     crate::background::run(move |cancel| -> Result<Batch, String> {
                         let total = selected.len();
-                        let camera = context.source.camera_image().map_err(|e| e.to_string())?;
                         let mut donors = search::prepare(&context, &services, &recipe)
                             .map_err(|e| e.to_string())?;
                         let mut batch = Batch::default();
@@ -492,20 +453,7 @@ impl Review {
                                 batch.notes.push(format!("#{rank}: already covered"));
                                 continue;
                             }
-                            let compact = if use_fitted_masks {
-                                fitted
-                            } else {
-                                crate::dust_repair::fit_defect_mask(active, p, |[x, y]| {
-                                    camera.pixel(x, y).map_or(f32::NAN, |rgb| {
-                                        rgb.to_array()
-                                            .iter()
-                                            .map(|v| v.max(1e-8).ln() as f32)
-                                            .sum::<f32>()
-                                            / 3.
-                                    })
-                                })
-                            };
-                            let Some(mask) = compact else {
+                            let Some(mask) = fitted else {
                                 batch
                                     .notes
                                     .push(format!("#{rank}: no bounded defect shape"));

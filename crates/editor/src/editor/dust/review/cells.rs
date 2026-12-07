@@ -1,8 +1,8 @@
 //! Translate between developed-source coordinates and the detector's active-relative grid.
 use super::*;
 
-#[cfg(any(test, not(target_os = "macos")))]
-#[cfg_attr(test, derive(serde::Deserialize))]
+#[cfg(test)]
+#[derive(serde::Deserialize)]
 pub(super) struct SourceSuggestion {
     pub point: [u32; 2],
     pub score: f64,
@@ -37,7 +37,7 @@ pub(super) fn nominate(
     Ok((candidates, crop))
 }
 
-#[cfg(any(test, not(target_os = "macos")))]
+#[cfg(test)]
 pub(super) fn find(
     source: &crate::scan::DevelopedSource,
     composition: crate::geometry::Composition,

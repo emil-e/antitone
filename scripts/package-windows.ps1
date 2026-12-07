@@ -21,7 +21,9 @@ function Assert-PortableApplication {
     Push-Location -LiteralPath $Directory
     $originalPath = $env:PATH
     $originalEncoding = [Console]::OutputEncoding
+    $originalInferenceCpu = $env:ANTITONE_INFERENCE_CPU
     try {
+        $env:ANTITONE_INFERENCE_CPU = '1'
         $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
         # Windows PowerShell waits for GUI executables and captures stdout only in a pipeline.
@@ -29,22 +31,16 @@ function Assert-PortableApplication {
         if ($LASTEXITCODE -ne 0 -or $smoke.Count -ne 1 -or $smoke[0] -ne $Version) {
             throw "Packaged executable failed version check: '$smoke' (exit $LASTEXITCODE)"
         }
-        $loaded = @(& '.\antitone.exe' --check-semantic-wb-runtime | ForEach-Object { $_ })
-        if ($LASTEXITCODE -ne 0 -or $loaded.Count -ne 1) {
-            throw "Packaged ONNX Runtime smoke failed: '$loaded' (exit $LASTEXITCODE)"
+        foreach ($flag in @('--check-semantic-wb-runtime', '--check-dust-runtime')) {
+            $result = @(& '.\antitone.exe' $flag | ForEach-Object { $_ })
+            if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -ne 'Burn Flex') {
+                throw "Packaged inference failed for ${flag}: '$result' (exit $LASTEXITCODE)"
+            }
         }
-        # Rust canonicalizes to an extended-length Windows path.
-        $path = $loaded[0]
-        if ($path.StartsWith('\\?\UNC\')) {
-            $path = '\\' + $path.Substring(8)
-        } elseif ($path.StartsWith('\\?\')) {
-            $path = $path.Substring(4)
-        }
-        $expected = (Get-Item -LiteralPath 'onnxruntime.dll').FullName
-        if ($path -ne $expected) { throw "Smoke check did not use packaged ONNX Runtime: '$path'" }
     } finally {
         [Console]::OutputEncoding = $originalEncoding
         $env:PATH = $originalPath
+        $env:ANTITONE_INFERENCE_CPU = $originalInferenceCpu
         Pop-Location
     }
 }
@@ -92,25 +88,14 @@ if (-not ($imageInfo -match '^\s*2\s+subsystem\s+\(Windows GUI\)')) {
 }
 Assert-LlvmOpenMPImports -Lines $imageInfo
 
-$onnxPinsPath = Join-Path $root 'native/onnxruntime/pins.txt'
-$onnx = Get-Content -Raw $onnxPinsPath | ConvertFrom-StringData
-$onnxPrefix = Join-Path $root ".cache/native-deps/onnxruntime-$($onnx.version)"
-$onnxDll = Join-Path $onnxPrefix 'onnxruntime.dll'
-if (-not (Test-Path -LiteralPath $onnxDll -PathType Leaf)) {
-    throw "Missing $onnxDll; run scripts/setup-windows.ps1 first."
-}
-Copy-Item -LiteralPath $onnxDll -Destination $stage
-
 # Notices travel with the package; NOTICE.md explains their scope.
 $notices = Join-Path $stage 'Licenses'
-$onnxNotices = Join-Path $notices 'ONNX-Runtime'
 $segFormerNotices = Join-Path $notices 'SegFormer'
-New-Item -ItemType Directory -Force $onnxNotices, $segFormerNotices | Out-Null
-$onnxNoticeNames = @('LICENSE', 'ThirdPartyNotices.txt')
-foreach ($name in $onnxNoticeNames) {
-    Copy-Item -LiteralPath (Join-Path $onnxPrefix $name) -Destination $onnxNotices
-}
-Copy-Item -LiteralPath $onnxPinsPath -Destination $onnxNotices
+$dinoNotices = Join-Path $notices 'DINOv2'
+New-Item -ItemType Directory -Force $segFormerNotices, $dinoNotices | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'assets/models/DINOv2-LICENSE') -Destination $dinoNotices
+& python (Join-Path $PSScriptRoot 'rust_notices.py') x86_64-pc-windows-msvc $notices
+if ($LASTEXITCODE -ne 0) { throw 'Could not inventory production Rust licenses' }
 $segFormerNoticeNames = @('README.md', 'KERAS-MODEL-CARD.md', 'MIT.txt')
 foreach ($name in $segFormerNoticeNames) {
     Copy-Item -LiteralPath (Join-Path $root "assets/analysis/$name") -Destination $segFormerNotices
@@ -203,9 +188,8 @@ $relocated = Join-Path $dist ('relocated package ' + [guid]::NewGuid().ToString(
 try {
     Expand-Archive -LiteralPath $archive -DestinationPath $relocated
     $unpacked = Join-Path $relocated 'Antitone-windows-x64'
-    $files = @('antitone.exe', 'libomp.dll', 'onnxruntime.dll', 'Licenses/ONNX-Runtime/pins.txt')
+    $files = @('antitone.exe', 'libomp.dll', 'Licenses/DINOv2/DINOv2-LICENSE', 'Licenses/rust-dependencies.json')
     $files += @($redistributables | ForEach-Object { Split-Path -Leaf $_ })
-    $files += @($onnxNoticeNames | ForEach-Object { "Licenses/ONNX-Runtime/$_" })
     $files += @($segFormerNoticeNames | ForEach-Object { "Licenses/SegFormer/$_" })
     foreach ($name in $files) {
         $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage $name)).Hash

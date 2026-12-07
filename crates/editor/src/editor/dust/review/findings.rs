@@ -1,6 +1,7 @@
 //! Translate active-relative nominees to source-space review items.
 use super::*;
-#[cfg(target_os = "macos")]
+use crate::editor::ml::strand::StrandModels;
+use antitone_dust_detection::strand;
 use std::collections::HashSet;
 
 pub(super) struct Finding {
@@ -11,7 +12,6 @@ pub(super) struct Finding {
     pub outline: Outline,
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn find(
     models: &StrandModels,
     source: &crate::scan::DevelopedSource,
@@ -21,7 +21,25 @@ pub(super) fn find(
 ) -> Result<Vec<Finding>, String> {
     let (candidates, crop) = cells::nominate(source, composition, cancel)?;
     let area = source.area();
-    let margins = strand::scores(models, source, crop, &candidates, cancel)?;
+    if candidates.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let camera = source.camera_image().map_err(|e| e.to_string())?;
+    let predictor = models.load()?;
+    let margins = strand::scores(
+        predictor.as_ref(),
+        [area.width, area.height],
+        crop,
+        &candidates,
+        |[x, y]| {
+            camera
+                .pixel(area.x + x, area.y + y)
+                .map(|rgb| rgb.to_array())
+                .map_err(|e| e.to_string())
+        },
+        || cancel.is_cancelled(),
+    )?;
     let mut strands: Vec<_> = candidates
         .iter()
         .zip(margins)
@@ -43,7 +61,6 @@ pub(super) fn find(
         .map(spot_entry)
         .chain(strands.iter().map(|(c, _)| (c.point, None)))
         .chain(weaker.iter().map(spot_entry));
-    let camera = source.camera_image().map_err(|e| e.to_string())?;
     let mut seen = HashSet::new();
     let mut items: Vec<Finding> = Vec::new();
     for (relative, spot_score) in order {
