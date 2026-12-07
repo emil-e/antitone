@@ -7,8 +7,7 @@ fn sampled() -> (
     tempfile::TempDir,
     crate::editor::analysis::preparation_tests::ObservedSources,
 ) {
-    let (mut request, directory, device, queue) = request();
-    approved(&mut request);
+    let (request, directory, device, queue) = request();
     let (loader, _) = observed();
     let resources = Resources {
         sources: loader.provider(),
@@ -19,7 +18,6 @@ fn sampled() -> (
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
     };
     let mut fit = resources.fit(request, None).unwrap();
-    fit.geometry().unwrap();
     for index in 0..fit.cameras.len() {
         assert!(
             fit.sample_input(index, fit.cameras[index].pixels.clone(), || false)
@@ -51,9 +49,8 @@ fn proposal(fit: &Fit) -> roll_analysis::Proposal {
 }
 
 #[test]
-fn direct_fitting_checks_its_picture_bounds_without_a_project_wide_gate() {
-    let (mut request, _directory, device, queue) = request();
-    request.picture = Some(rect([96, 96, 320, 320]));
+fn reviewed_picture_must_intersect_its_source() {
+    let (request, _directory, device, queue) = request();
     let before = request.document.project.clone();
     let (loader, _) = observed();
     let resources = Resources {
@@ -65,17 +62,20 @@ fn direct_fitting_checks_its_picture_bounds_without_a_project_wide_gate() {
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
     };
     let mut fit = resources.fit(request, None).unwrap();
-    fit.geometry().unwrap();
     assert!(
         fit.sample_input(0, fit.cameras[0].pixels.clone(), || false)
             .unwrap()
     );
-    fit.picture = Some(rect([96, 96, 640, 640]));
+    Arc::make_mut(&mut fit.request).areas.entries[0]
+        .areas
+        .edit_picture(Coverage::rectangle(rect([600, 600, 64, 64])));
     let error = fit
         .sample_input(0, fit.cameras[0].pixels.clone(), || false)
         .unwrap_err();
     assert!(
-        error.to_string().contains("analysis area is outside"),
+        error
+            .to_string()
+            .contains("analysis coverage does not intersect source"),
         "{error}"
     );
     assert_eq!(fit.request.document.project, before);
@@ -239,9 +239,9 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         captured.document.development_metadata = request.document.development_metadata.clone();
         captured.document.spatial_metadata =
             Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
-        approved(&mut captured);
+        captured.areas = approved(&captured.document);
         with_application(editor, |app| {
-            app.enter(|editor, cx| editor.start_analysis(captured, cx));
+            app.enter(|editor, cx| editor.start_reviewed_fit(captured, cx));
             app.run_until(std::time::Duration::from_secs(45), |editor| {
                 !editor.analysis_fitting()
             });

@@ -190,11 +190,29 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     );
 
     let before_analysis = editor.history_snapshot();
-    editor = crate::editor::tests::complete_analysis_operation(
-        editor,
-        Duration::from_secs(60),
-        |editor, cx| editor.begin_analysis(cx),
-    );
+    let owner = std::cell::RefCell::new(Some(editor));
+    {
+        let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
+        app.enter(|editor, cx| editor.request_analysis(cx));
+        app.run_until(Duration::from_secs(60), |editor| {
+            editor.document.analysis_review().is_some()
+        });
+        app.enter(|editor, cx| {
+            crate::editor::analysis::testing::AuthoredRebate::Roll.install(editor);
+            let review = editor.document.analysis_review_mut().unwrap();
+            for entry in &mut review.approved.entries {
+                entry
+                    .areas
+                    .edit_picture(Coverage::rectangle([96, 96, 320, 320].into()));
+            }
+            editor.confirm_analysis_review(cx);
+        });
+        app.run_until(Duration::from_secs(60), |editor| {
+            !editor.interaction_blocked()
+        });
+        app.close_execution();
+    }
+    let editor = owner.into_inner().unwrap();
     assert!(editor.status.starts_with("Analyzed"), "{}", editor.status);
     let analyzed = editor.document.state.project.clone();
     assert_ne!(analyzed, before_analysis);

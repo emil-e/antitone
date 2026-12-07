@@ -120,7 +120,8 @@ impl Drop for Retirement {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn held_work<T: Send + 'static>(
+fn held_work<I: 'static, T: Send + 'static>(
+    document: fn(I) -> Document,
     sources: Arc<dyn SourceProvider>,
     initialization: Arc<crate::photo_acquisition::Initialization>,
     output: T,
@@ -128,16 +129,16 @@ fn held_work<T: Send + 'static>(
     release: mpsc::Receiver<()>,
     returned: mpsc::Sender<()>,
     probe: ContinuationProbe,
-) -> testing::Work<T> {
+) -> testing::Work<I, T> {
     Box::new(move |request, stopped| {
         let retired = Retirement(probe.retired.clone());
         Box::pin(async move {
             let _retired = retired;
             // This scripted task acquires an unviewed original to probe physical-input
             // cleanup, not to model production review assembly's metadata-only input.
-            let physical = request
-                .document
-                .source_input(request.document.project.sources[1].id, &initialization)
+            let document = document(request);
+            let physical = document
+                .source_input(document.project.sources[1].id, &initialization)
                 .map_err(|error| error.to_string())?;
             let scan = futures_lite::future::or(
                 async {
@@ -191,6 +192,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         let outcome = super::tests::outcome(&request);
                         let proposed = outcome.project(&before);
                         editor.document.analysis_fit_work = Some(held_work(
+                            |request: Request| request.document,
                             sources,
                             initialization,
                             Box::new(outcome),
@@ -205,6 +207,7 @@ fn owner_retirement_releases_running_preparation_and_fitting_while_physical_inpu
                         let reviewed = editor.document.analysis_review().unwrap().approved.clone();
                         editor.finish_pick(cx);
                         editor.document.analysis_preparation_work = Some(held_work(
+                            |document| document,
                             sources,
                             initialization,
                             reviewed,

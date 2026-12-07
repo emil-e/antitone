@@ -3,22 +3,26 @@ mod private;
 use crate::scan_regions::Areas;
 
 // Review-only cases install prepared areas; operation cases exercise the preceding workers.
-fn approved(request: &Request) -> analysis::Approved {
-    let entries = request
-        .document
+fn approved(document: &Document) -> analysis::Approved {
+    let entries = document
         .project
         .source_ids()
         .map(|id| {
-            let active: Rect = request.document.fixture_area(id).into();
+            let active: Rect = document.fixture_area(id).into();
             let opening = Coverage::rectangle(active).corners().map(|p| p.0);
-            let picture = Coverage::rectangle(request.picture.unwrap_or_else(|| suggest(active)))
-                .corners()
-                .map(|p| p.0);
+            let dx = active.width / 20;
+            let dy = active.height / 20;
+            let picture = Coverage::rectangle(rect([
+                active.x + dx,
+                active.y + dy,
+                active.width - 2 * dx,
+                active.height - 2 * dy,
+            ]))
+            .corners()
+            .map(|p| p.0);
             analysis::ReviewedPhoto {
                 source: id,
-                file: request
-                    .document
-                    .file_key(&request.document.source_path(id).unwrap()),
+                file: document.file_key(&document.source_path(id).unwrap()),
                 areas: Areas {
                     opening: Some(opening),
                     picture: Some(picture),
@@ -56,7 +60,7 @@ fn add_review_photo(editor: &mut Editor, source: Source) -> SourceId {
 pub(super) fn prepared(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
     let request = editor.analysis_request().expect("eligible review");
     let approved = approved(&request);
-    editor.prepared_analysis_review(request, approved, cx);
+    editor.prepared_analysis_review(approved, cx);
     assert!(
         editor.document.analysis_review().is_some(),
         "{}",
@@ -165,7 +169,7 @@ fn drawing_a_missing_picture_does_not_invent_an_opening() {
             let request = e.analysis_request().unwrap();
             let mut approved = approved(&request);
             approved.entries[0].areas = Areas::default();
-            e.prepared_analysis_review(request, approved, cx);
+            e.prepared_analysis_review(approved, cx);
             e.set_test_pick_region(Some(Coverage::rectangle(
                 e.document.visit.canvas.ready.as_ref().unwrap().area,
             )));
@@ -305,7 +309,6 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 thumbnail: None,
                 path: record.source.path.clone(),
                 area: record.development.layout.active_area.into(),
-                analysis_support: None,
                 proxy,
                 record,
             };
@@ -441,11 +444,7 @@ fn per_photo_edits_are_drafts_until_analysis_success_and_do_not_copy_to_peers() 
             (before, reply)
         });
         let request = analysis::testing::request(app, &mut reply);
-        assert!(
-            request.areas.as_ref().unwrap().entries[0]
-                .areas
-                .picture_edited
-        );
+        assert!(request.areas.entries[0].areas.picture_edited);
         reply
             .result
             .send(Err("rejected by unchanged numerical gates".into()))
@@ -522,7 +521,7 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
                     let request = analysis::testing::request(app, &mut reply);
                     let result = match exit {
                         1 => Err("numerical rejection".into()),
-                        3 => Ok(Some(Box::new(outcome(&request)))),
+                        3 => Ok(Some(Box::new(outcome(&request.document)))),
                         _ => Ok(None),
                     };
                     reply.result.send(result).ok().unwrap();

@@ -56,9 +56,6 @@ pub(super) struct Fit {
     request: Arc<Request>,
     correction: Option<Arc<Correction>>,
     cameras: Vec<Camera>,
-    support: Option<Rect>,
-    film: Option<Rect>,
-    picture: Option<Rect>,
     owned: Vec<FrameMeasurements>,
 }
 
@@ -75,7 +72,7 @@ impl Fit {
             #[cfg(test)]
             hold_correction,
             sources,
-            mut sampling_inputs,
+            sampling_inputs,
             initialization,
         } = resources;
         let correction = futures_lite::future::or(
@@ -96,8 +93,8 @@ impl Fit {
             return Ok(None);
         };
         let project = &request.document.project;
-        if project.sources.is_empty() || !project.contains_source(request.selected) {
-            return Err(Error::UnusableSample("no selected roll photo"));
+        if project.sources.is_empty() {
+            return Err(Error::UnusableSample("no roll photos"));
         }
         if project.input.flat_field().map(|settings| &settings.map)
             != correction.as_ref().map(|correction| correction.gpu.field())
@@ -105,44 +102,6 @@ impl Fit {
             return Err(Error::UnusableSample(
                 "analysis correction snapshot changed",
             ));
-        }
-        let mut support = request.film;
-        if request.areas.is_none() && request.local_support && support.is_none() {
-            for source in project.source_ids() {
-                let physical = request.document.source_input(source, &initialization)?;
-                let acquired = futures_lite::future::or(
-                    async {
-                        cancelled.wait().await;
-                        Ok(None)
-                    },
-                    async {
-                        physical
-                            .source(sources.as_ref(), crate::source::Priority::Foreground)
-                            .await
-                            .map(Some)
-                    },
-                )
-                .await?;
-                let Some(acquired) = acquired else {
-                    return Ok(None);
-                };
-                let developed = acquired.developed().clone();
-                let Some(proposed) = background::compute(cancelled, move || {
-                    crate::flat_field::reference::suggest_region(&developed)
-                })
-                .await?
-                else {
-                    return Ok(None);
-                };
-                support = proposed;
-                let Some(camera) = acquired.camera_samples(cancelled).await? else {
-                    return Ok(None);
-                };
-                sampling_inputs.record(source, &camera);
-                if support.is_some() {
-                    break;
-                }
-            }
         }
         let mut cameras = Vec::with_capacity(project.sources.len());
         for source in project.source_ids() {
@@ -172,32 +131,8 @@ impl Fit {
             request: Arc::new(request),
             correction,
             cameras,
-            support,
-            film: None,
-            picture: None,
             owned,
         }))
-    }
-
-    fn geometry(&mut self) -> Result<(), Error> {
-        self.picture = if self.request.areas.is_some() {
-            None
-        } else {
-            Some(picture_area(self.request.picture, self.support)?)
-        };
-        // Explicit picture geometry can still be used without a local illumination hint.
-        // Never invent whole-camera geometry for dense-tail/balance/exposure statistics.
-        self.film = Some(self.support.unwrap_or_else(|| {
-            let index = self
-                .request
-                .document
-                .project
-                .source_ids()
-                .position(|id| id == self.request.selected)
-                .expect("selected roll source");
-            self.cameras[index].pixels.area()
-        }));
-        Ok(())
     }
 
     fn sample_input(
@@ -233,10 +168,6 @@ impl Fit {
         sampler: &CameraSampler<'_>,
         cancelled: impl Fn() -> bool,
     ) -> Result<bool, Error> {
-        if let Some(picture) = self.picture {
-            require_picture_bounds(picture, active)?;
-        }
-        let frame_areas = self.reviewed_areas(index);
         let support = self.sampling_eligibility(index, active)?;
         let Some(rebate) = sampler.sample(
             active,
@@ -247,15 +178,11 @@ impl Fit {
         else {
             return Ok(false);
         };
-        let picture_samples = if frame_areas.is_some_and(|areas| areas.picture.is_none()) {
+        let picture_samples = if self.reviewed_areas(index).picture.is_none() {
             Some(AnalysisSamples::default())
         } else {
             sampler.sample(
-                if frame_areas.is_some() {
-                    active
-                } else {
-                    self.picture.expect("legacy picture geometry")
-                },
+                active,
                 MAX_SAMPLES_PER_FRAME,
                 |f| support.picture(f),
                 &cancelled,
@@ -272,14 +199,14 @@ impl Fit {
         Ok(true)
     }
 
-    fn reviewed_areas(&self, index: usize) -> Option<&Areas> {
+    fn reviewed_areas(&self, index: usize) -> &Areas {
         let source = self.request.document.project.sources[index].id;
-        self.request.areas.as_ref().map(|approved| {
-            &approved
-                .entry(source)
-                .expect("verified reviewed photo")
-                .areas
-        })
+        &self
+            .request
+            .areas
+            .entry(source)
+            .expect("verified reviewed photo")
+            .areas
     }
 
     fn sampling_eligibility(
@@ -310,10 +237,7 @@ impl Fit {
             if cancelled() {
                 return Ok(None);
             }
-            if !self
-                .reviewed_areas(index)
-                .is_some_and(|areas| areas.picture.is_some())
-            {
+            if self.reviewed_areas(index).picture.is_none() {
                 continue;
             }
             let support = self.sampling_eligibility(index, camera.pixels.area())?;
@@ -578,7 +502,6 @@ impl Fit {
             grade,
             frames: self.owned.len(),
             wb_rejections,
-            support: self.film.expect("film geometry"),
         }))
     }
 }
@@ -635,15 +558,7 @@ impl Fit {
         mut progress: impl FnMut(usize, usize),
     ) -> Result<Option<Outcome>, Error> {
         let total = self.cameras.len();
-        let Some(mut state) = background::compute(&cancelled, move || {
-            let mut state = self;
-            state.geometry()?;
-            Ok(state)
-        })
-        .await?
-        else {
-            return Ok(None);
-        };
+        let mut state = self;
         for index in 0..total {
             if cancelled.is_cancelled() {
                 return Ok(None);

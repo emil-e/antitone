@@ -51,7 +51,7 @@ fn prepare(
     let expected = document.project.source(id).unwrap();
     let wb = wb(document);
     let file = document.file_key(&path);
-    let prepared = prepare_source_cached(
+    prepare_source_cached(
         renderers,
         device,
         queue,
@@ -61,12 +61,7 @@ fn prepare(
         None,
         Some((cache, file)),
     )
-    .unwrap();
-    assert_eq!(
-        prepared.0.analysis_support, None,
-        "ordinary source preparation must not request support"
-    );
-    prepared
+    .unwrap()
 }
 
 #[test]
@@ -564,7 +559,6 @@ fn source_readiness_leaves_support_lazy_and_explicit_service_preserves_exact_sam
             )
             .await
             .unwrap();
-        assert_eq!(ready.analysis_support, None);
         let support = crate::background::run(move |_| {
             crate::flat_field::reference::suggest_region(&ready.developed)
         })

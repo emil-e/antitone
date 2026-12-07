@@ -13,7 +13,7 @@ use std::{
 };
 
 fn pending_map(request: &mut Request, device: &wgpu::Device) -> CorrectionResources {
-    let source = request.document.project.source(request.selected).unwrap();
+    let source = &request.document.project.sources[0];
     let settings = crate::flat_field::FlatFieldSettings::new(
         "reference.dng",
         Arc::new(
@@ -65,7 +65,7 @@ fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
     // without correction. Put the reference just beyond its nominal transmission.
     let mut areas = Areas::default();
     areas.edit_picture(Coverage::rectangle(rect([28, 284, 8, 8])));
-    let support = SamplingEligibility::new(camera.pixels.area(), Some(&areas), None).unwrap();
+    let support = SamplingEligibility::new(camera.pixels.area(), &areas, None).unwrap();
     let negative = NegativeInput::from(crate::processing::Calibration {
         dmin: glam::DVec3::splat(1.005 * 3000. / 4031.),
         dmax: glam::DVec3::splat(128. / 4031.),
@@ -85,7 +85,6 @@ fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
 #[test]
 fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
     let (mut request, _directory, device, queue) = request();
-    approved(&mut request);
     let correction = pending_map(&mut request, &device);
     let scheduler = SourceLoader::new();
     let captured = correction.clone();
@@ -140,12 +139,11 @@ fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
         app.run_until(Duration::from_secs(30), |results| results.len() == 2);
         let prepared = pollster::block_on(correction.acquire()).unwrap().unwrap();
         app.update(|results| {
-            let mut fit = results.pop().unwrap().unwrap().unwrap();
+            let fit = results.pop().unwrap().unwrap().unwrap();
             assert!(Arc::ptr_eq(
                 &fit.correction.as_ref().unwrap().gpu,
                 &prepared.gpu
             ));
-            fit.geometry().unwrap();
             assert_eq!(fit.cameras.len(), 2);
         });
         drop(tasks);
@@ -156,7 +154,6 @@ fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
 #[test]
 fn cancelling_fit_at_correction_await_leaves_the_other_fit_waiting() {
     let (mut request, _directory, device, queue) = request();
-    approved(&mut request);
     let correction = pending_map(&mut request, &device);
     let hold = Hold::default();
     let scheduler = SourceLoader::new();
@@ -203,13 +200,12 @@ fn cancelling_fit_at_correction_await_leaves_the_other_fit_waiting() {
 
         hold.release();
         app.run_until(Duration::from_secs(15), |_| kept.is_finished());
-        let mut fit = pollster::block_on(kept).unwrap().unwrap();
+        let fit = pollster::block_on(kept).unwrap().unwrap();
         assert!(Arc::ptr_eq(
             fit.correction.as_ref().unwrap(),
             correction.prepared().unwrap()
         ));
         assert_eq!(loads.load(Ordering::Relaxed), 2);
-        fit.geometry().unwrap();
         assert_eq!(fit.cameras.len(), 2);
     });
     scheduler.close();

@@ -73,15 +73,18 @@ fn analysis_verification_checks_offscreen_supporting_geometry_before_review() {
     let mut editor = fixture(scheduler.clone());
     let peer = editor.document.state.project.sources[1].id;
     supplied(&mut editor);
-    let mut request = editor.analysis_request().unwrap();
-    assert_ne!(request.selected, peer);
-    assert!(request.areas.is_none());
+    let mut request = analysis::testing::reviewed(editor.analysis_request().unwrap(), |_| {
+        crate::scan_regions::Areas::default()
+    });
+    assert_ne!(editor.document.visit.current_source, Some(peer));
     assert!(analysis::verify(&request).is_ok());
     request.document.project.source_mut(peer).unwrap().path = "unavailable.dng".into();
-    assert!(
-        analysis::verify(&request).is_err(),
-        "a hidden supporting observation is still a real dependency"
-    );
+    assert!(matches!(
+        analysis::verify(&request),
+        Err(crate::Error::UnusableSample(
+            "supporting spatial inputs changed since analysis preparation"
+        ))
+    ));
     assert!(
         editor
             .document

@@ -18,11 +18,7 @@ mod tests;
 #[derive(Clone)]
 pub(super) struct Request {
     pub document: Document,
-    pub selected: SourceId,
-    pub film: Option<Rect>,
-    pub local_support: bool,
-    pub picture: Option<Rect>,
-    pub areas: Option<Approved>,
+    pub areas: Approved,
 }
 
 pub(super) mod fit;
@@ -88,7 +84,6 @@ pub(super) struct Outcome {
     grade: Grade,
     frames: usize,
     wb_rejections: Vec<(SourceId, String)>,
-    support: Rect,
 }
 
 #[cfg(test)]
@@ -118,35 +113,6 @@ pub(super) fn sampling_inset(active: Rect) -> f64 {
 #[cfg(test)]
 fn array(r: Rect) -> [u32; 4] {
     [r.x, r.y, r.width, r.height]
-}
-
-// An editable statistics prior inside illumination support, not detected picture edges.
-pub(super) fn suggest(support: Rect) -> Rect {
-    let dx = support.width / 20;
-    let dy = support.height / 20;
-    Rect {
-        x: support.x + dx,
-        y: support.y + dy,
-        width: support.width - 2 * dx,
-        height: support.height - 2 * dy,
-    }
-}
-
-fn picture_area(explicit: Option<Rect>, support: Option<Rect>) -> Result<Rect, Error> {
-    explicit
-        .or_else(|| support.map(suggest))
-        .ok_or(Error::UnusableSample(
-            "no roll illumination-area suggestion; use Edit picture area to select the film picture, excluding the holder",
-        ))
-}
-
-fn require_picture_bounds(picture: Rect, active: Rect) -> Result<(), Error> {
-    if !active.contains_region(picture) {
-        return Err(Error::UnusableSample(
-            "analysis area is outside a roll source",
-        ));
-    }
-    Ok(())
 }
 
 struct Grade {
@@ -231,22 +197,6 @@ fn proposed_document(
 }
 
 impl Editor {
-    fn analysis_support(&self) -> Option<Rect> {
-        self.document
-            .project
-            .input
-            .flat_field()
-            .map(|c| rect(c.map.area()))
-            .or_else(|| {
-                self.document
-                    .visit
-                    .canvas
-                    .ready
-                    .as_ref()
-                    .and_then(|r| r.analysis_support.flatten())
-            })
-    }
-
     pub(super) fn analysis_replaces_photos(&self) -> bool {
         self.document.project.sources.iter().any(|source| {
             source.grade_snapshot().is_ok_and(|snapshot| {
@@ -259,32 +209,10 @@ impl Editor {
         })
     }
 
-    pub(super) fn analysis_request(&mut self) -> Option<Request> {
-        if self.interaction_blocked() || self.document.project.sources.is_empty() {
-            return None;
-        }
-        Some(Request {
-            document: self.document.capture(),
-            selected: self.document.visit.current_source?,
-            film: self.analysis_support(),
-            local_support: self
-                .document
-                .visit
-                .canvas
-                .ready
-                .as_ref()
-                .is_some_and(|ready| ready.analysis_support.is_none()),
-            picture: None,
-            areas: None,
-        })
-    }
-
-    #[cfg(test)]
-    pub(super) fn begin_analysis(&mut self, cx: &UiContext<'_, Self>) {
-        let Some(request) = self.analysis_request() else {
-            return;
-        };
-        self.start_analysis(request, cx);
+    fn can_request_analysis(&self) -> bool {
+        !self.interaction_blocked()
+            && !self.document.project.sources.is_empty()
+            && self.document.visit.current_source.is_some()
     }
 
     pub(super) fn accept_analysis(
@@ -322,13 +250,6 @@ impl Editor {
                     self.end_analysis_review(cx);
                     return;
                 }
-                if snapshot.areas.is_none()
-                    && self.document.visit.current_source == Some(snapshot.selected)
-                    && let Some(ready) = &mut self.document.visit.canvas.ready
-                {
-                    ready.analysis_support = Some(Some(outcome.support));
-                }
-
                 self.document.visit.adjustment_layers = AdjustmentLayerEditor::default();
                 self.document.source = false;
                 self.document.visit.working_view.clear();
@@ -708,10 +629,10 @@ fn verify_file(document: &Document, approved: &Approved) -> Result<(), Error> {
 }
 
 pub(super) fn verify(request: &analysis::Request) -> Result<(), Error> {
-    verify_areas(&request.document, request.areas.as_ref())
+    verify_areas(&request.document, &request.areas)
 }
 
-fn verify_areas(document: &Document, approved: Option<&Approved>) -> Result<(), Error> {
+fn verify_areas(document: &Document, approved: &Approved) -> Result<(), Error> {
     if !document.spatial_metadata.groups.is_empty()
         && document.ready_spatial_metadata() != *document.spatial_metadata
     {
@@ -719,10 +640,7 @@ fn verify_areas(document: &Document, approved: Option<&Approved>) -> Result<(), 
             "supporting spatial inputs changed since analysis preparation",
         ));
     }
-    if let Some(approved) = approved {
-        verify_file(document, approved)?;
-    }
-    Ok(())
+    verify_file(document, approved)
 }
 
 impl Editor {
@@ -824,14 +742,21 @@ impl AnalyzeTool {
         if editor.interaction_blocked() || self.fitting() {
             return;
         }
-        let Some(review) = &self.review.as_ref() else {
+        let (Some(review), Some(_)) = (&self.review, &self.operation.decision) else {
             return;
         };
-        if let Err(error) = verify_areas(&editor.document.capture(), Some(&review.approved)) {
+        let document = editor.document.capture();
+        if let Err(error) = verify_areas(&document, &review.approved) {
             editor.status = format!("Cannot analyze: {error}. Grade unchanged.");
             return;
         }
-        self.submit_analysis_review(editor, review.approved.clone());
+        let request = Request {
+            document,
+            areas: review.approved.clone(),
+        };
+        let fit = self.begin_analysis_fit(editor, request.areas.entries.len());
+        let decision = self.operation.decision.take().unwrap();
+        let _ = decision.send(Confirmation { request, fit });
     }
 
     pub(super) fn paint_review_areas(
@@ -893,10 +818,10 @@ impl AnalyzeTool {
 }
 
 fn review_windows(
-    request: &analysis::Request,
+    document: &Document,
     regions: &crate::spatial_metadata::SourceRegions,
 ) -> Result<Areas, Error> {
-    let project = &request.document.project;
+    let project = &document.project;
     let active = regions.input.development.layout.active_area.into();
     let mut areas = regions.sampling_areas();
     if areas.opening.is_none()
@@ -920,15 +845,15 @@ fn review_windows(
 }
 
 fn assemble_review(
-    request: &analysis::Request,
+    document: &Document,
     cancelled: impl Fn() -> bool,
     mut progress: impl FnMut(usize, usize),
 ) -> Result<Option<Approved>, Error> {
     if cancelled() {
         return Ok(None);
     }
-    let ids = request.document.project.source_ids();
-    let metadata = &request.document.spatial_metadata;
+    let ids = document.project.source_ids();
+    let metadata = &document.spatial_metadata;
     let total = ids.len();
     let mut entries = Vec::with_capacity(total);
     for (index, source) in ids.enumerate() {
@@ -944,10 +869,8 @@ fn assemble_review(
             .ok_or(Error::UnusableSample("shared area detection is not ready"))?;
         entries.push(ReviewedPhoto {
             source,
-            areas: review_windows(request, regions)?,
-            file: request
-                .document
-                .file_key(&request.document.source_path(source)?),
+            areas: review_windows(document, regions)?,
+            file: document.file_key(&document.source_path(source)?),
         });
     }
     progress(total, total);
@@ -955,13 +878,13 @@ fn assemble_review(
 }
 
 async fn prepare_review(
-    request: analysis::Request,
+    document: Document,
     cancelled: Cancellation,
     progress: impl FnMut(usize, usize) + Send + 'static,
 ) -> Result<Option<Approved>, Error> {
     let stopped = cancelled.clone();
     background::compute(&cancelled, move || {
-        assemble_review(&request, || stopped.is_cancelled(), progress)
+        assemble_review(&document, || stopped.is_cancelled(), progress)
     })
     .await
     .map(Option::flatten)
@@ -1014,14 +937,12 @@ struct FitInput {
 }
 
 pub(super) struct Confirmation {
-    document: Document,
-    selected: super::SourceId,
-    areas: Approved,
+    request: Request,
     fit: FitInput,
 }
 
 async fn sampling_review(
-    request: analysis::Request,
+    document: Document,
     activity: Activity,
     cancelled: Cancellation,
     cx: UiContext<'_, Editor>,
@@ -1033,9 +954,9 @@ async fn sampling_review(
             .update(|editor| editor.document.analysis_preparation_work.take())
             .flatten()
         {
-            return work(request.clone(), cancelled.clone()).await;
+            return work(document, cancelled.clone()).await;
         }
-        prepare_review(request.clone(), cancelled.clone(), move |done, total| {
+        prepare_review(document, cancelled.clone(), move |done, total| {
             produced.progress(done, total)
         })
         .await
@@ -1053,11 +974,10 @@ async fn sampling_review(
             editor.open_analysis_review(result)
         })
         .flatten();
-    await_review(request, decision, cancelled, &cx).await;
+    await_review(decision, cancelled, &cx).await;
 }
 
 async fn await_review(
-    mut request: analysis::Request,
     decision: Option<oneshot::Receiver<Confirmation>>,
     cancelled: Cancellation,
     cx: &UiContext<'_, Editor>,
@@ -1065,10 +985,7 @@ async fn await_review(
     if let Some(decision) = decision
         && let Ok(confirmation) = decision.await
     {
-        request.document = confirmation.document;
-        request.selected = confirmation.selected;
-        request.areas = Some(confirmation.areas);
-        fit_and_accept(request, confirmation.fit, cancelled, cx).await;
+        fit_and_accept(confirmation.request, confirmation.fit, cancelled, cx).await;
         return;
     }
     cx.update(|editor| editor.document.set_analysis_operation(None));
@@ -1205,9 +1122,9 @@ impl Editor {
         if !self.prepare_tool() {
             return;
         }
-        let Some(mut request) = self.analysis_request() else {
+        if !self.can_request_analysis() {
             return;
-        };
+        }
         let operation = Operation::new(Phase::Regions);
         let Some(regions) = self.prepare_analysis_regions(cx) else {
             return;
@@ -1222,19 +1139,12 @@ impl Editor {
                 cx.update(|editor| editor.document.set_analysis_operation(None));
                 return;
             }
-            let prepared = cx
-                .update(|editor| {
-                    super::document::rebase_project(
-                        &mut request.document.project,
-                        request.document.path.as_deref(),
-                        editor.document.path.as_deref(),
-                    );
-                    request.document = editor.document.capture();
-                    Some(editor.begin_analysis_preparation())
-                })
-                .flatten();
-            if let Some(activity) = prepared {
-                sampling_review(request, activity, cancelled, cx.clone()).await;
+            let prepared = cx.update(|editor| {
+                let document = editor.document.capture();
+                (document, editor.begin_analysis_preparation())
+            });
+            if let Some((document, activity)) = prepared {
+                sampling_review(document, activity, cancelled, cx.clone()).await;
             } else {
                 cx.update(|editor| editor.document.set_analysis_operation(None));
             }
@@ -1250,7 +1160,6 @@ impl Editor {
     #[cfg(test)]
     fn begin_analysis_fit(&mut self, total: usize) -> Option<FitInput> {
         self.with_analyze_tool(|tool, editor| tool.begin_analysis_fit(editor, total))
-            .flatten()
     }
 
     #[cfg(test)]
@@ -1260,7 +1169,7 @@ impl Editor {
 }
 
 impl AnalyzeTool {
-    fn begin_analysis_fit(&mut self, editor: &mut Editor, total: usize) -> Option<FitInput> {
+    fn begin_analysis_fit(&mut self, editor: &mut Editor, total: usize) -> FitInput {
         let activity =
             editor
                 .activities
@@ -1276,28 +1185,12 @@ impl AnalyzeTool {
         self.operation.phase = Phase::Fitting;
         activity.progress(0, total);
         editor.status = "Analyzing roll…".into();
-        Some(FitInput {
+        FitInput {
             activity,
             correction: editor.correction(),
             sources: editor.source_provider(),
             sampling_inputs: editor.document.sampling_inputs.clone(),
             initialization: editor.document.initialization.clone(),
-        })
-    }
-
-    pub(super) fn submit_analysis_review(&mut self, editor: &mut Editor, areas: Approved) {
-        if self.operation.decision.is_none() {
-            return;
         }
-        let Some(fit) = self.begin_analysis_fit(editor, areas.entries.len()) else {
-            return;
-        };
-        let decision = self.operation.decision.take().unwrap();
-        let _ = decision.send(Confirmation {
-            document: editor.document.capture(),
-            selected: editor.document.visit.current_source.expect("review source"),
-            areas,
-            fit,
-        });
     }
 }

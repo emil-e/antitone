@@ -16,12 +16,12 @@ fn start_cpu(
     returned: mpsc::Sender<()>,
     continued: Rc<Cell<bool>>,
 ) {
-    fn work<T: 'static>(
+    fn work<I, T>(
         entered: mpsc::Sender<()>,
         resume: mpsc::Receiver<()>,
         returned: mpsc::Sender<()>,
         continued: Rc<Cell<bool>>,
-    ) -> testing::Work<T> {
+    ) -> testing::Work<I, T> {
         Box::new(move |_, stopped| {
             Box::pin(async move {
                 let result = background::compute(&stopped, move || {
@@ -40,7 +40,7 @@ fn start_cpu(
         let request = editor.analysis_request().unwrap();
         if fitting {
             editor.document.analysis_fit_work = Some(work(entered, resume, returned, continued));
-            editor.start_analysis(request, access);
+            editor.start_reviewed_fit(testing::reviewed(request, |_| Areas::default()), access);
         } else {
             editor.document.analysis_preparation_work =
                 Some(work(entered, resume, returned, continued));
@@ -91,7 +91,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
                     Ok(None)
                 })
             }));
-            editor.start_analysis(request, cx);
+            editor.start_reviewed_fit(testing::reviewed(request, |_| Areas::default()), cx);
         });
         app.run_until(LIMIT, |_| staged.is_finished());
         let camera = pollster::block_on(staged);

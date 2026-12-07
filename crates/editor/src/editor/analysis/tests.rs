@@ -112,10 +112,18 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         );
         assert_eq!(editor.document.state.project, accepted);
         let sparse = editor.document.state.project.clone();
-        editor = wait_with_limit(editor, Duration::from_secs(60), |editor, cx| {
-            let mut request = editor.analysis_request().unwrap();
-            request.picture = Some(rect([96, 96, 8, 8]));
-            editor.start_analysis(request, cx);
+        editor = click_analyze(editor, Duration::from_secs(60), |editor| {
+            for entry in &mut editor
+                .document
+                .analysis_review_mut()
+                .unwrap()
+                .approved
+                .entries
+            {
+                entry
+                    .areas
+                    .edit_picture(Coverage::rectangle(rect([96, 96, 8, 8])));
+            }
         });
         assert!(
             editor.status.contains("picture samples"),
@@ -204,18 +212,11 @@ fn state() -> Editor {
 }
 
 fn capture_request(editor: &Editor) -> Request {
-    Request {
-        document: editor.document.capture(),
-        selected: editor.document.visit.current_source.unwrap(),
-        film: Some(rect([12, 12, 800, 600])),
-        local_support: false,
-        picture: Some(rect([52, 42, 720, 540])),
-        areas: None,
-    }
+    testing::reviewed(editor.document.capture(), |_| Areas::default())
 }
 
-pub(super) fn outcome(request: &Request) -> Outcome {
-    let project = &request.document.project;
+pub(super) fn outcome(document: &Document) -> Outcome {
+    let project = &document.project;
     let layers = project
         .sources
         .iter()
@@ -250,7 +251,6 @@ pub(super) fn outcome(request: &Request) -> Outcome {
         },
         frames: project.sources.len(),
         wb_rejections: Vec::new(),
-        support: rect([12, 12, 800, 600]),
     }
 }
 
@@ -262,7 +262,7 @@ fn partial_shared_wb_contribution_is_reported_without_omitting_the_photo() {
     second.path = "second.ARW".into();
     editor.document.project.add_source(second).unwrap();
     let request = capture_request(&editor);
-    let mut result = outcome(&request);
+    let mut result = outcome(&request.document);
     let rejected = request.document.project.sources[1].id;
     result.wb_rejections.push((
         rejected,
@@ -307,7 +307,7 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
     crate::application::test_support::with_application(editor, |app| {
         app.update(|e| install(e, paper_a, 0.3));
         let request = app.read(capture_request);
-        let fitted = outcome(&request);
+        let fitted = outcome(&request.document);
         let before_fit = request.document.project.roll;
         let fitted_roll = fitted.grade.roll;
         assert_ne!(before_fit, fitted_roll);
@@ -386,7 +386,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     let original_revision = editor.document.visit.canvas.original.continuation();
     editor.document.visit.canvas.original.start_fixture(view);
     let request = capture_request(&editor);
-    let result = outcome(&request);
+    let result = outcome(&request.document);
     let expected = result.project(&request.document.project);
     editor.accept_analysis(
         &request,
@@ -512,7 +512,7 @@ fn failure_and_cancel_preserve_all_processing_state() {
         let mut editor = state();
         let before = editor.document.state.project.clone();
         let request = capture_request(&editor);
-        let result = outcome(&request);
+        let result = outcome(&request.document);
         editor.accept_analysis(
             &request,
             if mode == 0 {
@@ -599,18 +599,6 @@ fn failed_or_cancelled_analysis_preserves_grading_without_requesting_original_vi
 }
 
 #[test]
-fn missing_local_support_never_becomes_whole_camera_picture_statistics() {
-    let editor = state();
-    assert_eq!(editor.analysis_support(), None);
-    assert!(picture_area(None, None).is_err());
-    let support = rect([1372, 46, 5950, 5576]);
-    assert_eq!(picture_area(None, Some(support)).unwrap(), suggest(support));
-    let manual = rect([1700, 400, 5200, 4900]);
-    assert_eq!(picture_area(Some(manual), None).unwrap(), manual);
-    assert_eq!(picture_area(Some(manual), Some(support)).unwrap(), manual);
-}
-
-#[test]
 fn mask_safety_distance_scales_with_the_active_scan() {
     use crate::{scan_regions::FilmSample, spatial_metadata::SamplingAreas};
 
@@ -640,7 +628,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
     use crate::spatial_metadata::{Input, Region, SamplingAreas, SourceRegions};
     let editor = state();
     let request = capture_request(&editor);
-    let source = request.document.project.source(request.selected).unwrap();
+    let source = &request.document.project.sources[0];
     let active: Rect = request.document.fixture_area(source.id).into();
     let picture = Region::from_picture(
         &crate::scan_regions::PictureGeometry {
@@ -676,7 +664,7 @@ fn nominal_picture_without_an_opening_uses_normal_inset_and_masks_film_samples()
             labels: "FFL".into(),
         }),
     };
-    let fallback = review_windows(&request, &regions).unwrap();
+    let fallback = review_windows(&request.document, &regions).unwrap();
     assert!(fallback.opening.is_none());
     let [w, h] = regions.picture_crop().unwrap().size;
     let margin = sampling_inset(active) as u32;
@@ -788,17 +776,6 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             editor.document.visit.canvas.ready.is_some(),
             "{}",
             editor.status
-        );
-        assert_eq!(
-            editor
-                .document
-                .visit
-                .canvas
-                .ready
-                .as_ref()
-                .unwrap()
-                .analysis_support,
-            None
         );
         let before = editor.document.state.project.clone();
         let active = editor
@@ -1005,9 +982,8 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
         click_label(app, &ctx, "Roll");
         click_label(app, &ctx, "Analyze");
         reply.send(Ok(Some(metadata))).unwrap();
-        let request = analysis::testing::request(app, &mut numerical);
+        let snapshot = analysis::testing::request(app, &mut numerical);
         app.read(|e| {
-            let snapshot = &request.document;
             assert_eq!(
                 snapshot
                     .project

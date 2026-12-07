@@ -378,7 +378,6 @@ impl Developed {
             thumbnail,
             path: self.path,
             area,
-            analysis_support: None,
             proxy,
             record: self.record,
         })
