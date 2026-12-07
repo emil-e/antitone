@@ -173,6 +173,7 @@ impl ProcessingParameters {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn input_parameters(
     input: InputInterpretation,
     matrix: DMat3,

@@ -295,8 +295,7 @@ fn the_same_effect_uses_affine_source_coordinates_and_declared_support_in_physic
     let processing = input(&device, area, DMat3::IDENTITY);
     let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
         .unwrap()
-        .with_definition(processing.definition())
-        .unwrap();
+        .with_margin(1);
     let origin = frame.source_point([0.5, 0.5]).0;
     let axis = frame.source_point([1.5, 0.5]).0;
     let dx = [axis[0] - origin[0], axis[1] - origin[1]];

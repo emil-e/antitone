@@ -55,7 +55,7 @@ struct ProbeConfig {
     frame_extent: u32,
     origin: [f64; 2],
     scale: f64,
-    reserve_scale: Option<f64>,
+    subdivision: u32,
     footprint: f64,
     amount: f64,
     colour: f64,
@@ -70,7 +70,7 @@ impl Default for ProbeConfig {
             frame_extent: 6000,
             origin: [1000.; 2],
             scale: 2.,
-            reserve_scale: None,
+            subdivision: 1,
             footprint: 1.,
             amount: 0.055,
             colour: 0.,
@@ -141,32 +141,21 @@ fn configured_probe(
         amount: config.amount,
         colour: config.colour,
     };
-    let acquisition = GrainSettings {
-        size: config.reserve_scale.unwrap_or(config.scale)
-            * (100. / f64::from(config.frame_extent)),
-        image_sigma: config.reserve_scale.unwrap_or(config.scale)
-            * (100. / f64::from(config.frame_extent)),
-        ..settings
-    };
+    // The test inputs include a fixed border for both the initial grain/MTF
+    // response and later effect edits; it is not part of the output grid.
+    let margin = 32;
     let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
         .unwrap()
-        .with_definition(
-            crate::photographic::graph::authoring::Assembly::film(
-                acquisition,
-                [config.frame_extent; 2],
-                seed,
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        .with_working_size(frame.output.map(|n| n * config.subdivision))
+        .with_margin(margin);
     let size = spec.input_frame().unwrap().output;
-    let offset = spec.plan().output_offset().unwrap();
+    let offset = [margin; 2];
     let mut values = vec![[0.18_f32, 0.18, 0.18, 8.]; (size[0] * size[1]) as usize];
     if config.impulse {
         // A destination-cell box impulse has unit area at every acquisition pitch.
         // Injecting a single finer cell would shrink its energy under reconstruction.
         let ratio: [f64; 2] =
-            std::array::from_fn(|i| f64::from(spec.plan().output().output[i]) / config.side as f64);
+            std::array::from_fn(|i| f64::from(spec.working_frame().output[i]) / config.side as f64);
         let low: [f64; 2] =
             std::array::from_fn(|i| f64::from(offset[i]) + (config.side / 2) as f64 * ratio[i]);
         let high: [f64; 2] = std::array::from_fn(|i| low[i] + ratio[i]);
@@ -317,9 +306,9 @@ fn diagnostic_dft_recovers_a_declared_sinusoid() {
 // Independent one-dimensional box impulse → finite Gaussian → cell-area integral.
 fn reconstructed_impulse(view: &DisplayFrame, sigma: f64) -> Vec<f64> {
     let spec = &view.product.as_ref().unwrap().spec;
-    let pitch = spec.plan().pitch()[0];
-    let ratio = f64::from(spec.plan().output().output[0]) / N as f64;
-    let offset = f64::from(spec.plan().output_offset().unwrap()[0]);
+    let pitch = spec.working_frame().cell_pitch()[0];
+    let ratio = f64::from(spec.working_frame().output[0]) / N as f64;
+    let offset = -f64::from(spec.input_region().unwrap().x);
     let low = offset + (N / 2) as f64 * ratio;
     let high = low + ratio;
     let sigma = sigma / pitch;
@@ -355,14 +344,19 @@ fn grain_gpu_bandwidth_and_zoom_scaling() {
         let (device, queue, renderer, kernels) = context().await;
         for scale in [1., 2., 3.5] {
             let mut previous_variance = f64::INFINITY;
-            for footprint in [0.5, 1., 2., 4.] {
-                let view = probe_view(
+            // Hold the original-cell pitch at one for the two reduced outputs.
+            for (footprint, subdivision) in [(0.5, 1), (1., 1), (2., 2), (4., 4)] {
+                let view = configured_probe(
                     &device,
-                    &queue,
                     &renderer,
                     &kernels,
-                    [scale, footprint],
-                    true,
+                    ProbeConfig {
+                        scale,
+                        footprint,
+                        subdivision,
+                        impulse: true,
+                        ..Default::default()
+                    },
                     17,
                 );
                 view.ensure_submitted(&device, &queue, &|| {});

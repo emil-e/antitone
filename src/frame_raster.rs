@@ -25,9 +25,7 @@ impl From<FrameRaster> for crate::evaluation::Grid {
         Self {
             origin,
             axes,
-            pitch: std::array::from_fn(|i| {
-                (frame.max.0[i] - frame.min.0[i]) / f64::from(frame.output[i])
-            }),
+            pitch: frame.cell_pitch(),
             coverage: 0,
         }
     }
@@ -72,6 +70,7 @@ impl FrameRaster {
     }
 
     /// A window on this grid, including processing cells beyond the accepted composition.
+    #[cfg(all(feature = "gpu", feature = "render"))]
     pub(crate) fn processing_region(
         self,
         origin: [f64; 2],
@@ -94,6 +93,13 @@ impl FrameRaster {
         };
         raster.processing_bounds()?;
         Ok(raster)
+    }
+
+    #[cfg(feature = "gpu")]
+    pub(crate) fn cell_pitch(self) -> [f64; 2] {
+        // Composition is rigid; subtracting transformed source points can round
+        // an integral support ratio up by another cell.
+        std::array::from_fn(|i| (self.max.0[i] - self.min.0[i]) / f64::from(self.output[i]))
     }
 
     pub fn source_point(self, point: [f64; 2]) -> SourcePoint {
@@ -124,49 +130,6 @@ impl FrameRaster {
         self.composition
             .coverage(self.min, self.max)?
             .clipped_bounds(self.composition.area())
-    }
-
-    /// A source unit also supplies constant extension beyond the actual source edges.
-    pub(crate) fn processing_window(
-        self,
-        region: SourceRegion,
-    ) -> Result<crate::acquisition::windows::Window, Error> {
-        let bounds = self.processing_bounds()?;
-        let area = self.composition.area();
-        let points = [
-            [0., 0.],
-            [f64::from(self.output[0]), 0.],
-            self.output.map(f64::from),
-            [0., f64::from(self.output[1])],
-        ]
-        .map(|p| self.source_point(p).0);
-        let origin = [bounds.x, bounds.y].map(f64::from);
-        let mut low = [region.x, region.y].map(f64::from);
-        let mut high = [region.x + region.width, region.y + region.height].map(f64::from);
-        let source_low = [area.x, area.y].map(f64::from);
-        let source_high = [area.x + area.width, area.y + area.height].map(f64::from);
-        for axis in 0..2 {
-            if low[axis] == source_low[axis] {
-                low[axis] =
-                    low[axis].min(points.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min));
-            }
-            if high[axis] == source_high[axis] {
-                high[axis] = high[axis].max(
-                    points
-                        .iter()
-                        .map(|p| p[axis])
-                        .fold(f64::NEG_INFINITY, f64::max),
-                );
-            }
-            low[axis] -= origin[axis];
-            high[axis] -= origin[axis];
-        }
-        Ok(crate::acquisition::windows::affine_output_rect(
-            self.affine_in(bounds)?,
-            self.output,
-            low,
-            high,
-        ))
     }
 
     /// Source coordinates relative to the iteration bounds, per destination pixel edge.

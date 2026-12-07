@@ -118,12 +118,11 @@ impl Request {
         capture: &PhotographRequest,
         spec: SourceRequest,
     ) -> Result<Self, Error> {
-        let spec = PreparedRaster::proxy_request(source, capture, spec)?;
-        let (definition, spec) = capture.sampled_output(
+        let definition = capture.proxy_output(
             &context.device().limits(),
             source,
             field,
-            spec,
+            &spec,
             looks,
             transform,
         )?;
@@ -144,13 +143,6 @@ impl Request {
             looks,
             transform,
         } = intent;
-        #[cfg(test)]
-        let spec = if matches!(capture, PhotographRequest::Fixture(_)) {
-            capture.source_request(frame)?
-        } else {
-            SourceRequest::for_frame(frame)?
-        };
-        #[cfg(not(test))]
         let spec = SourceRequest::for_frame(frame)?;
         let spec = spec.with_identity(crate::acquisition::camera::identity::Identity::camera(
             developed.identity(),
@@ -257,7 +249,14 @@ pub(crate) fn photograph(
     looks: &crate::photographic::stages::look::Looks,
     transform: &crate::photographic::stages::display_rendering::Target,
 ) -> Result<ImageRequest, Error> {
-    let (definition, spec) =
-        capture.preview_output(device, corrections, developed, request, looks, transform)?;
+    let (spec, quality) = request;
+    let definition = capture.preview_output(
+        device,
+        corrections,
+        developed,
+        (&spec, quality),
+        looks,
+        transform,
+    )?;
     ImageRequest::new(definition, spec)
 }

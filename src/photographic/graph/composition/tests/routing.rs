@@ -125,22 +125,12 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     .unwrap();
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = proxy.dimensions();
-    let thumb = SourceRequest::for_frame(frame)
-        .unwrap()
-        .with_sampling(crate::acquisition::Sampling::CameraCells {
-            region: scan.area(),
-            size: proxy.dimensions(),
-        })
-        .unwrap();
+    let thumbnail_camera =
+        crate::rendering::preview::view::UploadedCameraProxy::upload(&device, &proxy, scan.area())
+            .unwrap();
     let mut view = frame;
     view.output = [32, 24];
-    let spatial = SourceRequest::for_frame(view)
-        .unwrap()
-        .with_sampling(crate::acquisition::Sampling::CameraProxy {
-            region: scan.area(),
-            size: proxy.dimensions(),
-        })
-        .unwrap();
+    let spatial = SourceRequest::for_frame(view).unwrap();
     let roll = || Grading::roll_image(original_neutral(codes.clone(), None, &recipe)?, recipe.roll);
     let roll_before = roll().unwrap();
     let native = processed_originals(&limits, codes.clone(), None, &recipe).unwrap();
@@ -153,11 +143,9 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         (view, PreviewQuality::Detail),
     )
     .unwrap();
-    let (sampled, _) = capture
-        .sampled_view(&limits, &camera, None, thumb.clone())
-        .unwrap();
-    let (navigation, _) = capture
-        .sampled_view(&limits, &camera, None, spatial.clone())
+    let thumbnail = thumbnail(&limits, &camera, None, &recipe, frame).unwrap();
+    let navigation = capture
+        .proxy_processed(&limits, &camera, None, view)
         .unwrap();
     let resident = capture
         .resident_processed(&device.limits(), &camera, proxy.dimensions(), None)
@@ -204,50 +192,31 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
                 ),
                 (
                     "thumbnail",
-                    sampled.clone(),
-                    capture
-                        .sampled_output(
-                            &device.limits(),
-                            &camera,
-                            None,
-                            thumb.clone(),
+                    thumbnail,
+                    thumbnail_camera
+                        .definition(
+                            &device,
+                            &corrections,
+                            &recipe,
                             renderer.looks(),
                             renderer.drt(target),
                         )
-                        .unwrap()
-                        .0,
+                        .unwrap(),
                     display,
                 ),
                 (
                     "proxy",
                     navigation,
                     capture
-                        .sampled_output(
+                        .proxy_output(
                             &device.limits(),
                             &camera,
                             None,
-                            spatial,
+                            &spatial,
                             renderer.looks(),
                             renderer.drt(target),
                         )
-                        .unwrap()
-                        .0,
-                    display,
-                ),
-                (
-                    "retained",
-                    sampled.clone(),
-                    capture
-                        .retained_output(
-                            &device.limits(),
-                            &sampled,
-                            None,
-                            &thumb,
-                            renderer.looks(),
-                            renderer.drt(target),
-                        )
-                        .unwrap()
-                        .0,
+                        .unwrap(),
                     display,
                 ),
                 (
@@ -309,157 +278,6 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             );
         }
     }
-}
-
-#[test]
-fn preview_and_proxy_layouts_can_be_replanned_with_an_explicit_capture() {
-    use crate::acquisition::Sampling;
-    let (device, _, renderer) = crate::photographic::test_support::render_context();
-    let limits = device.limits();
-    let file = crate::raw::fixture::bayer_dng_with_rgb([2949, 11796, 5898]);
-    let scan = crate::scan::DevelopedSource::open(file.path(), None).unwrap();
-    let mut project = Project {
-        input: crate::processing::InputSettings::Digital {},
-        ..Default::default()
-    };
-    let id = project
-        .add_source(Source {
-            id: SourceId(0),
-            path: file.path().into(),
-            starting_ev: Some(0.),
-            orientation: Some(Default::default()),
-            crop: None,
-            repairs: Default::default(),
-            adjustment_layers: None,
-        })
-        .unwrap();
-    project.rendering.grain.enabled = true;
-    project.rendering.grain.amount = 0.;
-    project.rendering.halation.enabled = true;
-    let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
-    recipe.neutral.require_source(&scan).unwrap();
-    let recipe = Arc::new(recipe);
-    let capture = PhotographRequest::Recipe(recipe.clone());
-    let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
-    frame.output = [8, 6];
-    let identity = crate::acquisition::camera::identity::Identity::camera(scan.identity());
-    let fresh = capture
-        .source_request(frame)
-        .unwrap()
-        .with_identity(identity.clone());
-    assert!(
-        fresh.plan().output().output[0] > frame.output[0],
-        "the fixture must need photographic refinement"
-    );
-
-    let mut changed = (*recipe).clone();
-    changed.grain.enabled = false;
-    changed.halation.enabled = false;
-    let changed = PhotographRequest::Recipe(Arc::new(changed));
-    let check = |returned: &SourceRequest| {
-        let moved = crate::frame_raster::FrameRaster {
-            output: [7, 5],
-            ..returned.frame()
-        };
-        let proxy = Sampling::CameraProxy {
-            region: scan.area(),
-            size: [scan.area().width, scan.area().height],
-        };
-        for frame in [
-            moved,
-            crate::frame_raster::FrameRaster::full(moved.composition).unwrap(),
-        ] {
-            // Navigation chooses the frame; the current capture determines its working grid.
-            let demand = SourceRequest::for_frame(frame)
-                .unwrap()
-                .with_identity(returned.identity.clone());
-            for sampling in [Sampling::NeutralFootprints, proxy] {
-                let refined = capture.plan_sampling(demand.clone(), sampling).unwrap();
-                let plain = changed.plan_sampling(demand.clone(), sampling).unwrap();
-                for planned in [&refined, &plain] {
-                    assert_eq!(planned.frame(), frame);
-                    assert_eq!(planned.plan().sampling(), sampling);
-                    assert!(planned.same_source(returned));
-                }
-                assert_eq!(plain.plan().output(), frame);
-                if frame == moved {
-                    assert!(refined.plan().output().output[0] > frame.output[0]);
-                }
-            }
-        }
-    };
-    let (_, preview) = capture
-        .preview_output(
-            &device,
-            &crate::photographic::stages::flat_field::resources::Cache::new(&device),
-            &scan,
-            (
-                SourceRequest::for_frame(frame)
-                    .unwrap()
-                    .with_identity(identity.clone()),
-                PreviewQuality::Detail,
-            ),
-            renderer.looks(),
-            renderer.drt(OutputTarget::Srgb),
-        )
-        .unwrap();
-    check(&preview);
-
-    let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
-    let camera = ProcessingSource::new_continuous(
-        &device,
-        &proxy.pixels,
-        proxy.matrix,
-        Some(
-            SourceGeometry::new(
-                [
-                    scan.area().x,
-                    scan.area().y,
-                    scan.area().width,
-                    scan.area().height,
-                ],
-                proxy.dimensions(),
-            )
-            .unwrap(),
-        ),
-    )
-    .unwrap();
-    let mut full = frame;
-    full.output = proxy.dimensions();
-    let sampling = Sampling::CameraCells {
-        region: scan.area(),
-        size: proxy.dimensions(),
-    };
-    let (sampled, sampled_spec) = capture
-        .sampled_view(
-            &limits,
-            &camera,
-            None,
-            SourceRequest::for_frame(full)
-                .unwrap()
-                .with_identity(identity.clone())
-                .with_sampling(sampling)
-                .unwrap(),
-        )
-        .unwrap();
-    check(&sampled_spec);
-
-    let acquired = capture
-        .plan_sampling(
-            capture
-                .source_request(full)
-                .unwrap()
-                .with_identity(identity),
-            sampling,
-        )
-        .unwrap();
-    let (_, retained) = changed
-        .retained_view(&limits, &sampled, None, &acquired)
-        .unwrap();
-    assert!(retained.same_source(&sampled_spec));
-    assert_eq!(retained.frame(), full);
-    assert!(retained.plan().same_acquisition_layout(acquired.plan()));
-    check(&retained);
 }
 
 struct Alternating(evaluation::CellRegion);

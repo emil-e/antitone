@@ -1,5 +1,6 @@
 //! Bounded supplied-sample geometry for reconstruction and upstream-support tests.
 use super::*;
+use crate::processing_support::Support;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Mapping {
@@ -23,16 +24,15 @@ impl Unit {
         origin: [u32; 2],
         extent: [u32; 2],
     ) -> Result<Self, Error> {
-        Self::planned(composition, origin, extent, &Default::default()).map(|(unit, _)| unit)
+        Self::with_source_margin(composition, origin, extent, 0)
     }
 
-    #[cfg(test)]
-    pub(super) fn planned(
+    pub(super) fn with_source_margin(
         composition: Composition,
         origin: [u32; 2],
         extent: [u32; 2],
-        pipeline: &crate::photographic::graph::authoring::Assembly,
-    ) -> Result<(Self, Plan), Error> {
+        margin: u32,
+    ) -> Result<Self, Error> {
         if extent.contains(&0) || (0..2).any(|i| extent[i] > TILE[i]) {
             return Err(Error::InvalidParameter(
                 "invalid processing destination unit",
@@ -46,31 +46,10 @@ impl Unit {
             })),
             extent,
         )?;
-        let plan = Plan::for_graph(
-            AcquisitionRequest {
-                output,
-
-                sampling: Sampling::Originals {
-                    reconstruction: SourceSupport([1; 2]),
-                },
-            },
-            |input| (pipeline).sampling_image(input),
-        )?;
-        Ok((Self::from_plan(&plan, origin)?, plan))
-    }
-
-    fn from_plan(plan: &Plan, origin: [u32; 2]) -> Result<Self, Error> {
-        let SourceRead::Originals(bounds) = plan.source_read() else {
-            unreachable!("original-sample processing plan")
-        };
-        let composition = plan.output().composition;
-        let extent = plan.output().output;
-        let ValidOutput::Reconstruction {
-            affine: [start, dx, dy],
-        } = plan.valid_output()
-        else {
-            unreachable!("original-sample output reconstruction")
-        };
+        // One original cell guards reconstruction; tests choose any extra supplied neighbours.
+        let bounds =
+            Support([margin + 1; 2]).expand(output.processing_bounds()?, composition.area());
+        let [start, dx, dy] = output.affine_in(bounds)?;
         let frame = composition.size();
         let edge = (0..2).any(|i| origin[i] == 0 || origin[i] + extent[i] == frame[i]);
         let support = if edge {

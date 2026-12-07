@@ -177,7 +177,12 @@ impl CameraCalculation {
                 asset.lut(),
             )?;
         }
-        crate::rendering::execution::raster::resident_plan(&self.source, input)?;
+        input.require_source(&self.source)?;
+        if self.source.geometry().is_none() && !input.definition().is_empty() {
+            return Err(Error::Gpu(
+                "pixel processing requires declared raster geometry".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -243,7 +248,7 @@ impl CameraCalculation {
         grading: Grading,
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Result<Value, Error> {
-        let raster = resident::raster(&self.source, self.texture.size())?;
+        let raster = resident::raster(&self.source, self.texture.size());
         resident::photograph(
             &self.texture.device_limits,
             self.camera(raster)?,
@@ -261,7 +266,7 @@ impl CameraCalculation {
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Result<Value, Error> {
         let view = InspectionView::from_parameters(parameters)?;
-        let raster = resident::raster(&self.source, self.texture.size())?;
+        let raster = resident::raster(&self.source, self.texture.size());
         resident::inspection(self.camera(raster)?, &self.source, field, view)
     }
 
@@ -297,7 +302,7 @@ impl CameraCalculation {
         self.require_processing(input)?;
         let image = if let Some(program) = input.source_transform() {
             let stages = input.definition();
-            let raster = resident::raster(&self.source, self.texture.size())?;
+            let raster = resident::raster(&self.source, self.texture.size());
             stages.compose(resident::photograph(
                 &self.texture.device_limits,
                 self.camera(raster)?,

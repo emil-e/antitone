@@ -89,8 +89,7 @@ fn submitted_positive_is_reused_by_an_independent_handle_without_regrading_or_ch
         );
         let spec = SourceRequest::new(frame(&scan), InputSettings::Digital {}, matrix, None)
             .unwrap()
-            .with_definition(input.definition())
-            .unwrap();
+            .with_margin(16);
         let source = PreparedRaster::prefix(
             &device,
             &queue,

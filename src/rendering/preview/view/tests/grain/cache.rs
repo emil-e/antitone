@@ -49,7 +49,6 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
             &renderer,
             &kernels,
             ProbeConfig {
-                reserve_scale: Some(4.),
                 impulse: true,
                 ..Default::default()
             },
@@ -184,7 +183,6 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
             &renderer,
             &kernels,
             ProbeConfig {
-                reserve_scale: Some(3.),
                 impulse: true,
                 ..Default::default()
             },
@@ -371,7 +369,10 @@ fn grain_gpu_reuses_grain_across_amount_colour_and_grade_edits() {
         let mut shifted_frame = shifted_spec.frame();
         shifted_frame.min.0 = shifted_frame.min.0.map(|x| x + 8.);
         shifted_frame.max.0 = shifted_frame.max.0.map(|x| x + 8.);
-        shifted_spec = shifted_spec.with_frame(shifted_frame).unwrap();
+        shifted_spec = shifted_spec
+            .with_frame(shifted_frame)
+            .unwrap()
+            .with_sample_window(source.spec.input_region().unwrap());
         let shifted_source = Arc::new(PreparedRaster::from_neutral_samples(
             shifted_spec,
             renderer,

@@ -34,11 +34,12 @@ impl PreparedRaster {
             bounds: Some(region),
             grid: e::Grid {
                 coverage: 8,
-                ..e::Grid::from(spec.plan().output())
+                ..e::Grid::from(spec.working_frame())
             },
         });
         Self {
             spec,
+            thumbnail_proxy: None,
             fixture_display: Some((renderer.looks().clone(), renderer.drt.clone())),
             kernels,
             definition,
@@ -87,9 +88,6 @@ impl PreparedRaster {
         source: &Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
     ) -> Option<Arc<Self>> {
-        if spec.plan().sampling() != crate::acquisition::Sampling::NeutralFootprints {
-            return None;
-        }
         let root = prefix_definitions(source, field, std::slice::from_ref(spec))
             .ok()?
             .remove(0);
@@ -148,8 +146,14 @@ impl PreparedRaster {
         spec: SourceRequest,
     ) -> Result<Arc<Self>, Error> {
         let capture = PhotographRequest::Fixture(input.clone());
-        let spec = Self::proxy_request(&source, &capture, spec)?;
-        let root = capture.sampled_prefix(&source, input.field.clone(), &spec)?;
+        let spec = if spec.identity.captured() {
+            spec
+        } else {
+            spec.capture(crate::acquisition::camera::identity::Identity::Resident(
+                Arc::downgrade(&source),
+            ))?
+        };
+        let root = capture.proxy_prefix(&source, input.field.clone(), spec.frame())?;
         let region = spec.input_region()?;
         let evaluation = context.request(
             root.clone(),
@@ -240,10 +244,7 @@ impl PreparedRaster {
                     .is_some_and(|program| program.matches_developed(source, None).unwrap_or(false))
             })
             || spec.field.as_ref() != field.as_ref().map(|f| f.field())
-            || specs.iter().any(|other| {
-                !other.same_source(spec)
-                    || other.plan().sampling() != crate::acquisition::Sampling::NeutralFootprints
-            })
+            || specs.iter().any(|other| !other.same_source(spec))
         {
             return Err(Error::Gpu(
                 "prefix source authority differs from originals".into(),
@@ -325,11 +326,11 @@ impl PreparedRaster {
         input: &AuthoredPhotograph,
         previous: Option<&Arc<Self>>,
     ) -> Result<Arc<Self>, Error> {
-        let capture = PhotographRequest::Fixture(input.clone());
-        let (root, plan) = capture.filtered(
+        let root = PhotographRequest::filtered_fixture(
             &source.context().device().limits(),
             &source.spec,
             source.definition.clone(),
+            input,
         )?;
         let region = root.domain().finite()?;
         if let Some(previous) = previous {
@@ -354,14 +355,13 @@ impl PreparedRaster {
         let supplied = source.supplied()?;
         let evaluation = Self::evaluation(context, root.clone())?;
         let image = context.record_image(evaluation, vec![supplied.clone()])?;
-        let spec = source.spec.clone().with_plan(plan);
         let mut image = Self::from_recorded_fixture(
             source
                 .fixture_display
                 .clone()
                 .expect("authored view fixture"),
             source.kernels.clone(),
-            spec,
+            source.spec.clone(),
             root,
             region,
             image,

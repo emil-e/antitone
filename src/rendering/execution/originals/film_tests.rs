@@ -163,18 +163,8 @@ fn original_film_tiles_match_whole_source_filtering_across_seams_and_rotated_cro
     let mut unpadded_defect = false;
     for origin in [[0, 0], [128, 0], [0, 128], [128, 128]] {
         let extent = std::array::from_fn(|i| (composition.size()[i] - origin[i]).min(128));
-        let (mut unit, _) = Unit::planned(
-            composition,
-            origin,
-            extent,
-            &crate::photographic::graph::authoring::Assembly::film(
-                settings,
-                composition.crop().size,
-                17,
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        // Sigma is 2 original pixels for this fixture; the Gaussian reads eight neighbours.
+        let mut unit = Unit::with_source_margin(composition, origin, extent, 8).unwrap();
         unit.mapping.space[0] = 1;
         let b = unit.bounds;
         assert!(
@@ -247,7 +237,7 @@ fn original_film_tiles_match_whole_source_filtering_across_seams_and_rotated_cro
 }
 
 #[test]
-fn planned_unequal_gaussians_with_point_grain_match_independent_discrete_convolution() {
+fn unequal_gaussians_with_point_grain_match_independent_discrete_convolution() {
     use crate::photographic::stages::grain::GrainParameters;
     let (device, queue, _) = crate::photographic::test_support::render_context();
     let composition = Composition::with_crop(
@@ -270,10 +260,6 @@ fn planned_unequal_gaussians_with_point_grain_match_independent_discrete_convolu
         };
         let seed = (1 << 60) + 17;
         let next_mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 2.25 };
-        let pitch = [Some(mtf.sigma / 0.6), Some(next_mtf.sigma / 0.6)]
-            .into_iter()
-            .flatten()
-            .reduce(f64::min);
         crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
             image = mtf.compose(image)?;
             image = grain.compose(image, seed);
@@ -283,9 +269,8 @@ fn planned_unequal_gaussians_with_point_grain_match_independent_discrete_convolu
             }
             Ok(image)
         })
-        .with_view_pitch(pitch)
     };
-    let (mut unit, _) = Unit::planned(composition, [0, 0], [8, 6], &pipeline).unwrap();
+    let mut unit = Unit::with_source_margin(composition, [0, 0], [8, 6], 6 + 9).unwrap();
     unit.mapping.space[0] = 1;
     // Periodic signed/HDR impulses cross the read boundaries: interior-only structure
     // can hide under-acquisition when replicated boundary samples happen to be constant.
@@ -338,7 +323,7 @@ fn planned_unequal_gaussians_with_point_grain_match_independent_discrete_convolu
                 }
                 assert!(
                     (f64::from(channel) - expected).abs() < 0.000003,
-                    "planned convolution at ({x},{y}), channel {c}"
+                    "composed convolution at ({x},{y}), channel {c}"
                 );
             }
         }

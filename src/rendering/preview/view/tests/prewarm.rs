@@ -144,9 +144,13 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
         let complete = |source: Arc<PreparedRaster>, input: &AuthoredPhotograph, target| {
             let capture =
                 crate::photographic::graph::request::PhotographRequest::Fixture(input.clone());
-            let (prefix, plan) = capture
-                .filtered(&device.limits(), &source.spec, source.definition.clone())
-                .unwrap();
+            let prefix = PhotographRequest::filtered_fixture(
+                &device.limits(),
+                &source.spec,
+                source.definition.clone(),
+                input,
+            )
+            .unwrap();
             let endpoint = capture
                 .display(prefix, renderer.looks(), renderer.drt(target))
                 .unwrap();
@@ -155,7 +159,7 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
             let recorded = context
                 .record_image(evaluation, vec![source.supplied().unwrap()])
                 .unwrap();
-            let spec = source.spec.clone().with_plan(plan);
+            let spec = source.spec.clone();
             let region = endpoint.domain().finite().unwrap();
             let image = PreparedRaster::from_recorded(
                 source.kernels().clone(),

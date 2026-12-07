@@ -54,7 +54,7 @@ pub fn filtered_view(context: &Context, targets: &[&Target]) -> Result<(), Error
 pub fn resident_camera(context: &Context, targets: &[&Target]) -> Result<(), Error> {
     let device = context.device();
     let source = ProcessingSource::new(device, &[[0u16; 4]], DMat3::IDENTITY, None)?;
-    let camera = resident::codes(&source, resident::raster(&source, [1, 1])?)?;
+    let camera = resident::codes(&source, resident::raster(&source, [1, 1]))?;
     let inspection = resident::inspection(
         camera.clone(),
         &source,

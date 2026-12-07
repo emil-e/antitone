@@ -111,10 +111,6 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
         crate::photographic::stages::healing::fixtures::replacements(&[evaluated]).unwrap();
     let stages = {
         let mtf = crate::photographic::stages::image_mtf::ImageMtfParameters { sigma: 1. };
-        let pitch = [Some(mtf.sigma / 0.6)]
-            .into_iter()
-            .flatten()
-            .reduce(f64::min);
         crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
             image = mtf.compose(image)?;
             if let Some(output) = output {
@@ -122,7 +118,6 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
             }
             Ok(image)
         })
-        .with_view_pitch(pitch)
     };
     let domain = Domain {
         bounds: Some([0, 0, 1, 1].into()),
@@ -837,32 +832,6 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
         authoring::resident_camera_bytes(&mixed),
         camera.input.size() + second.input.size()
     );
-    let (codes, mapping, continuous) = resident_camera_argument(&shared).unwrap();
-    let program = *input.source_transform().unwrap();
-    validate_camera_range(program.matrix(), Some(&field), continuous).unwrap();
-    let corrected = camera_image(codes.clone(), Some(field.clone()), mapping);
-    let unrepaired = composition::interpret_camera(
-        corrected,
-        Interpretation::Program(program),
-        program.matrix(),
-    )
-    .unwrap();
-    let rebound = composition::repair_neutral(unrepaired, mapping, &input.repairs, &[]).unwrap();
-    assert_eq!(rebound.domain(), shared.domain());
-    assert_eq!(
-        input_transform(&rebound).unwrap().as_ref(),
-        input.source_transform()
-    );
-    assert_eq!(
-        authoring::resident_camera_bytes(&rebound),
-        camera.input.size()
-    );
-    assert!(matches!(
-        resident_camera_argument(&mixed),
-        Err(Error::InvalidParameter(
-            "calculation mixes resident camera arguments"
-        ))
-    ));
 
     let other_field = Arc::new(
         GpuFlatField::new(

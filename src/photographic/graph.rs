@@ -5,8 +5,6 @@ use crate::acquisition::camera::{Mapping, ProcessingSource};
 use crate::evaluation::*;
 #[cfg(any(test, all(feature = "render", feature = "raw", feature = "project")))]
 use crate::photographic::parameters::ProcessingParameters;
-#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-use crate::photographic::stages::flat_field::operation::CameraCorrection;
 use crate::photographic::stages::flat_field::{GpuFlatField, operation::apply as camera_image};
 use crate::photographic::stages::grading::Grading;
 use crate::reconstruction::reconstruct_cells;
@@ -33,8 +31,6 @@ pub(crate) mod operations;
     feature = "render"
 ))]
 mod output_tests;
-#[cfg(any(test, all(feature = "render", feature = "raw", feature = "project")))]
-pub(crate) mod sampling;
 #[cfg(all(
     test,
     feature = "gpu",
@@ -67,7 +63,9 @@ pub(crate) mod resident;
 mod tests;
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod view_source;
-use crate::photographic::stages::interpretation::operation::{Interpretation, NativeIdentity};
+use crate::photographic::stages::interpretation::operation::Interpretation;
+#[cfg(all(test, feature = "render", feature = "raw", feature = "project"))]
+use crate::photographic::stages::interpretation::operation::NativeIdentity;
 use operations::{ResidentCamera, validate_camera_range};
 #[cfg(feature = "render")]
 pub mod prewarm;
@@ -87,7 +85,7 @@ pub(crate) fn resident_camera_buffers(image: &Value) -> Vec<wgpu::Buffer> {
     buffers.into_iter().cloned().collect()
 }
 
-#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+#[cfg(all(test, feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn input_transform(
     image: &Value,
 ) -> Result<Option<crate::photographic::stages::interpretation::InputTransform>, Error> {
@@ -173,28 +171,4 @@ fn view_domain(frame: crate::frame_raster::FrameRaster, coverage: u32) -> Domain
             ..Grid::from(frame)
         },
     }
-}
-
-#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-fn resident_camera_argument(image: &Value) -> Result<(&Value, Mapping, bool), Error> {
-    let mut argument: Option<(&crate::evaluation::value::Value, Mapping, bool)> = None;
-    for current in image.ancestors() {
-        if let Some(camera) = current.operation_as::<CameraCorrection>()
-            && let Some(input) = current.unary_input()
-            && let Some(resident) = input.operation_as::<ResidentCamera>()
-        {
-            if argument.is_some_and(|(prior, _, _)| !prior.same_definition(input)) {
-                return Err(Error::InvalidParameter(
-                    "calculation mixes resident camera arguments",
-                ));
-            }
-            argument = Some((input, camera.mapping, resident.continuous));
-        }
-    }
-    let Some((input, mapping, continuous)) = argument else {
-        return Err(Error::InvalidParameter(
-            "calculation has no resident camera argument",
-        ));
-    };
-    Ok((input, mapping, continuous))
 }

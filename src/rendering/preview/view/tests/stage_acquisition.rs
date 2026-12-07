@@ -84,8 +84,7 @@ fn small_source_composed_processing_accepts_and_executes_finite_grain() {
             None,
         )
         .unwrap()
-        .with_definition(input.definition())
-        .unwrap();
+        .with_margin(8);
         let source = PreparedRaster::prefix(
             &device,
             &queue,
@@ -179,8 +178,7 @@ fn acquired_source_edges_match_clamped_native_gaussian_and_rotated_constants_sta
                 .unwrap();
             let spec = SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
                 .unwrap()
-                .with_definition(input.definition())
-                .unwrap();
+                .with_margin(8);
             let source = PreparedRaster::prefix(
                 &device,
                 &queue,
@@ -346,8 +344,7 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
                 None,
             )
             .unwrap()
-            .with_definition(input.definition())
-            .unwrap();
+            .with_margin(8);
             let acquire = |spec| {
                 PreparedRaster::prefix(
                     &device,
@@ -363,13 +360,17 @@ fn padded_repaired_graph_preserves_layout_at_crop_and_source_edges() {
                 .unwrap()
             };
             let base = acquire(spec.clone());
-            let repaired = acquire(SourceRequest::for_processing(frame, &input).unwrap());
+            let repaired = acquire(
+                SourceRequest::for_processing(frame, &input)
+                    .unwrap()
+                    .with_margin(8),
+            );
             assert_eq!(
                 repaired.pixels().size(),
                 base.pixels().size(),
                 "repairs preserve the padded input layout"
             );
-            let input_size = base.spec.plan().input().size();
+            let input_size = base.spec.input_frame().unwrap().output;
             assert_eq!(
                 repaired.pixels().size(),
                 u64::from(input_size[0]) * u64::from(input_size[1]) * 16

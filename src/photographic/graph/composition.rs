@@ -339,43 +339,6 @@ pub(super) fn recipe_grading(
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-pub(super) fn plan_sampling(
-    recipe: &ImageRecipe,
-    frame: FrameRaster,
-    sampling: crate::acquisition::Sampling,
-) -> Result<super::sampling::ViewSampling, Error> {
-    InputTransform::from_recipe(&recipe.neutral)?.neutral_parameters()?;
-    let area = recipe
-        .neutral
-        .binding
-        .development()
-        .layout
-        .active_area
-        .into();
-    let grading = Grading::new(
-        &wgpu::Limits::default(),
-        recipe.roll,
-        recipe.grade.clone(),
-        area,
-    )?;
-    let (grain, halation) = film_parameters(recipe)?;
-    super::sampling::ViewSampling::new(
-        frame,
-        preferred_view_pitch(grain, halation),
-        sampling,
-        |input| {
-            film_effects(
-                grading.compose(input)?,
-                grain,
-                halation,
-                recipe.grain_seed,
-                None,
-            )
-        },
-    )
-}
-
-#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 fn physical_view(
     limits: &wgpu::Limits,
     codes: Value,
@@ -384,18 +347,14 @@ fn physical_view(
     (frame, quality): (FrameRaster, PreviewQuality),
 ) -> Result<Value, Error> {
     let matrix = original_basis(&codes, recipe)?;
-    let grading = recipe_grading(limits, recipe, Mapping::Originals)?.for_grid(8);
-    let (grain, halation) = film_parameters(recipe)?;
-
     let unrepaired = recipe_unrepaired(codes, field, recipe, matrix, Mapping::Originals, true)?;
     let repaired = healing::compose(unrepaired, &recipe.repairs)?;
     let positive = match quality {
         PreviewQuality::Detail => denoise_positive(repaired, recipe)?,
         PreviewQuality::Navigation => repaired,
     };
-    let graded = grading.compose(reconstruct_neutral(positive, frame)?)?;
-    let output = PresentationMapping::new(frame, frame, 8);
-    film_effects(graded, grain, halation, recipe.grain_seed, Some(output))
+    let neutral = reconstruct_neutral(positive, frame)?;
+    grade_display_grid(limits, neutral, recipe, frame)
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
@@ -437,7 +396,7 @@ fn sampled_raster(
             "photographic processing requires declared raster geometry".into(),
         ));
     }
-    resident::raster(source, layout)
+    Ok(resident::raster(source, layout))
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
@@ -543,25 +502,6 @@ pub(super) fn film_parameters(
     ))
 }
 
-#[cfg(any(test, all(feature = "render", feature = "raw", feature = "project")))]
-pub(super) fn preferred_view_pitch(
-    grain: Option<GrainResponse>,
-    halation: Option<HalationParameters>,
-) -> Option<f64> {
-    // Resolve the narrowest active blur on the working grid. Grain itself runs after reduction.
-    const WORKING_CELLS_PER_SIGMA: f64 = 0.6;
-    grain
-        .map(|film| film.image_mtf_sigma)
-        .into_iter()
-        .chain(
-            halation
-                .filter(|halo| halo.strength > 0.)
-                .map(|halo| halo.sigma),
-        )
-        .reduce(f64::min)
-        .map(|sigma| sigma / WORKING_CELLS_PER_SIGMA)
-}
-
 pub(super) fn film_effects(
     mut image: Value,
     grain: Option<GrainResponse>,
@@ -589,48 +529,48 @@ pub(super) fn film_effects(
     Ok(image)
 }
 
+/// Grade a navigation thumbnail on its supplied camera grid.
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
-pub(crate) fn filtered_recipe(
+pub(crate) fn thumbnail(
     limits: &wgpu::Limits,
-    spec: &crate::photographic::graph::view_source::SourceRequest,
+    source: &ProcessingSource,
+    field: Option<Arc<GpuFlatField>>,
+    recipe: &ImageRecipe,
+    frame: FrameRaster,
+) -> Result<Value, Error> {
+    let area = frame.composition.area();
+    let raster = crate::acquisition::raster::Raster::region(area, frame.output);
+    let codes = resident::codes(source, raster)?;
+    let neutral = covered_camera_cells(sampled_unrepaired(codes, source, field, recipe)?)?;
+    grade_display_grid(limits, neutral, recipe, frame)
+}
+
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+pub(super) fn grade_display_grid(
+    limits: &wgpu::Limits,
     neutral: Value,
     recipe: &ImageRecipe,
-) -> Result<(Value, crate::acquisition::Plan), Error> {
-    let program = InputTransform::from_recipe(&recipe.neutral)?;
-    let area = recipe
-        .neutral
-        .binding
-        .development()
-        .layout
-        .active_area
-        .into();
-    let grading = Grading::new(limits, recipe.roll, recipe.grade.clone(), area)?;
-    grading.require_extent(spec.area)?;
-    if input_transform(&neutral)?.is_some_and(|captured| captured != program) {
-        return Err(Error::Gpu("physical-view source is stale".into()));
-    }
-    admission::prepare(
-        limits,
-        program.input(),
-        recipe.roll,
-        &recipe.grade,
-        program.matrix(),
-        area,
-    )?;
+    frame: FrameRaster,
+) -> Result<Value, Error> {
     let coverage = neutral.domain().grid.coverage;
-    let grading = grading.for_grid(coverage);
+    let grading = recipe_grading(limits, recipe, Mapping::Originals)?.for_grid(coverage);
+    grading.require_extent(frame.composition.area())?;
     let (grain, halation) = film_parameters(recipe)?;
-    let seed = recipe.grain_seed;
-    let plan =
-        super::sampling::processing_plan(spec, preferred_view_pitch(grain, halation), |input| {
-            film_effects(grading.compose(input)?, grain, halation, seed, None)
-        })?;
-    let output = PresentationMapping::new(spec.frame(), plan.output(), coverage);
-    let graded = grading.compose(neutral)?;
-    Ok((
-        film_effects(graded, grain, halation, seed, Some(output))?,
-        plan,
-    ))
+    let output = PresentationMapping::new(frame, frame, coverage);
+    film_effects(
+        grading.compose(neutral)?,
+        grain,
+        halation,
+        recipe.grain_seed,
+        Some(output),
+    )
+}
+
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+pub(super) fn covered_camera_cells(neutral: Value) -> Result<Value, Error> {
+    let mut domain = neutral.domain();
+    domain.grid.coverage = 8;
+    crate::reconstruction::reconstruct(neutral, domain)
 }
 
 pub(super) fn inspection(

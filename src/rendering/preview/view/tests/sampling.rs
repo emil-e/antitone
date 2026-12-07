@@ -7,15 +7,8 @@ use crate::photographic::{
     stages::{halation::HalationParameters, image_mtf::ImageMtfParameters},
 };
 
-// The control uses identical operations without acquisition refinement.
-fn unrefined(definition: Assembly) -> Assembly {
-    Assembly::authored(move |image, output| {
-        let image = definition.compose(image)?;
-        match output {
-            Some(output) => output.compose(image),
-            None => Ok(image),
-        }
-    })
+fn digital_samples(frame: FrameRaster) -> SourceRequest {
+    SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None).unwrap()
 }
 
 fn input(device: &wgpu::Device, frame: FrameRaster, pipeline: Assembly) -> AuthoredPhotograph {
@@ -35,17 +28,13 @@ fn ready_source(
     device: &wgpu::Device,
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     kernels: &Arc<ViewKernels>,
-    frame: FrameRaster,
-    pipeline: Assembly,
+    spec: SourceRequest,
     frequency: f64,
 ) -> Arc<PreparedRaster> {
-    let spec = SourceRequest::new(frame, InputSettings::Digital {}, DMat3::IDENTITY, None)
-        .unwrap()
-        .with_definition(pipeline)
-        .unwrap();
+    let frame = spec.frame();
     let upstream = spec.input_frame().unwrap();
     let width = frame.max.0[0] - frame.min.0[0];
-    let pitch = spec.plan().pitch()[0];
+    let pitch = spec.working_frame().cell_pitch()[0];
     let phase = std::f64::consts::PI * frequency * pitch / width;
     let aperture = if phase == 0. { 1. } else { phase.sin() / phase };
     let reference = frame.source_point([0.; 2]).0;
@@ -110,7 +99,7 @@ fn modulation(pixels: &[[f32; 4]], size: [u32; 2], frequency: f64) -> [f64; 3] {
 }
 
 // Independent original-cell, finite-tap frequency response. This expectation never calls
-// the GPU kernels, the view grid selector or the reconstruction implementation.
+// the GPU kernels or the reconstruction implementation.
 fn native_gaussian(sigma: f64, angular_frequency: f64) -> f64 {
     let radius = (4. * sigma).ceil() as i32;
     let weights: Vec<_> = (-radius..=radius)
@@ -137,13 +126,6 @@ fn padded_f32_grids_near_zero_origins_preserve_valid_composed_mappings() {
             sigma: 3.6,
             strength: 0.54,
         };
-        let pitch = [
-            Some(mtf.sigma / 0.6),
-            (halo.strength > 0.).then_some(halo.sigma / 0.6),
-        ]
-        .into_iter()
-        .flatten()
-        .reduce(f64::min);
         crate::photographic::graph::authoring::Assembly::authored(move |mut image, output| {
             image = mtf.compose(image)?;
             image = halo.compose(image)?;
@@ -152,7 +134,6 @@ fn padded_f32_grids_near_zero_origins_preserve_valid_composed_mappings() {
             }
             Ok(image)
         })
-        .with_view_pitch(pitch)
     };
     for start in [0., 1e-5, 2.4] {
         let frame = FrameRaster::new(
@@ -162,23 +143,22 @@ fn padded_f32_grids_near_zero_origins_preserve_valid_composed_mappings() {
             [50; 2],
         )
         .unwrap();
-        let source = ready_source(&device, &renderer, &kernels, frame, pipeline.clone(), 3.);
-        assert!(source.spec.plan().output_offset().unwrap()[0] > 0);
+        let margin = 24;
+        let spec = digital_samples(frame)
+            .with_working_size([200; 2])
+            .with_margin(margin);
+        let source = ready_source(&device, &renderer, &kernels, spec, 3.);
+        let padded = source.spec.input_frame().unwrap();
         let domain = crate::evaluation::Domain {
-            bounds: Some(crate::evaluation::CellRegion::new(
-                [0, 0],
-                source.spec.input_frame().unwrap().output,
-            )),
-            grid: crate::evaluation::Grid::from(crate::acquisition::raster::Raster::planned(
-                source.spec.plan(),
-            )),
+            bounds: Some(crate::evaluation::CellRegion::new([0, 0], padded.output)),
+            grid: crate::evaluation::Grid::from(crate::acquisition::raster::Raster::frame(padded)),
         };
         let output = crate::evaluation::Domain {
             bounds: Some([0, 0, 50, 50].into()),
             grid: crate::evaluation::Grid::from(crate::acquisition::raster::Raster::frame(frame)),
         };
-        let offset = source.spec.plan().output_offset().unwrap().map(f64::from);
-        let scale = std::array::from_fn(|i| f64::from(source.spec.plan().output().output[i]) / 50.);
+        let offset = [f64::from(margin); 2];
+        let scale = [4.; 2];
         assert!(
             crate::reconstruction::reconstruct_cells(
                 crate::evaluation::borrowed_input(domain),
@@ -249,8 +229,10 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
             .unwrap()
         };
         let p = pipeline(film.amount, film.colour, 0.2);
-        let source = ready_source(&device, &renderer, &kernels, frame, p.clone(), 5.);
-        assert!(source.spec.plan().output().output[0] > frame.output[0]);
+        let spec = digital_samples(frame)
+            .with_working_size([128; 2])
+            .with_margin(20);
+        let source = ready_source(&device, &renderer, &kernels, spec, 5.);
         let view = DisplayFrame::new(
             &device,
             source.clone(),
@@ -332,7 +314,7 @@ fn refined_views_preserve_grain_pixels_when_field_retention_is_unavailable() {
 }
 
 #[test]
-fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_native_edges() {
+fn display_grid_filtering_agrees_across_viewport_seams() {
     let (device, queue, renderer, kernels) = pollster::block_on(context());
     let fixture = crate::dng_fixture::Fixture {
         side: 1024,
@@ -375,20 +357,20 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
             // ratio established from that actual area, retaining its left/top source edges.
             frame.max.0 = composition.size().map(|n| f64::from(n / 64 * 64));
         }
-        let pipeline = Assembly::emulation(
-            GrainSettings {
-                enabled: true,
-                amount: 0.,
-                ..Default::default()
-            },
-            crate::photographic::stages::halation::HalationSettings {
-                enabled: true,
-                ..Default::default()
-            },
-            composition.crop().size,
-            17,
-        )
-        .unwrap();
+        // Use source-unit sigmas large enough to reach neighbouring display cells
+        // in both grids, independently of the default photographic effect sizes.
+        let pipeline = Assembly::authored(|image, output| {
+            let image = ImageMtfParameters { sigma: 16. }.compose(image)?;
+            let image = HalationParameters {
+                sigma: 12.,
+                strength: 0.54,
+            }
+            .compose(image)?;
+            match output {
+                Some(output) => output.compose(image),
+                None => Ok(image),
+            }
+        });
         let make_input = |pipeline| {
             AuthoredPhotograph::new(
                 &device.limits(),
@@ -401,7 +383,7 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
             .unwrap()
             .with_definition(pipeline)
         };
-        let acquire = |frame, pipeline: Assembly| {
+        let acquire = |frame| {
             PreparedRaster::prefix(
                 &device,
                 &queue,
@@ -411,8 +393,7 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
                 None,
                 SourceRequest::new(frame, InputSettings::Digital {}, matrix, None)
                     .unwrap()
-                    .with_definition(pipeline)
-                    .unwrap(),
+                    .with_margin(16),
                 || false,
             )
             .unwrap()
@@ -430,9 +411,19 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
             view.ensure_submitted(&device, &queue, &|| {});
             read(&device, &queue, view.product.as_ref().unwrap().pixels())
         };
-        let source = acquire(frame, pipeline.clone());
-        assert!(source.spec.plan().output().output[0] > frame.output[0]);
-        let whole = render(source, pipeline.clone());
+        let source = acquire(frame);
+        let whole = render(source.clone(), pipeline.clone());
+        let clean = render(source, Assembly::default());
+        let [width, height] = frame.output;
+        assert!(
+            (0..height).any(|y| {
+                (width / 2 - 1..=width / 2 + 1).any(|x| {
+                    let i = (y * width + x) as usize;
+                    (0..3).any(|c| (whole[i][c] - clean[i][c]).abs() > 0.0001)
+                })
+            }),
+            "fixture must exercise filtering at the seam (rotated={rotated})"
+        );
         for right in [false, true] {
             let middle = (frame.min.0[0] + frame.max.0[0]) * 0.5;
             let mut tile = frame;
@@ -442,7 +433,7 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
             } else {
                 tile.max.0[0] = middle;
             }
-            let part = render(acquire(tile, pipeline.clone()), pipeline.clone());
+            let part = render(acquire(tile), pipeline.clone());
             for y in 0..tile.output[1] {
                 for x in 0..tile.output[0] {
                     let at =
@@ -461,55 +452,11 @@ fn refined_original_acquisition_preserves_region_seams_real_neighbours_and_nativ
                 }
             }
         }
-        if !rotated {
-            let mut native_frame = frame;
-            native_frame.output = frame.max.0.map(|v| v as u32);
-            assert!((0..2).all(|i| native_frame.output[i].is_multiple_of(frame.output[i])));
-            let native = render(acquire(native_frame, pipeline.clone()), pipeline.clone());
-            let old = unrefined(pipeline.clone());
-            let coarse = render(acquire(frame, old.clone()), old);
-            // Integer native/output cells provide an independent f64 box oracle here.
-            let factor = native_frame.output[0] / frame.output[0];
-            let error = |pixels: &[[f32; 4]]| {
-                let mut total = 0.;
-                for y in 0..frame.output[1] {
-                    for x in 0..frame.output[0] {
-                        for c in 0..3 {
-                            let mut expected = 0.;
-                            for dy in 0..factor {
-                                for dx in 0..factor {
-                                    expected += f64::from(
-                                        native[((y * factor + dy) * native_frame.output[0]
-                                            + x * factor
-                                            + dx)
-                                            as usize][c],
-                                    ) / f64::from(factor * factor);
-                                }
-                            }
-                            total += (f64::from(pixels[(y * frame.output[0] + x) as usize][c])
-                                - expected)
-                                .powi(2);
-                        }
-                    }
-                }
-                (total / f64::from(frame.output[0] * frame.output[1] * 3)).sqrt()
-            };
-            let new_error = error(&whole);
-            let old_error = error(&coarse);
-            assert!(
-                old_error > 1e-7,
-                "bright native-cell boundary marker must distinguish omitted filtering: old={old_error} new={new_error}"
-            );
-            assert!(
-                new_error < old_error * 0.2,
-                "original acquisition new={new_error} old={old_error}"
-            );
-        }
     }
 }
 
 #[test]
-fn selected_view_resolves_subpixel_mtf_and_independent_halation_toward_native_response() {
+fn explicit_finer_grid_resolves_subpixel_mtf_and_halation_toward_native_response() {
     let (device, queue, renderer, kernels) = pollster::block_on(context());
     for side in [4096, 8192] {
         for output in [257, 512] {
@@ -546,44 +493,35 @@ fn selected_view_resolves_subpixel_mtf_and_independent_halation_toward_native_re
                             Some(output) => output.compose(image),
                             None => Ok(image),
                         }
-                    })
-                    .with_view_pitch(Some(
-                        if name == "halo" {
-                            halo.sigma
-                        } else {
-                            mtf.sigma
-                        } / 0.6,
-                    ));
-                    let old = unrefined(pipeline.clone());
-                    let source = ready_source(
-                        &device,
-                        &renderer,
-                        &kernels,
-                        frame,
-                        pipeline.clone(),
-                        frequency,
-                    );
-                    assert_eq!(source.spec.frame(), frame);
-                    assert!(source.spec.plan().output().output[0] > output);
+                    });
+                    let fine = digital_samples(frame)
+                        .with_working_size([output * 8, 10])
+                        .with_margin(32);
+                    let source = ready_source(&device, &renderer, &kernels, fine, frequency);
                     let clean = modulation(
                         &render(&device, &queue, source.clone(), Assembly::default()),
                         frame.output,
                         frequency,
                     );
                     let actual = modulation(
-                        &render(&device, &queue, source, pipeline),
+                        &render(&device, &queue, source, pipeline.clone()),
                         frame.output,
                         frequency,
                     );
-                    let old_source =
-                        ready_source(&device, &renderer, &kernels, frame, old.clone(), frequency);
+                    let old_source = ready_source(
+                        &device,
+                        &renderer,
+                        &kernels,
+                        digital_samples(frame).with_margin(16),
+                        frequency,
+                    );
                     let old_clean = modulation(
                         &render(&device, &queue, old_source.clone(), Assembly::default()),
                         frame.output,
                         frequency,
                     );
                     let old_actual = modulation(
-                        &render(&device, &queue, old_source, old),
+                        &render(&device, &queue, old_source, pipeline),
                         frame.output,
                         frequency,
                     );

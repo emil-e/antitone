@@ -161,6 +161,7 @@ impl InputTransform {
         ProcessingSource::new_continuous(device, pixels, self.matrix, geometry)
     }
 
+    #[cfg(test)]
     pub(crate) fn neutral_parameters(&self) -> Result<ProcessingParameters, Error> {
         crate::photographic::parameters::input_parameters(self.input, self.matrix)
     }

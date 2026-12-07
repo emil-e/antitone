@@ -24,30 +24,13 @@ fn neutral_definitions_and_live_values_do_not_change_with_processing_padding() {
         .unwrap();
         let frame = FrameRaster::full(composition).unwrap();
         let spec = SourceRequest::new(frame, calibration(), scan.camera_to_ap1(), None).unwrap();
-        let padded = |radius| {
-            spec.clone()
-                .with_definition({
-                    let operation_0 =
-                        crate::authored_operations::TentConvolution::new(radius).unwrap();
-                    crate::photographic::graph::authoring::Assembly::authored(
-                        move |mut image, output| {
-                            image = operation_0.compose(image)?;
-                            if let Some(output) = output {
-                                image = output.compose(image)?;
-                            }
-                            Ok(image)
-                        },
-                    )
-                })
-                .unwrap()
-        };
-        let large_spec = padded(8.);
-        let small_spec = padded(2.);
+        let large_spec = spec.clone().with_margin(8);
+        let small_spec = spec.with_margin(2);
         assert_ne!(
             large_spec.input_frame().unwrap(),
             small_spec.input_frame().unwrap()
         );
-        assert_eq!(large_spec.plan().output(), small_spec.plan().output());
+        assert_eq!(large_spec.frame(), small_spec.frame());
         let large_region = large_spec.input_region().unwrap();
         let small_region = small_spec.input_region().unwrap();
         assert!(large_region.contains_region(small_region));
@@ -158,9 +141,7 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
             wanted.field.clone(),
         )
         .unwrap()
-        .with_identity(wanted.identity.clone())
-        .with_definition(wanted.definition().clone())
-        .unwrap();
+        .with_identity(wanted.identity.clone());
         assert!(
             PreparedRaster::cached_neutral(
                 renderer.clone(),
@@ -179,9 +160,7 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
             wanted.field.clone(),
         )
         .unwrap()
-        .with_identity(wanted.identity.clone())
-        .with_definition(wanted.definition().clone())
-        .unwrap();
+        .with_identity(wanted.identity.clone());
         assert!(
             PreparedRaster::cached_neutral(
                 renderer.clone(),
