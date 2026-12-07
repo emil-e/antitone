@@ -34,9 +34,10 @@ fn native_matches_reference() {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
-#[ignore = "requires a trial RAW, registered window and frozen models"]
-fn trial_groups_cover_spot_only_locations_across_sensitivity() {
+#[ignore = "requires a private RAW, registered window and frozen models"]
+fn combined_groups_cover_spot_only_locations_across_sensitivity() {
+    use crate::editor::ml::strand::StrandModels;
+
     let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
     let frame: [u32; 4] =
         serde_json::from_str(&std::env::var("ANTITONE_TRIAL_WINDOW").unwrap()).unwrap();
@@ -51,7 +52,7 @@ fn trial_groups_cover_spot_only_locations_across_sensitivity() {
     let cancel = Cancellation::default();
     let spots = cells::find(&source, composition, &cancel).unwrap();
     let combined =
-        trial::find(&StrandModels::default(), &source, composition, &[], &cancel).unwrap();
+        findings::find(&StrandModels::default(), &source, composition, &[], &cancel).unwrap();
     assert!(spots.iter().any(|p| p.score < CALIBRATED_SCORE));
     for setting in 0..=100 {
         let minimum = cutoff(f64::from(setting));

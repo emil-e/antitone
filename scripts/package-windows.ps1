@@ -42,6 +42,8 @@ function Assert-PortableApplication {
         }
         $expected = (Get-Item -LiteralPath 'onnxruntime.dll').FullName
         if ($path -ne $expected) { throw "Smoke check did not use packaged ONNX Runtime: '$path'" }
+        & '.\antitone.exe' --check-dust-runtime | ForEach-Object { $_ }
+        if ($LASTEXITCODE -ne 0) { throw "Packaged dust inference failed (exit $LASTEXITCODE)" }
     } finally {
         [Console]::OutputEncoding = $originalEncoding
         $env:PATH = $originalPath
@@ -100,6 +102,22 @@ if (-not (Test-Path -LiteralPath $onnxDll -PathType Leaf)) {
     throw "Missing $onnxDll; run scripts/setup-windows.ps1 first."
 }
 Copy-Item -LiteralPath $onnxDll -Destination $stage
+
+$models = Join-Path $stage 'Models'
+New-Item -ItemType Directory -Force $models | Out-Null
+$modelFiles = @()
+foreach ($line in Get-Content -LiteralPath (Join-Path $root 'assets/models/windows.sha256')) {
+    if ($line -notmatch '^([a-f0-9]{64})  ([a-zA-Z0-9.-]+)$') {
+        throw "Invalid model manifest entry: $line"
+    }
+    $hash, $name = $Matches[1], $Matches[2]
+    $source = Join-Path $root "assets/models/$name"
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash -ne $hash) {
+        throw "Model checksum mismatch: $name"
+    }
+    Copy-Item -LiteralPath $source -Destination $models
+    $modelFiles += "Models/$name"
+}
 
 # Notices travel with the package; NOTICE.md explains their scope.
 $notices = Join-Path $stage 'Licenses'
@@ -204,6 +222,7 @@ try {
     Expand-Archive -LiteralPath $archive -DestinationPath $relocated
     $unpacked = Join-Path $relocated 'Antitone-windows-x64'
     $files = @('antitone.exe', 'libomp.dll', 'onnxruntime.dll', 'Licenses/ONNX-Runtime/pins.txt')
+    $files += $modelFiles
     $files += @($redistributables | ForEach-Object { Split-Path -Leaf $_ })
     $files += @($onnxNoticeNames | ForEach-Object { "Licenses/ONNX-Runtime/$_" })
     $files += @($segFormerNoticeNames | ForEach-Object { "Licenses/SegFormer/$_" })

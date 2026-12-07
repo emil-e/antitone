@@ -1,8 +1,9 @@
 # Pinned corrections need LF; empty unified-diff context lines contain a significant space.
 /native/libraw/*.patch text eol=lf whitespace=-blank-at-eol
 
-# Preserve the exact bytes verified by the macOS model manifest.
+# Preserve the exact bytes verified by the packaged model manifests.
 /assets/models/*.pt binary
+/assets/models/*.onnx binary
 /assets/models/DINOv2-LICENSE text eol=lf
 
 # Shader sources are compiled text and are compared as text in tests; keep one checkout form.

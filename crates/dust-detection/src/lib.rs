@@ -4,6 +4,7 @@ mod features;
 mod filter;
 mod model;
 mod peaks;
+pub mod strand;
 mod surround;
 
 // Round below the inclusive calibration boundary so last-bit differences cannot drop it.

@@ -24,7 +24,7 @@ Use `DEVELOPER_DIR` to select Xcode and the normal Cargo target-directory overri
 
 ## Package boundary
 
-On Windows, `scripts/package-windows.ps1` builds the editor and stages `antitone.exe`, the app-local Visual C++ CRT, pinned LLVM OpenMP and ONNX Runtime DLLs, and component notices into a portable ZIP. It rejects missing or mixed OpenMP imports, checks the staged executable with `--version`, extracts the ZIP into a fresh path containing spaces, checks executable/runtime hashes and repeats the smoke test there. A `SHA256SUMS` file accompanies the ZIP; keep the DLLs beside the executable when distributing or moving the folder.
+On Windows, `scripts/package-windows.ps1` stages `antitone.exe`, the Visual C++ CRT, LLVM OpenMP and ONNX Runtime DLLs, the [SHA-256-pinned strand models](../assets/models/windows.sha256), and component notices. It rejects missing or mixed OpenMP imports, checks the archived file hashes after extraction to a fresh path with spaces, and runs version, Analyze segmentation and strand inference checks in both locations. A `SHA256SUMS` file accompanies the ZIP; keep the DLLs and `Models/` directory beside the executable when distributing or moving the folder.
 
 On macOS, `package` first builds the production editor, then creates the bundle in staging. The packager accepts system libraries plus the explicitly bundled OpenMP and LibTorch libraries; unexpected non-system dependencies fail, including OCIO. It removes checkout-local search paths, installs a bundle-relative runtime path, copies notices and signs the runtime/app ad hoc. It never modifies the Cargo-built executable in place.
 
