@@ -1,32 +1,28 @@
 //! Segment the display proxy to admit original-site white-balance evidence.
 use crate::Error;
-#[cfg_attr(target_os = "macos", path = "semantic/libtorch.rs")]
-#[cfg_attr(not(target_os = "macos"), path = "semantic/onnx.rs")]
-mod backend;
-use std::path::{Path, PathBuf};
+use crate::editor::ml::semantic::ClassifierModel;
 
 const INPUT: usize = 512;
 const OUTPUT: usize = 128;
 const CLASSES: usize = 150;
 
-pub(super) struct Classifier(backend::Predictor);
+pub(super) struct Classifier(ClassifierModel);
 
 fn runtime_error(error: impl std::fmt::Display) -> Error {
     Error::Rendering(format!("Analyze semantic WB: {error}"))
 }
 
 /// Package verification exercises the same classifier without opening a window.
-pub fn check_runtime() -> Result<PathBuf, Error> {
-    let library = backend::resource()?;
-    let mut classifier = Classifier(backend::Predictor::open(&library)?);
+pub fn check_runtime() -> Result<(), Error> {
+    let mut classifier = Classifier::load();
     let preview = image::RgbImage::from_pixel(16, 16, image::Rgb([128; 3]));
     classifier.keep(&preview, &[[0.5, 0.5]], &mut || false)?;
-    Ok(library)
+    Ok(())
 }
 
 impl Classifier {
-    pub(super) fn load() -> Result<Self, Error> {
-        backend::Predictor::open(&backend::resource()?).map(Self)
+    pub(super) fn load() -> Self {
+        Self(ClassifierModel::load())
     }
 
     pub(super) fn keep(
@@ -52,7 +48,10 @@ impl Classifier {
                 data[c * INPUT * INPUT + i] = (f32::from(pixel[c]) - mean[c]) / sd[c];
             }
         }
-        let logits = self.0.predict(data)?;
+        let logits = self
+            .0
+            .logits(data, INPUT, [1, CLASSES, OUTPUT, OUTPUT])
+            .map_err(runtime_error)?;
         if cancelled() {
             return Ok(None);
         }

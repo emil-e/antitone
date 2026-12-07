@@ -87,8 +87,12 @@ mod analysis;
 mod ml;
 
 #[doc(hidden)]
-pub fn check_semantic_wb_runtime() -> Result<std::path::PathBuf, crate::Error> {
+pub fn check_semantic_wb_runtime() -> Result<(), crate::Error> {
     analysis::check_runtime()
+}
+
+pub fn inference_device() -> String {
+    ml::device_description()
 }
 #[doc(hidden)]
 pub fn check_dust_runtime() -> Result<(), String> {

@@ -28,7 +28,7 @@ resolver = "3"
 antitone-native-logging = { path = "crates/native-logging" }
 antitone-ocio-reference = { path = "crates/ocio-reference" }
 blake3 = "=1.8.7"
-cc = "=1.2.62"
+cc = "=1.13.0"
 glam = { version = "=0.34.1", default-features = false, features = ["std", "f64"] }
 log = { version = "=0.4.34", features = ["std", "kv"] }
 tempfile = "=3.27.0"

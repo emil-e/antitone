@@ -36,13 +36,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments = Arguments::parse();
     if arguments.check_dust_runtime {
         antitone_editor::editor::check_dust_runtime()?;
+        println!("{}", antitone_editor::editor::inference_device());
         return Ok(());
     }
     if arguments.check_semantic_wb_runtime {
-        println!(
-            "{}",
-            antitone_editor::editor::check_semantic_wb_runtime()?.display()
-        );
+        antitone_editor::editor::check_semantic_wb_runtime()?;
+        println!("{}", antitone_editor::editor::inference_device());
         return Ok(());
     }
     if arguments.lightroom_protocol_version {

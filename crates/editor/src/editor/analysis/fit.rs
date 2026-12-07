@@ -314,7 +314,7 @@ impl Fit {
                 "analysis_sample_contribution");
         }
         let load_started = std::time::Instant::now();
-        let mut classifier = semantic::Classifier::load()?;
+        let mut classifier = semantic::Classifier::load();
         let load_seconds = load_started.elapsed().as_secs_f64();
         let initial = proposal.roll;
         let negative = proposal.negative;

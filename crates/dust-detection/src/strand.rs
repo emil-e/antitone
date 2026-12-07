@@ -138,7 +138,8 @@ mod tests {
                 let start = self.local_count.get();
                 self.local_count.set(start + count);
                 let mut values = vec![0.; count * (LOCAL_FEATURES + 1)];
-                for (i, row) in values.chunks_exact_mut(LOCAL_FEATURES + 1).enumerate() {
+                let (rows, _) = values.as_chunks_mut::<{ LOCAL_FEATURES + 1 }>();
+                for (i, row) in rows.iter_mut().enumerate() {
                     let index = start + i;
                     row[0] = index as f32;
                     if [1, BATCH].contains(&index) {

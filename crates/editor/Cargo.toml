@@ -36,11 +36,18 @@ futures-channel = { version = "=0.3.32", default-features = false, features = ["
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 blocking = { version = "=1.6.1" }
 
+burn = { version = "=0.22.0", default-features = false, features = ["std", "flex", "wgpu"] }
+burn-store = { version = "=0.22.0", default-features = false, features = ["std"] }
+
+[build-dependencies]
+burn-onnx = "=0.22.0"
+sha2 = "=0.10.9"
+
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "load-dynamic"] }
+burn = { version = "=0.22.0", default-features = false, features = ["vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-tch = "=0.27.0"
+burn = { version = "=0.22.0", default-features = false, features = ["metal"] }
 muda = { version = "=0.21.2", default-features = false }
 objc2 = { version = "=0.6.5" }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSMenu", "NSMenuItem", "NSEvent", "NSGraphicsContext"] }

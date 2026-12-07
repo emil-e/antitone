@@ -49,12 +49,6 @@
     "note": "These crates' own .cargo_vcs_info.json commits were rewritten away by upstream force-pushes and no longer exist; dispatch 0.2.0's pinned tree ships no license file at all. This notice is the repository's current statement."
   },
   {
-    "packages": ["safetensors@0.3.3"],
-    "mode": "text",
-    "file": "safetensors-LICENSE.txt",
-    "source": "https://raw.githubusercontent.com/huggingface/safetensors/c9323318c272573f0cc768b6b69230c005068f52/LICENSE"
-  },
-  {
     "packages": ["spirv@0.4.0+sdk-1.4.341.0"],
     "mode": "text",
     "file": "spirv-notices.txt",
@@ -62,11 +56,79 @@
     "note": "Includes the workspace LICENSE and the grammar-data notice from its pinned SPIRV-Headers submodule. Each section identifies its source."
   },
   {
-    "packages": ["torch-sys@0.27.0"],
+    "packages": ["burn-backend@0.22.1", "burn-dispatch@0.22.1", "burn-einsum@0.22.1", "burn-flex@0.22.1", "burn-ir@0.22.1", "burn-linalg@0.22.1", "burn-nn@0.22.1", "burn-pack@0.22.1"],
     "mode": "text",
-    "file": "torch-sys-notices.txt",
-    "source": "https://github.com/LaurentMazare/tch-rs/tree/14a568ac3122eb4e387bce934ed91f82adde9edf",
-    "note": "Includes both workspace licenses, the PyTorch declarations license, and the notice common to the three bundled stb headers. Each section identifies its source."
+    "file": "Burn-LICENSE-MIT.txt",
+    "source": "https://raw.githubusercontent.com/tracel-ai/burn/907ab111a02c2dea47bc41633754f095c6b2220e/LICENSE-MIT"
+  },
+  {
+    "packages": ["burn-store@0.22.0"],
+    "mode": "text",
+    "file": "Burn-LICENSE-MIT.txt",
+    "source": "https://raw.githubusercontent.com/tracel-ai/burn/b8d75ad07f426537594a5beb9309d62d916bcf05/LICENSE-MIT"
+  },
+  {
+    "packages": ["cubecl-cpp@0.11.4", "cubecl-environment@0.11.4", "cubecl-monitoring@0.11.4", "cubecl-opt@0.11.4", "cubecl-spirv@0.11.4", "cubecl-std@0.11.4", "cubecl-zspace@0.11.4"],
+    "mode": "text",
+    "file": "CubeCL-LICENSE-MIT.txt",
+    "source": "https://raw.githubusercontent.com/tracel-ai/cubecl/d092bd99b1323d58c3c58c042da237b46bb17dfd/LICENSE-MIT"
+  },
+  {
+    "packages": ["cubek@0.3.1", "cubek-attention@0.3.1", "cubek-convolution@0.3.1", "cubek-interpolate@0.3.1", "cubek-matmul@0.3.1", "cubek-pool@0.3.1", "cubek-quant@0.3.1", "cubek-random@0.3.1", "cubek-reduce@0.3.1", "cubek-std@0.3.1", "cubek-tile@0.3.1"],
+    "mode": "text",
+    "file": "CubeK-LICENSE-MIT.txt",
+    "source": "https://raw.githubusercontent.com/tracel-ai/cubek/245851cc83e95e179b91bc145c2b3a1e305bfdba/LICENSE-MIT"
+  },
+  {
+    "packages": ["embassy-futures@0.1.2"],
+    "mode": "text",
+    "file": "embassy-LICENSE-MIT.txt",
+    "source": "https://raw.githubusercontent.com/embassy-rs/embassy/3e8d8fec15286eb25b8bba7d103c8fc279544551/LICENSE-MIT"
+  },
+  {
+    "packages": ["mutants@0.0.3"],
+    "mode": "text",
+    "file": "mutants-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/sourcefrog/cargo-mutants/9685de346012afb9c379432eaf9c6960e22185df/LICENSE"
+  },
+  {
+    "packages": ["c2rust-bitfields@0.20.0", "c2rust-bitfields-derive@0.20.0"],
+    "mode": "text",
+    "file": "c2rust-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/immunant/c2rust/3e0183e4d56f9d4d003f1ea2e9a814648debf307/LICENSE"
+  },
+  {
+    "packages": ["clipboard-win@5.4.1"],
+    "mode": "text",
+    "file": "clipboard-win-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/DoumanAsh/clipboard-win/3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342/LICENSE"
+  },
+  {
+    "packages": ["objc2-io-kit@0.3.2"],
+    "mode": "text",
+    "file": "objc2-io-kit-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md"
+  },
+  {
+    "packages": ["buildid@1.1.0"],
+    "mode": "text",
+    "file": "MPL-2.0.txt",
+    "source": "https://github.com/jmesmon/buildid/blob/0e955e2f40d1669dd3b4cb4f4966f4cef08614bd/README.md#license",
+    "note": "The upstream README names MPL 2.0 without reproducing the text; this copy is from Mozilla. The readme link also locates the corresponding upstream sources."
+  },
+  {
+    "packages": ["utf8-chars@3.0.7"],
+    "mode": "text",
+    "file": "Apache-2.0.txt",
+    "source": "https://github.com/A1-Triard/utf8-chars/blob/9e35858ccf96914d4eb00c8d31be907e6487cbe4/Cargo.toml",
+    "note": "The upstream manifest declares a choice of MIT or Apache 2.0 but includes no full text. This is the Apache Software Foundation's license text."
+  },
+  {
+    "packages": ["pliron-spirv@0.16.1+sdk-1.4.357.0", "tracel-rspirv@0.16.1+sdk-1.4.357.0"],
+    "mode": "text",
+    "file": "tracel-rspirv-notices.txt",
+    "source": "https://github.com/tracel-ai/tracel-rspirv/tree/cb6b7c609861db7bed7092d3c1ee3aa30092fa8a",
+    "note": "Includes the pinned workspace license and the SPIRV-Headers grammar-data notice from its submodule."
   },
   {
     "packages": ["zune-inflate@0.2.54"],

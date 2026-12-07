@@ -1,7 +1,7 @@
 # Pinned corrections need LF; empty unified-diff context lines contain a significant space.
 /native/libraw/*.patch text eol=lf whitespace=-blank-at-eol
 
-# Preserve the exact bytes verified by the packaged model manifests.
+# Preserve the exact bytes of inference graphs and their export sources.
 /assets/models/*.pt binary
 /assets/models/*.onnx binary
 /assets/models/DINOv2-LICENSE text eol=lf

@@ -14,13 +14,13 @@ import sys
 import tempfile
 
 from lightroom_package import ARCHIVE_NAME as LIGHTROOM_ARCHIVE, package_plugin, verify_plugin
+from rust_notices import write_rust_notices
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / ".cache" / "app"
 APP = OUTPUT / "Antitone.app"
 ARCHIVE = OUTPUT / "Antitone-macos-arm64.zip"
-TORCH_LIBRARIES = ("libtorch.dylib", "libtorch_cpu.dylib", "libc10.dylib")
-LIBRARIES = ("libomp.dylib", *TORCH_LIBRARIES)
+LIBRARIES = ("libomp.dylib",)
 
 
 def run(*command, **kwargs):
@@ -35,14 +35,20 @@ def text(*command):
 EDITOR_MANIFEST = ROOT / "crates" / "editor" / "Cargo.toml"
 
 
-def metadata(*, dependencies=False):
-    args = ["cargo", "metadata", "--locked", "--offline", "--format-version", "1"]
-    args += ["--manifest-path", str(EDITOR_MANIFEST)]
-    if dependencies:
-        args += ["--filter-platform", "aarch64-apple-darwin"]
-    else:
-        args += ["--no-deps"]
-    return json.loads(text(*args))
+def metadata():
+    return json.loads(
+        text(
+            "cargo",
+            "metadata",
+            "--locked",
+            "--offline",
+            "--format-version",
+            "1",
+            "--manifest-path",
+            EDITOR_MANIFEST,
+            "--no-deps",
+        )
+    )
 
 
 def package_metadata(data):
@@ -92,64 +98,6 @@ def copy_notice(source, destination, name=None):
     shutil.copy2(source, target)
 
 
-def collect_rust_notices(package, destination, supplements, licenses=None):
-    licenses = ROOT / "licenses" if licenses is None else licenses
-    directory = Path(package["manifest_path"]).parent
-    paths = set()
-    for path in directory.rglob("*"):
-        name = path.name.lower()
-        if path.is_file() and path.suffix.lower() not in (
-            ".rs",
-            ".c",
-            ".cc",
-            ".cpp",
-            ".h",
-            ".hpp",
-            ".py",
-        ):
-            if (
-                "license" in name
-                or name.startswith(("copying", "copyright", "notice"))
-                or name in ("ofl.txt", "ufl.txt", "hack-regular.txt")
-            ):
-                paths.add(path)
-    if package.get("license_file"):
-        paths.add(directory / package["license_file"])
-    files = []
-    for path in sorted(paths):
-        relative = path.relative_to(directory)
-        target = destination / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, target)
-        files.append(str(relative))
-    key = f"{package['name']}@{package['version']}"
-    supplement = next((item for item in supplements if key in item["packages"]), None)
-    if supplement:
-        mode = supplement.get("mode", "mit")
-        if mode == "text":
-            # Upstream ships a notice file (often a SPDX pointer, not full license
-            # text); preserve its original bytes rather than fabricating a template.
-            source = licenses / supplement["file"]
-            filename = source.name
-            destination.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination / filename)
-            files = sorted(files + [filename])
-        else:
-            destination.mkdir(parents=True, exist_ok=True)
-            filename = "LICENSE-MIT-supplemental.txt"
-            (destination / filename).write_text(
-                supplement["copyright"] + "\n\n" + (licenses / "MIT-permission.txt").read_text()
-            )
-            files = sorted(files + [filename])
-        provenance = {"packages": supplement["packages"], "mode": mode}
-        for field in ("source", "note"):
-            if supplement.get(field):
-                provenance[field] = supplement[field]
-        (destination / "notice-provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
-        files = sorted(files + ["notice-provenance.json"])
-    return sorted(files)
-
-
 def copy_monochrome_notices(notices):
     copy_notice("assets/papers/README.md", notices / "papers")
     provenance_path = "assets/monochrome/provenance.json"
@@ -172,25 +120,6 @@ def native_pins(component):
 
 def openmp_prefix():
     return ROOT / f".cache/native-deps/openmp-{native_pins('openmp')['version']}-install"
-
-
-def torch_prefix():
-    return ROOT / f".cache/native-deps/libtorch-{native_pins('libtorch')['version']}"
-
-
-def verify_models(directory):
-    resources = []
-    for line in (ROOT / "native/libtorch/models.sha256").read_text().splitlines():
-        digest, name = line.split()
-        path = directory / name
-        if (
-            path.is_symlink()
-            or not path.is_file()
-            or hashlib.sha256(path.read_bytes()).hexdigest() != digest
-        ):
-            raise RuntimeError(f"Missing or incorrect frozen inference resource: {path}")
-        resources.append(path)
-    return resources
 
 
 def rawspeed_prefix():
@@ -273,55 +202,11 @@ def write_notices(resources):
     copy_rawspeed_notices(notices)
     copy_dht_notices(notices)
     copy_notice(openmp_prefix() / "share/licenses/LLVM-OpenMP.txt", notices / "OpenMP")
-    shutil.copytree(torch_prefix() / "licenses", notices / "LibTorch")
-    copy_notice(ROOT / "native/libtorch/pins.txt", notices / "LibTorch")
+    copy_notice("assets/models/DINOv2-LICENSE", notices / "DINOv2")
     for name in ("README.md", "KERAS-MODEL-CARD.md", "MIT.txt"):
         copy_notice(f"assets/analysis/{name}", notices / "SegFormer")
 
-    # Include the selected production dependency graph's declared licenses and
-    # shipped notice files. This is an inventory, not automated legal clearance.
-    data = metadata(dependencies=True)
-    nodes = {n["id"]: n for n in data["resolve"]["nodes"]}
-    selected = set()
-    pending = [package_metadata(data)["id"]]
-    while pending:
-        package_id = pending.pop()
-        if package_id in selected:
-            continue
-        selected.add(package_id)
-        pending.extend(
-            dep["pkg"]
-            for dep in nodes[package_id]["deps"]
-            if any(edge["kind"] is None for edge in dep["dep_kinds"])
-        )
-    selected.difference_update(data["workspace_members"])
-    inventory = []
-    supplements = json.loads((ROOT / "licenses/rust-notices.json").read_text())
-    for package in sorted(data["packages"], key=lambda p: (p["name"], p["version"])):
-        if package["id"] not in selected:
-            continue
-        target = notices / "Rust" / f"{package['name']}-{package['version']}"
-        files = collect_rust_notices(package, target, supplements)
-        if not files:
-            print(
-                f"WARNING: unresolved upstream notice files: {package['name']} {package['version']}; local test package only",
-                file=sys.stderr,
-            )
-        inventory.append(
-            {
-                "name": package["name"],
-                "version": package["version"],
-                "license": package["license"],
-                "repository": package["repository"],
-                "source": package["source"],
-                "notice_files": files,
-                "notice_status": "collected; review required"
-                if files
-                else "unresolved: upstream notice files missing",
-                "authors": package["authors"],
-            }
-        )
-    (notices / "rust-dependencies.json").write_text(json.dumps(inventory, indent=2) + "\n")
+    write_rust_notices(notices, "aarch64-apple-darwin")
 
 
 def verify_bundle(bundle, version):
@@ -334,10 +219,8 @@ def verify_bundle(bundle, version):
             raise RuntimeError(f"Bundled runtime is missing: {name}")
     if set(frameworks.iterdir()) != {frameworks / name for name in LIBRARIES}:
         raise RuntimeError("Unexpected bundled libraries")
-    for name in ("LICENSE", "pins.txt"):
-        if not (bundle / "Contents/Resources/Licenses/LibTorch" / name).is_file():
-            raise RuntimeError(f"LibTorch notice is missing: {name}")
-    verify_models(bundle / "Contents/Resources/Models")
+    if not (bundle / "Contents/Resources/Licenses/DINOv2/DINOv2-LICENSE").is_file():
+        raise RuntimeError("DINOv2 license is missing")
     for path in [binary, *(frameworks / n for n in LIBRARIES)]:
         names = dependencies(text("otool", "-L", path))
         if path != binary and names.pop(0) != f"@rpath/{path.name}":
@@ -374,16 +257,15 @@ def verify_bundle(bundle, version):
                     binary,
                     flag,
                     cwd=home,
-                    env=environment,
+                    env={**environment, "ANTITONE_INFERENCE_CPU": "1"},
                     capture_output=True,
                     text=True,
                     timeout=60,
                 )
             except subprocess.CalledProcessError as error:
                 raise RuntimeError(f"Packaged {flag} failed:\n{error.stderr}") from error
-            for name in LIBRARIES:
-                if str(frameworks / name) not in prediction.stderr:
-                    raise RuntimeError(f"Did not load packaged {name} for {flag}")
+            if prediction.stdout.strip() != "Burn Flex":
+                raise RuntimeError(f"Did not use CPU inference for {flag}: {prediction.stdout!r}")
         protocol = run(
             binary,
             "--lightroom-protocol-version",
@@ -413,7 +295,6 @@ def package(data):
     if text("lipo", "-archs", binary).strip() != "arm64":
         raise RuntimeError("Expected the Apple Silicon production executable")
     openmp = openmp_prefix() / "lib/libomp.dylib"
-    models = verify_models(ROOT / "assets/models")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="staging-", dir=OUTPUT) as temporary:
         bundle = Path(temporary) / "Antitone.app"
@@ -425,14 +306,9 @@ def package(data):
             directory.mkdir(parents=True, exist_ok=True)
         shutil.copy2(binary, executable)
         shutil.copy2(openmp, runtime)
-        for name in TORCH_LIBRARIES:
-            shutil.copy2(torch_prefix() / "lib" / name, runtime.parent / name)
-        (resources / "Models").mkdir()
-        for model in models:
-            shutil.copy2(model, resources / "Models" / model.name)
         shutil.copy2(ROOT / "assets/branding/icon.icns", resources / "Antitone.icns")
         for name in dependencies(text("otool", "-L", executable)):
-            if system_library(name) or name in {f"@rpath/{n}" for n in TORCH_LIBRARIES}:
+            if system_library(name):
                 continue
             if name not in ("@rpath/libomp.dylib", str(openmp), str(openmp.resolve())):
                 raise RuntimeError(f"Production binary has an unexpected dependency: {name}")
@@ -442,8 +318,6 @@ def package(data):
         remove_rpaths(runtime)
         run("install_name_tool", "-add_rpath", "@executable_path/../Frameworks", executable)
         run("install_name_tool", "-id", "@rpath/libomp.dylib", runtime)
-        for name in TORCH_LIBRARIES:
-            remove_rpaths(runtime.parent / name)
         info = {
             "CFBundleDevelopmentRegion": "en",
             "CFBundleDisplayName": "Antitone",

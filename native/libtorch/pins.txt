@@ -1,3 +1,0 @@
-version=2.15.0
-macos_url=https://files.pythonhosted.org/packages/17/24/7b9b755e8c4dd2395c6a94bab6a4ed8aded1735ff2538bc63cbba8abeddd/torch-2.15.0-cp312-cp312-macosx_14_0_arm64.whl
-macos_sha256=593e5fd0c204284890d1c3dff643be34e549e1d24523e13402510f960d4da438

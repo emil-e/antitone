@@ -1,12 +1,10 @@
 use antitone_dust_detection::strand::{BATCH, CONTEXT_SIDE, LOCAL_SIDE, Predictor};
 use std::sync::{Arc, Mutex};
 
-#[cfg_attr(target_os = "macos", path = "strand/libtorch.rs")]
-#[cfg_attr(target_os = "windows", path = "strand/onnx.rs")]
-mod backend;
+mod burn;
 
 #[derive(Clone, Default)]
-pub(in crate::editor) struct StrandModels(Arc<Mutex<Option<Arc<backend::Models>>>>);
+pub(in crate::editor) struct StrandModels(Arc<Mutex<Option<Arc<burn::Models>>>>);
 
 impl StrandModels {
     pub(in crate::editor) fn load(&self) -> Result<Arc<impl Predictor + use<>>, String> {
@@ -15,7 +13,7 @@ impl StrandModels {
             return Ok(models.clone());
         }
 
-        let models = Arc::new(backend::Models::load()?);
+        let models = Arc::new(burn::Models::load());
         *slot = Some(models.clone());
         Ok(models)
     }
