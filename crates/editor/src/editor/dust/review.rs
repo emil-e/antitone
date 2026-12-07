@@ -172,7 +172,7 @@ impl Review {
                 let work = async {
                     let context = source_context.await?;
                     let developed = context.source.clone();
-                    let points = crate::background::run(move |cancel| {
+                    let points: Vec<trial::Finding> = crate::background::run(move |cancel| {
                         #[cfg(target_os = "macos")]
                         {
                             trial::find(&models, &developed, composition, &masks, &cancel)
