@@ -51,7 +51,7 @@ fn prepare(
     let expected = document.project.source(id).unwrap();
     let wb = wb(document);
     let file = document.file_key(&path);
-    let prepared = prepare_source_cached(
+    prepare_source_cached(
         renderers,
         device,
         queue,
@@ -61,8 +61,7 @@ fn prepare(
         None,
         Some((cache, file)),
     )
-    .unwrap();
-    prepared
+    .unwrap()
 }
 
 #[test]
