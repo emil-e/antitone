@@ -84,10 +84,16 @@ use selected_preview::{SelectionPaint, SelectionTiming};
 mod scopes;
 use scopes::{Scopes, Slot as ScopeSlot};
 mod analysis;
+#[cfg(target_os = "macos")]
+mod ml;
 
 #[doc(hidden)]
 pub fn check_semantic_wb_runtime() -> Result<std::path::PathBuf, crate::Error> {
     analysis::check_runtime()
+}
+#[cfg(target_os = "macos")]
+pub fn check_dust_runtime() -> Result<(), String> {
+    dust::check_dust_runtime()
 }
 #[cfg(test)]
 use analysis::AnalyzeTool;
@@ -281,6 +287,8 @@ pub struct Editor {
     allow_close: bool,
     developments: Option<source_loading::SourceLoader>,
     source_services: Option<source::Services>,
+    #[cfg(target_os = "macos")]
+    strand_models: dust::StrandModels,
 }
 
 impl Editor {
@@ -405,6 +413,8 @@ impl Editor {
         let mut editor = Self {
             developments: None,
             source_services: None,
+            #[cfg(target_os = "macos")]
+            strand_models: Default::default(),
             scopes: Scopes::default(),
             fullscreen: None,
             canvas_frame: Default::default(),

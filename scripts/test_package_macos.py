@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
@@ -302,6 +303,23 @@ class NoticeCollection(unittest.TestCase):
             self.assertIn("rewritten away", provenance["note"])
 
 
+class ModelResources(unittest.TestCase):
+    def test_checkout_supplies_inference_resources_without_training_traces(self):
+        files = packager.verify_models(packager.ROOT / "assets/models")
+        self.assertEqual(
+            {p.name for p in files},
+            {"dino.pt", "local.pt", "verify.pt", "seg.pt", "DINOv2-LICENSE"},
+        )
+        for path in files:
+            if path.suffix == ".pt":
+                with self.subTest(model=path.name), zipfile.ZipFile(path) as model:
+                    for member in model.namelist():
+                        self.assertFalse(
+                            member.endswith((".debug_pkl", "/traced_inputs.pkl")), member
+                        )
+                        self.assertNotIn("/traced_inputs/", member)
+
+
 class VendoredSource(unittest.TestCase):
     def test_upstream_bytes_and_complete_manifest_are_preserved(self):
         root = Path(__file__).resolve().parents[1] / "vendor/dng-sdk"
@@ -325,12 +343,21 @@ class RelocatedBundle(unittest.TestCase):
             bundle = root / "Antitone.app"
             binary = bundle / "Contents/MacOS/antitone"
             runtime = bundle / "Contents/Frameworks/libomp.dylib"
-            onnx = runtime.with_name("libonnxruntime.dylib")
-            notices = bundle / "Contents/Resources/Licenses/ONNX-Runtime"
+            libraries = [runtime.with_name(n) for n in packager.TORCH_LIBRARIES]
+            notices = bundle / "Contents/Resources/Licenses/LibTorch"
+            resources = bundle / "Contents/Resources/Models"
+            resources.mkdir(parents=True)
+            (resources / "seg.pt").write_bytes(b"fixture")
+            pins = root / "native/libtorch/models.sha256"
+            pins.parent.mkdir(parents=True)
+            pins.write_text(f"{hashlib.sha256(b'fixture').hexdigest()}  seg.pt\n")
+            patched = patch.object(packager, "ROOT", root)
+            patched.start()
+            self.addCleanup(patched.stop)
             binary.parent.mkdir(parents=True)
             runtime.parent.mkdir(parents=True)
             notices.mkdir(parents=True)
-            for name in ("LICENSE", "ThirdPartyNotices.txt", "pins.txt"):
+            for name in ("LICENSE", "pins.txt"):
                 (notices / name).write_text("upstream notice fixture")
             (root / "runtime.c").write_text("int fixture_value(void) { return 7; }\n")
             (root / "main.c").write_text(
@@ -344,15 +371,8 @@ int fixture_value(void);
 
 int main(int argc, char **argv) {
     if (argc != 2 || fixture_value() != 7) return 1;
-    if (strcmp(argv[1], "--check-semantic-wb-runtime") == 0) {
-        char executable[PATH_MAX], candidate[PATH_MAX], loaded[PATH_MAX];
-        if (!realpath(argv[0], executable)) return 2;
-        *strrchr(executable, '/') = '\\0';
-        snprintf(candidate, sizeof(candidate), "%s/../Frameworks/libonnxruntime.dylib", executable);
-        if (!realpath(candidate, loaded)) return 3;
-        void *runtime = dlopen(loaded, RTLD_NOW | RTLD_LOCAL);
-        if (!runtime || !dlsym(runtime, "fixture_value")) return 4;
-        puts(loaded);
+    if (strcmp(argv[1], "--check-semantic-wb-runtime") == 0 || strcmp(argv[1], "--check-dust-runtime") == 0) {
+        return 0;
     } else if (strcmp(argv[1], "--lightroom-protocol-version") == 0) {
         puts("2");
     } else {
@@ -374,19 +394,21 @@ int main(int argc, char **argv) {
                 runtime,
                 "-Wl,-install_name,@rpath/libomp.dylib",
             )
-            run(
-                "clang",
-                "-dynamiclib",
-                root / "runtime.c",
-                "-o",
-                onnx,
-                "-Wl,-install_name,@rpath/libonnxruntime.dylib",
-                "-Wl,-headerpad_max_install_names",
-            )
+            for lib in libraries:
+                run(
+                    "clang",
+                    "-dynamiclib",
+                    root / "runtime.c",
+                    "-o",
+                    lib,
+                    f"-Wl,-install_name,@rpath/{lib.name}",
+                    "-Wl,-headerpad_max_install_names",
+                )
             run(
                 "clang",
                 root / "main.c",
                 runtime,
+                *(f"-Wl,-needed_library,{lib}" for lib in libraries),
                 "-o",
                 binary,
                 "-Wl,-rpath,@executable_path/../Frameworks",
@@ -401,23 +423,23 @@ int main(int argc, char **argv) {
                     },
                     file,
                 )
-            for path in (runtime, onnx, bundle):
+            for path in (runtime, *libraries, bundle):
                 run("codesign", "--force", "--sign", "-", path)
             self.assertEqual(packager.verify_bundle(bundle, "fixture"), 2)
-            notice = notices / "ThirdPartyNotices.txt"
+            notice = notices / "LICENSE"
             notice.rename(root / notice.name)
-            with self.assertRaisesRegex(RuntimeError, "notice is missing: ThirdPartyNotices"):
+            with self.assertRaisesRegex(RuntimeError, "notice is missing: LICENSE"):
                 packager.verify_bundle(bundle, "fixture")
             (root / notice.name).rename(notice)
-            run("install_name_tool", "-add_rpath", str(root / "checkout"), onnx)
-            with self.assertRaisesRegex(RuntimeError, "search paths.*libonnxruntime"):
+            run("install_name_tool", "-add_rpath", str(root / "checkout"), libraries[0])
+            with self.assertRaisesRegex(RuntimeError, "search paths.*libtorch"):
                 packager.verify_bundle(bundle, "fixture")
             run("install_name_tool", "-add_rpath", str(root / "checkout"), binary)
             with self.assertRaisesRegex(RuntimeError, "search paths.*MacOS/antitone"):
                 packager.verify_bundle(bundle, "fixture")
-            onnx.unlink()
-            with self.assertRaisesRegex(RuntimeError, "ONNX Runtime is missing"):
+            libraries[0].unlink()
+            with self.assertRaisesRegex(RuntimeError, "missing: libtorch"):
                 packager.verify_bundle(bundle, "fixture")
             runtime.unlink()
-            with self.assertRaisesRegex(RuntimeError, "OpenMP runtime is missing"):
+            with self.assertRaisesRegex(RuntimeError, "missing: libomp"):
                 packager.verify_bundle(bundle, "fixture")

@@ -30,9 +30,40 @@ fn private_find_dust_review_and_repaired_canvas() {
                 channels[i][channels[i].len() / 10].max(1e-6)
             }))));
             e.set_gamma(1.0);
-            e.photo_settings_mut().exposure = 1.5;
+            e.photo_settings_mut().exposure = if std::env::var_os("ANTITONE_TRIAL_WINDOW").is_some()
+            {
+                0.
+            } else {
+                1.5
+            };
             e.document.source = false;
         });
+        let trial = std::env::var("ANTITONE_STRAND_TRIAL").as_deref() == Ok("1");
+        if trial {
+            let frame: [u32; 4] =
+                serde_json::from_str(&std::env::var("ANTITONE_TRIAL_WINDOW").unwrap()).unwrap();
+            let orientation =
+                serde_json::from_str(&std::env::var("ANTITONE_TRIAL_ORIENTATION").unwrap())
+                    .unwrap();
+            h.update(|e| {
+                e.edit_photo_geometry("Trial framing", |o, c| {
+                    *o = orientation;
+                    *c = Some(crate::crop::Crop::from_region(frame.into()));
+                    Ok(())
+                })
+                .unwrap()
+            });
+            if let Some(path) = std::env::var_os("ANTITONE_TRIAL_PROJECT") {
+                let path = PathBuf::from(path);
+                if !path.exists() {
+                    h.enter(|e, cx| {
+                        e.save_project(path.clone(), crate::project::Save::New, None, cx)
+                    });
+                    wait_for(&mut h, |e| !e.interaction_blocked());
+                    assert!(path.exists());
+                }
+            }
+        }
         stage(&mut h, "Photo");
         let before = h.read(|e| e.document.state.project.clone());
         let open = |h: &mut Harness<'_, Editor>| {
@@ -49,9 +80,14 @@ fn private_find_dust_review_and_repaired_canvas() {
         h.step();
         wait_for(&mut h, |e| !e.finding_dust());
         open(&mut h);
-        wait_for_with_timeout(&mut h, Duration::from_secs(90), |e| {
-            e.status == "Review the suggested locations"
-        });
+        wait_for_with_timeout(
+            &mut h,
+            Duration::from_secs(if trial { 300 } else { 90 }),
+            |e| {
+                assert!(e.finding_dust(), "{}", e.status);
+                e.status == "Review the suggested locations"
+            },
+        );
         let wait_patch = |h: &mut Harness<'_, Editor>, rank: usize| {
             let until = std::time::Instant::now() + Duration::from_secs(30);
             while h
@@ -85,28 +121,104 @@ fn private_find_dust_review_and_repaired_canvas() {
             h.get_by_label(label).click();
             h.step();
         };
+        if trial {
+            let sites: Vec<[u32; 2]> =
+                serde_json::from_str(&std::env::var("ANTITONE_TRIAL_SITES").unwrap()).unwrap();
+            let [x, y] = sites[0];
+            let point = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
+            let fit = h.read(|e| e.active_canvas().viewport);
+            let checkbox = format!("#{rank}");
+            let on_canvas = |h: &Harness<'_, Editor>| {
+                h.read(|e| e.active_canvas().last_layout.unwrap().0.screen_point(point))
+            };
+            h.hover_at(on_canvas(&h));
+            h.step();
+            assert_eq!(
+                h.output().platform_output.cursor_icon,
+                egui::CursorIcon::PointingHand
+            );
+            click(&mut h, point, egui::Modifiers::NONE);
+            wait_patch(&mut h, rank);
+            h.read(|e| assert_eq!(fit, e.active_canvas().viewport));
+            h.get_by_label(&format!("Create {count} repairs"));
+
+            h.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
+            click(&mut h, point, egui::Modifiers::ALT);
+            h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+            h.step();
+            assert_eq!(
+                h.get_by_label(&checkbox).accesskit_node().toggled(),
+                Some(egui::accesskit::Toggled::False)
+            );
+            h.get_by_label(&format!("Create {} repairs", count - 1));
+            h.read(|e| assert_eq!(fit, e.active_canvas().viewport));
+            save_capture(&h.render().unwrap(), "canvas-unchecked");
+
+            // The omitted outline no longer intercepts the photograph's click-to-zoom.
+            click(&mut h, point, egui::Modifiers::NONE);
+            h.read(|e| assert_eq!(e.active_canvas().viewport.zoom, Some(1.)));
+            press(&mut h, &checkbox);
+            let start = on_canvas(&h);
+            let zoomed = h.read(|e| e.active_canvas().viewport);
+            drag(&mut h, start, start + egui::vec2(28., 12.));
+            h.read(|e| {
+                assert_ne!(zoomed, e.active_canvas().viewport);
+                assert_eq!(e.active_canvas().viewport.zoom, Some(1.));
+            });
+            h.get_by_label(&format!("Create {count} repairs"));
+            press(&mut h, "Show location outlines");
+            click(&mut h, point, egui::Modifiers::NONE);
+            h.read(|e| assert_eq!(e.active_canvas().viewport.zoom, None));
+            press(&mut h, "Show location outlines");
+        }
         press(&mut h, "Uncheck all");
-        let track = h
-            .get_by_role_and_label(egui::accesskit::Role::Slider, "Sensitivity")
-            .rect();
-        drag(
-            &mut h,
-            track.center(),
-            track.right_center() - egui::vec2(1., 0.),
-        );
-        h.get_by_label(&format!("#{}", count + 1));
-        let wider = h
-            .get_by_role_and_label(egui::accesskit::Role::Slider, "Sensitivity")
-            .rect();
-        assert!(
-            (wider.left() - track.left()).abs() < 1. && (wider.width() - track.width()).abs() < 1.,
-            "sidebar shifted: {track:?} -> {wider:?}"
-        );
-        drag(
-            &mut h,
-            track.right_center() - egui::vec2(1., 0.),
-            track.center(),
-        );
+        if trial {
+            assert_eq!(
+                count,
+                std::env::var("ANTITONE_TRIAL_COUNT")
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap()
+            );
+            press(&mut h, "Show location outlines");
+            press(&mut h, "Show location outlines");
+        }
+        {
+            let track = h
+                .get_by_role_and_label(egui::accesskit::Role::Slider, "Sensitivity")
+                .rect();
+            drag(
+                &mut h,
+                track.center(),
+                track.right_center() - egui::vec2(1., 0.),
+            );
+            h.get_by_label(&format!("#{}", count + 1));
+            if trial {
+                let expanded = (count + 1..=1201)
+                    .find(|n| h.query_by_label(&format!("#{n}")).is_none())
+                    .unwrap()
+                    - 1;
+                eprintln!("Default {count}; maximum {expanded} grouped suggestions");
+                h.get_by_label(&format!(
+                    "Create {} repair{}",
+                    expanded - count,
+                    if expanded - count == 1 { "" } else { "s" }
+                ));
+            }
+            let wider = h
+                .get_by_role_and_label(egui::accesskit::Role::Slider, "Sensitivity")
+                .rect();
+            assert!(
+                (wider.left() - track.left()).abs() < 1.
+                    && (wider.width() - track.width()).abs() < 1.,
+                "sidebar shifted: {track:?} -> {wider:?}"
+            );
+            drag(
+                &mut h,
+                track.right_center() - egui::vec2(1., 0.),
+                track.center(),
+            );
+        }
         h.get_by_label("Create 0 repairs");
         assert!(h.query_by_label(&format!("#{}", count + 1)).is_none());
         press(&mut h, &format!("#{rank}"));
@@ -124,6 +236,24 @@ fn private_find_dust_review_and_repaired_canvas() {
         h.read(|e| assert_ne!(before, e.document.state.project, "{}", e.status));
         ready(&mut h, 1);
         h.step();
+        if trial {
+            let sites: Vec<[u32; 2]> =
+                serde_json::from_str(&std::env::var("ANTITONE_TRIAL_SITES").unwrap()).unwrap();
+            h.read(|e| {
+                let mask = &e
+                    .dust_repairs(e.document.visit.current_source.unwrap())
+                    .unwrap()
+                    .repairs()[0]
+                    .mask;
+                for site in sites {
+                    assert!(
+                        mask.contains(site),
+                        "item {rank} mask at {:?} does not contain {site:?}",
+                        mask.origin()
+                    );
+                }
+            });
+        }
         let repaired = h.read(|e| e.dust_images()[0].clone());
         assert!(!repaired.pixels().is_empty());
         let save_detail = |h: &mut Harness<'_, Editor>, name: &str| {

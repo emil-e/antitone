@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / ".cache" / "app"
 APP = OUTPUT / "Antitone.app"
 ARCHIVE = OUTPUT / "Antitone-macos-arm64.zip"
-ONNX_DYLIB = "libonnxruntime.dylib"
-ONNX_NOTICES = ("LICENSE", "ThirdPartyNotices.txt", "pins.txt")
+TORCH_LIBRARIES = ("libtorch.dylib", "libtorch_cpu.dylib", "libc10.dylib")
+LIBRARIES = ("libomp.dylib", *TORCH_LIBRARIES)
 
 
 def run(*command, **kwargs):
@@ -75,7 +75,7 @@ def audit_dependencies(names, *, bundled):
     for name in names:
         if system_library(name):
             continue
-        if name == "@rpath/libomp.dylib" and bundled:
+        if bundled and name in {f"{p}/{n}" for p in ("@rpath", "@loader_path") for n in LIBRARIES}:
             continue
         raise RuntimeError(f"Unexpected non-system dependency: {name}")
 
@@ -174,15 +174,23 @@ def openmp_prefix():
     return ROOT / f".cache/native-deps/openmp-{native_pins('openmp')['version']}-install"
 
 
-def onnx_runtime_prefix():
-    return ROOT / f".cache/native-deps/onnxruntime-{native_pins('onnxruntime')['version']}"
+def torch_prefix():
+    return ROOT / f".cache/native-deps/libtorch-{native_pins('libtorch')['version']}"
 
 
-def copy_onnx_runtime_notices(notices):
-    destination = notices / "ONNX-Runtime"
-    for name in ONNX_NOTICES:
-        source = ROOT / "native/onnxruntime" if name == "pins.txt" else onnx_runtime_prefix()
-        copy_notice(source / name, destination)
+def verify_models(directory):
+    resources = []
+    for line in (ROOT / "native/libtorch/models.sha256").read_text().splitlines():
+        digest, name = line.split()
+        path = directory / name
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or hashlib.sha256(path.read_bytes()).hexdigest() != digest
+        ):
+            raise RuntimeError(f"Missing or incorrect frozen inference resource: {path}")
+        resources.append(path)
+    return resources
 
 
 def rawspeed_prefix():
@@ -265,7 +273,8 @@ def write_notices(resources):
     copy_rawspeed_notices(notices)
     copy_dht_notices(notices)
     copy_notice(openmp_prefix() / "share/licenses/LLVM-OpenMP.txt", notices / "OpenMP")
-    copy_onnx_runtime_notices(notices)
+    shutil.copytree(torch_prefix() / "licenses", notices / "LibTorch")
+    copy_notice(ROOT / "native/libtorch/pins.txt", notices / "LibTorch")
     for name in ("README.md", "KERAS-MODEL-CARD.md", "MIT.txt"):
         copy_notice(f"assets/analysis/{name}", notices / "SegFormer")
 
@@ -318,25 +327,25 @@ def write_notices(resources):
 def verify_bundle(bundle, version):
     binary = bundle / "Contents/MacOS/antitone"
     runtime = bundle / "Contents/Frameworks/libomp.dylib"
-    onnx_runtime = bundle / "Contents/Frameworks" / ONNX_DYLIB
-    if not runtime.is_file():
-        raise RuntimeError("Packaged OpenMP runtime is missing")
-    if onnx_runtime.is_symlink() or not onnx_runtime.is_file():
-        raise RuntimeError("Packaged ONNX Runtime is missing or not a standalone dylib")
-    for name in ONNX_NOTICES:
-        if not (bundle / "Contents/Resources/Licenses/ONNX-Runtime" / name).is_file():
-            raise RuntimeError(f"Packaged ONNX Runtime notice is missing: {name}")
-    for path in [binary, runtime]:
-        audit_dependencies(dependencies(text("otool", "-L", path)), bundled=True)
+    frameworks = runtime.parent
+    for name in LIBRARIES:
+        path = frameworks / name
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"Bundled runtime is missing: {name}")
+    if set(frameworks.iterdir()) != {frameworks / name for name in LIBRARIES}:
+        raise RuntimeError("Unexpected bundled libraries")
+    for name in ("LICENSE", "pins.txt"):
+        if not (bundle / "Contents/Resources/Licenses/LibTorch" / name).is_file():
+            raise RuntimeError(f"LibTorch notice is missing: {name}")
+    verify_models(bundle / "Contents/Resources/Models")
+    for path in [binary, *(frameworks / n for n in LIBRARIES)]:
+        names = dependencies(text("otool", "-L", path))
+        if path != binary and names.pop(0) != f"@rpath/{path.name}":
+            raise RuntimeError(f"Unexpected install name: {path}")
+        audit_dependencies(names, bundled=True)
         allowed = ["@executable_path/../Frameworks"] if path == binary else []
         if rpaths(text("otool", "-l", path)) != allowed:
             raise RuntimeError(f"Unexpected runtime search paths in {path}")
-    install_name, *imports = dependencies(text("otool", "-L", onnx_runtime))
-    if install_name != f"@rpath/{ONNX_DYLIB}":
-        raise RuntimeError(f"Unexpected ONNX Runtime install name: {install_name}")
-    audit_dependencies(imports, bundled=False)
-    if rpaths(text("otool", "-l", onnx_runtime)):
-        raise RuntimeError(f"Unexpected runtime search paths in {onnx_runtime}")
     run("codesign", "--verify", "--deep", "--strict", bundle)
     with tempfile.TemporaryDirectory(prefix="antitone-package-home-") as home:
         # No developer/Cargo paths or inherited DYLD overrides can rescue a bad bundle.
@@ -359,21 +368,22 @@ def verify_bundle(bundle, version):
             raise RuntimeError(f"Unexpected packaged executable response: {result.stdout!r}")
         if str(runtime) not in result.stderr:
             raise RuntimeError("Loader did not report the bundled OpenMP runtime")
-        try:
-            onnx = run(
-                binary,
-                "--check-semantic-wb-runtime",
-                cwd=home,
-                env=environment,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-        except subprocess.CalledProcessError as error:
-            raise RuntimeError(f"Packaged ONNX Runtime smoke failed:\n{error.stderr}") from error
-        expected_onnx_path = str(onnx_runtime.resolve())
-        if onnx.stdout.strip() != expected_onnx_path or expected_onnx_path not in onnx.stderr:
-            raise RuntimeError(f"Smoke check did not use bundled ONNX Runtime: {onnx.stdout!r}")
+        for flag in ["--check-semantic-wb-runtime", "--check-dust-runtime"]:
+            try:
+                prediction = run(
+                    binary,
+                    flag,
+                    cwd=home,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+            except subprocess.CalledProcessError as error:
+                raise RuntimeError(f"Packaged {flag} failed:\n{error.stderr}") from error
+            for name in LIBRARIES:
+                if str(frameworks / name) not in prediction.stderr:
+                    raise RuntimeError(f"Did not load packaged {name} for {flag}")
         protocol = run(
             binary,
             "--lightroom-protocol-version",
@@ -403,25 +413,26 @@ def package(data):
     if text("lipo", "-archs", binary).strip() != "arm64":
         raise RuntimeError("Expected the Apple Silicon production executable")
     openmp = openmp_prefix() / "lib/libomp.dylib"
-    onnx = onnx_runtime_prefix() / ONNX_DYLIB
-    if not onnx.is_file():
-        raise RuntimeError(f"Missing {onnx}; run cargo xtask setup-native first")
+    models = verify_models(ROOT / "assets/models")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="staging-", dir=OUTPUT) as temporary:
         bundle = Path(temporary) / "Antitone.app"
         contents = bundle / "Contents"
         executable = contents / "MacOS/antitone"
         runtime = contents / "Frameworks/libomp.dylib"
-        onnx_runtime = contents / "Frameworks" / ONNX_DYLIB
         resources = contents / "Resources"
         for directory in [executable.parent, runtime.parent, resources]:
             directory.mkdir(parents=True, exist_ok=True)
         shutil.copy2(binary, executable)
         shutil.copy2(openmp, runtime)
-        shutil.copy2(onnx, onnx_runtime)
+        for name in TORCH_LIBRARIES:
+            shutil.copy2(torch_prefix() / "lib" / name, runtime.parent / name)
+        (resources / "Models").mkdir()
+        for model in models:
+            shutil.copy2(model, resources / "Models" / model.name)
         shutil.copy2(ROOT / "assets/branding/icon.icns", resources / "Antitone.icns")
         for name in dependencies(text("otool", "-L", executable)):
-            if system_library(name):
+            if system_library(name) or name in {f"@rpath/{n}" for n in TORCH_LIBRARIES}:
                 continue
             if name not in ("@rpath/libomp.dylib", str(openmp), str(openmp.resolve())):
                 raise RuntimeError(f"Production binary has an unexpected dependency: {name}")
@@ -431,8 +442,8 @@ def package(data):
         remove_rpaths(runtime)
         run("install_name_tool", "-add_rpath", "@executable_path/../Frameworks", executable)
         run("install_name_tool", "-id", "@rpath/libomp.dylib", runtime)
-        remove_rpaths(onnx_runtime)
-        run("install_name_tool", "-id", f"@rpath/{ONNX_DYLIB}", onnx_runtime)
+        for name in TORCH_LIBRARIES:
+            remove_rpaths(runtime.parent / name)
         info = {
             "CFBundleDevelopmentRegion": "en",
             "CFBundleDisplayName": "Antitone",
@@ -469,7 +480,7 @@ def package(data):
             "distribution": "local test package; ad-hoc signed, not Developer ID signed or notarized",
         }
         (resources / "build-info.json").write_text(json.dumps(provenance, indent=2) + "\n")
-        for path in [runtime, onnx_runtime, bundle]:
+        for path in [*(runtime.parent / n for n in LIBRARIES), bundle]:
             run("codesign", "--force", "--sign", "-", "--timestamp=none", path)
         protocol = verify_bundle(bundle, item["version"])
         if APP.exists():

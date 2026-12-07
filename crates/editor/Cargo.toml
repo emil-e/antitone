@@ -35,9 +35,12 @@ futures-lite = { version = "=2.6.1" }
 futures-channel = { version = "=0.3.32", default-features = false, features = ["std"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 blocking = { version = "=1.6.1" }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "load-dynamic"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tch = "=0.27.0"
 muda = { version = "=0.21.2", default-features = false }
 objc2 = { version = "=0.6.5" }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSMenu", "NSMenuItem", "NSEvent", "NSGraphicsContext"] }

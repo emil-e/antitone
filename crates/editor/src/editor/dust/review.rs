@@ -3,7 +3,18 @@ use antitone_dust_detection::CALIBRATED_SCORE;
 use std::sync::Arc;
 
 mod cells;
+mod locations;
 mod patches;
+#[cfg(target_os = "macos")]
+mod strand;
+#[cfg(target_os = "macos")]
+pub(in crate::editor) use strand::{StrandModels, check_dust_runtime};
+#[cfg(any(test, target_os = "macos"))]
+mod outline;
+type Outline = Vec<Vec<[f64; 2]>>;
+mod trial;
+#[cfg(not(target_os = "macos"))]
+use trial::Finding;
 mod tool_ui;
 const MIN_SCORE: f64 = cutoff(100.);
 const fn cutoff(sensitivity: f64) -> f64 {
@@ -13,15 +24,23 @@ const fn cutoff(sensitivity: f64) -> f64 {
         CALIBRATED_SCORE - (sensitivity - 50.) * 0.09
     }
 }
-fn visible_count(candidates: &[Candidate], sensitivity: f64) -> usize {
-    candidates.partition_point(|c| c.score >= cutoff(sensitivity))
+// A strand-admitted member keeps its group visible independently of spot sensitivity.
+fn visible_indices(candidates: &[Candidate], sensitivity: f64) -> impl Iterator<Item = usize> + '_ {
+    let minimum = cutoff(sensitivity);
+    candidates
+        .iter()
+        .enumerate()
+        .filter_map(move |(i, c)| c.spot_score.is_none_or(|s| s >= minimum).then_some(i))
 }
 #[cfg(test)]
 mod tests;
 
 struct Candidate {
     point: [u32; 2],
-    score: f64,
+    spot_score: Option<f64>,
+    members: Vec<[u32; 2]>,
+    mask: Option<RepairMask>,
+    outline: Outline,
     thumbnail: Option<Result<egui::TextureHandle, String>>,
     checked: bool,
 }
@@ -46,7 +65,10 @@ pub(super) struct Review {
     composition: crate::geometry::Composition,
     inspect: Option<[u32; 2]>,
     selected: Option<[u32; 2]>,
+    reveal_selected: bool,
     sensitivity: f64,
+    trial: bool,
+    outlines: bool,
 }
 impl Review {
     fn same_frame(&self, editor: &Editor) -> bool {
@@ -59,12 +81,13 @@ impl Review {
     fn checked(
         candidates: &[Candidate],
         sensitivity: f64,
-    ) -> impl Iterator<Item = (usize, [u32; 2])> + '_ {
-        candidates[..visible_count(candidates, sensitivity)]
-            .iter()
+    ) -> impl Iterator<Item = (usize, &Candidate)> {
+        visible_indices(candidates, sensitivity)
             .enumerate()
-            .filter(|(_, c)| c.checked)
-            .map(|(i, c)| (i + 1, c.point))
+            .filter_map(move |(row, i)| {
+                let item = &candidates[i];
+                item.checked.then_some((row + 1, item))
+            })
     }
 
     fn approve(&mut self, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
@@ -72,9 +95,9 @@ impl Review {
             return;
         }
         let selected: Vec<_> = match &*self.phase.borrow() {
-            Phase::Choosing(choice) => {
-                Self::checked(&choice.candidates, self.sensitivity).collect()
-            }
+            Phase::Choosing(choice) => Self::checked(&choice.candidates, self.sensitivity)
+                .map(|(rank, c)| (rank, c.point, c.mask.clone()))
+                .collect(),
             _ => return,
         };
         if !selected.is_empty()
@@ -130,6 +153,9 @@ impl Review {
                 editor.photo_settings(),
             )
             .map_err(|e| e.to_string())?;
+        let trial = cfg!(target_os = "macos");
+        #[cfg(target_os = "macos")]
+        let models = editor.strand_models.clone();
         let phase = Rc::new(RefCell::new(Phase::Finding));
         let state = phase.clone();
         let task = cx
@@ -146,8 +172,27 @@ impl Review {
                 let work = async {
                     let context = source_context.await?;
                     let developed = context.source.clone();
-                    let points = crate::background::run(move |cancel| {
-                        cells::find(&developed, composition, &cancel)
+                    let points: Vec<trial::Finding> = crate::background::run(move |cancel| {
+                        #[cfg(target_os = "macos")]
+                        {
+                            trial::find(&models, &developed, composition, &masks, &cancel)
+                        }
+                        #[cfg(not(target_os = "macos"))]
+                        {
+                            Ok::<_, String>(
+                                cells::find(&developed, composition, &cancel)?
+                                    .into_iter()
+                                    .filter(|p| !masks.iter().any(|m| m.contains(p.point)))
+                                    .map(|p| Finding {
+                                        point: p.point,
+                                        spot_score: Some(p.score),
+                                        members: vec![p.point],
+                                        mask: None,
+                                        outline: vec![],
+                                    })
+                                    .collect(),
+                            )
+                        }
                     })
                     .await
                     .map_err(|_| "Dust detector worker panicked".to_owned())??;
@@ -176,30 +221,29 @@ impl Review {
                         return;
                     };
                     let result = response.and_then(|(ps, patches)| {
-                        let mut candidates = Vec::new();
-                        for p in ps {
+                        if ps.iter().any(|p| {
                             let [x, y] = p.point;
-                            if !p.score.is_finite()
+                            p.spot_score.is_some_and(|s| !s.is_finite())
                                 || x < active.x
                                 || y < active.y
                                 || x >= active.right()
                                 || y >= active.bottom()
-                            {
-                                return Err("Invalid detector patch".into());
-                            }
-                            if masks.iter().any(|s| s.contains(p.point)) {
-                                continue;
-                            }
-                            candidates.push(Candidate {
-                                point: p.point,
-                                thumbnail: None,
-                                score: p.score,
-                                checked: true,
-                            });
+                        }) {
+                            return Err("Invalid detector patch".into());
                         }
-                        candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
                         Ok(Choosing {
-                            candidates,
+                            candidates: ps
+                                .into_iter()
+                                .map(|p| Candidate {
+                                    point: p.point,
+                                    spot_score: p.spot_score,
+                                    members: p.members,
+                                    mask: p.mask,
+                                    outline: p.outline,
+                                    thumbnail: None,
+                                    checked: true,
+                                })
+                                .collect(),
                             patches,
                         })
                     });
@@ -222,8 +266,11 @@ impl Review {
             composition,
             phase,
             sensitivity: 50.,
+            trial,
+            outlines: true,
             inspect: None,
             selected: None,
+            reveal_selected: false,
         })
     }
 
@@ -245,25 +292,35 @@ impl Review {
                     ui.weak("Searching this photograph…");
                 }
                 Phase::Choosing(Choosing { candidates, .. }) => {
-                    ui.small(
-                        "Select a patch to inspect it. Uncheck locations to leave them untouched.",
-                    );
+                    ui.small(if cfg!(target_os = "macos") {
+                        "Click an outline to select it. Option-click to uncheck."
+                    } else {
+                        "Click an outline to select it. Alt-click to uncheck."
+                    });
+                    let help = if self.trial {
+                        "Higher sensitivity includes weaker spots. Strand suggestions stay visible."
+                    } else {
+                        "Higher sensitivity includes weaker suggestions."
+                    };
                     ui::ParameterRow::new("dust-sensitivity", "Sensitivity", 0.0..=100.0)
                         .default_value(50.)
                         .step(1.)
                         .decimals(0)
-                        .help("Higher sensitivity includes weaker suggestions.")
+                        .help(help)
                         .show(ui, &mut self.sensitivity);
-                    let visible = visible_count(candidates, self.sensitivity);
-                    let candidates = &mut candidates[..visible];
+                    if self.trial {
+                        ui.checkbox(&mut self.outlines, "Show location outlines");
+                    }
+                    let indices: Vec<_> = visible_indices(candidates, self.sensitivity).collect();
+                    let visible = indices.len();
                     ui.horizontal(|ui| {
                         ui.label(format!(
                             "{visible} suggestion{}",
                             if visible == 1 { "" } else { "s" }
                         ));
                         if visible > 0 && ui.small_button("Uncheck all").clicked() {
-                            for c in &mut *candidates {
-                                c.checked = false;
+                            for &i in &indices {
+                                candidates[i].checked = false;
                             }
                         }
                     });
@@ -272,16 +329,24 @@ impl Review {
                     let side = ((width - ui.spacing().item_spacing.x * (cols - 1) as f32)
                         / cols as f32)
                         .floor();
-                    for (row, group) in candidates.chunks_mut(cols).enumerate() {
+                    for (row, group) in indices.chunks(cols).enumerate() {
                         ui.horizontal_top(|ui| {
-                            for (col, candidate) in group.iter_mut().enumerate() {
-                                let i = row * cols + col;
-                                ui.allocate_ui_with_layout(
+                            for (col, &i) in group.iter().enumerate() {
+                                let rank = row * cols + col + 1;
+                                let candidate = &mut candidates[i];
+                                let card = ui.allocate_ui_with_layout(
                                     egui::vec2(side, 0.),
                                     egui::Layout::top_down(egui::Align::Min),
                                     |ui| {
                                         ui.set_width(side);
-                                        ui.checkbox(&mut candidate.checked, format!("#{}", i + 1));
+                                        let check =
+                                            ui.checkbox(&mut candidate.checked, format!("#{rank}"));
+                                        if candidate.members.len() > 1 {
+                                            check.on_hover_text(format!(
+                                                "{} locations grouped into one repair suggestion.",
+                                                candidate.members.len()
+                                            ));
+                                        }
                                         let Some(Ok(texture)) = &candidate.thumbnail else {
                                             let (rect, response) = ui.allocate_exact_size(
                                                 egui::Vec2::splat(side),
@@ -312,13 +377,24 @@ impl Review {
                                             texture.id(),
                                             egui::Vec2::splat(side),
                                         ))
-                                        .alt_text(format!("Inspect candidate {}", i + 1));
+                                        .alt_text(format!("Inspect candidate {rank}"));
                                         if ui.add(image.sense(egui::Sense::click())).clicked() {
                                             self.inspect = Some(candidate.point);
                                             self.selected = Some(candidate.point);
                                         }
                                     },
                                 );
+                                if self.selected == Some(candidate.point) {
+                                    ui.painter().rect_stroke(
+                                        card.response.rect,
+                                        2.,
+                                        (2., ui.visuals().selection.stroke.color),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    if std::mem::take(&mut self.reveal_selected) {
+                                        card.response.scroll_to_me(None);
+                                    }
+                                }
                             }
                         });
                     }
@@ -360,7 +436,7 @@ impl Review {
         &mut self,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
-        selected: Vec<(usize, [u32; 2])>,
+        selected: Vec<(usize, [u32; 2], Option<RepairMask>)>,
     ) -> Result<(), String> {
         let source = editor
             .document
@@ -369,6 +445,7 @@ impl Review {
             .ok_or("No selected scan")?;
         let active = editor.selected_area().ok_or("Missing source geometry")?;
 
+        let use_fitted_masks = self.trial;
         let context = editor.capture_source_context()?;
         let recipe = editor
             .positive_recipe(
@@ -406,16 +483,18 @@ impl Review {
                         let mut donors = search::prepare(&context, &services, &recipe)
                             .map_err(|e| e.to_string())?;
                         let mut batch = Batch::default();
-                        for (index, (rank, p)) in selected.into_iter().enumerate() {
+                        for (index, (rank, p, fitted)) in selected.into_iter().enumerate() {
                             reporter.progress(index, total);
                             if cancel.is_cancelled() {
                                 return Err("Cancelled".into());
                             }
-                            if batch.repairs.iter().any(|(_, s, _)| s.contains(p)) {
+                            if batch.repairs.iter().any(|(s, _)| s.contains(p)) {
                                 batch.notes.push(format!("#{rank}: already covered"));
                                 continue;
                             }
-                            let compact =
+                            let compact = if use_fitted_masks {
+                                fitted
+                            } else {
                                 crate::dust_repair::fit_defect_mask(active, p, |[x, y]| {
                                     camera.pixel(x, y).map_or(f32::NAN, |rgb| {
                                         rgb.to_array()
@@ -424,7 +503,8 @@ impl Review {
                                             .sum::<f32>()
                                             / 3.
                                     })
-                                });
+                                })
+                            };
                             let Some(mask) = compact else {
                                 batch
                                     .notes
@@ -436,7 +516,7 @@ impl Review {
                                 Ok(SearchOutcome::Candidate(offset)) => {
                                     validate_dust_offset(offset, &mask, active)
                                         .map_err(|e| e.to_string())?;
-                                    batch.repairs.push((rank, mask, offset));
+                                    batch.repairs.push((mask, offset));
                                 }
                                 Ok(SearchOutcome::Cancelled) => return Err("Cancelled".into()),
                                 Ok(SearchOutcome::Impossible) => {
@@ -493,28 +573,19 @@ impl Review {
 
 #[derive(Default)]
 struct Batch {
-    repairs: Vec<(usize, RepairMask, [i32; 2])>,
+    repairs: Vec<(RepairMask, [i32; 2])>,
     notes: Vec<String>,
 }
 impl Batch {
-    fn commit(mut self, editor: &mut Editor, source: SourceId) -> Result<String, String> {
-        let mut count = 0;
-        if !self.repairs.is_empty() {
+    fn commit(self, editor: &mut Editor, source: SourceId) -> Result<String, String> {
+        let count = self.repairs.len();
+        if count > 0 {
             let mut tx = editor
                 .edit_photo("Detected dust repairs")
                 .map_err(|e| e.to_string())?;
             tx.update(|project| -> Result<(), Error> {
                 let photo = project.source_mut(source)?;
-                for (rank, mask, offset) in self.repairs {
-                    if photo
-                        .repairs
-                        .repairs()
-                        .iter()
-                        .any(|r| r.mask.intersects(&mask))
-                    {
-                        self.notes.push(format!("#{rank}: overlaps another repair"));
-                        continue;
-                    }
+                for (mask, offset) in self.repairs {
                     let id = editor.document.ids.repair(photo)?;
                     photo.repairs.add(crate::dust_repair::Repair {
                         id,
@@ -522,14 +593,11 @@ impl Batch {
                         mask,
                         offset,
                     })?;
-                    count += 1;
                 }
                 Ok(())
             })
             .map_err(|e| e.to_string())?;
-            if count > 0 {
-                editor.commit_project(tx).map_err(|e| e.to_string())?;
-            }
+            editor.commit_project(tx).map_err(|e| e.to_string())?;
         }
         let mut message = format!("Created {count} dust repairs");
         if !self.notes.is_empty() {

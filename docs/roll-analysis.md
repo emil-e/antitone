@@ -51,7 +51,7 @@ If needed, Analyze raises all three Dmin channels by the same small factor so th
 
 ## 4. Set shared photographic WB
 
-With the effective anchors and gamma, Analyze initially estimates WB and exposure from the full eligible picture population. The [photographic graph](../src/photographic/graph/camera_response.rs) uses that provisional grade to build a target-linear sRGB endpoint. Analyze orients and encodes those pixels for CPU segmentation. The segmentation vetoes confident sky, vegetation and earth at original WB sample sites; it does not treat other materials as neutral. Chroma comes from the original camera samples after inversion and that photograph's camera mapping, not from the previews.
+With the effective anchors and gamma, Analyze initially estimates WB and exposure from the full eligible picture population. The [photographic graph](../src/photographic/graph/camera_response.rs) uses that provisional grade to build a target-linear sRGB endpoint. Analyze orients and encodes those pixels for semantic segmentation. The segmentation vetoes confident sky, vegetation and earth at original WB sample sites; it does not treat other materials as neutral. Chroma comes from the original camera samples after inversion and that photograph's camera mapping, not from the previews.
 
 Each photo with at least 256 retained sites contributes one negative mean log-chroma vote. The coordinate-wise median of these votes sets the shared Roll WB, limited to the control range. If fewer than half the picture contributors can vote, Analyze keeps the unfiltered grade. If no photo has usable colour measurements in the initial fit, Analyze declines to install a grade.
 

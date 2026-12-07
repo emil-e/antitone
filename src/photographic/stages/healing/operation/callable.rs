@@ -41,7 +41,8 @@ fn spatial_index(arguments: &[(CellRegion, u32)]) -> Result<Vec<[u32; 4]>, Error
         let count = u32::try_from(candidates.len())
             .map_err(|_| Error::InvalidParameter("repair index exceeds GPU addressing"))?;
         records[1 + slot] = [x, y, offset, count];
-        records.extend(candidates.into_iter().map(|index| [index, 0, 0, 0]));
+        // Later repairs take precedence at shared pixels.
+        records.extend(candidates.into_iter().rev().map(|index| [index, 0, 0, 0]));
     }
     u32::try_from(records.len())
         .map_err(|_| Error::InvalidParameter("repair index exceeds GPU addressing"))?;
@@ -101,7 +102,7 @@ impl Compose {
             output,
             vec![base, packed],
             value::Operation::new(
-                "selected replacement composition v1",
+                "selected replacement composition v2",
                 supports,
                 include_str!("../compose.wgsl"),
                 "pixel",

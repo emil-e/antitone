@@ -49,6 +49,26 @@
     "note": "These crates' own .cargo_vcs_info.json commits were rewritten away by upstream force-pushes and no longer exist; dispatch 0.2.0's pinned tree ships no license file at all. This notice is the repository's current statement."
   },
   {
+    "packages": ["safetensors@0.3.3"],
+    "mode": "text",
+    "file": "safetensors-LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/huggingface/safetensors/c9323318c272573f0cc768b6b69230c005068f52/LICENSE"
+  },
+  {
+    "packages": ["spirv@0.4.0+sdk-1.4.341.0"],
+    "mode": "text",
+    "file": "spirv-notices.txt",
+    "source": "https://github.com/gfx-rs/rspirv/tree/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4",
+    "note": "Includes the workspace LICENSE and the grammar-data notice from its pinned SPIRV-Headers submodule. Each section identifies its source."
+  },
+  {
+    "packages": ["torch-sys@0.27.0"],
+    "mode": "text",
+    "file": "torch-sys-notices.txt",
+    "source": "https://github.com/LaurentMazare/tch-rs/tree/14a568ac3122eb4e387bce934ed91f82adde9edf",
+    "note": "Includes both workspace licenses, the PyTorch declarations license, and the notice common to the three bundled stb headers. Each section identifies its source."
+  },
+  {
     "packages": ["zune-inflate@0.2.54"],
     "mode": "text",
     "file": "zune-inflate-LICENSE.md",

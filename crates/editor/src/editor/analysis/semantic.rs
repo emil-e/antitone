@@ -1,55 +1,24 @@
 //! Segment the display proxy to admit original-site white-balance evidence.
 use crate::Error;
-use ort::{session::Session, value::Tensor};
+#[cfg_attr(target_os = "macos", path = "semantic/libtorch.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "semantic/onnx.rs")]
+mod backend;
 use std::path::{Path, PathBuf};
 
-const MODEL: &[u8] = include_bytes!("../../../../../assets/analysis/segformer-b0.onnx");
 const INPUT: usize = 512;
 const OUTPUT: usize = 128;
 const CLASSES: usize = 150;
 
-pub(super) struct Classifier(Session);
+pub(super) struct Classifier(backend::Predictor);
 
 fn runtime_error(error: impl std::fmt::Display) -> Error {
     Error::Rendering(format!("Analyze semantic WB: {error}"))
 }
 
-fn runtime_library() -> Result<PathBuf, Error> {
-    let executable = std::env::current_exe().map_err(runtime_error)?;
-    let directory = executable
-        .parent()
-        .ok_or_else(|| runtime_error("cannot locate the application directory"))?;
-    let (packaged, filename) = if cfg!(target_os = "macos") {
-        (directory.join("../Frameworks"), "libonnxruntime.dylib")
-    } else {
-        (directory.to_owned(), "onnxruntime.dll")
-    };
-
-    let profile = Path::new(env!("OUT_DIR")).ancestors().nth(3);
-    let in_cargo_output = profile.is_some_and(|p| {
-        directory == p
-            || (directory.file_name().is_some_and(|n| n == "deps") && directory.parent() == Some(p))
-    });
-    let library = if in_cargo_output {
-        let version = include_str!("../../../../../native/onnxruntime/pins.txt")
-            .lines()
-            .find_map(|line| line.strip_prefix("version="))
-            .expect("ONNX Runtime version pin");
-        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join(format!(".cache/native-deps/onnxruntime-{version}"))
-            .join(filename)
-    } else {
-        packaged.join(filename)
-    };
-    library
-        .canonicalize()
-        .map_err(|error| runtime_error(format!("{}: {error}", library.display())))
-}
-
-/// Package verification exercises the same CPU session without opening a window.
+/// Package verification exercises the same classifier without opening a window.
 pub fn check_runtime() -> Result<PathBuf, Error> {
-    let library = runtime_library()?;
-    let mut classifier = Classifier::open(&library)?;
+    let library = backend::resource()?;
+    let mut classifier = Classifier(backend::Predictor::open(&library)?);
     let preview = image::RgbImage::from_pixel(16, 16, image::Rgb([128; 3]));
     classifier.keep(&preview, &[[0.5, 0.5]], &mut || false)?;
     Ok(library)
@@ -57,20 +26,7 @@ pub fn check_runtime() -> Result<PathBuf, Error> {
 
 impl Classifier {
     pub(super) fn load() -> Result<Self, Error> {
-        Self::open(&runtime_library()?)
-    }
-
-    fn open(library: &Path) -> Result<Self, Error> {
-        ort::init_from(library).map_err(runtime_error)?.commit();
-        let session = Session::builder()
-            .map_err(runtime_error)?
-            .with_intra_threads(4)
-            .map_err(runtime_error)?
-            .with_inter_threads(1)
-            .map_err(runtime_error)?
-            .commit_from_memory(MODEL)
-            .map_err(runtime_error)?;
-        Ok(Self(session))
+        backend::Predictor::open(&backend::resource()?).map(Self)
     }
 
     pub(super) fn keep(
@@ -96,26 +52,13 @@ impl Classifier {
                 data[c * INPUT * INPUT + i] = (f32::from(pixel[c]) - mean[c]) / sd[c];
             }
         }
-        let input = Tensor::from_array(([1, 3, INPUT, INPUT], data)).map_err(runtime_error)?;
-        let output = self
-            .0
-            .run(ort::inputs!["pixels" => input])
-            .map_err(runtime_error)?;
+        let logits = self.0.predict(data)?;
         if cancelled() {
             return Ok(None);
         }
-        if output.len() != 1 {
-            return Err(runtime_error("expected one logits output"));
-        }
-        let (shape, logits) = output[0]
-            .try_extract_tensor::<f32>()
-            .map_err(runtime_error)?;
-        if shape[..] != [1, CLASSES as i64, OUTPUT as i64, OUTPUT as i64] {
-            return Err(runtime_error("unexpected logit raster"));
-        }
         sites
             .iter()
-            .map(|&site| keep_site(logits, site))
+            .map(|&site| keep_site(&logits, site))
             .collect::<Result<Vec<_>, _>>()
             .map(Some)
     }
