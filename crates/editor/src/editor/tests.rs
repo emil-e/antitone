@@ -682,7 +682,11 @@ fn startup_typography_preserves_an_already_completed_source_failure() {
     context.options_mut(|options| options.max_passes = std::num::NonZeroUsize::new(1).unwrap());
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.load("unavailable.ARW".into(), cx);
+            let id = editor
+                .document
+                .register(Source::new("unavailable.ARW".into()))
+                .unwrap();
+            editor.browse_photo(id, cx);
             crate::editor::source::testing::complete(editor, Err("Source unavailable".into()));
 
             for _ in 0..2 {
@@ -2005,7 +2009,9 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
     let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/bare-light.dng");
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|editor, cx| editor.load(path, cx));
+        app.enter(|editor, cx| editor.add_raws(vec![path], cx));
+        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
+        app.enter(|editor, cx| editor.browse_photo(editor.document.project.sources[1].id, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.document.visit.source.pending()
         });
@@ -2099,7 +2105,11 @@ fn navigation_invalidates_pending_export_dialog() {
                 export::Draft::new(OutputTarget::DisplayP3, PathBuf::new()),
                 &editor.workspace_input,
             ));
-            editor.load("another.arw".into(), cx);
+            let id = editor
+                .document
+                .register(Source::new("another.arw".into()))
+                .unwrap();
+            editor.browse_photo(id, cx);
             assert!(editor.document.export.form.is_none());
             assert!(editor.document.visit.source.pending());
         });

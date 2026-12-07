@@ -145,9 +145,8 @@ fn file_workflow_retirement_does_not_disown_an_already_published_save() {
 
 #[test]
 fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_the_visit() {
-    let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let id = editor.document.visit.current_source.unwrap();
-    let source = editor.document.source_path(id).unwrap();
+    let mut editor = crate::editor::tests::authored_fixture(&["bare-light.dng", "patches.dng"]);
+    let id = editor.document.project.sources[1].id;
     let loader = crate::source::SourceLoader::new();
     editor.source_services.as_mut().unwrap().sources = loader.provider(None);
     editor.developments = Some(loader.clone());
@@ -157,7 +156,8 @@ fn selected_native_acquisition_can_finish_under_a_held_save_without_restarting_t
     let path = directory.path().join("during-load.antitone");
     with_application(editor, |app| {
         let view = app.enter(|editor, cx| {
-            editor.load(source.clone(), cx);
+            editor.browse_photo(id, cx);
+            assert!(editor.document.visit.source.pending());
             let view = editor.visit_lifetime();
             editor.save_project(path.clone(), Save::New, None, cx);
             view

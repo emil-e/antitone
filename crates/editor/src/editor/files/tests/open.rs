@@ -325,7 +325,7 @@ fn a_bad_first_photo_does_not_roll_back_open_or_prevent_loading_another_photo() 
                 });
             }
             let second = saved.project.sources[1].id;
-            app.enter(|editor, cx| editor.load(saved.source_path(second).unwrap(), cx));
+            app.enter(|editor, cx| editor.browse_photo(second, cx));
             app.run_until(Duration::from_secs(15), |editor| {
                 !editor.document.visit.source.pending()
             });

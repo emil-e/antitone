@@ -314,7 +314,8 @@ fn matching_success_retires_source_and_measurement_activity() {
             app.enter(|editor, access| match operation {
                 0 => {
                     let ready = editor.document.visit.canvas.ready.take().unwrap();
-                    editor.load("current.ARW".into(), access);
+                    let id = editor.document.visit.current_source.unwrap();
+                    editor.start_source_acquisition(id, access);
                     assert!(editor.document.visit.source.pending());
                     source_completion = Some(ready);
                 }

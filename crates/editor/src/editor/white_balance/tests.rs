@@ -825,7 +825,9 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
             let worker = gate.next(app);
             app.enter(|editor, cx| match replacement {
                 Replacement::Crop => editor.activities.view().unwrap().request_cancel(),
-                Replacement::Photo => editor.load(second.path().to_owned(), cx),
+                Replacement::Photo => {
+                    editor.browse_photo(editor.document.project.sources[1].id, cx)
+                }
                 Replacement::Document => {
                     editor.document = crate::editor::document::Document::default().into()
                 }

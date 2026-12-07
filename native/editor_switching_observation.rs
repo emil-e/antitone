@@ -202,13 +202,8 @@ fn workload(
         let exercise = (|| -> Result<()> {
             let mut paint = Paint::new(device);
             app.enter(|editor, access| {
-                let path = editor
-                    .document
-                    .source_path(editor.document.state.project.sources[0].id)
-                    .map_err(|e| e.to_string())?;
-                editor.load(path, access);
-                Ok::<_, String>(())
-            })?;
+                editor.browse_photo(editor.document.project.sources[0].id, access);
+            });
             let mut all_ui = Vec::new();
             let mut all_frame = Vec::new();
             let mut accepted: [Option<std::sync::Weak<crate::scan::DevelopedSource>>; 2] =

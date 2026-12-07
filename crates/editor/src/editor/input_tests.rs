@@ -298,7 +298,7 @@ fn input_accepts_while_old_acquisition_delivery_is_held_and_only_the_new_wb_can_
         });
     services.sources = provider;
     with_application(editor, |app| {
-        app.enter(|editor, cx| editor.load(raw.path().into(), cx));
+        app.enter(|editor, cx| editor.browse_photo(editor.document.project.sources[0].id, cx));
         let old = held.wait_in(app, Duration::from_secs(15));
         let old_view = app.read(|editor| editor.visit_lifetime());
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
@@ -362,6 +362,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
     document.project.input = InputSettings::Digital {};
     document.import(&paths).unwrap();
     let accepted_sources = document.project.sources.clone();
+    let ids: Vec<_> = document.project.source_ids().collect();
     std::fs::remove_file(&paths[1]).unwrap();
     std::fs::write(&paths[2], b"not a RAW file").unwrap();
     let loader = source_loading::SourceLoader::new();
@@ -371,7 +372,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
             assert!(editor.document.project.input.is_negative());
             assert_eq!(editor.document.project.sources, accepted_sources);
         });
-        app.enter(|editor, cx| editor.load(paths[0].clone(), cx));
+        app.enter(|editor, cx| editor.browse_photo(ids[0], cx));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });
@@ -386,8 +387,8 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                 .developed
                 .clone()
         });
-        for path in &paths[1..3] {
-            app.enter(|editor, cx| editor.load(path.clone(), cx));
+        for (&id, path) in ids[1..3].iter().zip(&paths[1..3]) {
+            app.enter(|editor, cx| editor.browse_photo(id, cx));
             app.run_until(Duration::from_secs(15), |editor| {
                 !editor.document.visit.source.pending()
             });
@@ -406,13 +407,10 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                 );
                 assert!(editor.document.project.input.is_negative());
                 assert_eq!(editor.document.project.sources, accepted_sources);
-                assert_eq!(
-                    editor.document.visit.current_source,
-                    editor.document.find_source(path)
-                );
+                assert_eq!(editor.document.visit.current_source, Some(id));
             });
         }
-        app.enter(|editor, cx| editor.load(paths[3].clone(), cx));
+        app.enter(|editor, cx| editor.browse_photo(ids[3], cx));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });
@@ -421,7 +419,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
             assert_eq!(ready.developed.white_balance(), crate::project::UNITY_WB);
             assert!(editor.document.project.input.is_negative());
         });
-        app.enter(|editor, cx| editor.load(paths[0].clone(), cx));
+        app.enter(|editor, cx| editor.browse_photo(ids[0], cx));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });

@@ -94,24 +94,17 @@ fn source_navigation_retires_measurement_independently_of_photographic_validatio
             editor.apply_pick(access);
         });
         app.pump();
-        let (view, path) = app.read(|editor| {
+        let view = app.read(|editor| {
             assert!(editor.measurement_pending() && editor.interaction_blocked());
-            (
-                editor.visit_lifetime(),
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .ready
-                    .as_ref()
-                    .unwrap()
-                    .path
-                    .clone(),
-            )
+            editor.visit_lifetime()
         });
         app.enter(|editor, cx| {
+            let next = editor
+                .document
+                .register(crate::project::Source::new("next.dng".into()))
+                .unwrap();
             editor.set_gamma(0.);
-            editor.load(path, cx);
+            editor.browse_photo(next, cx);
         });
         app.read(|editor| assert!(editor.document.visit.interaction_action.is_none()));
         app.pump();
@@ -163,24 +156,16 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
             app.read(Editor::measurement_pending),
             "the departing visit must have a pending measurement"
         );
-        let (view, path, project) = app.read(|editor| {
+        let (view, current, project) = app.read(|editor| {
             (
                 editor.visit_lifetime(),
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .ready
-                    .as_ref()
-                    .unwrap()
-                    .path
-                    .clone(),
+                editor.document.visit.current_source.unwrap(),
                 editor.document.state.project.clone(),
             )
         });
         app.enter(|editor, cx| editor.browse_photo(next, cx));
         assert!(app.read(|e| e.document.visit.source.pending()));
-        app.enter(|editor, cx| editor.load(path, cx));
+        app.enter(|editor, cx| editor.browse_photo(current, cx));
         assert!(app.read(|e| e.document.visit.source.pending()));
         let source = held.wait_in(app, Duration::from_secs(5));
         app.pump();
@@ -233,24 +218,18 @@ fn successful_source_revisit_cannot_restore_departed_measurement_results() {
                 "control: an actual measurement must be waiting before departure"
             )
         });
-        let (view, path, project) = app.read(|editor| {
+        let (view, current, path, project) = app.read(|editor| {
+            let current = editor.document.visit.current_source.unwrap();
             (
                 editor.visit_lifetime(),
-                editor
-                    .document
-                    .visit
-                    .canvas
-                    .ready
-                    .as_ref()
-                    .unwrap()
-                    .path
-                    .clone(),
+                current,
+                editor.document.source_path(current).unwrap(),
                 editor.document.state.project.clone(),
             )
         });
         app.enter(|editor, cx| editor.browse_photo(next, cx));
         assert!(app.read(|e| e.document.visit.source.pending()));
-        app.enter(|editor, cx| editor.load(path.clone(), cx));
+        app.enter(|editor, cx| editor.browse_photo(current, cx));
         assert!(app.read(|e| e.document.visit.source.pending()));
         app.pump();
         app.read(|editor| {

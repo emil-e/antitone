@@ -298,7 +298,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
             });
         }
         let removed_id = app.read(|e| e.document.state.project.sources[1].id);
-        app.enter(|e, cx| e.load(removed.path().to_owned(), cx));
+        app.enter(|e, cx| e.browse_photo(removed_id, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
@@ -331,7 +331,7 @@ fn undoing_an_import_then_adding_another_photo_does_not_reuse_the_removed_baseli
         app.read(|e| {
             assert!(e.document.state.project.sources[1].id.0 > removed_id.0);
         });
-        app.enter(|e, cx| e.load(replacement.path().to_owned(), cx));
+        app.enter(|e, cx| e.browse_photo(e.document.project.sources[1].id, cx));
         app.run_until(Duration::from_secs(15), |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });

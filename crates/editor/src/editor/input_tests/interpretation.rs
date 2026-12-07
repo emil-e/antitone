@@ -24,7 +24,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
     let selected = document.project.sources[0].id;
     let loader = source_loading::SourceLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
-        app.enter(|editor, cx| editor.load(a.path().into(), cx));
+        app.enter(|editor, cx| editor.browse_photo(selected, cx));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });
@@ -196,7 +196,7 @@ fn correction_reference_is_independent_of_imported_camera() {
     document.import(&[raw.path().into()]).unwrap();
     let loader = source_loading::SourceLoader::new();
     with_application(editor_with_loader(loader.clone(), document), |app| {
-        app.enter(|editor, cx| editor.load(raw.path().into(), cx));
+        app.enter(|editor, cx| editor.browse_photo(editor.document.project.sources[0].id, cx));
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.visit.source.pending()
         });

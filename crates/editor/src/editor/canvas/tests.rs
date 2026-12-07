@@ -132,14 +132,8 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
         let metadata = auto_crop::declared_picture_regions(&editor.document, &geometry);
         let (reply, receive) = futures_channel::oneshot::channel();
         editor.document.spatial_reply = Some(receive);
-        let first = editor
-            .document
-            .source_path(editor.document.state.project.sources[0].id)
-            .unwrap();
-        let second = editor
-            .document
-            .source_path(editor.document.state.project.sources[1].id)
-            .unwrap();
+        let first = editor.document.project.sources[0].id;
+        let second = editor.document.project.sources[1].id;
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 auto_crop::start_review(
@@ -162,11 +156,11 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
             });
             app.read(|editor| assert!(editor.photo_crop().is_some()));
             provisional_then_physical(app);
-            app.enter(|editor, cx| editor.load(second, cx));
+            app.enter(|editor, cx| editor.browse_photo(second, cx));
             app.run_until(Duration::from_secs(20), |editor| {
                 !editor.interaction_blocked() && !editor.document.visit.source.pending()
             });
-            app.enter(|editor, cx| editor.load(first, cx));
+            app.enter(|editor, cx| editor.browse_photo(first, cx));
             app.run_until(Duration::from_secs(20), |editor| {
                 !editor.interaction_blocked() && !editor.document.visit.source.pending()
             });

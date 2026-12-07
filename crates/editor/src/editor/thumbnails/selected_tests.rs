@@ -231,7 +231,7 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                     .exposure = 0.75;
                 let before = editor.document.state.project.clone();
 
-                editor.load(path, cx);
+                editor.browse_photo(id, cx);
                 assert!(editor.document.visit.source.pending());
                 assert!(editor.document.visit.canvas.ready.is_none());
                 assert!(editor.document.visit.pending_preview.is_some());
@@ -346,7 +346,7 @@ fn cached_selected_images_do_not_alias_filmstrip_processing() {
             .unwrap();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, cx| {
-                editor.load(path, cx);
+                editor.browse_photo(id, cx);
                 editor.document.source = true;
                 editor.source_exposure = 2.;
                 let inspection = inspection_capture(editor, 2.);
@@ -418,12 +418,12 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 .with_sources(editor.document.cache.clone());
                 let a = directory.path().join("a.ARW");
                 let b = directory.path().join("b.ARW");
-                add_source(editor, a.clone());
-                let b_id = add_source(editor, b.clone());
+                let a_id = add_source(editor, a);
+                let b_id = add_source(editor, b);
 
-                editor.load(a, cx);
+                editor.browse_photo(a_id, cx);
                 let obsolete = crate::editor::source::testing::pending(editor, cx);
-                editor.load(b.clone(), cx);
+                editor.browse_photo(b_id, cx);
                 let _ = obsolete.send(Err("obsolete".into()));
                 assert_eq!(editor.document.visit.current_source, Some(b_id));
                 assert!(!editor.interaction_blocked());
@@ -436,7 +436,15 @@ fn pending_replacements_ignore_old_ready_and_clear_on_failure_or_document_work()
                 assert!(editor.document.visit.canvas.selection_timing.is_none());
                 assert_eq!(editor.status, "current load failed");
 
-                editor.load(b.clone(), cx);
+                let failed = editor.visit_lifetime();
+                editor.browse_photo(b_id, cx);
+                assert!(failed.upgrade().is_some());
+                assert_eq!(editor.status, "current load failed");
+                assert!(editor.document.visit.pending_preview.is_none());
+                assert!(!editor.document.visit.source.pending());
+
+                editor.browse_photo(a_id, cx);
+                editor.browse_photo(b_id, cx);
                 assert!(editor.document.visit.pending_preview.is_some());
                 assert_eq!(editor.document.visit.current_source, Some(b_id));
                 editor.new_project();
@@ -473,7 +481,8 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                 .with_sources(editor.document.cache.clone());
                 let path = directory.path().join("selected.ARW");
                 let id = add_source(editor, path.clone());
-                editor.load(path.clone(), cx);
+                let other = add_source(editor, directory.path().join("other.ARW"));
+                editor.browse_photo(id, cx);
                 assert!(editor.document.visit.pending_preview.is_some());
                 assert!(editor.document.visit.canvas.ready.is_none());
                 assert!(!editor.interaction_blocked());
@@ -482,15 +491,16 @@ fn incompatible_cached_sources_keep_the_loading_placeholder() {
                     editor.document.file_key(&path),
                     proxy(),
                 );
-                editor.document.project.source_mut(id).unwrap().path =
-                    path.with_file_name("changed.ARW");
+                let changed = path.with_file_name("changed.ARW");
+                editor.document.project.source_mut(id).unwrap().path = changed.clone();
                 serde_json::to_value(&editor.document.project).unwrap();
-                let changed = editor.document.source_path(id).unwrap();
-                editor.load(changed.clone(), cx);
+                editor.browse_photo(other, cx);
+                editor.browse_photo(id, cx);
                 assert!(editor.document.visit.pending_preview.is_none());
+                assert!(editor.document.visit.source.pending());
 
                 assert_eq!(editor.document.visit.current_source, Some(id));
-                let requested = editor.document.source_input(id).unwrap();
+                let requested = editor.document.visit.source.input.as_ref().unwrap();
                 assert_eq!(requested.path(), changed);
                 assert!(
                     requested.record().is_err(),
@@ -541,7 +551,7 @@ fn project_correction_changes_preserve_pending_camera_samples() {
                         .unwrap()
                         .into();
                 let before = editor.document.state.project.clone();
-                editor.load(path, cx);
+                editor.browse_photo(id, cx);
                 assert_eq!(editor.document.state.project, before);
                 let proxy = editor
                     .document
@@ -608,7 +618,7 @@ fn authoritative_ready_keeps_pending_until_the_working_view_is_displayed() {
     );
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
-            editor.load(path, cx);
+            editor.browse_photo(id, cx);
             editor.memory_pressure = memory::Pressure::Critical;
             editor.apply_cache_budgets();
         });
@@ -748,7 +758,7 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                     .unwrap()
                     .adjustment_layers = Some(layers);
 
-                editor.load(path.clone(), cx);
+                editor.browse_photo(id, cx);
                 assert!(editor.document.visit.source.pending());
                 assert!(editor.document.visit.pending_preview.is_some());
                 assert!(!editor.interaction_blocked());

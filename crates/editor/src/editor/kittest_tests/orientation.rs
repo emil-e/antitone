@@ -9,13 +9,20 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
                 gpu_bytes: 64 << 20,
             });
         });
-        h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+        h.enter(|editor, cx| {
+            editor.add_raws(vec![fixture("patches.dng"), fixture("bare-light.dng")], cx)
+        });
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
         });
         stage(&mut h, "Photo");
         let admission = crate::background::testing::pause();
-        h.enter(|editor, cx| editor.load(fixture("patches.dng"), cx));
+        h.enter(|editor, cx| {
+            let first = editor.document.project.sources[0].id;
+            let second = editor.document.project.sources[1].id;
+            editor.browse_photo(second, cx);
+            editor.browse_photo(first, cx);
+        });
         h.step();
         h.render().unwrap();
         assert!(
