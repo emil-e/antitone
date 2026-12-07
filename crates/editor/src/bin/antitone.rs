@@ -26,7 +26,6 @@ struct Arguments {
 
     #[arg(long, hide = true, conflicts_with_all = ["file", "lightroom", "lightroom_protocol_version"])]
     check_semantic_wb_runtime: bool,
-    #[cfg(target_os = "macos")]
     #[arg(long,hide=true,conflicts_with_all=["file","lightroom","lightroom_protocol_version","check_semantic_wb_runtime"])]
     check_dust_runtime: bool,
 }
@@ -35,7 +34,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     antitone_editor::platform::prepare_process();
 
     let arguments = Arguments::parse();
-    #[cfg(target_os = "macos")]
     if arguments.check_dust_runtime {
         antitone_editor::editor::check_dust_runtime()?;
         return Ok(());

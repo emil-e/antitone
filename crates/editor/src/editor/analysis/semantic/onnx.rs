@@ -1,43 +1,15 @@
 use super::*;
+use crate::editor::ml::onnx;
 use ort::{session::Session, value::Tensor};
 const MODEL: &[u8] = include_bytes!("../../../../../../assets/analysis/segformer-b0.onnx");
 pub(super) struct Predictor(Session);
 pub(super) fn resource() -> Result<PathBuf, Error> {
-    let executable = std::env::current_exe().map_err(runtime_error)?;
-    let directory = executable
-        .parent()
-        .ok_or_else(|| runtime_error("cannot locate the application directory"))?;
-    let filename = "onnxruntime.dll";
-
-    let profile = Path::new(env!("OUT_DIR")).ancestors().nth(3);
-    let in_cargo_output = profile.is_some_and(|p| {
-        directory == p
-            || (directory.file_name().is_some_and(|n| n == "deps") && directory.parent() == Some(p))
-    });
-    let library = if in_cargo_output {
-        let version = include_str!("../../../../../../native/onnxruntime/pins.txt")
-            .lines()
-            .find_map(|line| line.strip_prefix("version="))
-            .expect("ONNX Runtime version pin");
-        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join(format!(".cache/native-deps/onnxruntime-{version}"))
-            .join(filename)
-    } else {
-        directory.join(filename)
-    };
-    library
-        .canonicalize()
-        .map_err(|error| runtime_error(format!("{}: {error}", library.display())))
+    onnx::resource().map_err(runtime_error)
 }
 
 impl Predictor {
     pub(super) fn open(library: &Path) -> Result<Self, Error> {
-        ort::init_from(library).map_err(runtime_error)?.commit();
-        let session = Session::builder()
-            .map_err(runtime_error)?
-            .with_intra_threads(4)
-            .map_err(runtime_error)?
-            .with_inter_threads(1)
+        let session = onnx::session(library)
             .map_err(runtime_error)?
             .commit_from_memory(MODEL)
             .map_err(runtime_error)?;

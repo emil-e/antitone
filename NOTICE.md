@@ -15,7 +15,8 @@ Antitone's original code is licensed under the MIT license; see `LICENSE`. You m
 - pugixml 1.15: MIT, copyright Arseny Kapoulkine; the original license accompanies packages.
 - LLVM OpenMP 22.1.8: the original LLVM OpenMP license accompanies the bundled runtime.
 - ONNX Runtime 1.23.2 (Windows): MIT; its original license and third-party notices accompany the runtime.
-- LibTorch 2.15.0 (macOS): the PyTorch license and bundled third-party notices are retained under `Licenses/LibTorch/`. Find dust includes Meta’s pretrained DINOv2 ViT-S/14 backbone, exported to TorchScript for feature extraction. Its Apache 2.0 license accompanies the model as `DINOv2-LICENSE`.
+- LibTorch 2.15.0 (macOS): the PyTorch license and bundled third-party notices are retained under `Licenses/LibTorch/`.
+- DINOv2: Find dust includes Meta’s pretrained ViT-S/14 backbone, exported to TorchScript on macOS and ONNX on Windows. Its Apache 2.0 license accompanies the model as `DINOv2-LICENSE`.
 - SegFormer-B0 ADE20K: conversion of the pinned KerasHub preset. The published weights notice and model provenance are in `assets/analysis/`.
 - IBM Plex fonts: SIL Open Font License 1.1, retained in `assets/fonts/OFL.txt`.
 - OpenColorIO-derived rendering algorithms: retained notice in `assets/ocio/LICENSE-OpenColorIO.txt`. The production executable does not dynamically link the OCIO reference library.

@@ -2,7 +2,7 @@
 
 The [detector](../../crates/dust-detection/src/lib.rs) ranks possible defects in unhealed, scene-linear AP1 transmission before inversion or grading. The editor supplies native rows and the four crop corners in the original raster. It owns [review and approval](../../docs/editor.md#provisional-dust-cleanup); a suggestion is a location, not a repair or a donor.
 
-The local macOS trial keeps this spot classifier and adds a separate [strand classifier](#learning-to-recognize-strands). The refit commands below are for spots only.
+Find dust combines this spot classifier with a separate [strand classifier](#learning-to-recognize-strands). The refit commands below are for spots only.
 
 ## What the spot classifier sees
 
@@ -37,7 +37,7 @@ The [fit](train.py) balances the two classes and, within each class, the contrib
 
 ## Learning to recognize strands
 
-The trial aims to add removable marks without filling review lists with photographed lines. The training question (“is this a strand?”) and the editing question (“would you remove this?”) have different answers for a speck. Keep the original editing judgment, optional subtype and feature identity together:
+The strand detector aims to add removable marks without filling review lists with photographed lines. The training question (“is this a strand?”) and the editing question (“would you remove this?”) have different answers for a speck. Keep the original editing judgment, optional subtype and feature identity together:
 
 | Reviewed target | Use in a strand comparison |
 | --- | --- |
@@ -64,4 +64,4 @@ More labels or finer spatial features did not automatically improve the ranking.
 - **Replay before changing anything.** Match the baseline's initialization, sampling, synthetic backgrounds, partial masks, stopping rule and calibration. Compare a data-only change first; test architecture on identical data. Synthetic before/after pairs can isolate a response to an insertion but cannot demonstrate recognition of natural marks.
 - **Evaluate the actual review.** Freeze the model and cutoff, then search complete photos with the spot path unchanged. Review registered native detail and context, unaided before reveal, with complete primary lists before comparison-only targets. Report distinct M/L/? and ungraded features, repeats, empty and worst lists, and concentration by photo and roll. Compare both at calibrated cutoffs and at equal *pooled* review workload; the latter is diagnostic, not a per-photo quota. Separate nomination misses, classifier rejections, grouping errors and incomplete heals.
 
-The [asset manifest](../../native/libtorch/models.sha256) identifies the inference files; it is not a training checkpoint or dataset. The private `FIND-DUST-HANDOFF.md` indexes the split and correction ledgers, registered training arrays and pre-export checkpoints needed to resume fitting. These are kept separately from the repository.
+The [TorchScript](../../native/libtorch/models.sha256) and [ONNX](../../assets/models/windows.sha256) manifests pin the inference files. The [ONNX exporter](export-onnx.py) takes only the shipped TorchScript graphs; use PyTorch 2.15.0 to regenerate the Windows models into a separate directory. Compare outputs and gate/admission decisions before replacing either set of assets. The private `FIND-DUST-HANDOFF.md` indexes the split and correction ledgers, registered training arrays and pre-export checkpoints needed to resume fitting. These are kept separately from the repository.
