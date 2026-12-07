@@ -281,10 +281,7 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
 
 #[test]
 fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
-    use crate::{
-        acquisition::SourceRead, image_recipe::quality::PreviewQuality,
-        photographic::graph::composition,
-    };
+    use crate::{image_recipe::quality::PreviewQuality, photographic::graph::composition};
 
     let (device, queue) = crate::gpu::test_device();
     let (developed, project, id, mut frame) = photo();
@@ -296,7 +293,7 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
     let with_support = |size| {
         let mut recipe = recipe.clone();
         recipe.halation.size = size;
-        let (_, plan) = composition::preview(
+        let view = composition::preview(
             &device.limits(),
             &crate::photographic::stages::flat_field::resources::Cache::new(&device),
             &developed,
@@ -304,10 +301,21 @@ fn smaller_effect_support_draws_from_the_larger_acquired_neighbourhood() {
             (frame, PreviewQuality::Detail),
         )
         .unwrap();
-        let SourceRead::Originals(bounds) = plan.source_read() else {
-            panic!("a physical view reads original samples");
-        };
-        (PhotographRequest::Recipe(Arc::new(recipe)), bounds)
+        // Camera reads can land in the same source tile even when the display-grid halo shrinks.
+        let working = view
+            .ancestors()
+            .find(|value| {
+                value.domain().bounds.is_none()
+                    && value
+                        .unary_input()
+                        .is_some_and(|input| input.domain().bounds.is_some())
+            })
+            .expect("the canvas reconstructs a display grid that extends past the viewport");
+        let reads = view
+            .region_for(working, view.domain().finite().unwrap())
+            .unwrap()
+            .unwrap();
+        (PhotographRequest::Recipe(Arc::new(recipe)), reads)
     };
     let (small, small_bounds) = with_support(0.02);
     let (large, large_bounds) = with_support(0.5);

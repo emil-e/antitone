@@ -382,21 +382,10 @@ fn physical_view(
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
     (frame, quality): (FrameRaster, PreviewQuality),
-) -> Result<(Value, crate::acquisition::Plan), Error> {
-    use super::sampling::ViewSampling;
-    use crate::acquisition::Sampling;
-
+) -> Result<Value, Error> {
     let matrix = original_basis(&codes, recipe)?;
     let grading = recipe_grading(limits, recipe, Mapping::Originals)?.for_grid(8);
     let (grain, halation) = film_parameters(recipe)?;
-    let seed = recipe.grain_seed;
-    let plan = ViewSampling::new(
-        frame,
-        preferred_view_pitch(grain, halation),
-        Sampling::NeutralFootprints,
-        |input| film_effects(grading.compose(input)?, grain, halation, seed, None),
-    )?
-    .plan;
 
     let unrepaired = recipe_unrepaired(codes, field, recipe, matrix, Mapping::Originals, true)?;
     let repaired = healing::compose(unrepaired, &recipe.repairs)?;
@@ -404,11 +393,9 @@ fn physical_view(
         PreviewQuality::Detail => denoise_positive(repaired, recipe)?,
         PreviewQuality::Navigation => repaired,
     };
-    let neutral = reconstruct_neutral(positive, plan.output())?;
-    let graded = grading.compose(neutral)?;
-    let output = PresentationMapping::new(frame, plan.output(), 8);
-    let processed = film_effects(graded, grain, halation, seed, Some(output))?;
-    Ok((processed, plan))
+    let graded = grading.compose(reconstruct_neutral(positive, frame)?)?;
+    let output = PresentationMapping::new(frame, frame, 8);
+    film_effects(graded, grain, halation, recipe.grain_seed, Some(output))
 }
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
@@ -418,7 +405,7 @@ pub(crate) fn preview(
     developed: &Arc<crate::scan::DevelopedSource>,
     recipe: &ImageRecipe,
     request: (FrameRaster, PreviewQuality),
-) -> Result<(Value, crate::acquisition::Plan), Error> {
+) -> Result<Value, Error> {
     let (source, field) = native_arguments(corrections, developed, recipe)?;
     if request.0.composition.area()
         != crate::geometry::SourceRegion::try_from(source.domain().finite()?)?

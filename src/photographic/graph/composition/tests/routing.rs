@@ -145,7 +145,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let roll_before = roll().unwrap();
     let native = processed_originals(&limits, codes.clone(), None, &recipe).unwrap();
     let corrections = crate::photographic::stages::flat_field::resources::Cache::new(&device);
-    let (physical, _) = preview(
+    let physical = preview(
         &limits,
         &corrections,
         &scan,
@@ -541,9 +541,7 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
         };
         let frame = FrameRaster::full(off.composition).unwrap();
         let view = |recipe, quality| {
-            physical_view(&limits, codes.clone(), None, recipe, (frame, quality))
-                .unwrap()
-                .0
+            physical_view(&limits, codes.clone(), None, recipe, (frame, quality)).unwrap()
         };
         let export = |recipe| processed_originals(&limits, codes.clone(), None, recipe).unwrap();
         let InputSettings::Film {
