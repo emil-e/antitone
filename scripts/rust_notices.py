@@ -40,7 +40,8 @@ def collect_rust_notices(package, destination, supplements, licenses=None):
         relative = path.relative_to(directory)
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, target)
+        # Cargo archives can carry epoch timestamps that Windows ZIP rejects.
+        shutil.copyfile(path, target)
         files.append(str(relative))
     key = f"{package['name']}@{package['version']}"
     supplement = next((item for item in supplements if key in item["packages"]), None)
@@ -52,7 +53,7 @@ def collect_rust_notices(package, destination, supplements, licenses=None):
             source = licenses / supplement["file"]
             filename = source.name
             destination.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination / filename)
+            shutil.copyfile(source, destination / filename)
             files = sorted(files + [filename])
         else:
             destination.mkdir(parents=True, exist_ok=True)
