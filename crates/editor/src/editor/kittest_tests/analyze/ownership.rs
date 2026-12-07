@@ -132,6 +132,7 @@ fn reordering_during_review_preserves_sampling_areas_and_accepts_in_the_new_orde
             let review = editor.document.analysis_review().unwrap();
             assert_eq!(review.approved.entries, reviewed);
         });
+        h.update(|editor| crate::editor::analysis::testing::AuthoredRebate::Roll.install(editor));
         let apply = h
             .get_all_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll")
             .find(|node| !node.accesskit_node().is_disabled())

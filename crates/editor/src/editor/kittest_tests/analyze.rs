@@ -207,7 +207,7 @@ fn exercise_analyze(
     harness: &mut Harness<'_, Editor>,
     picture: Rect,
     case: &str,
-    insufficient_samples: &str,
+    rebate: crate::editor::analysis::testing::AuthoredRebate,
 ) {
     harness.update(|editor| {
         editor.set_gamma(0.7);
@@ -326,6 +326,7 @@ fn exercise_analyze(
         }
         editor.document.visit.current_source
     });
+    harness.update(|editor| rebate.install(editor));
     confirm(harness);
     harness.read(|editor| assert_eq!(editor.document.state.project, before));
     wait_for(harness, |editor| !editor.interaction_blocked());
@@ -423,9 +424,10 @@ fn exercise_analyze(
     // Default and adjusted Photos both review areas; only adjusted Photos show the reset warning.
     show_confirmation(harness);
     let tiny_picture = Rect {
+        x: picture.x + 8,
+        y: picture.y + 8,
         width: 8,
         height: 8,
-        ..picture
     };
     for id in failed.source_ids() {
         visit_review_photo(harness, id);
@@ -435,7 +437,9 @@ fn exercise_analyze(
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.read(|editor| {
         assert!(
-            editor.status.contains(insufficient_samples),
+            editor
+                .status
+                .contains("too few eligible roll picture samples for Dmax"),
             "{}",
             editor.status
         )
@@ -787,7 +791,7 @@ fn analyze_widgets_preserve_area_cancel_failure_and_both_settled_targets() {
                 height: 320,
             },
             "roll",
-            "too few eligible roll picture samples for Dmax",
+            crate::editor::analysis::testing::AuthoredRebate::Roll,
         );
     });
 }
@@ -831,8 +835,7 @@ fn analyze_widgets_keep_real_correction_and_both_settled_targets() {
                 height: 192,
             },
             "corrected",
-            // Unlike the ramp, the patch mosaic has no broad clear-film border.
-            "too few eligible roll film samples for Dmin",
+            crate::editor::analysis::testing::AuthoredRebate::IlluminatedPatches,
         );
     });
 }

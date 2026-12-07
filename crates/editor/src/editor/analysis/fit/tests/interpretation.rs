@@ -18,6 +18,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     for id in document.project.source_ids() {
         assert!(document.image_recipe(id).is_err());
     }
+    document.spatial_metadata = Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
     request.document = document;
     approved(&mut request);
     let (loader, developments) = observed();
@@ -122,8 +123,10 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
         queue,
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
     };
-    let fit = resources.fit(request.clone(), None).unwrap();
+    let mut fit = resources.fit(request.clone(), None).unwrap();
     assert_eq!(developments.load(Ordering::Relaxed), 2);
+    let document = &mut Arc::make_mut(&mut fit.request).document;
+    document.spatial_metadata = Arc::new(testing::AuthoredRebate::Roll.metadata(document));
     let outcome = pollster::block_on(fit.run(
         resources.classifier_drt(),
         Cancellation::default(),
@@ -248,6 +251,8 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
             );
         }
         request.document = scope.capture();
+        request.document.spatial_metadata =
+            Arc::new(testing::AuthoredRebate::Roll.metadata(&request.document));
         request.selected = scope.project.sources[0].id;
         approved(&mut request);
         let resources = Resources {

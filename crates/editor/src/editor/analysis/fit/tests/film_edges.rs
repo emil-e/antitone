@@ -85,7 +85,47 @@ fn inset_checks_the_complete_pixel_footprint_on_both_axis_and_oblique_edges() {
 }
 
 #[test]
-fn measured_film_edge_filters_both_populations_without_rephasing_or_dropping_the_photo() {
+fn rebate_sites_require_clear_film_outside_a_measured_picture_edge() {
+    let (request, _directory, _, _) = request();
+    let active = rect([8, 8, 496, 496]);
+    let mut reviewed = Areas::default();
+    reviewed.edit_picture(Coverage::rectangle(rect([128, 128, 256, 256])));
+    // All sites classify as clear except the bare-light columns on the left.
+    let cells = "XXCCCCCCCCCCCCCC".repeat(16);
+    let mut sampling =
+        serde_json::to_value(crate::spatial_metadata::SamplingAreas::default()).unwrap();
+    sampling["film_support"] = serde_json::json!({"size": [16, 16], "cells": cells});
+    let mut regions = SourceRegions {
+        picture: Some(Region {
+            angle: 0.,
+            skew: 0.,
+            boundaries: left_edge(110.),
+        }),
+        input: request.document.spatial_inputs().remove(0),
+        film: None,
+        observation: None,
+        holder_opening: None,
+        sampling: serde_json::from_value(sampling).unwrap(),
+        material: None,
+    };
+    let support = SamplingEligibility::new(active, Some(&reviewed), Some(&regions)).unwrap();
+    let site = |x| rect([x, 200, 1, 1]);
+    assert!(support.rebate(site(90)));
+    assert!(!support.rebate(site(40)), "bare light is not base");
+    assert!(!support.rebate(site(109)), "the edge needs a safety band");
+    assert!(
+        !support.rebate(site(116)),
+        "a review inset cannot create a rebate"
+    );
+    regions.picture.as_mut().unwrap().boundaries[0] = Boundary::Inferred {
+        plane: [1., 0., 110.],
+    };
+    let support = SamplingEligibility::new(active, Some(&reviewed), Some(&regions)).unwrap();
+    assert!(!support.rebate(site(90)));
+}
+
+#[test]
+fn measured_film_edge_filters_picture_samples_without_rephasing() {
     for reviewed in [true, false] {
         let (mut request, _directory, device, queue) = request();
         if reviewed {
@@ -122,7 +162,6 @@ fn measured_film_edge_filters_both_populations_without_rephasing_or_dropping_the
             .unwrap();
             let sites = statistical_sites(&source);
             assert_eq!(sites.len(), 8190);
-            let mut expected_film = vec![];
             let mut expected_picture = vec![];
             let mut nominal_picture = 0;
             for [x, y] in sites {
@@ -132,10 +171,8 @@ fn measured_film_edge_filters_both_populations_without_rephasing_or_dropping_the
                 if index == 0 && x < 114 {
                     continue;
                 }
-                let p = source.camera_image().unwrap().pixel(x, y).unwrap();
-                expected_film.push(p);
                 if picture {
-                    expected_picture.push(p);
+                    expected_picture.push(source.camera_image().unwrap().pixel(x, y).unwrap());
                 }
             }
             if index == 0 {
@@ -143,53 +180,22 @@ fn measured_film_edge_filters_both_populations_without_rephasing_or_dropping_the
             }
             assert!(state.sample_acquired(index).unwrap());
             let frame = &state.owned[index];
-            for (samples, pixels) in [
-                (&frame.film, expected_film),
-                (&frame.picture, expected_picture),
-            ] {
-                assert_eq!(samples.pixels.len(), pixels.len());
-                for (i, (actual, expected)) in samples.pixels.iter().zip(pixels).enumerate() {
-                    assert!(
-                        (*actual - expected).abs().max_element()
-                            < 4. * f64::from(f32::EPSILON) * expected.abs().max_element(),
-                        "sample {i} must match independently enumerated original camera light"
-                    );
-                }
+            assert!(frame.rebate.pixels.is_empty());
+            assert_eq!(frame.picture.pixels.len(), expected_picture.len());
+            for (i, (actual, expected)) in frame
+                .picture
+                .pixels
+                .iter()
+                .zip(expected_picture)
+                .enumerate()
+            {
+                assert!(
+                    (*actual - expected).abs().max_element()
+                        < 4. * f64::from(f32::EPSILON) * expected.abs().max_element(),
+                    "sample {i} must match independently enumerated original camera light"
+                );
             }
-            eprintln!(
-                "film_edge_trial reviewed={reviewed} source_index={index} film_after={} picture_after={}",
-                frame.film.pixels.len(),
-                frame.picture.pixels.len()
-            );
         }
-        let outcome = state
-            .finish(&services.classifier_drt(), || false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            outcome.frames, 2,
-            "the edge source remains a contributing photograph"
-        );
-        assert!(
-            outcome
-                .grade
-                .calibration
-                .dmin
-                .to_array()
-                .iter()
-                .all(|v| (v - 3000. / 4031.).abs() <= 2. / 65535.),
-            "useful clean film base must survive the additional exclusion"
-        );
-        assert_eq!(
-            outcome
-                .project(&before)
-                .sources
-                .iter()
-                .map(|s| s.crop)
-                .collect::<Vec<_>>(),
-            before.sources.iter().map(|s| s.crop).collect::<Vec<_>>()
-        );
-
         assert_eq!(request.document.project, before);
         assert_eq!(*request.document.spatial_metadata, *physical);
 
@@ -205,8 +211,10 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
         row.areas
             .edit_picture(Coverage::rectangle(rect([8, 8, 496, 496])));
     }
+    let known = testing::AuthoredRebate::Roll.metadata(&request.document);
     attach_film(&mut request, 0, std::array::from_fn(|_| Boundary::Unknown));
     let metadata = Arc::make_mut(&mut request.document.spatial_metadata);
+    metadata.groups[0].sources[1].sampling = known.groups[1].sources[0].sampling.clone();
     for (i, row) in metadata.groups[0].sources.iter_mut().enumerate() {
         let picture = Region {
             angle: 0.,
@@ -267,7 +275,7 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
         .unwrap()
         .unwrap();
         let sites = statistical_sites(&source);
-        let mut film = vec![];
+        let mut rebate = vec![];
         let mut picture = vec![];
         for [x, y] in sites {
             // Material samples have centres 4.5, 12.5, ... in active-local units.
@@ -276,23 +284,25 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
                 continue;
             }
             let p = source.camera_image().unwrap().pixel(x, y).unwrap();
-            film.push(p);
+            if index == 1 && (!(62..450).contains(&x) || !(62..450).contains(&y)) {
+                rebate.push(p);
+            }
             if (96..416).contains(&x) && (96..416).contains(&y) {
                 picture.push(p);
             }
         }
         assert!(state.sample_acquired(index).unwrap());
-        let expected = [film.len(), picture.len()];
-        assert!(expected[0] > expected[1] && expected[1] >= MIN_PICTURE_SAMPLES);
+        let expected = [rebate.len(), picture.len()];
+        assert!(expected[1] >= MIN_PICTURE_SAMPLES);
         assert_eq!(
             [
-                state.owned[index].film.pixels.len(),
+                state.owned[index].rebate.pixels.len(),
                 state.owned[index].picture.pixels.len()
             ],
             expected
         );
         for (actual, expected) in [
-            (&state.owned[index].film.pixels, film),
+            (&state.owned[index].rebate.pixels, rebate),
             (&state.owned[index].picture.pixels, picture),
         ] {
             for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
@@ -328,6 +338,7 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
 fn shared_holder_support_filters_authored_analysis_without_trimming_nominal_crop() {
     let (mut request, _directory, device, queue) = request();
     approved(&mut request);
+    let known = testing::AuthoredRebate::Roll.metadata(&request.document);
     attach_film(&mut request, 0, std::array::from_fn(|_| Boundary::Unknown));
     let metadata = Arc::make_mut(&mut request.document.spatial_metadata);
     let row = &mut metadata.groups[0].sources[0];
@@ -376,32 +387,52 @@ fn shared_holder_support_filters_authored_analysis_without_trimming_nominal_crop
     state.geometry().unwrap();
     assert!(state.sample_acquired(0).unwrap());
     // The holder y312 boundary keeps centres above its 2px inward band.
-    assert_eq!(state.owned[0].film.pixels.len(), 4950);
     assert_eq!(state.owned[0].picture.pixels.len(), 2262);
+
+    let mut row = request.document.spatial_metadata.groups[0].sources[0].clone();
+    row.sampling = known.groups[0].sources[0].sampling.clone();
+    let active = rect([8, 8, 496, 496]);
+    let reviewed = &request.areas.as_ref().unwrap().entries[0].areas;
+    let sites = [
+        rect([32, 309, 1, 1]),
+        rect([32, 310, 1, 1]),
+        rect([32, 313, 1, 1]),
+    ];
+    let eligible = SamplingEligibility::new(active, Some(reviewed), Some(&row)).unwrap();
+    assert_eq!(
+        sites.map(|site| eligible.rebate(site)),
+        [true, false, false]
+    );
+    row.holder_opening = None;
+    let eligible = SamplingEligibility::new(active, Some(reviewed), Some(&row)).unwrap();
+    assert!(sites.into_iter().all(|site| eligible.rebate(site)));
     assert_eq!(request.document.project, before);
     scheduler.close();
 }
 
 #[test]
-fn insufficient_roll_film_support_is_not_recovered_by_relaxing_the_edge_band() {
+fn clear_film_outside_measured_film_limits_cannot_supply_dmin() {
     let (mut request, _directory, device, queue) = request();
     approved(&mut request);
-    attach_film(
-        &mut request,
-        0,
-        [
-            Boundary::Measured {
-                plane: [1., 0., 228.],
-            },
-            Boundary::Measured {
-                plane: [-1., 0., -284.],
-            },
-            Boundary::Unknown,
-            Boundary::Unknown,
-        ],
-    );
-    let metadata = Arc::make_mut(&mut request.document.spatial_metadata);
-    metadata.groups[0].sources[1].film = metadata.groups[0].sources[0].film.clone();
+    let mut metadata = testing::AuthoredRebate::Roll.metadata(&request.document);
+    for row in metadata
+        .groups
+        .iter_mut()
+        .flat_map(|group| &mut group.sources)
+    {
+        row.film = Some(Region {
+            angle: 0.,
+            skew: 0.,
+            boundaries: [
+                [1., 0., 64.],
+                [-1., 0., -448.],
+                [0., 1., 64.],
+                [0., -1., -448.],
+            ]
+            .map(|plane| Boundary::Measured { plane }),
+        });
+    }
+    request.document.spatial_metadata = Arc::new(metadata);
     let before = request.document.project.clone();
     let (scheduler, _) = observed();
     let services = Resources {
@@ -417,10 +448,8 @@ fn insufficient_roll_film_support_is_not_recovered_by_relaxing_the_edge_band() {
     state.geometry().unwrap();
     for index in 0..2 {
         assert!(state.sample_acquired(index).unwrap());
-        // Ten source-wide strata columns leave enough picture statistics, but
-        // their 910 film samples per photo cannot satisfy the 2048 roll minimum.
-        assert_eq!(state.owned[index].picture.pixels.len(), 590);
-        assert_eq!(state.owned[index].film.pixels.len(), 910);
+        assert!(state.owned[index].picture.pixels.len() >= MIN_PICTURE_SAMPLES);
+        assert!(state.owned[index].rebate.pixels.is_empty());
     }
     let error = state
         .finish(&services.classifier_drt(), || false)
@@ -429,7 +458,7 @@ fn insufficient_roll_film_support_is_not_recovered_by_relaxing_the_edge_band() {
     assert!(
         error
             .to_string()
-            .contains("too few eligible roll film samples for Dmin"),
+            .contains("too few clear film rebate samples for Dmin"),
         "{error}"
     );
     assert_eq!(request.document.project, before);
@@ -440,10 +469,11 @@ fn insufficient_roll_film_support_is_not_recovered_by_relaxing_the_edge_band() {
 fn unknown_camera_and_inferred_limits_do_not_exclude_samples() {
     let (mut request, _directory, device, queue) = request();
     approved(&mut request);
-    attach_film(
-        &mut request,
-        0,
-        [
+    let mut metadata = testing::AuthoredRebate::Roll.metadata(&request.document);
+    metadata.groups[0].sources[0].film = Some(Region {
+        angle: 0.,
+        skew: 0.,
+        boundaries: [
             Boundary::Inferred {
                 plane: [1., 0., 500.],
             },
@@ -451,7 +481,8 @@ fn unknown_camera_and_inferred_limits_do_not_exclude_samples() {
             Boundary::Unknown,
             Boundary::Unknown,
         ],
-    );
+    });
+    request.document.spatial_metadata = Arc::new(metadata);
     let (scheduler, _) = observed();
     let services = Resources {
         sampling_inputs: Default::default(),
@@ -465,7 +496,7 @@ fn unknown_camera_and_inferred_limits_do_not_exclude_samples() {
     let mut state = services.fit(request.clone(), captured).unwrap();
     state.geometry().unwrap();
     assert!(state.sample_acquired(0).unwrap());
-    assert_eq!(state.owned[0].film.pixels.len(), 8190);
+    assert!(state.owned[0].rebate.positions.iter().any(|&[x, _]| x < 64));
     assert_eq!(state.owned[0].picture.pixels.len(), 3422);
     scheduler.close();
 }
@@ -474,7 +505,7 @@ fn unknown_camera_and_inferred_limits_do_not_exclude_samples() {
 fn too_little_picture_after_edge_exclusion_fails_without_relaxing_or_installing_partial_grade() {
     let (mut request, _directory, device, queue) = request();
     approved(&mut request);
-    // Leave enough film for Dmin, but too few picture sites across both frames for Dmax.
+    // Only a narrow strip of picture is available in either frame.
     attach_film(&mut request, 0, left_edge(400.));
     let rows = &mut Arc::make_mut(&mut request.document.spatial_metadata).groups[0].sources;
     rows[1].film = rows[0].film.clone();

@@ -18,18 +18,15 @@ pub fn balance_from_anchors(calibration: Calibration) -> Option<Balance> {
     .ok()
 }
 
-pub(crate) fn estimate_anchor_spans(
+/// Measure the roll anchors before fitting a grade from the interpreted picture.
+pub fn estimate_anchors(
     frames: &[FrameSamples<'_>],
     input: InputInterpretation,
-    model: &mut impl ForwardModel,
+    film_base: DVec3,
     cancelled: &mut impl FnMut() -> bool,
-) -> Result<Option<Proposal>, Error> {
+) -> Result<Option<NegativeInput>, Error> {
     if cancelled() {
         return Ok(None);
-    }
-    let matrices: Vec<_> = frames.iter().map(|f| f.camera_to_ap1).collect();
-    for &matrix in &matrices {
-        validate_camera_matrix(matrix)?;
     }
     let InputInterpretation::Film(FilmInterpretation::Negative {
         response,
@@ -42,9 +39,14 @@ pub(crate) fn estimate_anchor_spans(
             "roll analysis requires a negative input",
         ));
     };
-    let Some(calibration) = calibrate(frames, cancelled)? else {
+    let Some(dmax) = estimate_dmax(frames, cancelled)? else {
         return Ok(None);
     };
+    let calibration = Calibration {
+        dmin: film_base,
+        dmax,
+    }
+    .validate()?;
     let negative = NegativeInput {
         calibration,
         response,
@@ -52,6 +54,22 @@ pub(crate) fn estimate_anchor_spans(
         gamma_balance: balance_from_anchors(calibration).unwrap_or(balance),
     };
     negative.channel_gammas()?;
+    Ok(Some(negative))
+}
+
+pub(crate) fn grade_anchors(
+    frames: &[FrameSamples<'_>],
+    negative: NegativeInput,
+    model: &mut impl ForwardModel,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Option<Proposal>, Error> {
+    if cancelled() {
+        return Ok(None);
+    }
+    let matrices: Vec<_> = frames.iter().map(|f| f.camera_to_ap1).collect();
+    for &matrix in &matrices {
+        validate_camera_matrix(matrix)?;
+    }
     let picture = SampleBatch::new(frames.iter().map(|frame| frame.picture));
     let Some((wb, balance_counts)) =
         median_wb::estimate(&picture, negative, &matrices, model, cancelled)?

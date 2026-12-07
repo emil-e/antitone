@@ -152,7 +152,7 @@ mkdir -p .cache/roll-check
 .cache/roll-check/image-contacts sheet .cache/roll-check/source-contact.png .cache/roll-check/source/*.png
 ```
 
-Group scans deliberately; frame counts do not establish physical roll identity. Supply a private JSON array (`sources` are ordered photos; optional `reference` supplies correction; `area` is `[x,y,width,height]` statistics geometry):
+Group scans deliberately; frame counts do not establish physical roll identity. Supply a private JSON array (`sources` are ordered photos; optional `reference` supplies correction; optional `area` overrides each reviewed window as `[x,y,width,height]`):
 
 ```json
 [{"name":"roll-name","sources":["/absolute/photo.ARW"],"reference":null,"area":null}]
@@ -167,7 +167,7 @@ cargo test --locked --offline --release -p antitone-editor --lib diagnose_sample
   .cache/roll-check/FRESH_OUTPUT/roll-name/*.tif
 ```
 
-This drives real import/correction with a shared sampling area, bypassing per-photo review preparation; its approximate contacts do not establish acceptance of the interactive review. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
+This runs the offscreen Analyze review and fit after import and optional correction. Without an override, the first displayed photo’s reviewed window bounds the preview statistics. [Implementation](../crates/editor/src/editor/analysis/diagnostics.rs) owns report fields.
 
 ## Responsive image scopes
 

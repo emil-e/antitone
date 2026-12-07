@@ -19,6 +19,10 @@ fn capture_owns_one_original_rgb_raster_without_a_native_lease() {
         let expected = image.pixel_samples(x, y).unwrap();
         assert_eq!(pixel, [expected[0], expected[1], expected[2]]);
         assert_eq!(input.position(index).unwrap(), [x, y]);
+        assert_eq!(
+            input.camera_light(index).unwrap(),
+            image.pixel(x, y).unwrap()
+        );
     }
     drop(scan);
     assert!(

@@ -94,6 +94,7 @@ fn cancelling_the_waiting_review_allows_an_immediate_new_action_and_one_complete
                     .cancelled
                     .is_cancelled()
             );
+            testing::AuthoredRebate::Roll.install(editor);
             editor.confirm_analysis_review(cx);
         });
         app.run_until(LIMIT, |editor| {
@@ -149,6 +150,7 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
             approved.entries = reviewed;
             approved.entries[0].areas.picture = None;
             approved.entries[1].areas.opening = None;
+            testing::AuthoredRebate::Roll.install(editor);
             editor.confirm_analysis_review(cx);
             assert!(editor.analysis_fitting(), "{}", editor.status);
         });
@@ -181,10 +183,10 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
 }
 
 #[test]
-fn reviewed_pictures_can_supply_dmin_without_any_openings() {
+fn reviewed_pictures_without_usable_rebate_cannot_replace_the_grade() {
     let sources = source_loading::SourceLoader::new();
     let editor = fixture(sources.clone());
-    let before = editor.document.project.dmin();
+    let before = editor.document.project.clone();
     with_application(editor, |app| {
         open(app);
         app.enter(|editor, cx| {
@@ -200,8 +202,15 @@ fn reviewed_pictures_can_supply_dmin_without_any_openings() {
             editor.document.analysis_operation().is_none() && !editor.interaction_blocked()
         });
         app.read(|editor| {
-            assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status);
-            assert_ne!(editor.document.project.dmin(), before);
+            assert!(
+                editor
+                    .status
+                    .contains("too few clear film rebate samples for Dmin"),
+                "{}",
+                editor.status
+            );
+            assert_eq!(editor.document.project, before);
+            assert!(editor.history_label(Direction::Undo).is_none());
         });
     });
     sources.close();

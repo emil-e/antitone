@@ -66,7 +66,14 @@ pub use anchor_spans::balance_from_anchors;
     feature = "project",
     feature = "render"
 ))]
-use anchor_spans::estimate_anchor_spans;
+pub use anchor_spans::estimate_anchors;
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+use anchor_spans::grade_anchors;
 pub use gi::{SpatialFrameSamples, SpatialSamples, estimate_spatial};
 
 /// Current spatial evidence resolution, independent of output/rendering resolution.
@@ -180,11 +187,25 @@ fn calibrate(
             return Ok(None);
         }
         check_samples(frame.film)?;
-        check_samples(frame.picture)?;
         film.extend_from_slice(frame.film);
     }
+    let Some(dmax) = estimate_dmax(frames, cancelled)? else {
+        return Ok(None);
+    };
     let dmin = sampling::roll_dmin(&film)?;
-    drop(film);
+    Ok(Some(Calibration { dmin, dmax }.validate()?))
+}
+
+fn estimate_dmax(
+    frames: &[FrameSamples<'_>],
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Option<DVec3>, Error> {
+    for frame in frames {
+        if cancelled() {
+            return Ok(None);
+        }
+        check_samples(frame.picture)?;
+    }
     if cancelled() {
         return Ok(None);
     }
@@ -205,8 +226,7 @@ fn calibrate(
         let mut values: Vec<_> = picture.iter().map(|p| p[c]).collect();
         quantile(&mut values, 0.005)
     }));
-    drop(picture);
-    Ok(Some(Calibration { dmin, dmax }.validate()?))
+    Ok((!cancelled()).then_some(dmax))
 }
 
 pub(crate) fn estimate_with_model(

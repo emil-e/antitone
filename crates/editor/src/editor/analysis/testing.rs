@@ -55,6 +55,93 @@ pub(in crate::editor) fn fitting(editor: &mut Editor) -> Reply<Box<analysis::Out
     reply
 }
 
+/// Declared geometry and clear plateaus from the authored RAW fixtures. Tests
+/// of fitting and acceptance need not infer physical boundaries from ramps.
+#[derive(Clone, Copy)]
+pub(in crate::editor) enum AuthoredRebate {
+    Roll,
+    IlluminatedPatches,
+}
+
+impl AuthoredRebate {
+    pub(in crate::editor) fn metadata(
+        self,
+        document: &Document,
+    ) -> crate::spatial_metadata::Metadata {
+        use crate::spatial_metadata::{
+            Boundary, CommonSize, Group, Metadata, Region, SourceRegions,
+        };
+
+        let mut metadata = Metadata::default();
+        let inputs = document.spatial_inputs();
+        assert_eq!(inputs.len(), document.project.sources.len());
+        for input in inputs {
+            let [x, y, w, h] = input.development.layout.active_area;
+            let [width, height] = [w / 8, h / 8];
+            let mut cells = String::new();
+            for row in 0..height {
+                for col in 0..width {
+                    let [sx, sy] = [x + 8 * col, y + 8 * row];
+                    let clear = match self {
+                        Self::Roll => !(64..448).contains(&sx) || !(64..448).contains(&sy),
+                        Self::IlluminatedPatches => sx < 48 && sy < 48,
+                    };
+                    cells.push(if clear { 'C' } else { 'A' });
+                }
+            }
+            let [left, top, right, bottom] = match self {
+                Self::Roll => [96., 96., 416., 416.],
+                Self::IlluminatedPatches => [64., 64., 320., 256.],
+            };
+            let picture = Region {
+                angle: 0.,
+                skew: 0.,
+                boundaries: [
+                    [1., 0., left],
+                    [-1., 0., -right],
+                    [0., 1., top],
+                    [0., -1., -bottom],
+                ]
+                .map(|plane| Boundary::Measured { plane }),
+            };
+            let mut row = document
+                .spatial_metadata
+                .groups
+                .iter()
+                .flat_map(|group| &group.sources)
+                .find(|row| row.input == input)
+                .cloned()
+                .unwrap_or_else(|| SourceRegions {
+                    input,
+                    observation: None,
+                    picture: None,
+                    film: None,
+                    holder_opening: None,
+                    sampling: Default::default(),
+                    material: None,
+                });
+            let mut sampling = serde_json::to_value(&row.sampling).unwrap();
+            sampling["film_support"] = serde_json::json!({"size": [width, height], "cells": cells});
+            row.sampling = serde_json::from_value(sampling).unwrap();
+            row.picture = Some(picture);
+            let white_balance = row.input.development.white_balance;
+            let sources = vec![row];
+            metadata.groups.push(Group {
+                white_balance,
+                common_size: CommonSize::fit(&sources),
+                sources,
+            });
+        }
+        metadata.validate().unwrap();
+        metadata
+    }
+
+    pub(in crate::editor) fn install(self, editor: &mut Editor) {
+        let metadata = self.metadata(&editor.document.capture());
+        editor.document.spatial = crate::spatial_metadata::Store::restored(metadata);
+    }
+}
+
 impl Editor {
     pub(in crate::editor) fn prepare_analysis_review(
         &mut self,
