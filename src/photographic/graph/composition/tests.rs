@@ -440,6 +440,33 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
     feature = "render"
 ))]
 #[test]
+fn native_canvas_builds_an_8k_graph_before_device_admission() {
+    let (project, id) = project(crate::processing::InputSettings::Digital {});
+    let area = [0, 0, 1600, 900];
+    let recipe = fixture_recipe_in(&project, id, area);
+    let codes = evaluation::source(Arc::new(PatternCodes(area.into())));
+    let frame = FrameRaster {
+        output: [7680, 4320],
+        ..FrameRaster::full(recipe.composition).unwrap()
+    };
+    let view = physical_view(
+        &wgpu::Limits::default(),
+        codes,
+        None,
+        &recipe,
+        (frame, PreviewQuality::Detail),
+    )
+    .unwrap();
+    assert_eq!(view.domain(), view_domain(frame, 8));
+}
+
+#[cfg(all(
+    feature = "gpu",
+    feature = "raw",
+    feature = "project",
+    feature = "render"
+))]
+#[test]
 fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_physical_views() {
     use crate::adjustment_layers::AdjustmentLayerSettings;
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
@@ -518,7 +545,7 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 
     let mut frame = crate::frame_raster::FrameRaster::full(recipe.composition).unwrap();
     frame.output = [29, 23];
-    let (view, plan) = physical_view(
+    let view = physical_view(
         &device.limits(),
         codes.clone(),
         None,
@@ -526,7 +553,9 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         (frame, PreviewQuality::Detail),
     )
     .unwrap();
-    let (view_direct, direct_plan) = authoring::PhotographTaps::preview_with_input(
+    let display_grid = direct.definition().with_view_pitch(Some(f64::MAX));
+    let direct = direct.with_definition(display_grid);
+    let (view_direct, _) = authoring::PhotographTaps::preview_with_input(
         &device.limits(),
         codes,
         None,
@@ -535,8 +564,15 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         None,
     )
     .unwrap();
-    assert_eq!(plan.output(), direct_plan.output());
-    assert_eq!(plan.input(), direct_plan.input());
+    assert_eq!(view.domain(), view_domain(frame, 8));
+    let originals = Grid::axis_aligned([0.; 2], [1.; 2]);
+    assert!(
+        view.ancestors().all(|node| {
+            let grid = node.domain().grid;
+            grid == originals || grid == view.domain().grid
+        }),
+        "a zoomed-out canvas must not introduce a third grid for film effects"
+    );
     assert!(view.same_definition(&view_direct.processed));
     let probe = CellRegion::new([12, 9], [3, 1]);
     assert_eq!(

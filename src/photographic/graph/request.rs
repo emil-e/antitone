@@ -634,14 +634,17 @@ impl PhotographRequest {
         target: &drt::Target,
     ) -> Result<(Value, SourceRequest), Error> {
         let limits = &device.limits();
-        let (image, plan) = match self {
-            Self::Recipe(recipe) => composition::preview(
-                limits,
-                corrections,
-                developed,
-                recipe,
-                (spec.frame(), quality),
-            )?,
+        let (image, spec) = match self {
+            Self::Recipe(recipe) => (
+                composition::preview(
+                    limits,
+                    corrections,
+                    developed,
+                    recipe,
+                    (spec.frame(), quality),
+                )?,
+                spec,
+            ),
             #[cfg(test)]
             Self::Fixture(input) if input.is_positive() => {
                 let (graph, plan) = authoring::PhotographTaps::preview_with_input(
@@ -652,14 +655,14 @@ impl PhotographRequest {
                     spec.frame(),
                     None,
                 )?;
-                (graph.processed, plan)
+                (graph.processed, spec.with_plan(plan))
             }
             _ => {
                 let source = self.source_view(developed, self.correction(corrections)?, &spec)?;
-                self.filtered(limits, &spec, source)?
+                let (image, plan) = self.filtered(limits, &spec, source)?;
+                (image, spec.with_plan(plan))
             }
         };
-        let spec = spec.with_plan(plan);
         Ok((self.display(image, looks, target)?, spec))
     }
 }
