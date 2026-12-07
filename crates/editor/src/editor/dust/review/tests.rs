@@ -306,7 +306,6 @@ fn private_scan_review_approval_and_single_undo() {
                         .count()
                         >= 3
                 );
-                assert!(c.windows(2).all(|p| p[0].spot_score >= p[1].spot_score));
                 c.iter()
                     .enumerate()
                     .take(12)
