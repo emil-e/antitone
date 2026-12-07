@@ -58,8 +58,7 @@ impl tool::Tool for Review {
                     _ => None,
                 };
                 let project = |choice: &Choosing, layout: crate::viewport::CanvasLayout| {
-                    let radius = 24. * layout.scale;
-                    locations::project(&choice.candidates, tool.sensitivity, layout, radius)
+                    locations::project(&choice.candidates, tool.sensitivity, layout)
                 };
                 let pointer = canvas.response.hover_pos().filter(|_| {
                     canvas.ui.is_enabled() && !canvas.ui.input(|i| i.key_down(egui::Key::Space))
@@ -80,7 +79,7 @@ impl tool::Tool for Review {
                     && let (Some(i), Some(choice)) = (hovered, choice.as_deref_mut())
                 {
                     let item = &mut choice.candidates[i];
-                    tool.selected = Some(item.point);
+                    tool.selected = Some(item.suggestion.point);
                     tool.reveal_selected = true;
                     if canvas.ui.input(|i| i.modifiers.alt) {
                         item.checked = false;
@@ -115,7 +114,8 @@ impl tool::Tool for Review {
                         markers[i..].rotate_left(1);
                     }
                     for loc in markers {
-                        let selected = tool.selected == Some(choice.candidates[loc.index].point);
+                        let selected =
+                            tool.selected == Some(choice.candidates[loc.index].suggestion.point);
                         let over = hovered == Some(loc.index);
                         let color = if selected || over {
                             canvas.ui.visuals().selection.stroke.color

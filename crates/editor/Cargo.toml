@@ -8,7 +8,7 @@ license = "MIT"
 
 
 [dependencies]
-antitone-dust-detection = { path = "../dust-detection" }
+antitone-dust-detection = { path = "../dust-detection", features = ["search"] }
 antitone = { path = "../..", default-features = false, features = ["gpu", "raw", "project", "render", "dng-sdk", "export", "logging"] }
 blake3.workspace = true
 glam.workspace = true
@@ -36,18 +36,18 @@ futures-channel = { version = "=0.3.32", default-features = false, features = ["
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 blocking = { version = "=1.6.1" }
 
-burn = { version = "=0.22.0", default-features = false, features = ["std", "flex", "wgpu"] }
-burn-store = { version = "=0.22.0", default-features = false, features = ["std"] }
+burn = { workspace = true, features = ["std", "flex", "wgpu"] }
+burn-store.workspace = true
 
 [build-dependencies]
-burn-onnx = "=0.22.0"
-sha2 = "=0.10.9"
+burn-onnx.workspace = true
+sha2.workspace = true
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-burn = { version = "=0.22.0", default-features = false, features = ["vulkan"] }
+burn = { workspace = true, features = ["vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-burn = { version = "=0.22.0", default-features = false, features = ["metal"] }
+burn = { workspace = true, features = ["metal"] }
 muda = { version = "=0.21.2", default-features = false }
 objc2 = { version = "=0.6.5" }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSMenu", "NSMenuItem", "NSEvent", "NSGraphicsContext"] }

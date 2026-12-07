@@ -58,6 +58,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     );
     let outcome = pollster::block_on(fit.run(
         resources.classifier_drt(),
+        crate::inference::semantic_wb(),
         Cancellation::default(),
         |_, _| {},
     ))
@@ -129,6 +130,7 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     document.spatial_metadata = Arc::new(testing::AuthoredRebate::Roll.metadata(document));
     let outcome = pollster::block_on(fit.run(
         resources.classifier_drt(),
+        crate::inference::semantic_wb(),
         Cancellation::default(),
         |_, _| {},
     ))
@@ -271,6 +273,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         }
         let outcome = pollster::block_on(fit.run(
             resources.classifier_drt(),
+            crate::inference::semantic_wb(),
             Cancellation::default(),
             |_, _| {},
         ))

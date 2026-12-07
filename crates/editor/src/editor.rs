@@ -84,19 +84,18 @@ use selected_preview::{SelectionPaint, SelectionTiming};
 mod scopes;
 use scopes::{Scopes, Slot as ScopeSlot};
 mod analysis;
-mod ml;
 
 #[doc(hidden)]
 pub fn check_semantic_wb_runtime() -> Result<(), crate::Error> {
-    analysis::check_runtime()
+    crate::inference::semantic_wb().check_runtime()
 }
 
 pub fn inference_device() -> String {
-    ml::device_description()
+    crate::inference::device_description()
 }
 #[doc(hidden)]
 pub fn check_dust_runtime() -> Result<(), String> {
-    ml::strand::check_runtime()
+    crate::inference::find_dust().check_runtime()
 }
 #[cfg(test)]
 use analysis::AnalyzeTool;
@@ -289,7 +288,8 @@ pub struct Editor {
     allow_close: bool,
     developments: Option<source_loading::SourceLoader>,
     source_services: Option<source::Services>,
-    strand_models: ml::strand::StrandModels,
+    dust_search: antitone_dust_detection::search::FindDust,
+    semantic_wb: crate::semantic_wb::SemanticWb,
 }
 
 impl Editor {
@@ -414,7 +414,8 @@ impl Editor {
         let mut editor = Self {
             developments: None,
             source_services: None,
-            strand_models: Default::default(),
+            dust_search: crate::inference::find_dust(),
+            semantic_wb: crate::inference::semantic_wb(),
             scopes: Scopes::default(),
             fullscreen: None,
             canvas_frame: Default::default(),

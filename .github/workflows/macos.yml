@@ -85,6 +85,8 @@ jobs:
         run: |
           cargo test --locked --package antitone-raw --features dng-sdk
           cargo test --locked --package antitone-dng-sdk
+      - name: Dust suggestion tests (no GPU)
+        run: cargo test --locked --package antitone-dust-detection --features search
       - name: Lightroom protocol and CLI tests (no GPU)
         run: |
           cargo test --locked --package antitone-editor --lib editor::integrations::lightroom::tests

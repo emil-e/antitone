@@ -320,7 +320,12 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
                             .map_err(|error| error.to_string())?
                             .expect("cached fit can acquire after the loader closes");
                     let outcome = fit
-                        .run(target, cancelled, |_, _| {})
+                        .run(
+                            target,
+                            crate::inference::semantic_wb(),
+                            cancelled,
+                            |_, _| {},
+                        )
                         .await
                         .map_err(|error| error.to_string())?
                         .map(Box::new)
