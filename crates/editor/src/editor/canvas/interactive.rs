@@ -135,7 +135,7 @@ pub(in crate::editor) struct Completion {
     result: Result<Arc<Frame>, Error>,
 }
 
-pub(in crate::editor) struct Acquisition {
+pub(in crate::editor) struct PreviewPreparation {
     pub mailbox: Arc<Mailbox>,
     pub kernels: Arc<OnceLock<Arc<ViewKernels>>>,
 }
@@ -358,7 +358,7 @@ impl WorkingView {
         self.mailbox.1.notify(usize::MAX);
         #[cfg(test)]
         if let Some(error) = self.fail_next.take() {
-            self.acquisition_failed(error);
+            self.preparation_failed(error);
         }
     }
 
@@ -375,7 +375,7 @@ impl WorkingView {
         self.error = Some(error);
     }
 
-    pub(in crate::editor) fn acquisition(&self) -> Option<Acquisition> {
+    pub(in crate::editor) fn preview_preparation(&self) -> Option<PreviewPreparation> {
         let state = self.mailbox.0.lock().unwrap();
         let wanted = state.demand.as_ref()?;
         let missing_detail = self
@@ -392,7 +392,7 @@ impl WorkingView {
                 .failed
                 .as_ref()
                 .is_none_or(|failed| !failed.same_calculation(wanted)))
-        .then(|| Acquisition {
+        .then(|| PreviewPreparation {
             mailbox: self.mailbox.clone(),
             kernels: self.kernels.clone(),
         })
@@ -402,7 +402,7 @@ impl WorkingView {
         owner.ptr_eq(&Arc::downgrade(&self.mailbox))
     }
 
-    pub(in crate::editor) fn acquired(&mut self, completion: Completion) {
+    pub(in crate::editor) fn complete_preparation(&mut self, completion: Completion) {
         let Completion {
             owner,
             demand,
@@ -475,7 +475,7 @@ impl WorkingView {
         );
     }
 
-    pub(in crate::editor) fn acquisition_failed(&mut self, error: Error) {
+    pub(in crate::editor) fn preparation_failed(&mut self, error: Error) {
         self.failed = self.mailbox.0.lock().unwrap().demand.clone();
         self.log_failure("preparation", "current", self.failed.as_deref(), &error);
         self.error = Some(error);
@@ -670,7 +670,7 @@ impl Drop for WorkingView {
 }
 
 // Physical acquisition follows the latest captured demand while retaining one admission.
-pub(in crate::editor) async fn acquire_images(
+pub(in crate::editor) async fn prepare_images(
     mailbox: &Arc<Mailbox>,
     context: &evaluation::Context,
     renderer: &Arc<PreviewRenderer>,
@@ -927,7 +927,7 @@ impl Editor {
     }
 }
 
-impl Acquisition {
+impl PreviewPreparation {
     pub async fn prepare(self, services: source::Services) -> Result<Option<Completion>, Error> {
         let kernels = self.kernels.clone();
         let prepared = crate::background::run(move |stop| {
@@ -948,7 +948,7 @@ impl Acquisition {
         let Some((services, targets, kernels)) = prepared else {
             return Ok(None);
         };
-        Ok(acquire_images(
+        Ok(prepare_images(
             &self.mailbox,
             &services.evaluation,
             &services.display,
@@ -967,10 +967,10 @@ impl Editor {
         cx: &crate::application::UiContext<'_, Self>,
     ) {
         self.document.visit.working_view.request(demand);
-        self.acquire_working(cx);
+        self.start_working_preview(cx);
     }
 
-    pub(in crate::editor) fn acquire_working(
+    pub(in crate::editor) fn start_working_preview(
         &mut self,
         cx: &crate::application::UiContext<'_, Self>,
     ) {
@@ -984,10 +984,10 @@ impl Editor {
             self.document
                 .visit
                 .working_view
-                .acquisition_failed(Error::Gpu("Working-source services unavailable".into()));
+                .preparation_failed(Error::Gpu("Working-source services unavailable".into()));
             return;
         };
-        let Some(request) = self.document.visit.working_view.acquisition() else {
+        let Some(request) = self.document.visit.working_view.preview_preparation() else {
             return;
         };
         if self.document.visit.working_view.task.is_some() {
@@ -996,7 +996,7 @@ impl Editor {
         let owner = Arc::downgrade(&request.mailbox);
         let mailbox = request.mailbox.clone();
         let Some(task) = cx.spawn(move |cx| async move {
-            let acquisition = request.prepare(services);
+            let preparation = request.prepare(services);
             let support = async {
                 loop {
                     let changed = mailbox.1.listen();
@@ -1008,24 +1008,28 @@ impl Editor {
                     changed.await;
                 }
             };
-            let result = futures_lite::future::or(acquisition, support).await;
+            let result = futures_lite::future::or(preparation, support).await;
             cx.update(|editor| {
                 if !editor.document.visit.working_view.owns(&owner) {
                     return;
                 }
                 editor.document.visit.working_view.task = None;
                 match result {
-                    Ok(Some(completion)) => editor.document.visit.working_view.acquired(completion),
+                    Ok(Some(completion)) => editor
+                        .document
+                        .visit
+                        .working_view
+                        .complete_preparation(completion),
                     Ok(None) => {}
-                    Err(error) => editor.document.visit.working_view.acquisition_failed(error),
+                    Err(error) => editor.document.visit.working_view.preparation_failed(error),
                 }
-                editor.acquire_working(&cx);
+                editor.start_working_preview(&cx);
             });
         }) else {
             self.document
                 .visit
                 .working_view
-                .acquisition_failed(Error::Gpu("Application stopped".into()));
+                .preparation_failed(Error::Gpu("Application stopped".into()));
             return;
         };
         self.document.visit.working_view.task = Some(task);

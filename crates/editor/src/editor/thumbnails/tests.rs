@@ -82,7 +82,7 @@ pub(super) fn start_service_request<'a>(
         .clone()
         .expect("thumbnail service");
     let cache = thumbnails.sources.clone();
-    let sources = thumbnails.acquisition();
+    let sources = thumbnails.source_provider();
     cx.spawn(move |cx| async move {
         let mut outcome = services.process(job, sources).await;
         if let Ok(outcome) = &mut outcome

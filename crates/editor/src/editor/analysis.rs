@@ -1066,7 +1066,7 @@ async fn fit_and_accept(
     cx.update(|editor| {
         editor.finish_analysis_work();
         editor.accept_analysis(&request, result, cancelled.is_cancelled(), cx);
-        editor.acquire_working(cx);
+        editor.start_working_preview(cx);
         editor.document.set_analysis_operation(None);
     });
 }

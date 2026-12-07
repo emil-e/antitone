@@ -1,8 +1,9 @@
 use super::{
-    Acquisition, InspectedHeader, PreviewFuture, PreviewLoader, PreviewResult, Priority,
-    SourceCache, SourceFuture, SourceKey, SourceProvider, SourceRequest,
+    InspectedHeader, PreviewFuture, PreviewLoader, PreviewResult, Priority, SourceCache,
+    SourceFuture, SourceKey, SourceProvider, SourceRequest,
 };
 use crate::{Error, scan::CameraPixels};
+use futures_util::future::BoxFuture;
 use std::sync::Arc;
 
 struct CachedProvider {
@@ -45,7 +46,7 @@ impl SourceCache {
 }
 
 impl SourceProvider for CachedProvider {
-    fn inspect(&self, request: SourceRequest) -> Acquisition<'_, InspectedHeader> {
+    fn inspect(&self, request: SourceRequest) -> BoxFuture<'_, Result<InspectedHeader, Error>> {
         Box::pin(
             self.headers
                 .inspect(request, |request| Box::pin(super::header::read(request))),
@@ -83,7 +84,11 @@ impl SourceProvider for CachedProvider {
         }
     }
 
-    fn load_proxy(&self, key: SourceKey, priority: Priority) -> Acquisition<'_, Arc<CameraPixels>> {
+    fn load_proxy(
+        &self,
+        key: SourceKey,
+        priority: Priority,
+    ) -> BoxFuture<'_, Result<Arc<CameraPixels>, Error>> {
         match &self.pixels {
             Some(pixels) => Box::pin(proxy(self, Some(pixels), key, priority)),
             None => self.backend.load_proxy(key, priority),

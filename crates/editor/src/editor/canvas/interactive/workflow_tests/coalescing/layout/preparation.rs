@@ -147,7 +147,7 @@ fn preparation_survives_view_change(retire_view: bool) {
             });
             app.read(|editor| {
                 let working = &editor.document.visit.working_view;
-                assert!(working.task.is_none() && working.acquisition().is_none());
+                assert!(working.task.is_none() && working.preview_preparation().is_none());
             });
         }
         app.enter(|editor, cx| editor.request_working(latest.clone(), cx));
