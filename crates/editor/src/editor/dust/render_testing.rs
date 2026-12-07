@@ -38,7 +38,7 @@ pub(super) fn repaired_pixels(
     let (input, matrix) = recipe.neutral.processing_transform().unwrap();
     let image = original_image(
         &limits,
-        crate::acquisition::camera::camera_source(source).unwrap(),
+        crate::photographic::camera::camera_source(source).unwrap(),
         correction,
         InputTransform::new(input, matrix).unwrap(),
         Grading::new(

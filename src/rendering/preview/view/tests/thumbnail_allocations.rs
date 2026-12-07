@@ -57,7 +57,7 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
         let (recorded, measurement) = crate::evaluation::diagnostics::record(|| {
             if produce {
                 let pixels =
-                    crate::acquisition::raster::buffer(&device, size, "thumbnail result").unwrap();
+                    crate::photographic::raster::buffer(&device, size, "thumbnail result").unwrap();
                 assert!(
                     context
                         .produce_into(&queue, &evaluation, &pixels, || false)

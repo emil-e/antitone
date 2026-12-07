@@ -1,6 +1,4 @@
 use super::block_readback;
-use crate::acquisition::camera::ProcessingSource;
-use crate::acquisition::camera::SourceGeometry;
 use crate::adjustment_layers::AdjustmentLayer;
 use crate::adjustment_layers::AdjustmentLayerCoverage;
 use crate::adjustment_layers::AdjustmentLayerSettings;
@@ -8,6 +6,8 @@ use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::adjustment_layers::AdjustmentLayerStack;
 use crate::geometry::SourcePoint;
 use crate::geometry::SourceRegion;
+use crate::photographic::camera::ProcessingSource;
+use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::authoring::PhotographTaps;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
@@ -161,7 +161,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                         )
                         .unwrap();
                 }
-                let raster = crate::acquisition::raster::Raster::region(region, size);
+                let raster = crate::photographic::raster::Raster::region(region, size);
                 let photo = PhotographTaps::from_resident_fixture(
                     &device.limits(),
                     &source,
@@ -340,7 +340,7 @@ fn resident_camera_execution_resources() {
             );
         });
         let outputs = [false, true].map(|_| {
-            crate::acquisition::raster::buffer(device, [side; 2], "resident comparison output").unwrap()
+            crate::photographic::raster::buffer(device, [side; 2], "resident comparison output").unwrap()
         });
         for iteration in 0..6 {
             let order = if iteration % 2 == 0 {
@@ -484,7 +484,7 @@ fn cropped_resident_codes_keep_full_stride_and_integer_nearest_centre_correction
             &device.limits(),
             &source,
             &input,
-            crate::acquisition::raster::Raster::region(area, size),
+            crate::photographic::raster::Raster::region(area, size),
         )
         .unwrap();
         let region: SourceRegion = [2, 1, 3, 3].into();

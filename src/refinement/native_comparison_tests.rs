@@ -245,7 +245,7 @@ fn gpu_capture(context: &Context, queue: &Queue, root: Value, tile: [u32; 2]) ->
         .request(root, Region { bounds: area, grid }, Tiling { tile })
         .unwrap()
         .without_retention();
-    let output = crate::acquisition::raster::buffer(
+    let output = crate::photographic::raster::buffer(
         context.device(),
         [area.width, area.height],
         "native comparison output",

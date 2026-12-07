@@ -1,7 +1,7 @@
 //! Camera-light correction and its immutable, reusable gain map.
 
-use crate::acquisition::camera::{Mapping, SourceGeometry, coordinates};
 use crate::evaluation::{Function, Shared};
+use crate::photographic::camera::{Mapping, SourceGeometry, coordinates};
 use crate::photographic::parameters::CameraMatrix;
 use crate::{Error, flat_field::FlatField};
 use coordinates::SourceCoordinates;
@@ -154,7 +154,7 @@ impl FieldGeometry {
 mod tests {
     use super::*;
     use crate::{
-        acquisition::camera::ProcessingSource, photographic::graph::test_support::CameraFixture,
+        photographic::camera::ProcessingSource, photographic::graph::test_support::CameraFixture,
         photographic::parameters::ProcessingParameters,
     };
 

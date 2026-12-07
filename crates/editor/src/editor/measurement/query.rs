@@ -38,7 +38,7 @@ impl<'a> Samples<'a> {
 
         coverage.bounds(developed.area())?;
 
-        let source = crate::acquisition::camera::camera_source(developed)?;
+        let source = crate::photographic::camera::camera_source(developed)?;
 
         Ok(Self {
             context,

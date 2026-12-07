@@ -1,9 +1,9 @@
 use super::*;
-use antitone::acquisition::camera::ProcessingSource;
+use antitone::photographic::camera::ProcessingSource;
 use antitone::photographic::parameters::ProcessingParameters;
 use antitone::{
-    acquisition::camera::SourceGeometry,
     flat_field::FlatField,
+    photographic::camera::SourceGeometry,
     photographic::stages::flat_field::GpuFlatField,
     processing::{DEFAULT_GAMMA, InputSettings, MAX_CAMERA_SOURCE_CODE, Response, RollSettings},
 };

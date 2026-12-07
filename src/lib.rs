@@ -14,7 +14,6 @@ mod reference_export;
 #[cfg(test)]
 extern crate self as antitone;
 
-pub mod acquisition;
 pub mod adjustment_layers;
 #[cfg(all(
     test,

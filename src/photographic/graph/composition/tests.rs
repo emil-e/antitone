@@ -587,8 +587,8 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 #[test]
 fn proxy_and_measurement_omit_repairs_without_stripping_the_captured_intent() {
     use crate::{
-        acquisition::camera::SourceGeometry,
         dust_repair::{RepairMask, RepairOrigin},
+        photographic::camera::SourceGeometry,
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});

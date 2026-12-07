@@ -19,8 +19,8 @@ use antitone::photographic::stages::flat_field::GpuFlatField;
 #[path = "support/calculation.rs"]
 mod calculation;
 use crate::ocio::CpuRenderer;
-use antitone::acquisition::camera::SourceGeometry;
 use antitone::gpu_scopes::GpuScopes;
+use antitone::photographic::camera::SourceGeometry;
 use antitone::photographic::parameters::ProcessingParameters;
 use antitone::processing::Calibration;
 use antitone::processing::Pipeline;

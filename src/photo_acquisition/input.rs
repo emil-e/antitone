@@ -374,7 +374,7 @@ impl CapturedInput {
             Some(pixels) => pixels,
             None => provider.load_proxy(key.clone(), priority).await?,
         };
-        let identity = crate::acquisition::camera::identity::Identity::proxy(&pixels);
+        let identity = crate::photographic::camera::identity::Identity::proxy(&pixels);
         if !key.matches_proxy(&pixels)
             || identity
                 .file()

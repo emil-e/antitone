@@ -73,7 +73,7 @@ impl PreviewRenderer {
             }
         };
         let spec = crate::photographic::graph::view_source::SourceRequest::for_frame(frame)?
-            .with_identity(crate::acquisition::camera::identity::Identity::camera(
+            .with_identity(crate::photographic::camera::identity::Identity::camera(
                 source.identity(),
             ));
         crate::refinement::refine_definition(
@@ -133,13 +133,13 @@ impl PreviewRenderer {
             size,
             &samples,
             source.camera_to_ap1(),
-            crate::acquisition::camera::SourceGeometry::new(
+            crate::photographic::camera::SourceGeometry::new(
                 [area.x, area.y, area.width, area.height],
                 size,
             )?,
         )?
         .with_source(
-            crate::acquisition::camera::identity::Identity::camera(source.identity()),
+            crate::photographic::camera::identity::Identity::camera(source.identity()),
             self.corrections.clone(),
         )
     }
@@ -158,10 +158,10 @@ impl PreviewRenderer {
             size,
             &pixels.pixels,
             pixels.matrix,
-            crate::acquisition::camera::SourceGeometry::new(source_area, size)?,
+            crate::photographic::camera::SourceGeometry::new(source_area, size)?,
         )?
         .with_source(
-            crate::acquisition::camera::identity::Identity::proxy(pixels),
+            crate::photographic::camera::identity::Identity::proxy(pixels),
             self.corrections.clone(),
         )
     }

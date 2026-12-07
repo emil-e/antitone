@@ -5,7 +5,7 @@ use antitone as api;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use glam::Vec4;
 use {
-    crate::acquisition::camera::ProcessingSource,
+    crate::photographic::camera::ProcessingSource,
     api::{
         color::Balance,
         processing::{DEFAULT_GAMMA, InputSettings, Response, RollSettings},

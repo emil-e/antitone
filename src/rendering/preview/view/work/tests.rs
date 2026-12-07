@@ -215,7 +215,7 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
         },
     );
     let store = context.materializations();
-    let camera = crate::acquisition::camera::camera_source(&developed).unwrap();
+    let camera = crate::photographic::camera::camera_source(&developed).unwrap();
     let key = camera.identity().unwrap();
     let first = PhotographRequest::Recipe(Arc::new(
         project
@@ -571,7 +571,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
     first_view.ensure_submitted(&device, &queue, &|| {});
     let original_pixels = image_pixels(&device, &queue, first_view.texture());
 
-    let source = crate::acquisition::camera::camera_source(&developed).unwrap();
+    let source = crate::photographic::camera::camera_source(&developed).unwrap();
     let native_key = source.identity().unwrap();
     let native = store
         .find_ready::<ImageLayout>(native_key, |layout| layout.backing != ImageBacking::Host)

@@ -1,6 +1,6 @@
 //! Authored mathematical inputs for tests that supply their own camera raster.
 
-use crate::acquisition::camera::ProcessingSource;
+use crate::photographic::camera::ProcessingSource;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::grading::Grading;
 use crate::photographic::stages::interpretation::InputTransform;

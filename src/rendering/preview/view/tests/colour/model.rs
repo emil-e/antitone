@@ -1,9 +1,9 @@
 //! Stage factoring and asymmetric source coverage on production working views.
 use super::*;
-use crate::acquisition::camera::ProcessingSource;
-use crate::acquisition::camera::SourceGeometry;
 use crate::adjustment_layers::AdjustmentLayerSettings;
 use crate::evaluation as e;
+use crate::photographic::camera::ProcessingSource;
+use crate::photographic::camera::SourceGeometry;
 
 #[test]
 fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_dimensions() {
@@ -403,18 +403,18 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
             let capture = crate::photographic::graph::request::PhotographRequest::Fixture(input);
             let original = capture
                 .original_neutral(
-                    crate::acquisition::camera::camera_source(&scan).unwrap(),
+                    crate::photographic::camera::camera_source(&scan).unwrap(),
                     None,
                     scan.camera_to_ap1(),
                 )
                 .unwrap();
             let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
-            let camera = crate::acquisition::camera::ProcessingSource::new_continuous(
+            let camera = crate::photographic::camera::ProcessingSource::new_continuous(
                 &device,
                 &proxy.pixels,
                 proxy.matrix,
                 Some(
-                    crate::acquisition::camera::SourceGeometry::new(
+                    crate::photographic::camera::SourceGeometry::new(
                         [
                             scan.area().x,
                             scan.area().y,

@@ -487,7 +487,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
             let definition =
                 crate::photographic::graph::authoring::PhotographTaps::preview_with_input(
                     &device.limits(),
-                    crate::acquisition::camera::camera_source(&scan).unwrap(),
+                    crate::photographic::camera::camera_source(&scan).unwrap(),
                     None,
                     &captured,
                     acquired.spec.frame(),

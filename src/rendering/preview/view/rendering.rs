@@ -144,7 +144,7 @@ impl Request {
             transform,
         } = intent;
         let spec = SourceRequest::for_frame(frame)?;
-        let spec = spec.with_identity(crate::acquisition::camera::identity::Identity::camera(
+        let spec = spec.with_identity(crate::photographic::camera::identity::Identity::camera(
             developed.identity(),
         ));
         let device = context.device();

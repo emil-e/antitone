@@ -242,7 +242,7 @@ fn neutral_image_retention_resources() {
         let policy=crate::evaluation::CachePolicy{generated_bytes:std::env::var("ANTITONE_GENERATED_CACHE_BYTES").ok().map(|v|v.parse::<u64>().unwrap()).unwrap_or(crate::evaluation::CachePolicy::default().generated_bytes)};
         let renderer=pollster::block_on(crate::render_fixture::RenderFixture::new_with_cache_policy(device,queue,policy)).unwrap();
         let kernels=pollster::block_on(ViewKernels::new(device)).unwrap();
-        let spec=SourceRequest::new(frame,InputSettings::Digital {},InputSettings::Digital {}.positive_matrix(scan.camera_to_ap1(), None).unwrap(),None).unwrap().with_identity(crate::acquisition::camera::identity::Identity::camera(scan.identity()));
+        let spec=SourceRequest::new(frame,InputSettings::Digital {},InputSettings::Digital {}.positive_matrix(scan.camera_to_ap1(), None).unwrap(),None).unwrap().with_identity(crate::photographic::camera::identity::Identity::camera(scan.identity()));
         let gate=queue.clone();
         let peak=Arc::new(AtomicU64::new(0));let observed=peak.clone();let observed_device=device.clone();
         let _encoded_resources_observation = gate.observe_encoded_resources(move ||{observed.fetch_max(crate::sys::allocated_resource_bytes(&observed_device).unwrap() as u64,Ordering::Relaxed);});

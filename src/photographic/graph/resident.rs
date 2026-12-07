@@ -1,7 +1,7 @@
 //! Photographs over already-sampled camera cells. The source owns their raster declaration.
 
 use super::*;
-use crate::acquisition::raster::Raster;
+use crate::photographic::raster::Raster;
 use crate::photographic::stages::interpretation::{InputTransform, InspectionView};
 
 pub(crate) fn raster(source: &ProcessingSource, layout: [u32; 2]) -> Raster {
@@ -90,8 +90,8 @@ pub(crate) fn inspection(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acquisition::camera::SourceGeometry;
     use crate::evaluation::Grid;
+    use crate::photographic::camera::SourceGeometry;
     use glam::DMat3;
 
     #[test]

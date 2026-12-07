@@ -2,12 +2,12 @@
 
 use super::view_source::SourceRequest;
 use super::*;
-use crate::acquisition::camera::camera_source;
 use crate::image_recipe::{
     ImageRecipe,
     quality::{PreviewQuality, Quality},
 };
 use crate::looks::LutChain;
+use crate::photographic::camera::camera_source;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::interpretation::InspectionView;
 use crate::photographic::stages::{display_rendering as drt, look::Looks};
@@ -300,7 +300,8 @@ impl PhotographRequest {
                 "repaired previews require original-coordinate acquisition".into(),
             ));
         }
-        let raster = crate::acquisition::raster::Raster::region(geometry.region(), geometry.size());
+        let raster =
+            crate::photographic::raster::Raster::region(geometry.region(), geometry.size());
         let codes = resident::codes(source, raster)?;
         if let Some(recipe) = self.recipe() {
             composition::sampled_unrepaired(codes, source, field, recipe)
@@ -318,7 +319,7 @@ impl PhotographRequest {
 
     pub(crate) fn require_sampled(
         &self,
-        identity: Option<&crate::acquisition::camera::identity::Identity>,
+        identity: Option<&crate::photographic::camera::identity::Identity>,
     ) -> Result<(), Error> {
         if let (Some(recipe), Some(identity)) = (self.recipe(), identity) {
             Self::require_sampled_source(recipe, identity)?;
@@ -329,7 +330,7 @@ impl PhotographRequest {
 
     fn require_sampled_source(
         recipe: &ImageRecipe,
-        identity: &crate::acquisition::camera::identity::Identity,
+        identity: &crate::photographic::camera::identity::Identity,
     ) -> Result<(), Error> {
         let expected = &recipe.neutral.binding;
         if identity
@@ -350,7 +351,7 @@ impl PhotographRequest {
 
     pub(crate) fn require_proxy(&self, proxy: &crate::scan::CameraPixels) -> Result<(), Error> {
         let recipe = self.recipe().expect("sampled positive has a recipe");
-        let identity = crate::acquisition::camera::identity::Identity::proxy(proxy);
+        let identity = crate::photographic::camera::identity::Identity::proxy(proxy);
         Self::require_sampled_source(recipe, &identity)?;
         if glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1)
             != proxy.matrix

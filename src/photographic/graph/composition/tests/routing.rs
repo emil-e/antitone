@@ -1,5 +1,5 @@
 use super::*;
-use crate::acquisition::camera::{ProcessingSource, SourceGeometry};
+use crate::photographic::camera::{ProcessingSource, SourceGeometry};
 use crate::photographic::graph::request::PhotographRequest;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::recipe_fixture::RecipeFixture;
@@ -102,7 +102,7 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
     let capture = PhotographRequest::Recipe(recipe.clone());
-    let codes = crate::acquisition::camera::camera_source(&scan).unwrap();
+    let codes = crate::photographic::camera::camera_source(&scan).unwrap();
     let limits = device.limits();
     let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
     let camera = ProcessingSource::new_continuous(

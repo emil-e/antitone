@@ -1,9 +1,9 @@
 //! A requested image, its physical result and any commands still awaiting submission.
 
 use super::*;
-use crate::acquisition::camera::SourceGeometry;
 use crate::evaluation::{self as e, RecordedImage, Value};
 use crate::geometry::Composition;
+use crate::photographic::camera::SourceGeometry;
 
 /// The uploaded input of a graded thumbnail, independent of any grade.
 pub(crate) struct UploadedCameraProxy {
@@ -32,8 +32,9 @@ impl UploadedCameraProxy {
             output: size,
             ..FrameRaster::full(composition)?
         };
-        let spec = SourceRequest::for_frame(frame)?
-            .capture(crate::acquisition::camera::identity::Identity::proxy(proxy))?;
+        let spec = SourceRequest::for_frame(frame)?.capture(
+            crate::photographic::camera::identity::Identity::proxy(proxy),
+        )?;
         let geometry = SourceGeometry::new([area.x, area.y, area.width, area.height], size)?;
         let source =
             ProcessingSource::new_continuous(device, &proxy.pixels, proxy.matrix, Some(geometry))?;

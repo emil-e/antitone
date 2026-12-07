@@ -7,7 +7,7 @@ use crate::{
     processing::RollSettings,
 };
 use crate::{
-    acquisition::camera::SourceGeometry,
+    photographic::camera::SourceGeometry,
     photographic::parameters::{CameraMatrix, ProcessingParameters},
 };
 use bytemuck::Zeroable;

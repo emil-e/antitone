@@ -1,9 +1,9 @@
 //! Compile selected photographic GPU paths before recording foreground work.
 
 use super::resident;
-use crate::acquisition::camera::ProcessingSource;
 use crate::adjustment_layers::AdjustmentLayerSnapshot;
 use crate::evaluation::{CellRegion, Context, Domain, Grid, Value, borrowed_input};
+use crate::photographic::camera::ProcessingSource;
 use crate::photographic::parameters::ProcessingParameters;
 use crate::photographic::stages::{
     display_rendering::Target,

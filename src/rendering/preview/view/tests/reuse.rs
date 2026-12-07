@@ -223,7 +223,7 @@ fn original_adapter_rejects_a_different_capture_even_when_program_and_layout_mat
         let unrelated = DevelopedSource::open(file.path(), None).unwrap();
         let spec = SourceRequest::inspection_fixture(frame(&scan), scan.camera_to_ap1(), None)
             .unwrap()
-            .with_identity(crate::acquisition::camera::identity::Identity::camera(
+            .with_identity(crate::photographic::camera::identity::Identity::camera(
                 unrelated.identity(),
             ));
         let gate = queue.clone();

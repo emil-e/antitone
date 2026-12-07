@@ -36,7 +36,7 @@ impl<'a> Source<'a> {
     ) -> Result<Self, Error> {
         recipe.neutral.require_source(developed)?;
         let unrepaired = crate::photographic::graph::composition::original_unrepaired(
-            crate::acquisition::camera::camera_source(developed)?,
+            crate::photographic::camera::camera_source(developed)?,
             field,
             recipe,
         )?;

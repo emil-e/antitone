@@ -4,8 +4,8 @@ use super::{
     view::{PreparedRaster, rendering::Request},
 };
 use crate::Error;
-use crate::acquisition::camera::ProcessingSource;
-use crate::acquisition::camera::SourceGeometry;
+use crate::photographic::camera::ProcessingSource;
+use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::{
     display_rendering as drt, flat_field::resources::Cache, look::Looks,
@@ -27,7 +27,7 @@ struct ProxyState {
     looks: Arc<Looks>,
     targets: Arc<drt::Targets>,
     source: Arc<ProcessingSource>,
-    identity: Option<crate::acquisition::camera::identity::Identity>,
+    identity: Option<crate::photographic::camera::identity::Identity>,
     corrections: Arc<Cache>,
     size: [u32; 2],
 }
@@ -92,7 +92,7 @@ impl GpuProxy {
 
     pub(crate) fn with_source(
         mut self,
-        identity: crate::acquisition::camera::identity::Identity,
+        identity: crate::photographic::camera::identity::Identity,
         corrections: Arc<Cache>,
     ) -> Result<Self, Error> {
         let state = Arc::get_mut(&mut self.0).ok_or(Error::InvalidParameter(
@@ -133,7 +133,7 @@ impl GpuProxy {
             self.0.source.clone(),
             input,
             spec.with_identity(self.0.identity.clone().unwrap_or_else(|| {
-                crate::acquisition::camera::identity::Identity::Resident(Arc::downgrade(
+                crate::photographic::camera::identity::Identity::Resident(Arc::downgrade(
                     &self.0.source,
                 ))
             })),
@@ -172,7 +172,7 @@ impl GpuProxy {
             request.correction(&self.0.corrections)?,
             request,
             spec.capture(self.0.identity.clone().unwrap_or_else(|| {
-                crate::acquisition::camera::identity::Identity::Resident(Arc::downgrade(
+                crate::photographic::camera::identity::Identity::Resident(Arc::downgrade(
                     &self.0.source,
                 ))
             }))?,

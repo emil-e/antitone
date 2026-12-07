@@ -195,7 +195,7 @@ fn repair_demand(
     recipe.neutral.require_source(scan).unwrap();
     let photo = crate::photographic::graph::authoring::PhotographTaps::from_recipe(
         &device.limits(),
-        crate::acquisition::camera::camera_source(scan).unwrap(),
+        crate::photographic::camera::camera_source(scan).unwrap(),
         None,
         recipe,
     )

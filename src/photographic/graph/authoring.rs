@@ -158,7 +158,7 @@ pub(crate) fn original_chain(
     } else {
         developed.camera_to_ap1()
     };
-    let node = crate::acquisition::camera::camera_source(developed)?;
+    let node = crate::photographic::camera::camera_source(developed)?;
     let photograph =
         PhotographTaps::authored(limits, node, field, input, matrix, &input.definition())?;
     display_output(photograph.processed, input.luts(), looks, target)
@@ -363,7 +363,7 @@ impl PhotographTaps {
         limits: &wgpu::Limits,
         source: &ProcessingSource,
         input: &AuthoredPhotograph,
-        raster: crate::acquisition::raster::Raster,
+        raster: crate::photographic::raster::Raster,
     ) -> Result<Self, Error> {
         input.require_source(source)?;
         if u64::from(raster.size()[0]) * u64::from(raster.size()[1])

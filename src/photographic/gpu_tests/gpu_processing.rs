@@ -7,7 +7,7 @@ use antitone::adjustment_layers::{
 use antitone::geometry::SourceRegion;
 
 use crate::{
-    acquisition::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
+    photographic::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
 };
 use antitone::color::Balance;
 use antitone::processing::{Calibration, InputSettings, NegativeInput, Response, RollSettings};

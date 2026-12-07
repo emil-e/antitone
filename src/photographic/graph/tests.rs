@@ -751,7 +751,9 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
             &device,
             &values,
             glam::DMat3::IDENTITY,
-            Some(crate::acquisition::camera::SourceGeometry::new([0, 0, 64, 64], [64; 2]).unwrap()),
+            Some(
+                crate::photographic::camera::SourceGeometry::new([0, 0, 64, 64], [64; 2]).unwrap(),
+            ),
         )
         .unwrap()
     };
@@ -791,7 +793,7 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
             &device.limits(),
             camera,
             &input,
-            crate::acquisition::raster::Raster::region(area, [64; 2]),
+            crate::photographic::raster::Raster::region(area, [64; 2]),
         )
         .unwrap()
     };
@@ -852,7 +854,7 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
         &device.limits(),
         &camera,
         &different,
-        crate::acquisition::raster::Raster::region(area, [64; 2]),
+        crate::photographic::raster::Raster::region(area, [64; 2]),
     )
     .unwrap();
     let conflicting = crate::photographic::stages::healing::operation::compose_images(
