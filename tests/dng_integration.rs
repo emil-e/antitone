@@ -159,7 +159,7 @@ fn linear_rgb_header_describes_the_admitted_continuous_camera_source() {
     assert_eq!(expected.layout.dimensions, [56, 56]);
     assert_eq!(expected.layout.active_area, [3, 5, 48, 46]);
     assert_eq!(
-        raw.metadata().photo_orientation().unwrap(),
+        antitone::raw::photo_orientation(&raw.metadata()).unwrap(),
         antitone::geometry::Orientation {
             turns: antitone::geometry::QuarterTurns::One,
             ..Default::default()

@@ -34,7 +34,7 @@ fn wait(mut ready: impl FnMut() -> bool) {
 }
 
 fn image() -> Arc<Preview> {
-    Arc::new(Preview::srgb_fixture(
+    Arc::new(Preview::from_srgb(
         image::RgbImage::from_pixel(16, 8, image::Rgb([80, 100, 120])),
         0,
     ))

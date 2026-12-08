@@ -179,7 +179,7 @@ fn revisiting_the_same_source_does_not_restore_its_departed_measurement() {
                 "source loading does not block the new visit"
             );
         });
-        assert!(source.complete(Err(crate::Error::UnusableSample(
+        assert!(source.complete(Err(crate::source::Error::Unavailable(
             "fixture acquisition unavailable"
         ))));
         app.run_until(Duration::from_secs(5), |editor| {

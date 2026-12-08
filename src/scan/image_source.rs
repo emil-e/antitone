@@ -154,7 +154,7 @@ mod tests {
         let (identity, native) = {
             let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
             let image = ImageSource::new(&scan, InputInterpretation::Digital, None, None).unwrap();
-            (image.identity().clone(), Arc::downgrade(&scan.raw))
+            (image.identity().clone(), Arc::downgrade(&scan))
         };
         assert!(native.upgrade().is_none());
         drop(identity);

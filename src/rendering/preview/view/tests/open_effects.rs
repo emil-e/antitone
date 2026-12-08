@@ -226,9 +226,7 @@ fn a_supplied_effect_runs_through_native_regional_and_resident_purposes() {
             max_error(&expected, &actual) < 2e-5,
             "regional supplied composition"
         );
-        let pixels = scan
-            .tile_region(area, 0, 0, area.width, area.height)
-            .unwrap();
+        let pixels = crate::scan::tile_region(&scan, area, 0, 0, area.width, area.height).unwrap();
         let resident = pollster::block_on(
             crate::rendering::preview::CameraCalculation::new_continuous_shared(
                 renderer.evaluation().clone(),

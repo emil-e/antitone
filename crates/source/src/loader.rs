@@ -3,7 +3,7 @@
 //! ownership and UI tickets. Started work stays pinned to its owner, and at most
 //! two owners overlap independent sources, yielding to foreground demand.
 use super::{Development, DevelopmentRequest, SourceKey, SourceProvider};
-use crate::{Error, scan::DevelopedSource};
+use crate::{DevelopedSource, Error};
 use std::{
     collections::HashMap,
     future::Future,
@@ -222,7 +222,7 @@ impl Future for LoadFuture {
 impl LoadFuture {
     fn result(&self) -> Result<Option<Arc<DevelopedSource>>, Error> {
         if self.shared.state.lock().unwrap().closed {
-            return Err(Error::UnusableSample("RAW development worker stopped"));
+            return Err(Error::Unavailable("RAW development worker stopped"));
         }
         self.task
             .result
@@ -230,14 +230,14 @@ impl LoadFuture {
             .unwrap()
             .clone()
             .transpose()
-            .map_err(Error::Project)
+            .map_err(Error::Acquisition)
     }
 
     #[cfg(test)]
     fn wait(&self, cancelled: impl Fn() -> bool) -> Result<Arc<DevelopedSource>, Error> {
         loop {
             if cancelled() {
-                return Err(Error::UnusableSample("source demand retired"));
+                return Err(Error::Unavailable("source demand retired"));
             }
             if let Some(source) = self.result()? {
                 return Ok(source);
@@ -281,7 +281,7 @@ impl SourceProvider for SourceLoader {
         Box::pin(async move {
             let source = self.submit_key(key.clone(), priority)?.await?;
             if !key.matches(&source) {
-                return Err(Error::Project(
+                return Err(Error::Acquisition(
                     "developed source differs from requested development".into(),
                 ));
             }
@@ -308,6 +308,7 @@ impl SourceLoader {
     /// The allowance is for active GPU work, not retained pixels. The worker checks
     /// `can_start_gpu` immediately before starting admitted GPU work; declining it
     /// leaves CPU development available.
+    #[cfg(feature = "gpu")]
     pub fn with_gpu(
         device: &wgpu::Device,
         queue: &antitone_gpu::submission::Queue,
@@ -528,7 +529,7 @@ impl SourceLoader {
         cancelled: impl Fn() -> bool,
     ) -> Result<Arc<DevelopedSource>, Error> {
         if cancelled() {
-            return Err(Error::UnusableSample("source demand retired"));
+            return Err(Error::Unavailable("source demand retired"));
         }
         self.submit_request(request, priority)?.wait(cancelled)
     }
@@ -552,7 +553,7 @@ impl SourceLoader {
         let future = {
             let mut state = shared.state.lock().unwrap();
             if state.closed {
-                return Err(Error::UnusableSample("RAW development worker stopped"));
+                return Err(Error::Unavailable("RAW development worker stopped"));
             }
             state.live.retain(|(_, source)| source.strong_count() != 0);
             let existing = request.key.as_ref().and_then(|key| {

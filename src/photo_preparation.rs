@@ -106,6 +106,8 @@ pub(crate) fn native(
 }
 
 #[cfg(test)]
+mod source_retention_tests;
+#[cfg(test)]
 mod tests;
 
 #[cfg(all(test, feature = "ocio-reference"))]
@@ -113,9 +115,10 @@ mod photographic;
 
 fn estimate(proxy: &CameraPixels, preview: &Preview) -> ReferenceExposure {
     let unavailable = |reason| ReferenceExposure::Unavailable(reason);
+    let [proxy_width, proxy_height] = proxy.dimensions();
     let native = match preview.capture_flip {
-        0 | 3 => [proxy.width, proxy.height],
-        5 | 6 => [proxy.height, proxy.width],
+        0 | 3 => [proxy_width, proxy_height],
+        5 | 6 => [proxy_height, proxy_width],
         _ => return unavailable(Unavailable::UnsupportedOrientation),
     };
     let aspect = f64::from(native[0]) / f64::from(native[1]);
@@ -137,15 +140,15 @@ fn estimate(proxy: &CameraPixels, preview: &Preview) -> ReferenceExposure {
                 6 => (v, 1. - u),
                 _ => unreachable!(),
             };
-            let pixel = proxy.pixels[(sy * f64::from(proxy.height)) as usize
-                * proxy.width as usize
-                + (sx * f64::from(proxy.width)) as usize];
+            let pixel = proxy.pixels()[(sy * f64::from(proxy_height)) as usize
+                * proxy_width as usize
+                + (sx * f64::from(proxy_width)) as usize];
             let camera = glam::DVec3::new(
                 f64::from(pixel[0]),
                 f64::from(pixel[1]),
                 f64::from(pixel[2]),
             ) / 65535.;
-            let raw_y = weights.dot(proxy.matrix * camera);
+            let raw_y = weights.dot(proxy.camera_to_ap1() * camera);
             let rgb = preview
                 .rgb
                 .get_pixel(

@@ -164,7 +164,7 @@ fn vibrance_changes_muted_colours_more_without_rotating_hue_or_reordering_chroma
             &device.limits(),
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
-            crate::geometry::SourceRegion::try_from(region).unwrap(),
+            crate::geometry::source_region(region).unwrap(),
         )
         .unwrap();
         let image = grade.compose(borrowed_input(domain)).unwrap();
@@ -454,7 +454,7 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
     ];
     let area = SourceRegion::from([0, 0, pixels.len() as u32, 1]);
     let domain = Domain {
-        bounds: Some(area.try_into().unwrap()),
+        bounds: Some(crate::geometry::cell_region(area).unwrap()),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     };
     let input = buffer(&device, &pixels);
@@ -513,7 +513,7 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
     let pixels = [[-0.25, 0.5, 4000., 7.], [-1e20, 1e20, 0., 7.]];
     let area = SourceRegion::from([0, 0, 2, 1]);
     let domain = Domain {
-        bounds: Some(area.try_into().unwrap()),
+        bounds: Some(crate::geometry::cell_region(area).unwrap()),
         ..domain
     };
     let input = buffer(&device, &pixels);
@@ -571,7 +571,7 @@ fn extreme_grading_stays_finite_through_actual_grain_generation_and_application(
             ..Default::default()
         })])
         .unwrap(),
-        crate::geometry::SourceRegion::try_from(region).unwrap(),
+        crate::geometry::source_region(region).unwrap(),
     )
     .unwrap();
     let base = grading.compose(borrowed_input(domain)).unwrap();
@@ -680,7 +680,7 @@ fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
     )
     .unwrap();
     let source = borrowed_input(Domain {
-        bounds: Some(area.try_into().unwrap()),
+        bounds: Some(crate::geometry::cell_region(area).unwrap()),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     });
     let grade = input.grade().unwrap().compose(source.clone()).unwrap();
@@ -954,7 +954,7 @@ fn produced_photographic_values_can_supply_their_captured_group_and_resolve_stag
                 ..Default::default()
             },
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
-            SourceRegion::try_from(data.domain().finite().unwrap()).unwrap(),
+            crate::geometry::source_region(data.domain().finite().unwrap()).unwrap(),
         )
         .unwrap();
         let grade = grading.compose(input.clone()).unwrap();

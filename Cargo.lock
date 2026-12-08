@@ -240,6 +240,7 @@ dependencies = [
  "antitone-gpu",
  "antitone-ocio-reference",
  "antitone-raw",
+ "antitone-source",
  "ash",
  "base64 0.22.1",
  "blake3",
@@ -414,6 +415,27 @@ dependencies = [
  "image",
  "log",
  "pollster",
+ "tempfile",
+ "wgpu",
+]
+
+[[package]]
+name = "antitone-source"
+version = "0.2.0"
+dependencies = [
+ "antitone-gpu",
+ "antitone-raw",
+ "blocking",
+ "event-listener",
+ "futures-channel",
+ "futures-lite",
+ "futures-util",
+ "glam",
+ "image",
+ "lcms2",
+ "log",
+ "pollster",
+ "serde",
  "tempfile",
  "wgpu",
 ]

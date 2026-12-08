@@ -244,7 +244,7 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     let context = renderer.evaluation();
     let area = crate::geometry::SourceRegion::from([21, 17, 4, 1]);
     let domain = Domain {
-        bounds: Some(area.try_into().unwrap()),
+        bounds: Some(crate::geometry::cell_region(area).unwrap()),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     };
     let camera = [
@@ -386,7 +386,7 @@ fn filtered_output_keeps_upstream_nodes_and_explicit_reconstruction_order() {
             ..Default::default()
         })])
         .unwrap(),
-        crate::geometry::SourceRegion::try_from(domain.finite().unwrap()).unwrap(),
+        crate::geometry::source_region(domain.finite().unwrap()).unwrap(),
     )
     .unwrap();
     let effects = {

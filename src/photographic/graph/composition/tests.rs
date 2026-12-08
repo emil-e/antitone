@@ -217,7 +217,7 @@ struct PatternCodes(crate::geometry::SourceRegion);
 impl evaluation::Source for PatternCodes {
     fn domain(&self) -> Domain {
         Domain {
-            bounds: Some(self.0.try_into().unwrap()),
+            bounds: Some(crate::geometry::cell_region(self.0).unwrap()),
             grid: Grid::axis_aligned([0.; 2], [1.; 2]),
         }
     }

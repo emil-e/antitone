@@ -86,9 +86,7 @@ fn parameterized_definitions_reach_native_regional_resident_and_physical_consume
         max_error(&expected, &only_curve) > 0.01,
         "the marked cell must expose omitted convolution independently of the curve"
     );
-    let camera = scan
-        .tile_region(area, 0, 0, area.width, area.height)
-        .unwrap();
+    let camera = crate::scan::tile_region(&scan, area, 0, 0, area.width, area.height).unwrap();
     let processing = input(
         &device,
         area,

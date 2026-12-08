@@ -50,7 +50,7 @@ Switching stages accepts intent without reading RAWs or waiting for GPU resource
 
 The current format is **schema 48**. The schema covers the structure and meaning of the saved settings, not the exact appearance produced by a particular build. There are no migrations; unsupported schemas and unknown fields reject. Open and Save validate record values and their relationships, including unique source IDs. Operations check their captured inputs rather than revalidating the document.
 
-[Acquired development](../src/source/development.rs) supplies the active rectangle and full raster dimensions, including embedded geometry correction. Preview and export bind crop, mask and repair coordinates to that raster. Edits that no longer fit fail at point of use; a decoder change can shift a source-coordinate edit even when it still fits. Cache identity uses acquired geometry, independently of project admission.
+[Acquired development](../crates/source/src/development.rs) supplies the active rectangle and full raster dimensions, including embedded geometry correction. Preview and export bind crop, mask and repair coordinates to that raster. Edits that no longer fit fail at point of use; a decoder change can shift a source-coordinate edit even when it still fits. Cache identity uses acquired geometry, independently of project admission.
 
 Already-applied capture WB stays with runtime decoder metadata. Lens/opcode fingerprints and fixed colour-space labels are not saved. [Calibration and inversion](processing.md#two-anchors-define-the-response) operate on camera light and measured RGB anchors.
 
@@ -70,6 +70,6 @@ Save captures accepted choices and acquired facts, validates format and data int
 
 ## Working on this area
 
-[Project](../src/project.rs) defines the saved records and validates them at the file boundary. [Source development](../src/source/development.rs) binds a saved source to decoder facts for one acquisition. [Document](../crates/editor/src/editor/document.rs) and [file actions](../crates/editor/src/editor/files.rs) own staged editor transitions. [Preferences](../crates/editor/src/editor/preferences.rs) own independent UI persistence.
+[Project](../src/project.rs) defines the saved records and validates them at the file boundary. [Source development](../crates/source/src/development.rs) binds a saved source to decoder facts for one acquisition. [Document](../crates/editor/src/editor/document.rs) and [file actions](../crates/editor/src/editor/files.rs) own staged editor transitions. [Preferences](../crates/editor/src/editor/preferences.rs) own independent UI persistence.
 
 Exact serialization details belong to those types and [project tests](../tests/project.rs), [repair persistence tests](../tests/dust_project.rs), [source interpretation tests](../tests/project/camera.rs), [film tests](../tests/project/film.rs) and [correction tests](../tests/flat_field_project.rs). Use [development checks](development.md#feature-specific-checks) before proposing recovery or source-identity changes.

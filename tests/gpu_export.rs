@@ -126,8 +126,7 @@ impl Source for Indexed {
 #[test]
 fn gpu_export_permutes_original_cells_by_roll_then_photo_orientation() {
     let (context, queue) = context();
-    let area =
-        antitone::geometry::SourceRegion::try_from(Indexed.domain().finite().unwrap()).unwrap();
+    let area = antitone::geometry::source_region(Indexed.domain().finite().unwrap()).unwrap();
     let source = evaluation::source(Arc::new(Indexed));
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("oriented.tif");

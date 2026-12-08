@@ -1,11 +1,11 @@
 # Native development
 
-The [RAW development package](../crates/raw/src/lib.rs) owns decoder routing, native leases, and embedded optics, with optional Bayer acceleration. Core owns work scheduling, source identity and photographic interpretation. After [native setup](build-and-run.md#build-and-run), `cargo test --locked -p antitone-raw --features dng-sdk` runs authored Bayer and LinearRaw cases without a GPU. Add `gpu` to exercise Bayer acceleration with a real device.
+The [RAW development package](../crates/raw/src/lib.rs) owns decoder routing, native leases, and embedded optics, with optional Bayer acceleration. [`antitone-source`](../crates/source/src/lib.rs) owns work scheduling, source identity and retention; core owns photographic interpretation. After [native setup](build-and-run.md#build-and-run), `cargo test --locked -p antitone-source --features dng-sdk` checks standalone acquisition without a GPU. Add `gpu` to exercise Bayer acceleration with a real device.
 
 ## Editor scheduling
 
 
-The editor's two [native owners](../src/source/loader.rs) at most serve foreground, visible-thumbnail and eager demand; each owner runs one synchronous unpack/development call at a time and keeps its own mutable RAW handles, so started work stays with its owner between phases. A pending foreground demand can start beside a running call on the free owner, while background work starts only while no foreground demand exists. Every editor development uses the foreground thread cap and CPU reservation; concurrent owners split that budget at each call. Optional retention and prefetch follow [cache pressure policy](editor.md#retention-settings-and-pressure), independently of native concurrency. The async source loader owns these workers and joins matching captured source keys across document caches. Priority travels with each acquisition through the cache; cancellation and immutable result ownership remain independent per consumer.
+The editor's two [native owners](../crates/source/src/loader.rs) at most serve foreground, visible-thumbnail and eager demand; each owner runs one synchronous unpack/development call at a time and keeps its own mutable RAW handles, so started work stays with its owner between phases. A pending foreground demand can start beside a running call on the free owner, while background work starts only while no foreground demand exists. Every editor development uses the foreground thread cap and CPU reservation; concurrent owners split that budget at each call. Optional retention and prefetch follow [cache pressure policy](editor.md#retention-settings-and-pressure), independently of native concurrency. The async source loader owns these workers and joins matching captured source keys across document caches. Priority travels with each acquisition through the cache; cancellation and immutable result ownership remain independent per consumer.
 
 
 
@@ -41,12 +41,11 @@ The CPU thread budget does not parallelize every native phase. In the LibRaw 0.2
 
 Measure unpack and development separately before changing the eight-thread cap or adding owners. Faster unpacking leaves the CPU fallback's serial passes intact; GPU development has its own submission, transfer and working-storage costs. More development threads can shorten only the parallel portion; independent-source overlap uses separate mutable owners, foreground-yield checks and a shared thread budget. A native team budget describes participating threads, not CPU/GPU occupancy.
 
-The maintained CPU-only `composed_native_overlap_throughput_and_foreground_latency` diagnostic measures the native schedule at production priorities on real sources: a solo development, two overlapped background ones, and foreground demands arriving beside queued and in-flight background work. It reports wall times and per-image contention, fails unless every schedule reproduces the solo development pixel for pixel, and each run prints the pressure reading it observed. The `raw_development` events in a [debug session log](diagnostics.md#collecting-a-session-log) report the thread team passed to each successful LibRaw call, confirming that the budget split reached the native call. Treat the timings as observations for that machine and source class, not acceptance thresholds:
+The maintained CPU-only `composed_native_overlap_throughput_and_foreground_latency` diagnostic measures the native schedule at production priorities on real sources: a solo development, two overlapped background ones, and foreground demands arriving beside queued and in-flight background work. It reports wall times and per-image contention, and fails unless every schedule reproduces the solo development pixel for pixel. Treat the timings as observations for that machine and source class, not acceptance thresholds:
 
 ```sh
-ANTITONE_RAW_SAMPLES=/absolute/samples ANTITONE_LOG=debug \
-ANTITONE_LOG_DIR="$PWD/.cache/logs" cargo test --locked --offline --release \
-  -p antitone --features gpu,raw,project,render,logging \
+ANTITONE_RAW_SAMPLES=/absolute/samples cargo test --locked --offline --release \
+  -p antitone-source --features native \
   --lib composed_native_overlap -- --ignored --nocapture
 ```
 

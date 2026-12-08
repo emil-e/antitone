@@ -532,7 +532,7 @@ fn read_classifier_rgb(
         &request,
         || (stop.borrow_mut())(),
         |block, pixels| {
-            let block = antitone::geometry::SourceRegion::try_from(block)?;
+            let block = antitone::geometry::source_region(block)?;
             for (i, p) in pixels.iter().enumerate() {
                 if p[3] < 0. || !p.iter().all(|v| v.is_finite()) {
                     return Err(Error::NumericalOverflow.into());

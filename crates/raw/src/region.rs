@@ -10,7 +10,7 @@ pub struct Rect {
 }
 
 impl Rect {
-    pub(crate) fn validate(self) -> Result<Self, Error> {
+    pub fn validate(self) -> Result<Self, Error> {
         if self.width == 0
             || self.height == 0
             || self.x.checked_add(self.width).is_none()
@@ -29,7 +29,7 @@ impl Rect {
         self.y + self.height
     }
 
-    pub(crate) fn contains_region(self, other: Self) -> bool {
+    pub fn contains_region(self, other: Self) -> bool {
         other.width > 0
             && other.height > 0
             && other.x >= self.x

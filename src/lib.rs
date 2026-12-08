@@ -39,10 +39,10 @@ pub mod development_metadata;
 #[path = "../tests/support/dng_fixture.rs"]
 mod dng_fixture;
 pub mod dust_repair;
-#[cfg(all(feature = "raw", feature = "project"))]
-pub mod embedded_preview;
 #[cfg(feature = "gpu")]
 pub use antitone_evaluation::evaluation;
+#[cfg(all(feature = "raw", feature = "project"))]
+pub use antitone_source::embedded_preview;
 #[cfg(feature = "gpu")]
 mod evaluation_errors;
 #[cfg(all(test, feature = "gpu"))]
@@ -188,7 +188,13 @@ mod exposure_fixture;
 #[cfg(all(test, feature = "raw"))]
 #[path = "../tests/support/fixture_path.rs"]
 mod fixture_path;
-#[cfg(all(test, feature = "raw", feature = "project"))]
+#[cfg(all(
+    test,
+    feature = "raw",
+    feature = "project",
+    feature = "gpu",
+    feature = "ocio-reference"
+))]
 #[path = "../tests/support/preview_fixture.rs"]
 mod preview_fixture;
 #[cfg(all(test, feature = "raw"))]
@@ -264,6 +270,18 @@ impl From<antitone_raw::Error> for Error {
             antitone_raw::Error::Raw(message) => Self::Raw(message),
             antitone_raw::Error::InvalidParameter(message) => Self::InvalidParameter(message),
             antitone_raw::Error::NumericalOverflow => Self::NumericalOverflow,
+        }
+    }
+}
+
+impl From<antitone_source::Error> for Error {
+    fn from(error: antitone_source::Error) -> Self {
+        match error {
+            antitone_source::Error::InvalidParameter(message) => Self::InvalidParameter(message),
+            antitone_source::Error::NumericalOverflow => Self::NumericalOverflow,
+            antitone_source::Error::Raw(message) => Self::Raw(message),
+            antitone_source::Error::Unavailable(message) => Self::UnusableSample(message),
+            antitone_source::Error::Acquisition(message) => Self::Project(message),
         }
     }
 }

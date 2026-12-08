@@ -45,8 +45,8 @@ impl ColorSpace {
 }
 
 impl Preview {
-    #[cfg(test)]
-    pub(crate) fn srgb_fixture(rgb: image::RgbImage, capture_flip: i32) -> Self {
+    /// Already oriented sRGB pixels with the original capture pose.
+    pub fn from_srgb(rgb: image::RgbImage, capture_flip: i32) -> Self {
         Self {
             rgb,
             capture_flip,
@@ -54,12 +54,12 @@ impl Preview {
         }
     }
 
-    pub(crate) fn luminance(&self, rgb: [u8; 3]) -> f64 {
+    pub fn luminance(&self, rgb: [u8; 3]) -> f64 {
         self.color_space.luminance(rgb)
     }
 
     /// Display conversion is separate from metering, which preserves native-gamut luminance.
-    pub(crate) fn srgb(&self) -> Result<Cow<'_, image::RgbImage>, String> {
+    pub fn srgb(&self) -> Result<Cow<'_, image::RgbImage>, String> {
         match self.color_space {
             ColorSpace::Srgb => Ok(Cow::Borrowed(&self.rgb)),
             ColorSpace::AdobeRgb => {
@@ -104,14 +104,14 @@ impl Preview {
     }
 }
 
-pub(crate) fn read(
+pub fn read(
     path: &std::path::Path,
-    expected: &crate::source::Development,
+    expected: &crate::Development,
 ) -> Result<Option<std::sync::Arc<Preview>>, String> {
     let wb = Some(expected.white_balance);
-    let (mut raw, actual) = crate::source::Development::read_header(
+    let (mut raw, actual) = crate::Development::read_header(
         path,
-        crate::source::DevelopmentRequest::new(expected.mode).with_white_balance(wb),
+        crate::DevelopmentRequest::new(expected.mode).with_white_balance(wb),
     )
     .map_err(|e| e.to_string())?;
     if &actual != expected {
@@ -130,7 +130,7 @@ pub(crate) fn read(
     Ok(preview.map(std::sync::Arc::new))
 }
 
-pub(crate) fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<Preview>, String> {
+pub fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<Preview>, String> {
     let declared = ColorSpace::from_libraw(thumbnail.color_space);
     let (mut image, profile, orientation) = if let Some([width, height]) = thumbnail.rgb_dimensions
     {
@@ -174,7 +174,7 @@ pub(crate) fn decode(thumbnail: crate::raw::EmbeddedThumbnail) -> Result<Option<
         return Ok(None);
     };
     image.apply_orientation(orientation);
-    let edge = crate::scan::CameraPixels::MAX_EDGE;
+    let edge = crate::CameraPixels::MAX_EDGE;
     if image.width() > edge || image.height() > edge {
         image = image.thumbnail(edge, edge);
     }

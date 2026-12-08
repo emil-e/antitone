@@ -1,7 +1,7 @@
 //! Express decoder camera bases in the application's reference colour spaces.
 
 use crate::Error;
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 use antitone_raw::CameraBasis;
 use glam::{DMat3, DVec3};
 
@@ -25,7 +25,7 @@ pub const BRADFORD: DMat3 = DMat3::from_cols(
     DVec3::new(-0.1614, 0.0367, 1.0296),
 );
 
-pub(crate) fn validate_camera_matrix(matrix: DMat3) -> Result<(), Error> {
+pub fn validate_camera_matrix(matrix: DMat3) -> Result<(), Error> {
     // Test independence in each column's own units. Fixed normalization and unequal
     // channel scales must not turn an independent, representable transform into a singular one.
     let normalized = |column: DVec3| column / column.abs().max_element();
@@ -41,14 +41,14 @@ pub(crate) fn validate_camera_matrix(matrix: DMat3) -> Result<(), Error> {
     Ok(())
 }
 
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 const SRGB_TO_XYZ: DMat3 = DMat3::from_cols(
     DVec3::new(0.4124564, 0.2126729, 0.0193339),
     DVec3::new(0.3575761, 0.7151522, 0.1191920),
     DVec3::new(0.1804375, 0.0721750, 0.9503041),
 );
 
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 pub(crate) fn camera_to_srgb(basis: CameraBasis) -> DMat3 {
     match basis {
         CameraBasis::LinearSrgb(camera) => camera,
@@ -60,18 +60,18 @@ pub(crate) fn camera_to_srgb(basis: CameraBasis) -> DMat3 {
     }
 }
 
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 fn dng_white() -> DVec3 {
     // The DNG SDK PCS uses this exact D50 chromaticity.
     DVec3::new(0.3457 / 0.3585, 1., (1. - 0.3457 - 0.3585) / 0.3585)
 }
 
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 fn adaptation(source: DVec3, target: DVec3) -> DMat3 {
     BRADFORD.inverse() * DMat3::from_diagonal((BRADFORD * target) / (BRADFORD * source)) * BRADFORD
 }
 
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 pub(crate) fn camera_to_ap1(basis: CameraBasis) -> Result<DMat3, Error> {
     let target_white = AP1_TO_XYZ * DVec3::ONE;
     match basis {
@@ -95,7 +95,7 @@ pub(crate) fn camera_to_ap1(basis: CameraBasis) -> Result<DMat3, Error> {
     }
 }
 
-#[cfg(all(test, feature = "raw"))]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

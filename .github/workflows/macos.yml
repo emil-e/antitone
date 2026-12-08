@@ -84,6 +84,7 @@ jobs:
       - name: Standalone RAW development and SDK adapter tests (no GPU)
         run: |
           cargo test --locked --package antitone-raw --features dng-sdk
+          cargo test --locked --package antitone-source --features dng-sdk
           cargo test --locked --package antitone-dng-sdk
       - name: Dust suggestion tests (no GPU)
         run: cargo test --locked --package antitone-dust-detection --features search
@@ -95,7 +96,7 @@ jobs:
         run: >-
           cargo clippy --locked --package antitone-editor --package antitone-dng-sdk
           --package antitone-evaluation --package antitone-raw --package antitone-native-logging
-          --package antitone-dust-detection --all-targets -- -D warnings
+          --package antitone-source --package antitone-dust-detection --all-targets -- -D warnings
       - name: OCIO tools tests
         run: cargo test --locked --package antitone-ocio-tools
       - name: All-features and OCIO tools clippy

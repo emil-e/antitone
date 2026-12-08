@@ -100,6 +100,7 @@ impl Crop {
             height: self.size[1],
         }
         .validate()
+        .map_err(Into::into)
     }
 
     /// Source iteration bounds, not a substitute for the rotated crop's actual coverage.

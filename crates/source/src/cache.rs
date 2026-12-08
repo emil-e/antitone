@@ -1,10 +1,6 @@
 //! Document-scoped camera data reuse; native and proxy ownership share one byte LRU.
 use super::{FileKey, SourceKey};
-use crate::{
-    Error,
-    embedded_preview::Preview,
-    scan::{CameraPixels, DevelopedSource},
-};
+use crate::{CameraPixels, DevelopedSource, Error, embedded_preview::Preview};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, Weak},
@@ -196,14 +192,12 @@ impl State {
 /// Active pixel leases survive its destruction.
 pub struct SourceCache {
     state: Mutex<State>,
-    #[cfg(feature = "gpu")]
     pub(super) headers: Arc<super::header::Headers>,
 }
 
 impl SourceCache {
     pub fn new(budget: u64) -> Self {
         Self {
-            #[cfg(feature = "gpu")]
             headers: Default::default(),
             state: Mutex::new(State {
                 entries: VecDeque::new(),
@@ -215,14 +209,12 @@ impl SourceCache {
     }
 
     /// None means uninspected; Some(None) means inspected without a usable date.
-    #[cfg(feature = "gpu")]
     pub fn capture_time(&self, file: &FileKey) -> Option<Option<super::CaptureTime>> {
         self.headers.capture_time(file)
     }
 
     /// Viewing facts retained independently of the camera pixels.
-    #[cfg(feature = "gpu")]
-    pub fn source_viewing(&self, key: &SourceKey) -> Option<crate::raw::SourcePreview> {
+    pub fn source_viewing(&self, key: &SourceKey) -> Option<crate::SourcePreview> {
         self.headers.viewing(key)
     }
 
@@ -262,7 +254,7 @@ impl SourceCache {
         }
     }
 
-    #[cfg(all(feature = "gpu", test))]
+    #[cfg(test)]
     pub(crate) async fn preview(
         &self,
         loader: &super::PreviewLoader,
@@ -281,18 +273,14 @@ impl SourceCache {
         result
     }
 
-    pub(crate) fn get_preview(&self, file: &FileKey) -> Option<Arc<Preview>> {
+    pub fn get_preview(&self, file: &FileKey) -> Option<Arc<Preview>> {
         match self.get_resource(KeyRef::Preview(file), Kind::Preview)? {
             Owned::Preview(preview) => Some(preview),
             _ => unreachable!(),
         }
     }
 
-    pub(crate) fn publish_preview(
-        &self,
-        file: FileKey,
-        preview: Arc<Preview>,
-    ) -> Result<(), Error> {
+    pub fn publish_preview(&self, file: FileKey, preview: Arc<Preview>) -> Result<(), Error> {
         let bytes = preview.retained_bytes();
         self.publish_resource(ResourceKey::Preview(file), Owned::Preview(preview), bytes)?;
         Ok(())
@@ -305,12 +293,11 @@ impl SourceCache {
         source: Arc<DevelopedSource>,
     ) -> Result<Option<Arc<DevelopedSource>>, Error> {
         if !key.matches(&source) {
-            return Err(Error::Project(
+            return Err(Error::Acquisition(
                 "native source differs from its development key".into(),
             ));
         }
 
-        #[cfg(feature = "gpu")]
         self.headers.observe_developed(&key, &source);
 
         let Some(bytes) = source.retained_bytes() else {
@@ -328,7 +315,7 @@ impl SourceCache {
         bytes: u64,
     ) -> Result<Option<Arc<DevelopedSource>>, Error> {
         if !key.matches(&source) {
-            return Err(Error::Project(
+            return Err(Error::Acquisition(
                 "native source differs from its development key".into(),
             ));
         }
@@ -350,7 +337,7 @@ impl SourceCache {
         proxy: Arc<CameraPixels>,
     ) -> Result<Option<Arc<CameraPixels>>, Error> {
         if !key.matches_proxy(&proxy) {
-            return Err(Error::Project(
+            return Err(Error::Acquisition(
                 "camera proxy differs from its development key".into(),
             ));
         }
@@ -494,131 +481,15 @@ impl SourceCache {
     }
 }
 
-#[cfg(all(test, feature = "gpu", feature = "raw", feature = "project"))]
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 mod retention_tests {
     use super::*;
-    use crate::{
-        exposure_reference::{ReferenceExposure, StartingExposure},
-        processing::InputSettings,
-        raw::{RawFile, fixture},
-        scan::DevelopedSource,
-        source::Development,
-    };
-    use std::sync::OnceLock;
-
-    fn prepared_matrix(prepared: &crate::photo_preparation::PreparedSource) -> glam::DMat3 {
-        InputSettings::Digital {}
-            .positive_matrix(
-                prepared.source.camera_to_ap1(),
-                prepared.reference.as_ref().map(|reference| reference.ev()),
-            )
-            .unwrap()
-    }
-
-    fn matched(ev: f64) -> ReferenceExposure {
-        ReferenceExposure::Matched(StartingExposure {
-            ev,
-            samples: 1024,
-            spread: 0.01,
-        })
-    }
-
-    #[test]
-    fn independent_exposure_values_share_the_same_cached_native_and_proxy_pixels() {
-        let file = fixture::bayer_dng();
-        let scan = Arc::new(
-            DevelopedSource::from_raw(
-                RawFile::open_uncorrected(file.path()).unwrap(),
-                Some([1.; 4]),
-            )
-            .unwrap(),
-        );
-        let original = scan.clone();
-        let pixels = Arc::new(CameraPixels::from_source(&scan).unwrap());
-        let development =
-            Development::from_developed(&original, crate::source::DevelopmentWhiteBalance::AsShot)
-                .unwrap();
-        let key = SourceKey::capture(file.path(), &development).unwrap();
-        let cache = Arc::new(SourceCache::new(64 << 20));
-        cache.publish_source(key.clone(), original.clone()).unwrap();
-        cache.publish_proxy(key.clone(), pixels.clone()).unwrap();
-        let first_value = matched(1.);
-        let second_value = matched(2.);
-        let first = crate::photo_preparation::native(
-            None,
-            &OnceLock::from(first_value.clone()),
-            InputSettings::Digital {},
-            &original,
-        )
-        .unwrap();
-        let second = crate::photo_preparation::native(
-            None,
-            &OnceLock::from(second_value.clone()),
-            InputSettings::Digital {},
-            &original,
-        )
-        .unwrap();
-        let first_proxy = OnceLock::from(first_value);
-        let second_proxy = OnceLock::from(second_value);
-        assert!(Arc::ptr_eq(&first.source, &second.source));
-        assert!(Arc::ptr_eq(&cache.get(&key).unwrap(), &original));
-        assert!(Arc::ptr_eq(&cache.get_proxy(&key).unwrap(), &pixels));
-        for (prepared, proxy, gain) in [(&first, &first_proxy, 2.), (&second, &second_proxy, 4.)] {
-            assert_eq!(prepared_matrix(prepared), scan.camera_to_ap1() * gain);
-            crate::photo_preparation::meter_proxy(
-                proxy,
-                InputSettings::Digital {}.interpretation(),
-                &pixels,
-                Ok(None),
-            );
-            assert_eq!(proxy.get().unwrap().ev().exp2(), gain);
-            assert!(
-                prepared.proxy.is_none(),
-                "a recorded value needs no new sampling"
-            );
-        }
-        assert_eq!(
-            prepared_matrix(&first),
-            scan.camera_to_ap1() * 2.,
-            "a later interpretation cannot alter an earlier consumer"
-        );
-    }
-
-    #[test]
-    fn recorded_exposure_outlives_its_cache_without_retaining_optional_pixels() {
-        let file = fixture::bayer_dng();
-        let scan = Arc::new(
-            DevelopedSource::from_raw(
-                RawFile::open_uncorrected(file.path()).unwrap(),
-                Some([1.; 4]),
-            )
-            .unwrap(),
-        );
-        let exposures = crate::exposure_metadata::Store::default();
-        let id = crate::project::SourceId(1);
-        let reference = exposures.memo(id, file.path());
-        assert!(Arc::ptr_eq(&reference, &exposures.memo(id, file.path())));
-        reference.set(matched(1.75)).unwrap();
-        let owner = Arc::new(SourceCache::new(0));
-        let weak = Arc::downgrade(&owner);
-        drop(owner);
-        assert!(weak.upgrade().is_none());
-
-        let prepared =
-            crate::photo_preparation::native(None, &reference, InputSettings::Digital {}, &scan)
-                .unwrap();
-        assert_eq!(
-            prepared_matrix(&prepared),
-            scan.camera_to_ap1() * 1.75_f64.exp2()
-        );
-        assert!(prepared.proxy.is_none());
-    }
 
     fn image() -> Arc<Preview> {
-        Arc::new(Preview::srgb_fixture(
+        Arc::new(Preview::from_srgb(
             image::RgbImage::from_pixel(16, 8, image::Rgb([80, 100, 120])),
             0,
         ))

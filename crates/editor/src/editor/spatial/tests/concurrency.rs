@@ -123,7 +123,7 @@ fn acquisition_failure_retires_the_sibling_without_delivering_its_lease_or_publi
     with_application(editor, |app| {
         let waiter = app.enter(|e, cx| e.prepare_regions(cx).unwrap());
         let [first, sibling] = await_two_sources(app, &holds);
-        assert!(first.complete(Err(crate::Error::Project(
+        assert!(first.complete(Err(crate::source::Error::Acquisition(
             "authored acquisition failure".into()
         ))));
         app.run_until(LIMIT, |e| e.document.spatial_preparing.is_none());

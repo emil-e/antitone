@@ -49,7 +49,7 @@ fn rotated_graph_footprints_match_scalar_coverage_across_output_blocks() {
         height: 19,
     };
     let input = source(Arc::new(Pattern(Domain {
-        bounds: Some(area.try_into().unwrap()),
+        bounds: Some(crate::geometry::cell_region(area).unwrap()),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     })));
     for angle in [-89_f64, -45., -13.7, 0., 19.3, 44., 89.] {

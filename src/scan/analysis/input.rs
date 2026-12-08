@@ -37,7 +37,7 @@ impl AnalysisInput {
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<Option<Self>> {
         let area = source.area();
-        let (width, height) = preview_dimensions(area, ANALYSIS_LONG_EDGE)?;
+        let (width, height) = source.preview_dimensions(ANALYSIS_LONG_EDGE)?;
         let size = [width, height];
         let grid = SourceRaster::new(area, size)?;
         let image = source.camera_image()?;

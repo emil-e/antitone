@@ -223,7 +223,7 @@ fn filter_authored_repairs(
     let area = source.spec.area;
     assert_eq!(source.spec.frame().output, [area.width, area.height]);
     let domain = e::Domain {
-        bounds: Some(area.try_into().unwrap()),
+        bounds: Some(crate::geometry::cell_region(area).unwrap()),
         grid: e::Grid::axis_aligned([0.; 2], [1.; 2]),
     };
     let base = fixtures::image(domain, read(device, queue, source.pixels())).unwrap();

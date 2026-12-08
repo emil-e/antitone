@@ -1,100 +1,31 @@
 //! Spatial coordinates and mappings shared by sampling, composition and presentation.
 use crate::{Error, coverage::Coverage, crop::Crop};
 
-/// A half-open integer region in original developed-source coordinates.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SourceRegion {
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-}
+pub use antitone_raw::Rect as SourceRegion;
 
-impl SourceRegion {
-    pub fn validate(self) -> Result<Self, Error> {
-        if self.width == 0
-            || self.height == 0
-            || self.x.checked_add(self.width).is_none()
-            || self.y.checked_add(self.height).is_none()
-        {
-            return Err(Error::InvalidParameter("invalid source region"));
-        }
-        Ok(self)
-    }
-
-    pub fn right(self) -> u32 {
-        self.x + self.width
-    }
-
-    pub fn bottom(self) -> u32 {
-        self.y + self.height
-    }
-
-    /// Constrains an interactive selection to this region, including a one-pixel minimum.
-    pub fn clamped_selection(self, start: SourcePoint, end: SourcePoint) -> Self {
-        let x = (start.0[0].min(end.0[0]).floor() as u32).clamp(self.x, self.x + self.width - 1);
-        let y = (start.0[1].min(end.0[1]).floor() as u32).clamp(self.y, self.y + self.height - 1);
-        let right = (start.0[0].max(end.0[0]).ceil() as u32).clamp(x + 1, self.x + self.width);
-        let bottom = (start.0[1].max(end.0[1]).ceil() as u32).clamp(y + 1, self.y + self.height);
-        Self {
-            x,
-            y,
-            width: right - x,
-            height: bottom - y,
-        }
-    }
-
-    pub fn contains_region(self, region: Self) -> bool {
-        region.width > 0
-            && region.height > 0
-            && region.x >= self.x
-            && region.y >= self.y
-            && u64::from(region.x) + u64::from(region.width)
-                <= u64::from(self.x) + u64::from(self.width)
-            && u64::from(region.y) + u64::from(region.height)
-                <= u64::from(self.y) + u64::from(self.height)
-    }
-}
-
-impl From<[u32; 4]> for SourceRegion {
-    fn from([x, y, width, height]: [u32; 4]) -> Self {
-        Self {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-}
-
-impl From<antitone_raw::Rect> for SourceRegion {
-    fn from(rect: antitone_raw::Rect) -> Self {
-        [rect.x, rect.y, rect.width, rect.height].into()
-    }
-}
-
-impl From<SourceRegion> for antitone_raw::Rect {
-    fn from(region: SourceRegion) -> Self {
-        [region.x, region.y, region.width, region.height].into()
+/// Constrain an interactive selection to this region, including a one-pixel minimum.
+pub fn clamped_selection(area: SourceRegion, start: SourcePoint, end: SourcePoint) -> SourceRegion {
+    let x = (start.0[0].min(end.0[0]).floor() as u32).clamp(area.x, area.x + area.width - 1);
+    let y = (start.0[1].min(end.0[1]).floor() as u32).clamp(area.y, area.y + area.height - 1);
+    let right = (start.0[0].max(end.0[0]).ceil() as u32).clamp(x + 1, area.x + area.width);
+    let bottom = (start.0[1].max(end.0[1]).ceil() as u32).clamp(y + 1, area.y + area.height);
+    SourceRegion {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
     }
 }
 
 #[cfg(feature = "gpu")]
-impl TryFrom<SourceRegion> for crate::evaluation::CellRegion {
-    type Error = Error;
-
-    fn try_from(region: SourceRegion) -> Result<Self, Error> {
-        Self::try_from([region.x, region.y, region.width, region.height]).map_err(Into::into)
-    }
+pub fn cell_region(region: SourceRegion) -> Result<crate::evaluation::CellRegion, Error> {
+    crate::evaluation::CellRegion::try_from([region.x, region.y, region.width, region.height])
+        .map_err(Into::into)
 }
 
 #[cfg(feature = "gpu")]
-impl TryFrom<crate::evaluation::CellRegion> for SourceRegion {
-    type Error = Error;
-
-    fn try_from(region: crate::evaluation::CellRegion) -> Result<Self, Error> {
-        Ok(Self::from(<[u32; 4]>::try_from(region)?))
-    }
+pub fn source_region(region: crate::evaluation::CellRegion) -> Result<SourceRegion, Error> {
+    Ok(SourceRegion::from(<[u32; 4]>::try_from(region)?))
 }
 
 /// A continuous position in original developed-source pixel-edge units.
@@ -125,61 +56,42 @@ pub struct RasterPoint(pub [f64; 2]);
 
 /// Exact nearest-centre sampling of an original source region onto a raster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SourceRaster {
-    region: SourceRegion,
-    size: [u32; 2],
-}
+pub struct SourceRaster(antitone_source::SampleGrid);
 
 impl SourceRaster {
     pub fn new(region: SourceRegion, size: [u32; 2]) -> Result<Self, Error> {
-        region.validate()?;
-        if size.contains(&0) {
-            return Err(Error::InvalidParameter("empty raster grid"));
-        }
-        Ok(Self { region, size })
+        Ok(Self(antitone_source::SampleGrid::new(region, size)?))
     }
 
     pub fn region(self) -> SourceRegion {
-        self.region
+        self.0.region()
     }
 
     pub fn size(self) -> [u32; 2] {
-        self.size
+        self.0.size()
     }
 
     pub fn source_point(self, point: RasterPoint) -> SourcePoint {
         SourcePoint([
-            f64::from(self.region.x)
-                + point.0[0] * f64::from(self.region.width) / f64::from(self.size[0]),
-            f64::from(self.region.y)
-                + point.0[1] * f64::from(self.region.height) / f64::from(self.size[1]),
+            f64::from(self.0.region().x)
+                + point.0[0] * f64::from(self.0.region().width) / f64::from(self.0.size()[0]),
+            f64::from(self.0.region().y)
+                + point.0[1] * f64::from(self.0.region().height) / f64::from(self.0.size()[1]),
         ])
     }
 
     pub fn raster_point(self, point: SourcePoint) -> RasterPoint {
         RasterPoint([
-            (point.0[0] - f64::from(self.region.x)) * f64::from(self.size[0])
-                / f64::from(self.region.width),
-            (point.0[1] - f64::from(self.region.y)) * f64::from(self.size[1])
-                / f64::from(self.region.height),
+            (point.0[0] - f64::from(self.0.region().x)) * f64::from(self.0.size()[0])
+                / f64::from(self.0.region().width),
+            (point.0[1] - f64::from(self.0.region().y)) * f64::from(self.0.size()[1])
+                / f64::from(self.0.region().height),
         ])
     }
 
     /// Selects an original integer source pixel, without floating-point rounding.
     pub fn source_pixel(self, pixel: [u32; 2]) -> Result<[u32; 2], Error> {
-        if pixel[0] >= self.size[0] || pixel[1] >= self.size[1] {
-            return Err(Error::InvalidParameter("pixel outside raster grid"));
-        }
-        let origin = [self.region.x, self.region.y];
-        let extent = [self.region.width, self.region.height];
-        Ok(std::array::from_fn(|axis| {
-            // Decompose the product so even full u32 dimensions cannot overflow u64.
-            let product = u64::from(pixel[axis]) * u64::from(extent[axis]);
-            let size = u64::from(self.size[axis]);
-            origin[axis]
-                + (product / size + (2 * (product % size) + u64::from(extent[axis])) / (2 * size))
-                    as u32
-        }))
+        Ok(self.0.source_pixel(pixel)?)
     }
 }
 

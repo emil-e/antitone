@@ -155,7 +155,7 @@ impl Source<'_> {
         let evaluation = self.context.request(
             self.image.clone(),
             evaluation::Region {
-                bounds: region.try_into()?,
+                bounds: crate::geometry::cell_region(region)?,
                 grid: self.image.domain().grid,
             },
             self.budget,
@@ -165,7 +165,7 @@ impl Source<'_> {
         let result = self
             .context
             .read(self.queue, &evaluation, cancelled, |block, values| {
-                let block = crate::geometry::SourceRegion::try_from(block)?;
+                let block = crate::geometry::source_region(block)?;
                 for (index, pixel) in values.iter().enumerate() {
                     let x = block.x + index as u32 % block.width - region.x;
                     let y = block.y + index as u32 / block.width - region.y;

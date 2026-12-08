@@ -1,4 +1,6 @@
 use super::*;
+use crate::sampling::camera::sample_mean;
+use std::path::Path;
 
 #[test]
 fn a_camera_patch_mean_includes_every_developed_pixel() {
@@ -13,16 +15,12 @@ fn a_camera_patch_mean_includes_every_developed_pixel() {
     assert!(samples.windows(2).all(|pair| pair[0] != pair[1]));
     let expected = samples.into_iter().sum::<DVec3>() / 4.;
     assert!(
-        (image.sample_mean(area, DMat3::IDENTITY).unwrap() - expected)
+        (sample_mean(&image, area, DMat3::IDENTITY).unwrap() - expected)
             .abs()
             .max_element()
             < 1e-12
     );
-    assert!(
-        image
-            .sample_mean(Rect { width: 0, ..area }, DMat3::IDENTITY)
-            .is_err()
-    );
+    assert!(sample_mean(&image, Rect { width: 0, ..area }, DMat3::IDENTITY).is_err());
 }
 
 #[test]
@@ -131,7 +129,7 @@ fn portrait_sources_seed_the_composition_orientation_setting() {
     let mut raw = RawFile::open(path).unwrap();
     assert_eq!(raw.metadata().flip, 6);
     assert_eq!(
-        raw.metadata().photo_orientation().unwrap(),
+        crate::raw::photo_orientation(&raw.metadata()).unwrap(),
         crate::geometry::Orientation {
             turns: crate::geometry::QuarterTurns::One,
             ..Default::default()

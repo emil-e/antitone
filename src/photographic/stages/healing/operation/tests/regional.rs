@@ -323,7 +323,7 @@ fn admitted_repairs_keep_partial_views_renderable() {
     let id = repairs
         .insert(captured.mask, captured.origin, [10000, 32])
         .unwrap();
-    let active = crate::geometry::SourceRegion::try_from(Plate.domain().finite().unwrap()).unwrap();
+    let active = crate::geometry::source_region(Plate.domain().finite().unwrap()).unwrap();
     assert!(
         repairs.require_area(active).is_err(),
         "out-of-bounds donors fail image admission, not just the viewport reaching them"

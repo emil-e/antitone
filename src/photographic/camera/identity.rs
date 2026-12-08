@@ -1,14 +1,14 @@
 //! Captured sample provenance; neither visit epochs nor publication tickets are content.
 
 use super::ProcessingSource;
-use crate::scan::CameraIdentity;
+use crate::{scan::CameraIdentity, source::ProxyStorageIdentity};
 use std::sync::{Arc, Weak};
 
 #[derive(Clone)]
 pub(crate) enum Identity {
     Camera(Arc<CameraIdentity>),
     Resident(Weak<ProcessingSource>),
-    Proxy(Weak<Vec<[f32; 4]>>, Option<crate::source::FileKey>),
+    Proxy(ProxyStorageIdentity),
     Unbound(Arc<()>),
 }
 
@@ -17,7 +17,7 @@ impl PartialEq for Identity {
         match (self, other) {
             (Self::Camera(a), Self::Camera(b)) => a == b,
             (Self::Resident(a), Self::Resident(b)) => a.ptr_eq(b),
-            (Self::Proxy(a, _), Self::Proxy(b, _)) => a.ptr_eq(b),
+            (Self::Proxy(a), Self::Proxy(b)) => a == b,
             (Self::Unbound(a), Self::Unbound(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
@@ -47,7 +47,7 @@ impl Identity {
     pub fn file(&self) -> Option<&std::path::Path> {
         match self {
             Self::Camera(camera) => Some(camera.file()),
-            Self::Proxy(_, file) => file.as_ref().map(crate::source::FileKey::path),
+            Self::Proxy(storage) => storage.file(),
             _ => None,
         }
     }
@@ -57,8 +57,6 @@ impl Identity {
             .identity()
             .cloned()
             .map(Self::camera)
-            .unwrap_or_else(|| {
-                Self::Proxy(Arc::downgrade(&proxy.pixels), proxy.cached_file.clone())
-            })
+            .unwrap_or_else(|| Self::Proxy(proxy.storage_identity()))
     }
 }

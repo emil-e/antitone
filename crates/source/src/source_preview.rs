@@ -1,5 +1,6 @@
-use super::{DMat3, DVec3, Metadata};
+use crate::raw::Metadata;
 use antitone_raw::CameraBasis;
+use glam::{DMat3, DVec3};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SourceWhiteBalance {

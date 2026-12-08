@@ -567,7 +567,7 @@ fn edge_masks_share_exact_whole_frame_relevance_with_repair_preparation() {
         .coverage(FramePoint([0.; 2]), FramePoint([512.; 2]))
         .unwrap();
     let input = crate::evaluation::Domain {
-        bounds: Some(composition.area().try_into().unwrap()),
+        bounds: Some(crate::geometry::cell_region(composition.area()).unwrap()),
         grid: crate::evaluation::Grid::axis_aligned([0.; 2], [1.; 2]),
     };
     let frame = FrameRaster::full(composition).unwrap();
@@ -586,7 +586,7 @@ fn edge_masks_share_exact_whole_frame_relevance_with_repair_preparation() {
         let bits = crate::reconstruction::supplied_mask(
             &root,
             [origin[0], origin[1], 128, 128].try_into().unwrap(),
-            unit.bounds.try_into().unwrap(),
+            crate::geometry::cell_region(unit.bounds).unwrap(),
         )
         .unwrap();
         for y in 0..unit.bounds.height {
@@ -612,7 +612,7 @@ fn edge_masks_share_exact_whole_frame_relevance_with_repair_preparation() {
         crate::reconstruction::supplied_mask(
             &root,
             [128, 128, 128, 128].into(),
-            interior.bounds.try_into().unwrap()
+            crate::geometry::cell_region(interior.bounds).unwrap()
         )
         .is_none()
     );
@@ -676,7 +676,7 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
         Arc::new(crate::dust_repair::evaluate(&repair, area, |_| Ok([-0.125, 2., 0.25])).unwrap());
     let base = fixtures::image(
         e::Domain {
-            bounds: Some(area.try_into().unwrap()),
+            bounds: Some(crate::geometry::cell_region(area).unwrap()),
             grid: e::Grid::axis_aligned([0.; 2], [1.; 2]),
         },
         vec![[0.1, 0.2, 0.3, 0.]; area.width as usize * area.height as usize],
@@ -708,7 +708,7 @@ fn common_original_repairs_cross_units_at_large_integer_origins_and_preserve_unt
         let mut unit = Unit::new(composition, origin, [128; 2]).unwrap();
         unit.mapping.space[0] = 1;
         let render = |root: e::Value| {
-            let bounds = unit.bounds.try_into().unwrap();
+            let bounds = crate::geometry::cell_region(unit.bounds).unwrap();
             let request = renderer
                 .evaluation
                 .request(

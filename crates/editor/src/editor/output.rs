@@ -402,7 +402,7 @@ impl RecipeCapture {
         let development = crate::source::Development::from_developed(pixels, mode)?;
         let orientation = self
             .initial_orientation
-            .or_else(|| pixels.metadata().photo_orientation().ok());
+            .or_else(|| crate::raw::photo_orientation(&pixels.metadata()).ok());
         self.bind(development, orientation, reference)
     }
 
@@ -437,7 +437,11 @@ impl RecipeCapture {
                 let header = pollster::block_on(loader.inspect(request))?;
                 (
                     header.key().development().clone(),
-                    self.initial_orientation.or_else(|| header.orientation.ok()),
+                    self.initial_orientation.or_else(|| {
+                        header.capture_flip.ok().and_then(|flip| {
+                            crate::raw::photo_orientation_from_libraw_flip(flip).ok()
+                        })
+                    }),
                 )
             }
         };

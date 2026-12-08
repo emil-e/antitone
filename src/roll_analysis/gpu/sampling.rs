@@ -44,7 +44,7 @@ impl evaluation::Source for CameraSites {
         &self,
         region: evaluation::CellRegion,
     ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
-        let region = crate::geometry::SourceRegion::try_from(region)?;
+        let region = crate::geometry::source_region(region)?;
         let pixels = (region.y..region.y + region.height)
             .map(|y| self.input.pixel(self.indices[y as usize]))
             .collect::<Result<Vec<_>, _>>()?;
@@ -190,7 +190,7 @@ impl<'a> CameraSampler<'a> {
             &request,
             || interrupted.get() || (**cancelled.borrow_mut())(),
             |block, pixels| {
-                let block = crate::geometry::SourceRegion::try_from(block)?;
+                let block = crate::geometry::source_region(block)?;
                 if block.x != 0
                     || block.width != 1
                     || block.y as usize != output.len()

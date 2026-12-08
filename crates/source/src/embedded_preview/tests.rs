@@ -22,8 +22,8 @@ fn grey_jpeg(width: u32, height: u32, flip: i32) -> crate::raw::EmbeddedThumbnai
 
 #[test]
 fn authored_dng_extraction_reaches_the_oriented_display_referred_decoder() {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/preview.dng");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/raw/preview.dng");
     let mut raw = crate::raw::RawFile::open(&path).unwrap();
     let thumbnail = raw.embedded_thumbnail().unwrap().unwrap();
     let image = decode(thumbnail)
@@ -80,7 +80,7 @@ fn cached_camera_pixels_undo_capture_orientation_without_changing_the_decoded_re
         (6, [3, 2], [2, 4, 6, 1, 3, 5]),
         (4, [3, 2], [1, 3, 5, 2, 4, 6]),
     ] {
-        let preview = crate::embedded_preview::Preview::srgb_fixture(upright.clone(), capture_flip);
+        let preview = crate::embedded_preview::Preview::from_srgb(upright.clone(), capture_flip);
         let image = preview.source_srgb().unwrap();
         assert_eq!([image.width(), image.height()], size);
         assert_eq!(
@@ -213,8 +213,8 @@ fn adobe_rgb_display_conversion_does_not_reinterpret_or_mutate_metering_pixels()
 
 #[test]
 fn adobe_preview_ifd_overrides_global_srgb_for_jpeg_and_rgb8() {
-    let base =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/preview.dng");
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/raw/preview.dng");
     for rgb in [false, true] {
         let data = if rgb {
             vec![89; 32 * 24 * 3]
@@ -239,8 +239,8 @@ fn adobe_preview_ifd_overrides_global_srgb_for_jpeg_and_rgb8() {
 
 #[test]
 fn missing_preview_orientation_inherits_capture_without_overriding_explicit_top_left() {
-    let source =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/preview.dng");
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/raw/preview.dng");
     let mut bytes = std::fs::read(source).unwrap();
     let root = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
     let count = u16::from_le_bytes(bytes[root..root + 2].try_into().unwrap()) as usize;
@@ -376,8 +376,8 @@ fn matching_preview_ifd_colour_overrides_unknown_global_exif_for_jpeg_and_rgb8()
             .unwrap()
             .is_none()
     );
-    let global_srgb =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/preview.dng");
+    let global_srgb = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/raw/preview.dng");
     let global_control = fixture::append(&global_srgb, size, &encoded, false, None);
     assert_eq!(
         crate::raw::RawFile::open(global_control.path())

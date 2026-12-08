@@ -18,18 +18,20 @@ struct NormalizedCamera(Arc<crate::scan::DevelopedSource>);
 impl Source for NormalizedCamera {
     fn domain(&self) -> Domain {
         Domain {
-            bounds: Some(self.0.area().try_into().unwrap()),
+            bounds: Some(crate::geometry::cell_region(self.0.area()).unwrap()),
             grid: Grid::axis_aligned([0., 0.], [1., 1.]),
         }
     }
 
     fn read(&self, region: Rect) -> Result<Vec<[f32; 4]>, Error> {
-        let region = crate::geometry::SourceRegion::try_from(region)?;
-        self.0.validate_area(region)?;
+        let region = crate::geometry::source_region(region)?;
+        self.0.validate_area(region).map_err(crate::Error::from)?;
         let mut pixels = vec![[0.; 4]; region.width as usize * region.height as usize];
         self.0
-            .camera_image()?
-            .copy_samples(region, &mut pixels, region.width as usize)?;
+            .camera_image()
+            .map_err(crate::Error::from)?
+            .copy_samples(region, &mut pixels, region.width as usize)
+            .map_err(crate::Error::from)?;
         // The reference fixture starts from normalized camera light.
         for pixel in &mut pixels {
             for value in &mut pixel[..3] {

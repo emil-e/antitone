@@ -1,8 +1,8 @@
 //! Resolve physical inputs and attach the captured photo's starting exposure.
 use super::ResolvedSource;
 use crate::source::{
-    Development, DevelopmentRequest, FileKey, Priority, SourceKey, SourceProvider, SourceRequest,
-    identity::SourceFile,
+    Development, DevelopmentRequest, FileKey, Priority, SourceFile, SourceKey, SourceProvider,
+    SourceRequest,
 };
 use crate::{
     Error, development_metadata::Capture, exposure_reference::ReferenceExposure,
@@ -41,7 +41,7 @@ pub struct Acquired {
     record: ResolvedSource,
     key: SourceKey,
     #[cfg(test)]
-    capture_observer: Option<Arc<dyn Fn() + Send + Sync>>,
+    capture_observer: Option<Box<dyn FnOnce() + Send>>,
 }
 
 /// Original camera sites and the development that supplied them; no full-image lease is retained.
@@ -221,8 +221,10 @@ impl CapturedInput {
                     Error::Project(format!("{}: {error}", self.path().display()))
                 })?;
                 let orientation = header
-                    .orientation
+                    .capture_flip
                     .clone()
+                    .map_err(Error::from)
+                    .and_then(crate::raw::photo_orientation_from_libraw_flip)
                     .map_err(|error| Error::Project(error.to_string()))?;
                 Ok((header.into_key(), orientation))
             }
@@ -270,7 +272,7 @@ impl CapturedInput {
             record,
             key,
             #[cfg(test)]
-            capture_observer: provider.camera_capture_observer(),
+            capture_observer: None,
         })
     }
 
@@ -451,15 +453,10 @@ pub(crate) async fn load_photo(
 mod tests {
     use super::*;
     use crate::{
-        photo_acquisition::development_request,
-        processing::InputSettings,
-        source::{SourceFuture, SourceLoader},
+        photo_acquisition::development_request, processing::InputSettings, source::SourceLoader,
     };
     use futures_lite::future::{block_on, poll_once};
-    use std::{
-        sync::{Mutex, mpsc},
-        time::Duration,
-    };
+    use std::{sync::mpsc, time::Duration};
 
     #[test]
     fn explicit_development_is_loaded_before_checking_negative_compatibility() {
@@ -495,26 +492,55 @@ mod tests {
             prepared.developed().white_balance(),
             crate::source::UNITY_WB
         );
-        loader.close_and_wait().unwrap();
+        loader.close();
+    }
+
+    #[test]
+    fn cacheless_preparation_does_not_bypass_backend_development_validation() {
+        use crate::scan::DevelopedSource;
+        use crate::source::{DevelopmentWhiteBalance, Error as SourceError, SourceFuture};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Existing {
+            source: Arc<DevelopedSource>,
+            calls: AtomicUsize,
+        }
+
+        impl SourceProvider for Existing {
+            fn load_source(&self, _: SourceKey, _: Priority) -> SourceFuture<'_> {
+                self.calls.fetch_add(1, Ordering::Relaxed);
+                Box::pin(async { Ok::<_, SourceError>(self.source.clone()) })
+            }
+        }
+
+        let file = crate::raw::fixture::bayer_dng();
+        let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let mut development =
+            Development::from_developed(&source, DevelopmentWhiteBalance::AsShot).unwrap();
+        development.camera_to_ap1[0][0] *= 1.01;
+        let key = SourceKey::new(file.path(), &development);
+        assert!(
+            !key.matches(&source),
+            "control must describe different source pixels"
+        );
+
+        let provider = Existing {
+            source,
+            calls: AtomicUsize::new(0),
+        };
+        let result = block_on(load_photo(
+            &provider,
+            key,
+            Priority::Foreground,
+            Default::default(),
+            Arc::default(),
+        ));
+        assert!(result.is_err());
+        assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
     }
 
     #[test]
     fn cancelling_actual_camera_capture_waits_for_the_running_worker_and_yields_no_samples() {
-        struct ObservedCapture {
-            backend: SourceLoader,
-            observe: Arc<dyn Fn() + Send + Sync>,
-        }
-
-        impl SourceProvider for ObservedCapture {
-            fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_> {
-                self.backend.load_source(key, priority)
-            }
-
-            fn camera_capture_observer(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
-                Some(self.observe.clone())
-            }
-        }
-
         let file = crate::raw::fixture::bayer_dng();
         let input = CapturedInput::reference(
             file.path().to_owned(),
@@ -525,19 +551,12 @@ mod tests {
         );
         let (entered, started) = mpsc::channel();
         let (release, resume) = mpsc::channel();
-        let resume = Mutex::new(resume);
-        let provider = ObservedCapture {
-            backend: SourceLoader::new(),
-            observe: Arc::new(move || {
-                entered.send(()).unwrap();
-                resume
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(5))
-                    .unwrap();
-            }),
-        };
-        let acquired = block_on(input.source(&provider, Priority::Foreground)).unwrap();
+        let provider = SourceLoader::new();
+        let mut acquired = block_on(input.source(&provider, Priority::Foreground)).unwrap();
+        acquired.capture_observer = Some(Box::new(move || {
+            entered.send(()).unwrap();
+            resume.recv_timeout(Duration::from_secs(5)).unwrap();
+        }));
         let original = Arc::downgrade(acquired.developed());
         let cancelled = crate::cancellation::Cancellation::default();
         let mut capture = std::pin::pin!(acquired.camera_samples(&cancelled));
@@ -553,6 +572,6 @@ mod tests {
         release.send(()).unwrap();
         assert!(block_on(capture).unwrap().is_none());
         assert!(original.upgrade().is_none());
-        provider.backend.close_and_wait().unwrap();
+        provider.close();
     }
 }

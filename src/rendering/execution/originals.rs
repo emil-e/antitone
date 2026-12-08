@@ -317,7 +317,7 @@ pub(crate) fn execute_blocks(
     mut check: impl FnMut() -> Result<(), Error>,
 ) -> Result<Stats, Error> {
     check()?;
-    if crate::geometry::SourceRegion::try_from(request.definition.domain().finite()?)?
+    if crate::geometry::source_region(request.definition.domain().finite()?)?
         != request.composition.area()
         || request.definition.domain().grid != evaluation::Grid::axis_aligned([0.; 2], [1.; 2])
     {

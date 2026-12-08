@@ -1,7 +1,6 @@
 use crate::{
-    Error,
     scan::{CameraPixels, DevelopedSource},
-    source::{PreviewFuture, Priority, SourceFuture, SourceKey, SourceProvider},
+    source::{Error, PreviewFuture, Priority, SourceFuture, SourceKey, SourceProvider},
 };
 use futures_channel::oneshot;
 use std::{
@@ -101,7 +100,7 @@ impl SourceProvider for ProviderFixture {
             if let Some(result) = (self.on_load)(&key, priority)
                 && let Some(delivered) = result
                     .await
-                    .map_err(|_| Error::UnusableSample("held source reply dropped"))?
+                    .map_err(|_| Error::Unavailable("held source reply dropped"))?
             {
                 return delivered;
             }

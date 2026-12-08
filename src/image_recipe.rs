@@ -196,7 +196,7 @@ impl Project {
         let binding = SourceBinding::from_file(development, pixels.path());
         let orientation = source
             .orientation
-            .or_else(|| pixels.metadata().photo_orientation().ok());
+            .or_else(|| crate::raw::photo_orientation(&pixels.metadata()).ok());
         self.image_recipe_with_reference(source, binding, reference, orientation)
     }
 

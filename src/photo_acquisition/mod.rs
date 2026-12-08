@@ -48,8 +48,6 @@ mod registration;
 
 #[cfg(all(feature = "gpu", feature = "raw"))]
 pub use initialization::Initialization;
-#[cfg(all(test, feature = "gpu", feature = "raw"))]
-pub(crate) use input::load_photo;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 pub use input::{Acquired, CameraSamples, CapturedInput};
 #[cfg(all(test, feature = "gpu", feature = "raw"))]

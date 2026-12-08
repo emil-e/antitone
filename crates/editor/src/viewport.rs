@@ -504,7 +504,8 @@ fn source_rectangle(area: Rect, start: Pos2, end: Pos2) -> Rect {
             value
         }
     };
-    area.clamped_selection(
+    antitone::geometry::clamped_selection(
+        area,
         SourcePoint([f64::from(snap(start.x)), f64::from(snap(start.y))]),
         SourcePoint([f64::from(snap(end.x)), f64::from(snap(end.y))]),
     )

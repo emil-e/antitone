@@ -3,7 +3,7 @@
 pub struct CaptureTime(u64);
 
 impl CaptureTime {
-    #[cfg(feature = "raw")]
+    #[cfg(feature = "native")]
     pub(crate) fn from_exif(bytes: &[u8; 19]) -> Option<Self> {
         let mut packed = 0;
         for (index, &byte) in bytes.iter().enumerate() {

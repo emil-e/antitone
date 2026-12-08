@@ -127,9 +127,7 @@ impl Capture {
     #[cfg(feature = "raw")]
     fn require_native(&self, actual: Development) -> Result<(), Error> {
         actual.validate()?;
-        if self
-            .definition
-            .mode
+        if crate::source::DevelopmentRequest::new(self.definition.mode)
             .white_balance()
             .is_some_and(|wb| wb != actual.white_balance)
         {
@@ -242,9 +240,12 @@ impl Capture {
             ));
         }
         if let Some(slot) = &self.initial_photo {
-            let _ = slot.set(InitialPhoto {
-                orientation: header.orientation.as_ref().ok().copied(),
-            });
+            let _ =
+                slot.set(InitialPhoto {
+                    orientation: header.capture_flip.as_ref().ok().and_then(|&flip| {
+                        crate::raw::photo_orientation_from_libraw_flip(flip).ok()
+                    }),
+                });
         }
         Ok(header)
     }

@@ -23,7 +23,7 @@ fn photographic_reference_initialization() {
             crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::AsShot),
         )
         .unwrap();
-        let file = raw.file.clone();
+        let file = raw.file_key().clone();
         let wb = development.white_balance;
         let header_ms = start.elapsed().as_secs_f64() * 1000.;
         let store = Arc::new(SourceCache::new(128 << 20));
@@ -71,7 +71,7 @@ fn photographic_reference_initialization() {
         };
         let renderer = CpuRenderer::new(OutputTarget::Srgb).unwrap();
         let camera = proxy
-            .pixels
+            .pixels()
             .iter()
             .map(|p| glam::DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])) / 65535.)
             .collect::<Vec<_>>();
@@ -87,7 +87,9 @@ fn photographic_reference_initialization() {
                     })
                 })
                 .collect();
-            let image = image::RgbImage::from_raw(proxy.width, proxy.height, data).unwrap();
+            let image =
+                image::RgbImage::from_raw(proxy.dimensions()[0], proxy.dimensions()[1], data)
+                    .unwrap();
             match preview.capture_flip {
                 0 => image,
                 3 => image::imageops::rotate180(&image),
@@ -96,10 +98,10 @@ fn photographic_reference_initialization() {
                 _ => image,
             }
         };
-        let zero = render(proxy.matrix);
+        let zero = render(proxy.camera_to_ap1());
         let initialized = render(
             InputInterpretation::Digital
-                .positive_matrix(proxy.matrix, Some(reference.ev()))
+                .positive_matrix(proxy.camera_to_ap1(), Some(reference.ev()))
                 .unwrap(),
         );
         let camera_preview = preview.srgb().unwrap();

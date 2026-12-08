@@ -1,10 +1,12 @@
-use super::*;
+use super::DevelopedSource;
+use antitone_raw::Rect;
+use glam::DMat3;
 
 /// Reuse key for camera pixels and their sampling basis. Registered RAWs are immutable,
 /// so embedded decoder inputs follow the source locator. The key does not retain pixels.
 #[derive(Clone)]
 pub struct CameraIdentity {
-    capture: crate::source::FileKey,
+    capture: crate::FileKey,
     white_balance: [f64; 4],
     lens_correction: bool,
     area: Rect,
@@ -28,21 +30,18 @@ impl std::hash::Hash for CameraIdentity {
         self.capture.hash(state);
         self.area.hash(state);
         self.lens_correction.hash(state);
-        for value in self.white_balance {
-            crate::float_hash::f64(value, state);
+        for value in self.white_balance.into_iter().chain([self.scale]) {
+            (if value == 0. { 0. } else { value }).to_bits().hash(state);
         }
-        crate::float_hash::f64(self.scale, state);
     }
 }
 
 impl CameraIdentity {
-    #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
-    pub(crate) fn file(&self) -> &std::path::Path {
+    pub fn file(&self) -> &std::path::Path {
         self.capture.path()
     }
 
-    #[cfg(all(feature = "gpu", feature = "project", feature = "render"))]
-    pub(crate) fn matches_development(&self, development: &crate::source::Development) -> bool {
+    pub fn matches_development(&self, development: &crate::Development) -> bool {
         self.white_balance == development.white_balance
             && self.area == development.layout.active_area.into()
             && self.matrix.to_cols_array_2d() == development.camera_to_ap1
@@ -69,6 +68,9 @@ impl DevelopedSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CameraPixels;
+    use std::sync::Arc;
+
     fn fingerprint(identity: &CameraIdentity) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut state = DefaultHasher::new();

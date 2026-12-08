@@ -21,7 +21,7 @@ impl UploadedCameraProxy {
         if size
             .into_iter()
             .any(|edge| edge > crate::scan::CameraPixels::MAX_EDGE)
-            || proxy.pixels.len() as u64 != u64::from(size[0]) * u64::from(size[1])
+            || proxy.pixels().len() as u64 != u64::from(size[0]) * u64::from(size[1])
         {
             return Err(Error::Gpu(
                 "camera proxy does not match thumbnail source raster".into(),
@@ -36,8 +36,12 @@ impl UploadedCameraProxy {
             crate::photographic::camera::identity::Identity::proxy(proxy),
         )?;
         let geometry = SourceGeometry::new([area.x, area.y, area.width, area.height], size)?;
-        let source =
-            ProcessingSource::new_continuous(device, &proxy.pixels, proxy.matrix, Some(geometry))?;
+        let source = ProcessingSource::new_continuous(
+            device,
+            proxy.pixels(),
+            proxy.camera_to_ap1(),
+            Some(geometry),
+        )?;
         Ok(Arc::new(Self { spec, source }))
     }
 

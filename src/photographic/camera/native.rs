@@ -32,9 +32,10 @@ impl Source for Native {
             return Err(Error::InvalidParameter("camera storage outside acquired image").into());
         }
         self.developed
-            .camera_image()?
-            .read_codes(crate::geometry::SourceRegion::try_from(region)?)
-            .map_err(Into::into)
+            .camera_image()
+            .map_err(Error::from)?
+            .read_codes(crate::geometry::source_region(region)?)
+            .map_err(|error| Error::from(error).into())
     }
 
     fn identity(&self) -> Option<RetainedKey> {
@@ -52,12 +53,14 @@ impl Source for Native {
         if !self.bounds.contains_region(region) {
             return Err(Error::InvalidParameter("camera storage outside acquired image").into());
         }
-        let region = crate::geometry::SourceRegion::try_from(region)?;
+        let region = crate::geometry::source_region(region)?;
         let width = region.width as usize;
         let mut values = vec![[0.; 4]; width * region.height as usize];
         self.developed
-            .camera_image()?
-            .copy_samples(region, &mut values, width)?;
+            .camera_image()
+            .map_err(Error::from)?
+            .copy_samples(region, &mut values, width)
+            .map_err(Error::from)?;
         ProcessingSource::validate_continuous(&values)?;
         Ok(values)
     }
@@ -65,7 +68,7 @@ impl Source for Native {
 
 /// Retain the original camera samples, before photographic correction or interpretation.
 pub fn camera_source(developed: &Arc<DevelopedSource>) -> Result<Value, Error> {
-    let bounds = developed.area().try_into()?;
+    let bounds = crate::geometry::cell_region(developed.area())?;
     let format = if developed.camera_image()?.is_continuous() {
         ImageFormat::Rgba32Float
     } else {
@@ -130,7 +133,7 @@ mod tests {
                 .unwrap(),
             );
             let lease = Arc::downgrade(&source);
-            let bounds: CellRegion = source.area().try_into().unwrap();
+            let bounds: CellRegion = crate::geometry::cell_region(source.area()).unwrap();
             let input = camera_source(&source).unwrap().source().unwrap();
             drop(source);
             let source = lease

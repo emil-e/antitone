@@ -4,23 +4,18 @@ use crate::processing::InputSettings;
 use crate::source::SourceCache;
 
 fn flat(width: u32, height: u32) -> CameraPixels {
-    CameraPixels {
-        identity: None,
-        #[cfg(all(feature = "gpu", feature = "render"))]
-        cached_file: None,
-        width,
-        height,
-        matrix: glam::DMat3::IDENTITY,
-        pixels: vec![[0.18 * 65535., 0.18 * 65535., 0.18 * 65535., 0.]; (width * height) as usize]
-            .into(),
-    }
+    CameraPixels::from_cached(
+        [width, height],
+        vec![[0.18 * 65535., 0.18 * 65535., 0.18 * 65535., 0.]; (width * height) as usize],
+        glam::DMat3::IDENTITY,
+    )
+    .unwrap()
 }
 
 #[test]
 fn unsupported_geometry_and_tiny_or_dark_references_abstain_instead_of_inventing_samples() {
     let proxy = flat(96, 64);
-    let mut preview =
-        Preview::srgb_fixture(image::RgbImage::from_pixel(4, 4, image::Rgb([89; 3])), 0);
+    let mut preview = Preview::from_srgb(image::RgbImage::from_pixel(4, 4, image::Rgb([89; 3])), 0);
     assert_eq!(
         estimate(&proxy, &preview),
         ReferenceExposure::Unavailable(Unavailable::IncomparableFraming)
@@ -44,16 +39,16 @@ fn unsupported_geometry_and_tiny_or_dark_references_abstain_instead_of_inventing
 
 #[test]
 fn positive_low_signal_matches_the_same_preview_without_a_decoder_precision_threshold() {
-    let reference =
-        Preview::srgb_fixture(image::RgbImage::from_pixel(96, 64, image::Rgb([89; 3])), 0);
+    let reference = Preview::from_srgb(image::RgbImage::from_pixel(96, 64, image::Rgb([89; 3])), 0);
     let normal = flat(96, 64);
-    let mut dim = flat(96, 64);
-    for pixel in Arc::make_mut(&mut dim.pixels) {
+    let mut dim_pixels = normal.pixels().to_vec();
+    for pixel in &mut dim_pixels {
         for value in &mut pixel[..3] {
             *value *= 2_f32.powi(-16);
         }
     }
-    assert!(dim.pixels[0][0] < 1.);
+    assert!(dim_pixels[0][0] < 1.);
+    let dim = CameraPixels::from_cached([96, 64], dim_pixels, glam::DMat3::IDENTITY).unwrap();
     let ReferenceExposure::Matched(normal) = estimate(&normal, &reference) else {
         panic!("normal positive control must meter");
     };
@@ -61,8 +56,8 @@ fn positive_low_signal_matches_the_same_preview_without_a_decoder_precision_thre
         panic!("positive samples below one nominal decoder code remain usable");
     };
     assert!((dim.ev - normal.ev - 16.).abs() < 1e-9);
-    let mut zero = flat(96, 64);
-    Arc::make_mut(&mut zero.pixels).fill([0.; 4]);
+    let zero =
+        CameraPixels::from_cached([96, 64], vec![[0.; 4]; 96 * 64], glam::DMat3::IDENTITY).unwrap();
     assert_eq!(
         estimate(&zero, &reference),
         ReferenceExposure::Unavailable(Unavailable::InsufficientSamples)
@@ -113,7 +108,7 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
             Default::default(),
         )),
         repairs: Default::default(),
-        orientation: Some(metadata.photo_orientation().unwrap()),
+        orientation: Some(crate::raw::photo_orientation(&metadata).unwrap()),
         crop: None,
     };
     let id = project.add_source(source).unwrap();
@@ -144,7 +139,7 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
 #[cfg(feature = "ocio-reference")]
 fn control(desired: f64, adobe: bool) -> (CameraPixels, Preview) {
     use crate::{ocio::CpuRenderer, rendering::OutputTarget};
-    let mut proxy = flat(96, 64);
+    let mut pixels = Vec::with_capacity(96 * 64);
     for y in 0..64 {
         for x in 0..96 {
             let value = if x < 16 {
@@ -154,16 +149,17 @@ fn control(desired: f64, adobe: bool) -> (CameraPixels, Preview) {
             } else {
                 0.04 + x as f64 * 0.001 + y as f64 * 0.002
             };
-            Arc::make_mut(&mut proxy.pixels)[y * 96 + x] = [
+            pixels.push([
                 (value * 65535.) as f32,
                 (value * 65535.) as f32,
                 (value * 65535.) as f32,
                 0.,
-            ];
+            ]);
         }
     }
+    let proxy = CameraPixels::from_cached([96, 64], pixels, glam::DMat3::IDENTITY).unwrap();
     let source = proxy
-        .pixels
+        .pixels()
         .iter()
         .map(|p| glam::DVec3::splat(f64::from(p[0]) / 65535. * desired.exp2()))
         .collect::<Vec<_>>();
@@ -211,7 +207,7 @@ fn quantized_reference_matches_known_gain_through_rotations_and_symmetric_letter
         let mut boxed = image::RgbImage::new(rgb.width(), rgb.height() + 20);
         image::imageops::replace(&mut boxed, &rgb, 0, 10);
         for rgb in [rgb, boxed] {
-            let result = estimate(&proxy, &Preview::srgb_fixture(rgb, flip));
+            let result = estimate(&proxy, &Preview::from_srgb(rgb, flip));
             let ReferenceExposure::Matched(value) = result else {
                 panic!("flip={flip} {result:?}");
             };
@@ -235,7 +231,7 @@ fn native_adobe_preview_recovers_known_gain_through_the_same_aces_inverse() {
 #[test]
 fn a_recorded_unavailable_baseline_is_not_replaced_when_preview_support_improves() {
     let data = Arc::new(flat(96, 64));
-    let preview = Arc::new(Preview::srgb_fixture(
+    let preview = Arc::new(Preview::from_srgb(
         image::RgbImage::from_pixel(96, 64, image::Rgb([128; 3])),
         0,
     ));

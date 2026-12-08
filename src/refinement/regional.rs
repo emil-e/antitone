@@ -31,11 +31,11 @@ pub(crate) fn definition(
     root: evaluation::Value,
     demand: Demand,
 ) -> Result<evaluation::Value, Error> {
-    let area = crate::geometry::SourceRegion::try_from(root.domain().finite()?)?;
+    let area = crate::geometry::source_region(root.domain().finite()?)?;
     if !root
         .domain()
         .finite()?
-        .contains_region(demand.area.try_into()?)
+        .contains_region(crate::geometry::cell_region(demand.area)?)
     {
         return Err(Error::InvalidParameter(
             "refinement demand exceeds the source",

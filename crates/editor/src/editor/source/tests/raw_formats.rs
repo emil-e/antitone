@@ -161,7 +161,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let expected = document.project.source(id).unwrap();
             assert_eq!(
                 expected.orientation.unwrap_or_default(),
-                header.photo_orientation().unwrap()
+                crate::raw::photo_orientation(&header).unwrap()
             );
             let loader = source_loading::SourceLoader::new();
             let load = |document: &DocumentScope,

@@ -48,7 +48,7 @@ fn source_record(
     development: Development,
 ) -> Result<ResolvedSource> {
     let mut source = Source::new(path);
-    source.orientation = Some(metadata.photo_orientation()?);
+    source.orientation = Some(crate::raw::photo_orientation(metadata)?);
     Ok(ResolvedSource {
         source,
         development,
