@@ -5,7 +5,7 @@ use crate::{
     dust_repair::Repair,
     flat_field::FlatField,
     geometry::{Composition, Orientation},
-    processing::{InputInterpretation, RollSettings},
+    processing::{FilmNoiseReduction, InputInterpretation, RollSettings},
     project::{Project, Source, SourceId},
     source::Development,
 };
@@ -62,7 +62,7 @@ pub struct SourceRecipe {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageRecipe {
     pub neutral: SourceRecipe,
-    pub denoise: Option<crate::photographic::stages::denoise::DenoiseSettings>,
+    pub denoise: Option<FilmNoiseReduction>,
     pub roll: RollSettings,
     pub grade: AdjustmentLayerSnapshot,
     pub composition: Composition,
@@ -141,8 +141,8 @@ impl ImageRecipe {
         Ok(recipe)
     }
 
-    pub fn noise_reduction(&self) -> Option<crate::photographic::stages::denoise::DenoiseSettings> {
-        self.denoise
+    pub fn noise_reduction(&self) -> Option<FilmNoiseReduction> {
+        self.denoise.filter(|_| self.neutral.input.is_negative())
     }
 
     /// Conservative cache charge including referenced correction payload, without deduplicating Arcs.

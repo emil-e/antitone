@@ -2,10 +2,7 @@ use super::{
     Editor, Error, Orientation, UiContext, auto_crop,
     ui::{self, SectionHeader},
 };
-use crate::{
-    photographic::stages::denoise::DenoiseSettings,
-    processing::{InputSettings, RollSettings},
-};
+use crate::processing::{FilmNoiseReduction, InputSettings, RollSettings};
 
 pub(super) mod negative;
 
@@ -110,7 +107,7 @@ impl Editor {
             return;
         };
         let editable = !self.interaction_blocked();
-        let defaults = DenoiseSettings::default();
+        let defaults = FilmNoiseReduction::default();
         let changed = !settings.is_default();
 
         ui.add_enabled_ui(editable, |ui| {
@@ -126,26 +123,28 @@ impl Editor {
                     default_open: Some(false),
                 },
                 |ui| {
-                    let mut scale = settings.scale;
+                    let mut grain_size = settings.grain_size;
                     let response = ui::ParameterRow::new(
-                        "denoise-scale",
-                        "Scale",
-                        DenoiseSettings::MIN_SCALE..=DenoiseSettings::MAX_SCALE,
+                        "denoise-grain-size",
+                        "Grain Size",
+                        FilmNoiseReduction::MIN_GRAIN_SIZE..=FilmNoiseReduction::MAX_GRAIN_SIZE,
                     )
-                    .default_value(defaults.scale)
+                    .default_value(defaults.grain_size)
                     .logarithmic(true)
                     .step(0.05)
                     .unit("px")
-                    .help("Higher values target larger texture, measured in original-image pixels.")
-                    .show(ui, &mut scale)
+                    .help("Raise to target broader film noise. Measured in original-image pixels.")
+                    .show(ui, &mut grain_size)
                     .edit;
-                    edit_noise_reduction(self, response, |settings| settings.scale = scale);
+                    edit_noise_reduction(self, response, |settings| {
+                        settings.grain_size = grain_size
+                    });
 
                     let (response, luminance) = noise_reduction_amount(
                         ui,
                         "denoise-luminance",
                         "Luminance",
-                        "Reduce brightness variations in the targeted texture.",
+                        "Set how much brightness noise to remove without smoothing colour.",
                         settings.luminance,
                     );
                     edit_noise_reduction(self, response, |settings| settings.luminance = luminance);
@@ -196,7 +195,7 @@ fn noise_reduction_amount(
 fn edit_noise_reduction(
     editor: &mut Editor,
     response: ui::ControlResponse,
-    write: impl FnOnce(&mut DenoiseSettings),
+    write: impl FnOnce(&mut FilmNoiseReduction),
 ) {
     let Some(mut edit) = editor.begin_control(response, false) else {
         return;

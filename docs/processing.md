@@ -133,11 +133,11 @@ Healing and nonlinear grading do not commute, so pre-grade donor matching can di
 
 ### Negative noise reduction
 
-**Noise Reduction** in the Roll tab is a shared Film negative setting. It starts off, survives Analyze, and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). **Luminance** and **Chroma** control how much brightness and colour texture to remove; both at zero bypass filtering. Higher **Scale** targets larger texture, measured continuously in original-image pixels independently of crop, zoom or export size.
+**Noise Reduction** in the Roll tab is a shared Film negative setting. It starts off, survives Analyze, and follows the [input stage's switch and undo behavior](editor.md#input-stage-changes). **Grain Size** is in original-image pixels; raising it extends noise reduction into broader texture. It changes the expected noise spectrum, not the size of the neighbourhood examined. **Luminance** and **Chroma** independently blend their corrections into the repaired, ungraded AP1 positive in linear light. An amount of zero skips that estimate.
 
-[Denoise](../src/photographic/stages/denoise.rs) filters the repaired AP1 positive before grading or emulated grain. It uses colour-guided smoothing for broader chroma while preserving AP1 luminance. The sharp view and export use the same original-grid filter. Digital, temporary navigation underlays, camera proxies and measurement inputs omit it.
+[Directional Wiener filtering](../src/photographic/stages/denoise/directional.rs) uses overlapping tapered windows, subtracting a local plane before estimating how much power in each frequency bin could be noise. Agreement in two frequency ranges reduces rejection along coherent structure. Luminance uses a brightness-conditioned signal and adds a neutral AP1 correction. Chroma estimates joint power in two Lab hue axes and projects its correction to preserve AP1 luminance. Each model sees the same positive, never the other model's corrected pixels.
 
-The stage aligns its units to the source origin so overlapping views can reuse completed regions. Each unit declares a halo for its filter and materializes interpreted, repaired AP1 over that halo once in scratch. The evaluator can fuse upstream math into the write, but the filter taps and recombination read the stored samples. Scratch follows the unit's last use rather than entering image retention.
+From Fit through 1:1, the target context is 128 original pixels across. On the view grid, apertures and noise power account for the sampling pitch. Source-aligned work units read a bounded halo and can reuse completed corrections across amount changes. Digital, temporary navigation, proxies, measurements and repair donors skip the stage.
 
 ### One complete image recipe
 
@@ -217,7 +217,7 @@ Continuous signed contrast and the film-base continuation retain explicit zero-i
 
 ### Physical-view processing is an approximation
 
-The physical-view quality variant places Roll and layer grading after early AP1 reconstruction. Interpretation, repair and any sharp-view denoise precede affine-footprint filtering of the signed/HDR f32 AP1 positive. This describes mathematical order; evaluation chooses fusion and intermediate storage for the complete requested endpoint, including look/output when requested.
+Interpretation and repair precede affine-footprint reconstruction of the signed/HDR f32 AP1 positive. Settled Detail then applies [negative noise reduction](#negative-noise-reduction) on the view grid before Roll and layer grading, from Fit through 1:1. Export applies noise reduction on original samples before grading and output reconstruction.
 
 The normal canvas reconstructs directly onto the presentation grid, then applies grading, MTF, halation, footprint-integrated grain and display rendering. Filters read real neighbours beyond the viewport on that grid. At fit-to-window, MTF or halation narrower than a preview pixel can be understated; zooming in resolves finer effects. Grain's Gaussian footprint approximation omits signal–grain correlation within a pixel. Original-sample evaluation for precision tools and export applies the complete photograph before output reconstruction. Framed proxy views use the same presentation-grid grading and effects, starting from reduced camera samples instead of repaired originals. Graded thumbnails use the proxy's own resolution.
 

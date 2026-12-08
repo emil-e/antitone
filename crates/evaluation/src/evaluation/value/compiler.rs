@@ -116,7 +116,12 @@ impl Primitive {
                 }
             })
             .collect::<Vec<_>>();
-        if matches!(operation.body.as_ref(), Body::Gpu(_))
+        if matches!(operation.body.as_ref(), Body::GpuRaster(_))
+            && inputs.iter().any(|input| input.shape() != Shape::Pixel)
+        {
+            return Err(Error::InvalidParameter("GPU raster inputs must be pixels"));
+        }
+        if matches!(operation.body.as_ref(), Body::Gpu(_) | Body::GpuRaster(_))
             && reads
                 .iter()
                 .any(|r| r.width.checked_mul(r.height).is_none())
@@ -173,9 +178,7 @@ impl Primitive {
     pub(super) fn shape(&self) -> Shape {
         match self.operation.body.as_ref() {
             Body::Gpu(body) => body.shape,
-            Body::Source(_) | Body::Argument { .. } | Body::Cpu(_) | Body::Concatenate => {
-                Shape::Pixel
-            }
+            _ => Shape::Pixel,
         }
     }
 }
@@ -213,7 +216,7 @@ impl Primitive {
                     kernel: kernel.clone(),
                 }),
             }),
-            Body::Gpu(_) | Body::Argument { .. } | Body::Concatenate => {
+            Body::Gpu(_) | Body::GpuRaster(_) | Body::Argument { .. } | Body::Concatenate => {
                 let reads = self.reads(output)?;
                 let images = reads
                     .iter()
@@ -256,6 +259,9 @@ impl Primitive {
         inputs: &[PlannedImage],
         output: PlannedImage,
     ) -> Result<(), Error> {
+        if let Body::GpuRaster(kernel) = self.operation.body.as_ref() {
+            return kernel.lower(fragment, inputs, output);
+        }
         if let Body::Argument { writable } = self.operation.body.as_ref() {
             let bounds = output.domain.finite()?;
             let bytes = u64::from(bounds.width) * u64::from(bounds.height) * 16;
@@ -426,8 +432,8 @@ impl Primitive {
                 Ok(Sampled::buffer(fragment, bounds, Binding::Read(input)))
             }
             Body::Gpu(body) => body.link(fragment, inputs, &self.input_shapes, domain, region),
-            Body::Source(_) | Body::Cpu(_) | Body::Concatenate => Err(Error::InvalidParameter(
-                "CPU calculation cannot be lowered to WGSL",
+            _ => Err(Error::InvalidParameter(
+                "raster calculation cannot be lowered as a sampled function",
             )),
         }
     }

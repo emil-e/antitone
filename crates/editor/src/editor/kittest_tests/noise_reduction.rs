@@ -1,6 +1,7 @@
 use super::{workflow::enter_numeric, *};
 use crate::{
-    photographic::stages::denoise::DenoiseSettings, processing::InputSettings, project::SourceId,
+    processing::{FilmNoiseReduction, InputSettings},
+    project::SourceId,
 };
 use egui::accesskit::Role;
 
@@ -43,10 +44,10 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         scroll_to_control(&mut h, Role::Button, LABEL);
         h.get_by_role_and_label(Role::Button, LABEL).click();
         h.step();
-        enter_numeric(&mut h, "Scale", "23.65");
+        enter_numeric(&mut h, "Grain Size", "2.65");
         enter_numeric(&mut h, "Chroma", "55");
-        let settings = DenoiseSettings {
-            scale: 23.65,
+        let settings = FilmNoiseReduction {
+            grain_size: 2.65,
             chroma: 0.55,
             luminance: 0.,
         };
@@ -113,7 +114,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
     });
 }
 
-fn shows_settings(editor: &Editor, source: SourceId, settings: Option<DenoiseSettings>) -> bool {
+fn shows_settings(editor: &Editor, source: SourceId, settings: Option<FilmNoiseReduction>) -> bool {
     let Ok(path) = editor.document.source_path(source) else {
         return false;
     };

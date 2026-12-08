@@ -88,6 +88,17 @@ pub enum Access {
     Neighborhood,
 }
 
+/// Non-callable GPU work over fully assembled pixel rasters. The kernel may
+/// declare scratch and dispatches, but cannot request inputs or own execution.
+pub trait GpuRasterKernel: Send + Sync {
+    fn lower(
+        &self,
+        fragment: &mut Fragment,
+        inputs: &[PlannedImage],
+        output: PlannedImage,
+    ) -> Result<(), Error>;
+}
+
 /// One calculation body; the executor owns input acquisition and physical output.
 #[derive(Clone)]
 pub struct Operation {
@@ -100,6 +111,7 @@ enum Body {
     Source(Arc<dyn super::Source>),
     Argument { writable: bool },
     Gpu(GpuBody),
+    GpuRaster(Arc<dyn GpuRasterKernel>),
     Cpu(Arc<dyn CpuKernel>),
     Concatenate,
 }
@@ -241,6 +253,14 @@ impl Operation {
         self
     }
 
+    /// A raster GPU calculation receives its declared images, not shader samplers.
+    pub fn gpu_raster(kernel: impl GpuRasterKernel + 'static) -> Self {
+        Self {
+            key: None,
+            body: Arc::new(Body::GpuRaster(Arc::new(kernel))),
+        }
+    }
+
     /// A whole CPU calculation receives its declared image values, not an evaluator.
     pub fn cpu<T: std::fmt::Debug + PartialEq + Hash + Send + Sync + 'static>(
         contract: &'static str,
@@ -269,7 +289,7 @@ impl Operation {
         match self.body.as_ref() {
             Body::Source(_) | Body::Argument { .. } => Access::Pointwise,
             Body::Gpu(body) => body.access,
-            Body::Cpu(_) | Body::Concatenate => Access::Neighborhood,
+            Body::Cpu(_) | Body::GpuRaster(_) | Body::Concatenate => Access::Neighborhood,
         }
     }
 
@@ -277,7 +297,7 @@ impl Operation {
         match self.body.as_ref() {
             Body::Source(_) | Body::Argument { .. } => Access::Pointwise,
             Body::Gpu(body) => body.input_access.get(index).copied().unwrap_or(body.access),
-            Body::Cpu(_) | Body::Concatenate => Access::Neighborhood,
+            Body::Cpu(_) | Body::GpuRaster(_) | Body::Concatenate => Access::Neighborhood,
         }
     }
 
@@ -436,7 +456,7 @@ pub(super) fn pixel_materialization(calculation: &Calculation) -> bool {
     calculation.primitive().is_some_and(|primitive| {
         matches!(
             primitive.operation.body.as_ref(),
-            Body::Gpu(_) | Body::Source(_)
+            Body::Gpu(_) | Body::GpuRaster(_) | Body::Source(_)
         ) && primitive.shape() == Shape::Pixel
     })
 }

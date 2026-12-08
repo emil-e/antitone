@@ -69,14 +69,14 @@ sets contrast between the anchors.
 
 ## Noise Reduction
 
-- **Scale** selects the size of the texture to reduce, in original-image pixels.
-  Increase it for broader mottling.
-- **Luminance** reduces brightness texture, including visible grain.
-- **Chroma** reduces colour mottling without smoothing luminance grain. Try it first
+- **Grain Size** starts at 1 original-image pixel. Raise it when broader mottling remains.
+- **Luminance** reduces brightness noise, including visible grain.
+- **Chroma** reduces colour noise without smoothing luminance grain. Try it first
   if you want to keep the grain.
 
-Check the settled preview: noise reduction may not be visible during navigation.
-It applies across the roll and in export; Analyze leaves it alone.
+Both amounts start at zero and work independently. Judge changes in the settled
+preview, not while navigating. Noise reduction applies across the roll and in
+export; Analyze leaves it alone.
 
 ## White balance and exposure
 
