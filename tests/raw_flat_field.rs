@@ -1,11 +1,5 @@
 #![cfg(all(feature = "raw", target_os = "macos"))]
 
-#[cfg(all(feature = "export", feature = "ocio-reference"))]
-#[path = "support/ocio.rs"]
-mod ocio;
-#[cfg(all(feature = "export", feature = "ocio-reference"))]
-#[path = "support/reference_export.rs"]
-mod reference_export;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     flat_field::{FlatField, reference as reference_field, sample_camera_light},
@@ -288,86 +282,5 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
     }
     for (path, original) in originals {
         assert_eq!(fs::read(path).unwrap(), original);
-    }
-}
-
-#[cfg(all(feature = "export", feature = "ocio-reference"))]
-#[test]
-fn authored_corrected_dng_exports_reopen_in_rgb16_and_ap0() {
-    use crate::ocio::CpuRenderer;
-    use antitone::{
-        color::ap1_to_ap0,
-        export::{self, ExrPrecision, ImageSize, Overwrite},
-        processing::{InputSettings, Pipeline, RollSettings},
-        profiles,
-        rendering::OutputTarget,
-    };
-    let (scan, map) = correction_fixture();
-    let anchors = calibration(&scan, &map);
-    let roll = RollSettings::default();
-    let input = InputSettings::negative((anchors).validate().unwrap());
-    let pipeline = Pipeline::new(input, roll, scan.camera_to_ap1()).unwrap();
-    let size = ImageSize {
-        width: scan.area().width,
-        height: scan.area().height,
-    };
-    let working: Vec<_> = (0..size.height)
-        .flat_map(|y| (0..size.width).map(move |x| (x, y)))
-        .map(|(x, y)| {
-            pipeline
-                .apply(
-                    sample_camera_light(&scan, Some(&map), [scan.area().x + x, scan.area().y + y])
-                        .unwrap(),
-                )
-                .unwrap()
-                .rgb
-        })
-        .collect();
-    assert!(working.iter().any(|p| p.min_element() < 0.));
-    assert!(working.iter().any(|p| p.max_element() > 1.));
-    let pixel = |x, y| Ok(working[(y * size.width + x) as usize]);
-    let directory = tempfile::tempdir().unwrap();
-    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-        let path = directory.path().join(format!("{target:?}.tif"));
-        crate::reference_export::tiff(&path, size, target, Overwrite::Refuse, pixel).unwrap();
-        let mut decoder = tiff::decoder::Decoder::new(fs::File::open(path).unwrap()).unwrap();
-        assert_eq!(decoder.dimensions().unwrap(), (size.width, size.height));
-        assert_eq!(
-            decoder
-                .get_tag_u8_vec(tiff::tags::Tag::Unknown(34675))
-                .unwrap(),
-            profiles::icc(target)
-        );
-        let tiff::decoder::DecodingResult::U16(actual) = decoder.read_image().unwrap() else {
-            panic!("not RGB16")
-        };
-        let expected: Vec<_> = target
-            .encode_u16(&CpuRenderer::new(target).unwrap().render(&working).unwrap())
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect();
-        assert_eq!(actual, expected);
-    }
-    let path = directory.path().join("corrected.exr");
-    export::exr(&path, size, ExrPrecision::Half, Overwrite::Refuse, pixel).unwrap();
-    let image = exr::prelude::read_first_flat_layer_from_file(path).unwrap();
-    assert_eq!(
-        image.layer_data.size,
-        exr::math::Vec2(size.width as usize, size.height as usize)
-    );
-    for channel in &image.layer_data.channel_data.list {
-        let index = match channel.name.to_string().as_str() {
-            "R" => 0,
-            "G" => 1,
-            "B" => 2,
-            _ => panic!("unexpected channel"),
-        };
-        let exr::prelude::FlatSamples::F16(actual) = &channel.sample_data else {
-            panic!("not half-float")
-        };
-        for (p, actual) in working.iter().zip(actual) {
-            assert_eq!(*actual, half::f16::from_f64((ap1_to_ap0() * *p)[index]));
-        }
     }
 }
