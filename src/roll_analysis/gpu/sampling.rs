@@ -86,7 +86,7 @@ impl<'a> CameraSampler<'a> {
         field: Option<Arc<GpuFlatField>>,
     ) -> Result<Self, Error> {
         if let Some(field) = &field {
-            field.validate_matrix(glam::DMat3::IDENTITY, crate::processing::MAX_SOURCE_GAIN)?;
+            field.validate_matrix(glam::DMat3::IDENTITY, crate::source::MAX_SOURCE_GAIN)?;
         }
         Ok(Self {
             input,

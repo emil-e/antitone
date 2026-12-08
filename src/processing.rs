@@ -3,15 +3,12 @@ use glam::{DMat3, DVec3};
 use crate::Error;
 use crate::color::Balance;
 use crate::flat_field::FlatFieldSettings;
-pub(crate) use crate::photographic::stages::interpretation::{log_ratio, validate_camera_matrix};
+pub(crate) use crate::photographic::stages::interpretation::log_ratio;
 pub use crate::photographic::stages::{
     grading::RollPipeline,
     interpretation::{InputPipeline, Inversion, InvertedPixel},
 };
 
-/// Continuous-source admission envelope, covering the full signed Sony shading table (< 2^8).
-pub const MAX_SOURCE_GAIN: f64 = 256.;
-pub const MAX_CAMERA_SOURCE_CODE: f32 = 65535. * MAX_SOURCE_GAIN as f32;
 pub const DEFAULT_GAMMA: f64 = 0.60;
 pub const MIN_GAMMA: f64 = 0.1;
 pub const MAX_GAMMA: f64 = 3.0;

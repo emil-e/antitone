@@ -128,7 +128,6 @@ pub mod scan;
 #[cfg(feature = "project")]
 pub mod scan_regions;
 
-#[cfg(any(feature = "project", feature = "raw"))]
 pub mod source;
 
 #[cfg(feature = "project")]

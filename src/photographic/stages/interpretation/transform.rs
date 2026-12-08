@@ -118,7 +118,7 @@ impl InputTransform {
 
     pub fn new(input: impl Into<InputInterpretation>, matrix: DMat3) -> Result<Self, Error> {
         let input = input.into();
-        crate::processing::validate_camera_matrix(matrix)?;
+        crate::source::validate_camera_matrix(matrix)?;
         if !matches!(input, InputInterpretation::Digital) {
             input
                 .negative_input()

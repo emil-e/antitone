@@ -1,4 +1,3 @@
-use crate::flat_field::FlatField;
 use crate::{
     Error,
     geometry::SourceRaster,
@@ -254,7 +253,7 @@ impl CameraPixels {
             || pixels
                 .iter()
                 .flatten()
-                .any(|value| !(0. ..=crate::processing::MAX_CAMERA_SOURCE_CODE).contains(value))
+                .any(|value| !(0. ..=crate::source::MAX_CAMERA_SOURCE_CODE).contains(value))
         {
             return Err(Error::InvalidParameter("invalid cached camera proxy"));
         }

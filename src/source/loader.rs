@@ -304,22 +304,22 @@ impl SourceLoader {
         )
     }
 
-    /// Accelerate admitted Bayer development on the host's existing device and queue.
-    #[cfg(feature = "gpu")]
-    pub fn with_gpu(device: &wgpu::Device, queue: &crate::gpu::submission::Queue) -> Self {
-        // One serialized working set, separate from optional image retention. Unknown
-        // hardware memory gives zero admission and retains native CPU development.
-        let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
-        let demosaicer = Arc::new(
-            crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes)
-                .with_cpu_fallback_when(|| {
-                    crate::sys::memory_pressure() != crate::sys::MemoryPressure::Normal
-                }),
-        );
+    /// Allow source development to use the host's device and its matching guarded queue.
+    /// The allowance is for active GPU work, not retained pixels. The worker checks
+    /// `can_start_gpu` immediately before starting admitted GPU work; declining it
+    /// leaves CPU development available.
+    pub fn with_gpu(
+        device: &wgpu::Device,
+        queue: &antitone_gpu::submission::Queue,
+        working_bytes: u64,
+        can_start_gpu: fn() -> bool,
+    ) -> Self {
+        let demosaicer = crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes)
+            .with_start_permission(can_start_gpu);
         Self::start_native(
             #[cfg(test)]
             Arc::new(|_, _, _| Ok(())),
-            Some(demosaicer),
+            Some(Arc::new(demosaicer)),
         )
     }
 

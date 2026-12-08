@@ -142,14 +142,13 @@ fn rejection_leaves_input_unchanged_and_does_not_initialize_programs() {
 }
 
 #[test]
-fn memory_pressure_rejects_without_initializing_gpu_or_mutating_input() {
-    let mut gpu = gpu();
-    gpu.cpu_fallback = || true;
+fn deferring_gpu_work_leaves_programs_uninitialized_and_input_unchanged() {
+    let gpu = gpu().with_start_permission(|| false);
     let mut pixels = [[123u16; 4]; 4];
     assert!(gpu.demosaic(&mut pixels, 2, 2, PATTERNS[0]).is_err());
     assert_eq!(pixels, [[123; 4]; 4]);
     assert!(gpu.programs.get().is_none());
-    gpu.cpu_fallback = || false;
+    let gpu = gpu.with_start_permission(|| true);
     assert!(gpu.demosaic(&mut pixels, 2, 2, PATTERNS[0]).is_ok());
 }
 

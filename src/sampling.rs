@@ -226,7 +226,7 @@ pub(crate) struct GammaNeutral {
 
 impl GammaNeutral {
     pub(crate) fn new(negative: NegativeInput, camera_to_ap1: DMat3) -> Result<Self, Error> {
-        crate::processing::validate_camera_matrix(camera_to_ap1)?;
+        crate::source::validate_camera_matrix(camera_to_ap1)?;
         let target = camera_to_ap1.inverse() * DVec3::ONE;
         if !target.is_finite() || target.min_element() <= 0. {
             return Err(Error::UnusableSample(

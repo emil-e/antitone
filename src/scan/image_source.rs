@@ -1,5 +1,8 @@
 use super::*;
-use crate::processing::{InputInterpretation, InputPipeline};
+use crate::{
+    flat_field::FlatField,
+    processing::{InputInterpretation, InputPipeline},
+};
 
 /// Resolved working-positive sampling in original source coordinates.
 pub struct ImageSource<'a> {

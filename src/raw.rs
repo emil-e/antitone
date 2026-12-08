@@ -1,13 +1,11 @@
 //! Core adapters for native RAW development, source geometry and working colour.
 use std::path::Path;
 
-use antitone_raw::CameraBasis;
 use glam::{DMat3, DVec3};
 
 use crate::{
     Error,
-    color::{AP1_TO_XYZ, BRADFORD},
-    source::FileKey,
+    source::{FileKey, camera_basis},
 };
 
 pub use crate::geometry::SourceRegion as Rect;
@@ -40,12 +38,6 @@ pub(crate) mod sony_fixture;
 #[cfg(test)]
 mod tests;
 
-const SRGB_TO_XYZ: DMat3 = DMat3::from_cols(
-    DVec3::new(0.4124564, 0.2126729, 0.0193339),
-    DVec3::new(0.3575761, 0.7151522, 0.1191920),
-    DVec3::new(0.1804375, 0.0721750, 0.9503041),
-);
-
 #[derive(Clone, Copy, Debug)]
 pub struct Metadata(antitone_raw::Metadata);
 
@@ -70,18 +62,11 @@ impl Metadata {
     }
 
     pub fn camera_to_srgb(&self) -> DMat3 {
-        match self.camera_basis() {
-            CameraBasis::LinearSrgb(camera) => camera,
-            CameraBasis::XyzD50 { camera, .. } => {
-                SRGB_TO_XYZ.inverse()
-                    * adaptation(dng_white(), DVec3::new(0.95047, 1., 1.08883))
-                    * camera
-            }
-        }
+        camera_basis::camera_to_srgb(self.camera_basis())
     }
 
     pub fn camera_to_ap1(&self) -> Result<DMat3, Error> {
-        camera_to_ap1(self.camera_basis())
+        camera_basis::camera_to_ap1(self.camera_basis())
     }
 
     pub fn image_area(&self) -> Result<Rect, Error> {
@@ -94,38 +79,6 @@ impl Metadata {
 
     pub fn photo_orientation(&self) -> Result<crate::geometry::Orientation, Error> {
         photo_orientation_from_libraw_flip(self.capture_flip()?)
-    }
-}
-
-fn dng_white() -> DVec3 {
-    // The DNG SDK PCS uses this exact D50 chromaticity.
-    DVec3::new(0.3457 / 0.3585, 1., (1. - 0.3457 - 0.3585) / 0.3585)
-}
-
-fn adaptation(source: DVec3, target: DVec3) -> DMat3 {
-    BRADFORD.inverse() * DMat3::from_diagonal((BRADFORD * target) / (BRADFORD * source)) * BRADFORD
-}
-
-fn camera_to_ap1(basis: CameraBasis) -> Result<DMat3, Error> {
-    let target_white = AP1_TO_XYZ * DVec3::ONE;
-    match basis {
-        CameraBasis::XyzD50 { camera, .. } => {
-            let matrix = AP1_TO_XYZ.inverse() * adaptation(dng_white(), target_white) * camera;
-            crate::processing::validate_camera_matrix(matrix)?;
-            Ok(matrix)
-        }
-        CameraBasis::LinearSrgb(camera) => {
-            if !camera.is_finite() || camera.determinant().abs() < 1e-8 {
-                return Err(Error::Raw("invalid camera-to-sRGB matrix".into()));
-            }
-            let source_white = DVec3::new(0.95047, 1.0, 1.08883);
-            Ok(
-                AP1_TO_XYZ.inverse()
-                    * adaptation(source_white, target_white)
-                    * SRGB_TO_XYZ
-                    * camera,
-            )
-        }
     }
 }
 

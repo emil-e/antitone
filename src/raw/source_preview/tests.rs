@@ -109,3 +109,17 @@ fn missing_or_unusable_viewing_metadata_falls_back_without_mutating_it() {
     }
     assert!(native_transform(DMat3::IDENTITY, [1., 0., 1., 1.], [2., 1., 1., 1.]).is_none());
 }
+
+#[test]
+fn native_viewing_white_accepts_gain_ratios_through_sixteen_stops() {
+    for gain in [65_536., 1. / 65_536.] {
+        let transform = native_transform(DMat3::IDENTITY, [1.; 4], [gain, 1., 1., 1.]);
+        assert_eq!(
+            transform,
+            Some(DMat3::from_diagonal(DVec3::new(gain, 1., 1.)))
+        );
+    }
+    for gain in [65_537., 1. / 65_537.] {
+        assert!(native_transform(DMat3::IDENTITY, [1.; 4], [gain, 1., 1., 1.]).is_none());
+    }
+}

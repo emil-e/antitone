@@ -125,13 +125,6 @@ fn capture_time_comes_from_valid_exif_original_not_digitization() {
 }
 
 #[test]
-fn d65_to_d60_preserves_neutral_and_rejects_missing_camera_matrix() {
-    let neutral = camera_to_ap1(CameraBasis::LinearSrgb(DMat3::IDENTITY)).unwrap() * DVec3::ONE;
-    assert!((neutral - DVec3::ONE).abs().max_element() < 2e-7);
-    assert!(camera_to_ap1(CameraBasis::LinearSrgb(DMat3::ZERO)).is_err());
-}
-
-#[test]
 #[ignore = "read-only local portrait Canon RAW sample; composition-seed invariant"]
 fn portrait_sources_seed_the_composition_orientation_setting() {
     let path = Path::new("samples/raw-downloads/negative-scans/negadoctor-challenge-canondslr.CR2");

@@ -1,4 +1,11 @@
 //! Immutable source acquisition, native execution and optional pixel retention.
+pub(crate) mod camera_basis;
+pub(crate) use camera_basis::validate_camera_matrix;
+
+/// Continuous-source admission envelope, covering the full signed Sony shading table (< 2^8).
+pub const MAX_SOURCE_GAIN: f64 = 256.;
+pub const MAX_CAMERA_SOURCE_CODE: f32 = 65535. * MAX_SOURCE_GAIN as f32;
+
 #[cfg(feature = "raw")]
 pub(crate) mod identity;
 #[cfg(feature = "raw")]

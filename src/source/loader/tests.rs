@@ -375,10 +375,12 @@ fn actual_native_development_preserves_frozen_pixels_and_native_charge() {
 
 #[cfg(all(feature = "gpu", feature = "project"))]
 #[test]
-fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
+fn native_source_acquisition_uses_shared_gpu_and_honors_live_admission() {
     #[cfg(feature = "logging")]
     let _session = std::env::var_os("ANTITONE_LOG_DIR").and_then(|_| crate::logging::init());
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    static CAN_START_GPU: AtomicBool = AtomicBool::new(true);
     let (device, queue) = pollster::block_on(async {
         let adapter = crate::gpu::instance()
             .request_adapter(&Default::default())
@@ -406,16 +408,16 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
     let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
     });
-    let demosaicer = Arc::new(crate::raw::demosaic::Demosaicer::new(
-        &device,
-        &queue,
-        4 << 20,
-    ));
-    let scheduler = SourceLoader::start_native(Arc::new(|_, _, _| Ok(())), Some(demosaicer));
-    let base = [837u16, 537, 537, 133];
-    let file = crate::raw::sony_fixture::source_with_pixels(|x, y| {
-        512 + base[((y % 2) * 2 + x % 2) as usize]
+    let scheduler = SourceLoader::with_gpu(&device, &queue, 4 << 20, || {
+        CAN_START_GPU.load(Ordering::Relaxed)
     });
+    let base = [837u16, 537, 537, 133];
+    let bayer_file = || {
+        crate::raw::sony_fixture::source_with_pixels(|x, y| {
+            512 + base[((y % 2) * 2 + x % 2) as usize]
+        })
+    };
+    let file = bayer_file();
     let result = scheduler
         .load(request(file.path()), Priority::Foreground, || false)
         .unwrap();
@@ -446,6 +448,23 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
             "SDK DNG must not enter GPU DHT"
         );
     }
+
+    CAN_START_GPU.store(false, Ordering::Relaxed);
+    // A second locator forces development instead of reusing the GPU result.
+    let second_file = bayer_file();
+    let cpu_result = scheduler
+        .load(request(second_file.path()), Priority::Foreground, || false)
+        .unwrap();
+    assert_eq!(
+        cpu_result.demosaic_backend(),
+        crate::raw::DemosaicBackend::LibRaw
+    );
+    assert_eq!(
+        submitted.load(Ordering::Relaxed),
+        bayer_submissions,
+        "the host can defer acceleration without submitting GPU work"
+    );
+
     let image = result.camera_image().unwrap();
     for y in 0..image.height {
         for x in 0..image.width {

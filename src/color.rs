@@ -3,6 +3,7 @@ pub(crate) mod oklab;
 use glam::{DMat3, DVec2, DVec3};
 
 use crate::Error;
+pub use crate::source::camera_basis::{AP1_TO_XYZ, BRADFORD};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
@@ -67,20 +68,6 @@ pub const AP0_TO_XYZ: DMat3 = DMat3::from_cols(
     DVec3::new(0.0, 0.7281660966134857, 0.0),
     DVec3::new(0.0000936786316605, -0.0721325463785608, 1.0088251843515859),
 );
-pub const AP1_TO_XYZ: DMat3 = DMat3::from_cols(
-    DVec3::new(
-        0.6624541811085053,
-        0.27222871678091454,
-        -0.005574649490394108,
-    ),
-    DVec3::new(
-        0.13400420645643313,
-        0.6740817658111483,
-        0.004060733528982826,
-    ),
-    DVec3::new(0.1561876870049078, 0.05368951740793705, 1.0103391003129971),
-);
-
 pub fn ap0_to_ap1() -> DMat3 {
     AP1_TO_XYZ.inverse() * AP0_TO_XYZ
 }
@@ -88,12 +75,6 @@ pub fn ap0_to_ap1() -> DMat3 {
 pub fn ap1_to_ap0() -> DMat3 {
     AP0_TO_XYZ.inverse() * AP1_TO_XYZ
 }
-
-pub const BRADFORD: DMat3 = DMat3::from_cols(
-    DVec3::new(0.8951, -0.7502, 0.0389),
-    DVec3::new(0.2664, 1.7135, -0.0685),
-    DVec3::new(-0.1614, 0.0367, 1.0296),
-);
 
 pub fn opponent(x: f64, y: f64) -> DVec3 {
     let warm = x / 2.0_f64.sqrt();

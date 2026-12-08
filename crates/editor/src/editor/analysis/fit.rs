@@ -488,7 +488,7 @@ impl Fit {
             if let Some(correction) = &self.correction {
                 correction.gpu.validate_matrix(
                     self.cameras[index].camera_to_ap1,
-                    crate::processing::MAX_SOURCE_GAIN,
+                    crate::source::MAX_SOURCE_GAIN,
                 )?;
                 crate::photographic::camera::SourceGeometry::new(
                     [area.x, area.y, area.width, area.height],

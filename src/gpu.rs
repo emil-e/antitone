@@ -5,7 +5,7 @@ pub use antitone_gpu::{backends, instance, submission};
 #[cfg(all(test, target_os = "macos", feature = "raw", feature = "export"))]
 pub(crate) mod timestamp_ledger;
 
-/// Raise the default GPU limits for Bayer reconstruction and full-source photographic views.
+/// Provision the shared GPU device for the editor and its workers.
 pub fn photographic_limits(supported: wgpu::Limits) -> wgpu::Limits {
     wgpu::Limits {
         max_storage_buffers_per_shader_stage: supported

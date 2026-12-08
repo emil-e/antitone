@@ -158,7 +158,7 @@ impl ProcessingSource {
         // A full reduction keeps valid-source checks vectorizable; finite bounds reject NaN/Inf too.
         let valid = pixels.iter().fold(true, |valid, pixel| {
             pixel.iter().fold(valid, |valid, &value| {
-                valid & (0. ..=crate::processing::MAX_CAMERA_SOURCE_CODE).contains(&value)
+                valid & (0. ..=crate::source::MAX_CAMERA_SOURCE_CODE).contains(&value)
             })
         });
         if !valid {

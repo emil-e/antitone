@@ -119,9 +119,7 @@ impl Development {
     }
 
     pub(crate) fn validate(&self) -> Result<(), Error> {
-        crate::processing::validate_camera_matrix(glam::DMat3::from_cols_array_2d(
-            &self.camera_to_ap1,
-        ))?;
+        super::validate_camera_matrix(glam::DMat3::from_cols_array_2d(&self.camera_to_ap1))?;
         validate_white_balance(self.white_balance)?;
         self.layout.validate()
     }

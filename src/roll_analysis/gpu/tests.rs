@@ -121,8 +121,8 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
     for matrices in [[matrix; 2], [matrix, matrix * 2.]] {
         // A legal continuous source can exceed its development ceiling after residual correction.
         let base = DVec3::new(0.8, 0.4, 0.2) * 512.;
-        assert!(base.max_element() > crate::processing::MAX_SOURCE_GAIN);
-        assert!((base * 0.5).max_element() <= crate::processing::MAX_SOURCE_GAIN);
+        assert!(base.max_element() > crate::source::MAX_SOURCE_GAIN);
+        assert!((base * 0.5).max_element() <= crate::source::MAX_SOURCE_GAIN);
 
         let film = vec![base.as_vec3().as_dvec3(); 256];
         let pictures: Vec<Vec<_>> = [(301, 0.05, 0.8), (401, 0.07, 0.7)]
