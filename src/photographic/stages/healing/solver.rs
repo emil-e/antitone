@@ -76,26 +76,14 @@ pub(crate) fn evaluate_image(
         return Ok(None);
     }
     active.validate()?;
-    let [mask_x, mask_y] = repair.mask.origin();
-    let [mask_width, mask_height] = repair.mask.size();
-    let mask_right = mask_x
-        .checked_add(mask_width)
-        .ok_or(Error::InvalidParameter("repair mask coordinates overflow"))?;
-    let mask_bottom = mask_y
-        .checked_add(mask_height)
-        .ok_or(Error::InvalidParameter("repair mask coordinates overflow"))?;
-    if mask_x < active.x
-        || mask_y < active.y
-        || mask_right > active.x + active.width
-        || mask_bottom > active.y + active.height
-    {
+    let mask_region = repair.mask.region();
+    if !active.contains_region(mask_region) {
         return Err(Error::InvalidParameter("repair mask is outside the source"));
     }
-    repair.mask.validate()?;
     validate_offset(repair.offset, &repair.mask, active)?;
     let near = MaskProximity::new(&repair.mask);
     let groups = repair.mask.grouped_masks();
-    let mut values = vec![[0.; 3]; (mask_width * mask_height) as usize];
+    let mut values = vec![[0.; 3]; (mask_region.width * mask_region.height) as usize];
     let mut donors = Vec::new();
     for group in &groups {
         if (execution.cancelled)() {
@@ -172,7 +160,7 @@ fn heal_crop(
             let index = y * width + x;
             if target.local[index] {
                 let point = [target.origin[0] + x as u32, target.origin[1] + y as u32];
-                let mask_index = ((point[1] - mask_y) * mask_width + point[0] - mask_x) as usize;
+                let mask_index = ((point[1] - mask_y) * mask_width + (point[0] - mask_x)) as usize;
                 component.push((
                     mask_index,
                     std::array::from_fn(|channel| {
@@ -233,15 +221,7 @@ pub(crate) fn input_regions(
     active: SourceRegion,
 ) -> Result<Vec<SourceRegion>, Error> {
     active.validate()?;
-    repair.mask.validate()?;
-    let [x, y] = repair.mask.origin();
-    let [width, height] = repair.mask.size();
-    if !active.contains_region(SourceRegion {
-        x,
-        y,
-        width,
-        height,
-    }) {
+    if !active.contains_region(repair.mask.region()) {
         return Err(Error::InvalidParameter("repair mask is outside the source"));
     }
     validate_offset(repair.offset, &repair.mask, active)?;

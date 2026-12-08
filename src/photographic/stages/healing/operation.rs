@@ -38,8 +38,7 @@ pub(crate) fn compose_images(
     let mut inputs = vec![base.clone()];
     let mut masks: Vec<RepairMask> = Vec::new();
     for (mask, image) in replacements {
-        mask.validate()?;
-        let region = bounds(&mask);
+        let region = mask.region();
         if !active.contains_region(region) {
             return Err(Error::InvalidParameter("repair mask exceeds the source"));
         }
@@ -70,9 +69,8 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
             "healing requires original neutral cells",
         ));
     }
-    repair.mask.validate()?;
     let active = crate::geometry::source_region(base.domain().finite()?)?;
-    let bounds = bounds(&repair.mask);
+    let bounds = repair.mask.region();
     if !active.contains_region(bounds) {
         return Err(Error::InvalidParameter("repair mask exceeds the source"));
     }
@@ -116,17 +114,6 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
         operation,
     )
     .map_err(Into::into)
-}
-
-fn bounds(mask: &RepairMask) -> SourceRegion {
-    let [x, y] = mask.origin();
-    let [width, height] = mask.size();
-    SourceRegion {
-        x,
-        y,
-        width,
-        height,
-    }
 }
 
 struct Heal {
@@ -240,7 +227,7 @@ impl Compose {
             .iter()
             .enumerate()
             .filter_map(move |(index, mask)| {
-                let patch = bounds(mask);
+                let patch = mask.region();
                 let origin = [region.x.max(patch.x as i32), region.y.max(patch.y as i32)];
                 let end = [
                     region.right().min((patch.x + patch.width) as i32),

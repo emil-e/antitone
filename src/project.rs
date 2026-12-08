@@ -108,7 +108,6 @@ impl Source {
             crop.validate()?;
         }
 
-        self.repairs.validate_records()?;
         Ok(())
     }
 }

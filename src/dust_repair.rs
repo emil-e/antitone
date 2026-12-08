@@ -88,10 +88,26 @@ pub struct Repair {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "project", derive(serde::Serialize))]
 #[cfg_attr(feature = "project", serde(transparent))]
 pub struct RepairSet {
     repairs: Vec<Repair>,
+}
+
+const INVALID_REPAIR_ID: Error = Error::InvalidParameter("duplicate or invalid repair ID");
+
+#[cfg(feature = "project")]
+impl<'de> serde::Deserialize<'de> for RepairSet {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let repairs = Vec::<Repair>::deserialize(deserializer)?;
+        let mut ids = std::collections::HashSet::with_capacity(repairs.len());
+        for repair in &repairs {
+            if repair.id.0 == 0 || !ids.insert(repair.id) {
+                return Err(serde::de::Error::custom(INVALID_REPAIR_ID));
+            }
+        }
+        Ok(Self { repairs })
+    }
 }
 
 impl RepairSet {
@@ -99,30 +115,10 @@ impl RepairSet {
         &self.repairs
     }
 
-    #[cfg(feature = "project")]
-    pub(crate) fn validate_records(&self) -> Result<(), Error> {
-        let mut ids = std::collections::HashSet::new();
-        for repair in &self.repairs {
-            if repair.id.0 == 0 || !ids.insert(repair.id) {
-                return Err(Error::InvalidParameter("duplicate or invalid repair ID"));
-            }
-            repair.mask.validate()?;
-        }
-
-        Ok(())
-    }
-
     pub fn require_area(&self, active: SourceRegion) -> Result<(), Error> {
         active.validate()?;
         for repair in &self.repairs {
-            let [x, y] = repair.mask.origin();
-            let [width, height] = repair.mask.size();
-            if !active.contains_region(SourceRegion {
-                x,
-                y,
-                width,
-                height,
-            }) {
+            if !active.contains_region(repair.mask.region()) {
                 return Err(Error::InvalidParameter("repair mask is outside the source"));
             }
             validate_offset(repair.offset, &repair.mask, active)?;
@@ -161,7 +157,7 @@ impl RepairSet {
 
     pub fn add(&mut self, repair: Repair) -> Result<(), Error> {
         if repair.id.0 == 0 || self.repairs.iter().any(|existing| existing.id == repair.id) {
-            return Err(Error::InvalidParameter("duplicate or invalid repair ID"));
+            return Err(INVALID_REPAIR_ID);
         }
         self.repairs.push(repair);
         Ok(())
@@ -232,15 +228,7 @@ pub(crate) fn search_image(
         return Ok(SearchOutcome::Cancelled);
     }
     active.validate()?;
-    mask.validate()?;
-    let [x, y] = mask.origin();
-    let [width, height] = mask.size();
-    if !active.contains_region(SourceRegion {
-        x,
-        y,
-        width,
-        height,
-    }) {
+    if !active.contains_region(mask.region()) {
         return Err(Error::InvalidParameter("repair mask is outside the source"));
     }
     let fallback = preferred
@@ -321,7 +309,7 @@ pub(crate) fn search_image(
             SearchOutcome::Candidate(fallback)
         });
     }
-    let span = mask.size.iter().copied().max().unwrap() as i32 + 2;
+    let span = mask.size().into_iter().max().unwrap() as i32 + 2;
     let mut local = Vec::new();
     let local_deadline = Instant::now() + Duration::from_millis(30);
     let local_stopped = || stopped() || Instant::now() >= local_deadline;
