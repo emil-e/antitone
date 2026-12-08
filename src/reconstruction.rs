@@ -339,7 +339,7 @@ fn reconstruction_admitted(p:vec2i, geometry: Geometry)->bool {
         if self
             .input
             .bounds
-            .and_then(|bounds| crate::geometry::SourceRegion::try_from(bounds).ok())
+            .and_then(|bounds| crate::geometry::source_region(bounds).ok())
             .is_some_and(|bounds| support.coverage.exact_rectangle(bounds) == Some(bounds))
         {
             return None;

@@ -240,12 +240,7 @@ mod tests {
             [2, 1],
             vec![
                 [1.25, 2.5, 3.75, 0.],
-                [
-                    65536.,
-                    crate::processing::MAX_CAMERA_SOURCE_CODE,
-                    12345.125,
-                    0.,
-                ],
+                [65536., crate::source::MAX_CAMERA_SOURCE_CODE, 12345.125, 0.],
             ],
             glam::DMat3::IDENTITY,
         )
@@ -338,11 +333,7 @@ mod tests {
     fn valid_checksums_do_not_admit_nonfinite_negative_or_excessive_camera_values() {
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::at(directory.path().into());
-        for value in [
-            f32::NAN,
-            -1.,
-            crate::processing::MAX_CAMERA_SOURCE_CODE + 1.,
-        ] {
+        for value in [f32::NAN, -1., crate::source::MAX_CAMERA_SOURCE_CODE + 1.] {
             let (key, proxy) = fixture();
             cache.store(&key, &proxy).unwrap();
             let path = cache.path(&key).unwrap();

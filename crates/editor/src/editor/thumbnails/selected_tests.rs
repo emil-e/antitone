@@ -720,9 +720,8 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                 let source_key = SourceKey::new(
                     editor.document.state.project.source(id).unwrap(),
                     FileKey::new(&path),
-                    crate::source::DevelopmentWhiteBalance::for_input(
-                        &editor.document.project.input,
-                    ),
+                    crate::photo_acquisition::development_request(&editor.document.project.input)
+                        .mode,
                     &editor.document.development_metadata,
                 );
                 let retained = editor

@@ -416,7 +416,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
         });
         app.read(|editor| {
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-            assert_eq!(ready.developed.white_balance(), crate::project::UNITY_WB);
+            assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
             assert!(editor.document.project.input.is_negative());
         });
         app.enter(|editor, cx| editor.browse_photo(ids[0], cx));
@@ -429,7 +429,7 @@ fn missing_and_corrupt_photos_fail_locally_while_mixed_camera_photos_load_after_
                 Arc::ptr_eq(&pixels, &ready.developed),
                 "compatible live cache inputs remain reusable after other photos fail"
             );
-            assert_eq!(ready.developed.white_balance(), crate::project::UNITY_WB);
+            assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
                 Some("Input stage")

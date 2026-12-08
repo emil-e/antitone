@@ -25,9 +25,7 @@ pub fn reference(
         }
         sum / (f64::from(region.width) * f64::from(region.height))
     } else {
-        source
-            .camera_image()?
-            .sample_mean(region, DMat3::IDENTITY)?
+        sample_mean(&source.camera_image()?, region, DMat3::IDENTITY)?
     };
     require_positive(mean)
 }
@@ -46,6 +44,38 @@ pub fn reference_coverage(
             sample_camera_light(source, correction, point).map(|pixel| (pixel, weight))
         }),
     )?)
+}
+
+/// Mean a patch by rows, after applying its colour transform to each sample.
+pub fn sample_mean(
+    image: &crate::raw::Developed<'_>,
+    area: Rect,
+    matrix: DMat3,
+) -> Result<DVec3, Error> {
+    if area.width == 0
+        || area.height == 0
+        || area
+            .x
+            .checked_add(area.width)
+            .is_none_or(|v| v > image.width)
+        || area
+            .y
+            .checked_add(area.height)
+            .is_none_or(|v| v > image.height)
+    {
+        return Err(Error::Raw(
+            "sampling rectangle outside developed image".into(),
+        ));
+    }
+    let mut rows = Vec::with_capacity(area.height as usize);
+    for y in area.y..area.y + area.height {
+        let mut row = Vec::with_capacity(area.width as usize);
+        for x in area.x..area.x + area.width {
+            row.push(matrix * image.pixel(x, y)?);
+        }
+        rows.push(crate::sampling::mean(&row)?);
+    }
+    crate::sampling::mean(&rows)
 }
 
 fn require_positive(mean: DVec3) -> Result<DVec3, Error> {

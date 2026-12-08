@@ -189,11 +189,12 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             .unwrap();
     assert_eq!(samples.pixels.len(), 1);
     let estimated = antitone::flat_field::reference::estimate(&scan, scan.area()).unwrap();
-    let center_camera = scan
-        .camera_image()
-        .unwrap()
-        .sample_mean(scan.area(), glam::DMat3::IDENTITY)
-        .unwrap();
+    let center_camera = antitone::sampling::camera::sample_mean(
+        &scan.camera_image().unwrap(),
+        scan.area(),
+        glam::DMat3::IDENTITY,
+    )
+    .unwrap();
     let neutral = scan.camera_to_ap1() * (center_camera * estimated.gain([32., 32.]).unwrap());
     assert!((neutral - DVec3::splat(neutral.y)).abs().max_element() < 1e-12);
     let mut project = Project {

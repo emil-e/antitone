@@ -12,7 +12,7 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
     let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
     assert!(scan.camera_image().unwrap().is_continuous());
     let a = scan.area();
-    let codes = scan.tile_region(a, 0, 0, a.width, a.height).unwrap();
+    let codes = crate::scan::tile_region(&scan, a, 0, 0, a.width, a.height).unwrap();
     assert!(
         codes.iter().any(|p| p[..3].iter().any(|&v| v > 65535.)),
         "source headroom must be exercised"

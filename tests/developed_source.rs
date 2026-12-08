@@ -141,11 +141,12 @@ fn synchronized_handoff_concurrent_readers_and_receiver_final_release() {
         reader_barrier.wait();
         for _ in 0..8 {
             assert!(
-                reader
-                    .camera_image()
-                    .unwrap()
-                    .sample_mean(region(), DMat3::IDENTITY)
-                    .is_ok()
+                antitone::sampling::camera::sample_mean(
+                    &reader.camera_image().unwrap(),
+                    region(),
+                    DMat3::IDENTITY,
+                )
+                .is_ok()
             );
         }
         let actual = codes(&reader);

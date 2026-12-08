@@ -493,7 +493,7 @@ fn cropped_resident_codes_keep_full_stride_and_integer_nearest_centre_correction
                 context,
                 &queue,
                 photo.unrepaired.clone(),
-                region.try_into().unwrap(),
+                crate::geometry::cell_region(region).unwrap(),
                 tile,
             );
             assert_eq!(actual.len(), 9);

@@ -146,7 +146,10 @@ fn generated_inverse_table_tracks_the_reference_over_the_accepted_range() {
 
 #[test]
 fn normalization_scale_does_not_make_well_conditioned_source_transforms_singular() {
-    use crate::processing::{InputPipeline, InputSettings, validate_camera_matrix};
+    use crate::{
+        processing::{InputPipeline, InputSettings},
+        source::validate_camera_matrix,
+    };
     use glam::{DMat3, DVec3};
     for gain in [2_f64.powi(-16), 2_f64.powi(-14), 1., 2_f64.powi(16)] {
         let matrix = DMat3::IDENTITY * gain;

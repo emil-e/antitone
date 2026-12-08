@@ -254,7 +254,7 @@ fn native_and_continuous_transport_preserve_normalization_and_source_addressing(
 
 #[test]
 fn camera_sample_validation_checks_each_channel_and_incomplete_vector_tail() {
-    let maximum = crate::processing::MAX_CAMERA_SOURCE_CODE;
+    let maximum = crate::source::MAX_CAMERA_SOURCE_CODE;
     let mut pixels = vec![[0., maximum, -0., 1.]; 65];
     assert!(ProcessingSource::validate_continuous(&pixels).is_ok());
     for index in [0, 7, 64] {

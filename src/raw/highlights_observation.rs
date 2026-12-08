@@ -137,7 +137,7 @@ fn supplied_early_highlights_source_observation() {
             scan.retained_bytes(),
             hash.finalize()
         );
-        let bounds: CellRegion = scan.area().try_into().unwrap();
+        let bounds: CellRegion = crate::geometry::cell_region(scan.area()).unwrap();
         for ev in [0., -2.] {
             let program = ImageSource::new(&scan, InputSettings::Digital {}, None, None)
                 .unwrap()

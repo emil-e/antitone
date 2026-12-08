@@ -1,13 +1,13 @@
 //! Build a new project source from a RAW header, separately from developing its pixels.
 use super::ResolvedSource;
-#[cfg(test)]
-use crate::scan::DevelopedSource;
 use crate::{
     Error,
     project::Source,
     raw::{Metadata, RawFile},
-    source::{Development, DevelopmentRequest, DevelopmentWhiteBalance},
+    source::{Development, DevelopmentRequest},
 };
+#[cfg(test)]
+use crate::{scan::DevelopedSource, source::DevelopmentWhiteBalance};
 use std::path::{Path, PathBuf};
 type Result<T> = std::result::Result<T, Error>;
 fn failure(error: impl std::fmt::Display) -> Error {
@@ -21,13 +21,11 @@ pub(super) fn absolute(path: &Path) -> Result<PathBuf> {
     })
 }
 
-pub fn open_source(path: &Path, wb: Option<[f64; 4]>) -> Result<(ResolvedSource, RawFile)> {
-    let mode = DevelopmentWhiteBalance::from_white_balance(wb);
+pub fn open_source(path: &Path, request: DevelopmentRequest) -> Result<(ResolvedSource, RawFile)> {
     let path = absolute(path)?;
     let started = std::time::Instant::now();
-    let (raw, development) =
-        Development::read_header(&path, DevelopmentRequest::new(mode).with_white_balance(wb))
-            .map_err(|error| failure(format!("{}: {error}", path.display())))?;
+    let (raw, development) = Development::read_header(&path, request)
+        .map_err(|error| failure(format!("{}: {error}", path.display())))?;
     log::debug!(header_seconds = started.elapsed().as_secs_f64(); "source_registration");
     Ok((source_record(path, &raw.metadata(), development)?, raw))
 }
@@ -50,7 +48,7 @@ fn source_record(
     development: Development,
 ) -> Result<ResolvedSource> {
     let mut source = Source::new(path);
-    source.orientation = Some(metadata.photo_orientation()?);
+    source.orientation = Some(crate::raw::photo_orientation(metadata)?);
     Ok(ResolvedSource {
         source,
         development,

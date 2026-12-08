@@ -7,7 +7,8 @@ const BUDGET: u64 = 8 << 20;
 
 fn document(path: &std::path::Path) -> super::document_scope::DocumentScope {
     let mut document = Document::default();
-    let (source, _) = document::open_source(path, Some([1.; 4])).unwrap();
+    let development = crate::photo_acquisition::development_request(&document.project.input);
+    let (source, _) = document::open_source(path, development).unwrap();
     document.register_resolved(source).unwrap();
     let document: super::document_scope::DocumentScope = document.into();
     document.cache.set_budget(BUDGET);
@@ -160,7 +161,7 @@ fn cpu_only_proper_work_persists_disk_at_zero_limits_then_materializes_on_demand
             source: thumbnails::SourceKey::new(
                 source,
                 thumbnails::FileKey::new(&path),
-                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                crate::photo_acquisition::development_request(&document.project.input).mode,
                 &document.development_metadata,
             ),
             target: OutputTarget::DisplayP3,
@@ -236,7 +237,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
             source: thumbnails::SourceKey::new(
                 source,
                 thumbnails::FileKey::new(&path),
-                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                crate::photo_acquisition::development_request(&document.project.input).mode,
                 &document.development_metadata,
             ),
             target: OutputTarget::DisplayP3,
@@ -297,7 +298,7 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             source: thumbnails::SourceKey::new(
                 expected,
                 FileKey::new(&path),
-                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                crate::photo_acquisition::development_request(&document.project.input).mode,
                 &document.development_metadata,
             ),
             target: OutputTarget::Srgb,
@@ -356,7 +357,8 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
         let a = raw_fixture::bayer_dng();
         let b = raw_fixture::bayer_dng();
         let mut document = document(a.path());
-        let (record, _) = document::open_source(b.path(), Some([1.; 4])).unwrap();
+        let development = crate::photo_acquisition::development_request(&document.project.input);
+        let (record, _) = document::open_source(b.path(), development).unwrap();
         document.register_resolved(record).unwrap();
         document.cache.set_budget(0);
         let path_a = document
@@ -391,7 +393,7 @@ fn newly_visible_thumbnail_can_finish_before_an_older_eager_acquisition() {
                 source: thumbnails::SourceKey::new(
                     source,
                     FileKey::new(&path),
-                    crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                    crate::photo_acquisition::development_request(&document.project.input).mode,
                     &document.development_metadata,
                 ),
                 target: OutputTarget::Srgb,
@@ -458,7 +460,7 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
     std::fs::copy(file.path(), &fresh).unwrap();
     let provider = source_loading::SourceLoader::new().provider(None);
     let as_shot = DevelopedSource::open(&fresh, None).unwrap().white_balance();
-    assert_ne!(as_shot, crate::project::UNITY_WB);
+    assert_ne!(as_shot, crate::source::UNITY_WB);
     for digital in [false, true] {
         if digital {
             editor.document.project.input = crate::processing::InputSettings::Digital {};
@@ -479,7 +481,7 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
                 if digital {
                     as_shot
                 } else {
-                    crate::project::UNITY_WB
+                    crate::source::UNITY_WB
                 },
             );
         }
@@ -490,7 +492,11 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
             let development = request.source.development().expect("registered photo");
             assert_eq!(
                 development.mode(),
-                crate::source::DevelopmentWhiteBalance::for_input(editor.input())
+                if digital {
+                    crate::source::DevelopmentWhiteBalance::AsShot
+                } else {
+                    crate::source::DevelopmentWhiteBalance::Unity
+                }
             );
             if digital {
                 assert!(
@@ -500,7 +506,7 @@ fn acquisition_requests_resolve_registered_headers_and_defer_new_sources_to_stag
             } else {
                 assert_eq!(
                     development.resolved().unwrap().white_balance,
-                    crate::project::UNITY_WB
+                    crate::source::UNITY_WB
                 );
             }
         }

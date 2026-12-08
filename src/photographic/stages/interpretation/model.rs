@@ -4,6 +4,7 @@ use crate::{
     Error,
     color::AP1_TO_XYZ,
     processing::{InputInterpretation, NegativeInput},
+    source::validate_camera_matrix,
 };
 use glam::{DMat3, DVec3};
 
@@ -224,22 +225,6 @@ impl InputPipeline {
         }
         Ok(pixel)
     }
-}
-
-pub(crate) fn validate_camera_matrix(matrix: DMat3) -> Result<(), Error> {
-    // Test independence in each column's own units. Fixed normalization and unequal
-    // channel scales must not turn an independent, representable transform into a singular one.
-    let normalized = |column: DVec3| column / column.abs().max_element();
-    let determinant = DMat3::from_cols(
-        normalized(matrix.x_axis),
-        normalized(matrix.y_axis),
-        normalized(matrix.z_axis),
-    )
-    .determinant();
-    if !matrix.is_finite() || !determinant.is_finite() || determinant.abs() <= 1e-12 {
-        return Err(Error::InvalidParameter("invalid camera-to-AP1 matrix"));
-    }
-    Ok(())
 }
 
 fn log_abs_expm1(a: f64) -> f64 {

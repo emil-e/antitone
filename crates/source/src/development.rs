@@ -1,13 +1,13 @@
 //! Source descriptions for header inspection, developed pixels and acquisition requests.
-use crate::{Error, geometry::SourceRegion, project::UNITY_WB};
-#[cfg(feature = "raw")]
-use crate::{
-    raw::{RawFile, Rect},
-    scan::DevelopedSource,
-};
+use crate::Error;
+#[cfg(feature = "native")]
+use crate::{DevelopedSource, raw::RawFile};
+use antitone_raw::Rect;
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 use std::path::Path;
+
+pub const UNITY_WB: [f64; 4] = [1.; 4];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -17,24 +17,7 @@ pub enum DevelopmentWhiteBalance {
 }
 
 impl DevelopmentWhiteBalance {
-    pub fn for_input(input: impl Into<crate::processing::InputInterpretation>) -> Self {
-        if input.into().is_negative() {
-            Self::Unity
-        } else {
-            Self::AsShot
-        }
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) fn from_white_balance(gains: Option<[f64; 4]>) -> Self {
-        if gains == Some(UNITY_WB) {
-            Self::Unity
-        } else {
-            Self::AsShot
-        }
-    }
-
-    pub fn white_balance(self) -> Option<[f64; 4]> {
+    pub(crate) fn white_balance(self) -> Option<[f64; 4]> {
         match self {
             Self::Unity => Some(UNITY_WB),
             Self::AsShot => None,
@@ -42,7 +25,7 @@ impl DevelopmentWhiteBalance {
     }
 }
 
-pub(crate) fn validate_white_balance(gains: [f64; 4]) -> Result<(), Error> {
+pub fn validate_white_balance(gains: [f64; 4]) -> Result<(), Error> {
     if gains
         .into_iter()
         .map(|gain| gain as f32)
@@ -66,7 +49,7 @@ pub struct SourceLayout {
 impl SourceLayout {
     fn validate(&self) -> Result<(), Error> {
         let [width, height] = self.dimensions;
-        if !SourceRegion::from([0, 0, width, height]).contains_region(self.active_area.into()) {
+        if !Rect::from([0, 0, width, height]).contains_region(self.active_area.into()) {
             return Err(Error::Raw(
                 "active area is outside the developed raster".into(),
             ));
@@ -94,6 +77,12 @@ impl DevelopmentRequest {
         self.white_balance_override = gains;
         self
     }
+
+    /// Gains to apply, or None to resolve the camera's as-shot gains.
+    pub fn white_balance(self) -> Option<[f64; 4]> {
+        self.white_balance_override
+            .or_else(|| self.mode.white_balance())
+    }
 }
 
 /// Geometry and camera basis obtained for the requested development.
@@ -115,7 +104,7 @@ impl Development {
         active_area: [u32; 4],
         camera_to_ap1: [[f64; 3]; 3],
     ) -> Self {
-        let active = SourceRegion::from(active_area);
+        let active = Rect::from(active_area);
         Self {
             mode,
             layout: SourceLayout {
@@ -127,17 +116,15 @@ impl Development {
         }
     }
 
-    pub(crate) fn validate(&self) -> Result<(), Error> {
-        crate::processing::validate_camera_matrix(glam::DMat3::from_cols_array_2d(
-            &self.camera_to_ap1,
-        ))?;
+    pub fn validate(&self) -> Result<(), Error> {
+        super::validate_camera_matrix(glam::DMat3::from_cols_array_2d(&self.camera_to_ap1))?;
         validate_white_balance(self.white_balance)?;
         self.layout.validate()
     }
 
     /// Camera pixels depend on the applied gains, not on how those gains were chosen.
-    #[cfg(feature = "raw")]
-    pub(crate) fn same_pixels(&self, other: &Self) -> bool {
+    #[cfg(feature = "native")]
+    pub fn same_pixels(&self, other: &Self) -> bool {
         self.layout == other.layout
             && self.white_balance == other.white_balance
             && self.camera_to_ap1 == other.camera_to_ap1
@@ -145,21 +132,18 @@ impl Development {
 
     /// Inspect the expected development without decoding pixels. The returned handle
     /// has been opened with the same WB request that determines the SDK camera basis.
-    #[cfg(feature = "raw")]
+    #[cfg(feature = "native")]
     pub fn read_header(path: &Path, request: DevelopmentRequest) -> Result<(RawFile, Self), Error> {
         Self::read_header_with(path, None, request)
     }
 
-    #[cfg(feature = "raw")]
+    #[cfg(feature = "native")]
     pub(super) fn read_header_with(
         path: &Path,
         identity: Option<&super::FileKey>,
         request: DevelopmentRequest,
     ) -> Result<(RawFile, Self), Error> {
-        let mode = request.mode;
-        let requested_wb = request
-            .white_balance_override
-            .or_else(|| mode.white_balance());
+        let requested_wb = request.white_balance();
         let raw = match identity {
             Some(identity) => RawFile::open_with_identity(path, identity.clone(), requested_wb)?,
             None => RawFile::open_with_wb(path, requested_wb)?,
@@ -169,7 +153,7 @@ impl Development {
         let (dimensions, active_area) = raw.source_layout()?;
 
         let development = Self {
-            mode,
+            mode: request.mode,
             layout: SourceLayout {
                 dimensions,
                 active_area: area_fields(active_area),
@@ -181,11 +165,11 @@ impl Development {
         Ok((raw, development))
     }
 
-    #[cfg(all(feature = "gpu", feature = "raw"))]
+    #[cfg(feature = "native")]
     pub(crate) fn require_decoded(&self, source: &DevelopedSource) -> Result<(), Error> {
         let actual = Self::from_developed(source, self.mode)?;
         if *self != actual {
-            return Err(Error::Project(
+            return Err(Error::Acquisition(
                 "developed RAW differs from its recorded header identity".into(),
             ));
         }
@@ -193,7 +177,7 @@ impl Development {
     }
 
     /// Describe the frozen result using the raster and basis that consumers actually receive.
-    #[cfg(feature = "raw")]
+    #[cfg(feature = "native")]
     pub fn from_developed(
         source: &DevelopedSource,
         mode: DevelopmentWhiteBalance,
@@ -207,7 +191,7 @@ impl Development {
     }
 }
 
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 impl DevelopedSource {
     pub fn layout(&self) -> Result<SourceLayout, Error> {
         let (width, height) = self.dimensions()?;
@@ -218,12 +202,12 @@ impl DevelopedSource {
     }
 }
 
-#[cfg(feature = "raw")]
+#[cfg(feature = "native")]
 fn area_fields(area: Rect) -> [u32; 4] {
     [area.x, area.y, area.width, area.height]
 }
 
-#[cfg(all(test, feature = "raw"))]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 
@@ -237,17 +221,16 @@ mod tests {
             vec![],
             [1, 1, 1],
         );
-        let (as_shot, _) = crate::photo_acquisition::open_source(file.path(), None).unwrap();
-        let (unity, _) = crate::photo_acquisition::open_source(file.path(), Some([1.; 4])).unwrap();
+        let (_, as_shot) =
+            Development::read_header(file.path(), DevelopmentRequest::new(AsShot)).unwrap();
+        let (_, unity) =
+            Development::read_header(file.path(), DevelopmentRequest::new(Unity)).unwrap();
+        assert_eq!(as_shot.white_balance, unity.white_balance);
+        assert_eq!(as_shot.mode, AsShot);
+        assert_eq!(unity.mode, Unity);
         assert_eq!(
-            as_shot.development.white_balance,
-            unity.development.white_balance
-        );
-        assert_eq!(as_shot.development.mode, AsShot);
-        assert_eq!(unity.development.mode, Unity);
-        assert_eq!(
-            crate::source::SourceKey::new(file.path(), &as_shot.development),
-            crate::source::SourceKey::new(file.path(), &unity.development),
+            crate::SourceKey::new(file.path(), &as_shot),
+            crate::SourceKey::new(file.path(), &unity),
             "identical decoded pixels do not need two cache entries"
         );
     }

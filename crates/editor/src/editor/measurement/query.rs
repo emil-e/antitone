@@ -57,7 +57,9 @@ impl<'a> Samples<'a> {
         let evaluation = self.gpu.evaluation.request(
             image,
             Region {
-                bounds: self.coverage.bounds(self.developed.area())?.try_into()?,
+                bounds: antitone::geometry::cell_region(
+                    self.coverage.bounds(self.developed.area())?,
+                )?,
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             },
             Tiling { tile: [512, 128] },
@@ -68,7 +70,7 @@ impl<'a> Samples<'a> {
             &evaluation,
             cancelled,
             |region, pixels| {
-                let region = antitone::geometry::SourceRegion::try_from(region)?;
+                let region = antitone::geometry::source_region(region)?;
                 for (index, pixel) in pixels.iter().enumerate() {
                     let point = [
                         region.x + index as u32 % region.width,

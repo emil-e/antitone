@@ -217,15 +217,15 @@ fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
             width: 1024,
             height: 256,
         };
-        let tile = scan
-            .tile_region(
-                scan.area(),
-                tile_area.x - area.x,
-                tile_area.y - area.y,
-                1024,
-                256,
-            )
-            .unwrap();
+        let tile = crate::scan::tile_region(
+            &scan,
+            scan.area(),
+            tile_area.x - area.x,
+            tile_area.y - area.y,
+            1024,
+            256,
+        )
+        .unwrap();
         let mut refinement_grade = None;
         rasters.push((
             "native_tile",

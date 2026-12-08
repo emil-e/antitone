@@ -151,8 +151,11 @@ fn changed_supporting_geometry_prevents_any_selected_crop_from_being_applied() {
     std::fs::copy(editor.document.source_path(peer).unwrap(), &copy).unwrap();
     editor.document.state.project.source_mut(peer).unwrap().path = copy.clone();
     editor.document.capture_source_files().unwrap();
-    let (photo, _) =
-        crate::photo_acquisition::open_source(&copy, Some(crate::project::UNITY_WB)).unwrap();
+    let (photo, _) = crate::photo_acquisition::open_source(
+        &copy,
+        crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
+    )
+    .unwrap();
     editor
         .document
         .state

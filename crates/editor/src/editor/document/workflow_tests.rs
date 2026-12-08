@@ -172,7 +172,7 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
         crate::scan::DevelopedSource::open(&red, None)
             .unwrap()
             .white_balance(),
-        crate::project::UNITY_WB
+        crate::source::UNITY_WB
     );
     let scheduler = source_loading::SourceLoader::new();
     with_application(editor(scheduler.clone()), |app| {
@@ -212,11 +212,13 @@ fn input_stage_switch_accepts_intent_and_consumers_acquire_each_photographs_wb()
                 (inputs, e.source_provider().unwrap())
             });
             for input in requests {
-                let expected =
-                    crate::photo_acquisition::open_source(input.path(), target.development_wb())
-                        .unwrap()
-                        .0
-                        .development;
+                let expected = crate::photo_acquisition::open_source(
+                    input.path(),
+                    crate::photo_acquisition::development_request(&target),
+                )
+                .unwrap()
+                .0
+                .development;
                 let (prepared, record, _) = pollster::block_on(
                     input.source(provider.as_ref(), source_loading::Priority::Foreground),
                 )

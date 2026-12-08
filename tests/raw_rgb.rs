@@ -249,7 +249,7 @@ fn record(
 
         adjustment_layers: None,
         repairs: Default::default(),
-        orientation: Some(metadata.photo_orientation().unwrap()),
+        orientation: Some(antitone::raw::photo_orientation(&metadata).unwrap()),
         crop: None,
     };
     antitone::photo_acquisition::ResolvedSource {

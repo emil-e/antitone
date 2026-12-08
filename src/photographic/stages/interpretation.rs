@@ -2,7 +2,6 @@
 
 mod model;
 pub use model::log_ratio;
-pub(crate) use model::validate_camera_matrix;
 pub use model::{InputPipeline, Inversion, InvertedPixel};
 
 #[cfg(feature = "gpu")]

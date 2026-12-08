@@ -164,7 +164,7 @@ fn fixture_recipe_in(project: &Project, id: SourceId, area: [u32; 4]) -> ImageRe
     let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
     let matrix = DMat3::from_diagonal(DVec3::new(1.2, 0.8, 0.4));
     let development = crate::source::Development::synthetic(
-        crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+        crate::photo_acquisition::development_request(&project.input).mode,
         [1.; 4],
         area,
         matrix.to_cols_array_2d(),
@@ -217,7 +217,7 @@ struct PatternCodes(crate::geometry::SourceRegion);
 impl evaluation::Source for PatternCodes {
     fn domain(&self) -> Domain {
         Domain {
-            bounds: Some(self.0.try_into().unwrap()),
+            bounds: Some(crate::geometry::cell_region(self.0).unwrap()),
             grid: Grid::axis_aligned([0.; 2], [1.; 2]),
         }
     }
@@ -302,7 +302,7 @@ fn camera_admission_rejects_the_overflowing_combination_of_matrix_and_correction
     let recipe = |project: &Project, gain: f64| {
         let mut recipe = project.fixture_recipe(id, [0, 0, 3, 1].into()).unwrap();
         recipe.neutral.binding = crate::source::Development::synthetic(
-            crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+            crate::photo_acquisition::development_request(&project.input).mode,
             [1.; 4],
             [0, 0, 3, 1],
             (DMat3::IDENTITY * gain).to_cols_array_2d(),

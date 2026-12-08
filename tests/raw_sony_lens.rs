@@ -730,12 +730,12 @@ fn oriented_sources_seed_composition_and_keep_native_rasters() {
             let oriented = fixture::source_oriented(Order::Little, vec![], dng, false, orientation);
             let mut unrotated = RawFile::open(native.path()).unwrap();
             assert_eq!(
-                unrotated.metadata().photo_orientation().unwrap(),
+                antitone::raw::photo_orientation(&unrotated.metadata()).unwrap(),
                 Orientation::default()
             );
             let mut rotated = RawFile::open(oriented.path()).unwrap();
             assert_eq!(
-                rotated.metadata().photo_orientation().unwrap(),
+                antitone::raw::photo_orientation(&rotated.metadata()).unwrap(),
                 seed,
                 "orientation {orientation} dng={dng}"
             );

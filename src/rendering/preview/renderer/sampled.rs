@@ -82,8 +82,8 @@ impl PreviewRenderer {
             self.looks.clone(),
             targets.get(target),
             size,
-            &proxy.pixels,
-            proxy.matrix,
+            proxy.pixels(),
+            proxy.camera_to_ap1(),
             Some(geometry),
         ))
         .map(|image| {

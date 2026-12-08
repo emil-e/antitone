@@ -354,7 +354,7 @@ impl PhotographRequest {
         let identity = crate::photographic::camera::identity::Identity::proxy(proxy);
         Self::require_sampled_source(recipe, &identity)?;
         if glam::DMat3::from_cols_array_2d(&recipe.neutral.binding.development().camera_to_ap1)
-            != proxy.matrix
+            != proxy.camera_to_ap1()
         {
             return Err(Error::Gpu(
                 "camera proxy does not match thumbnail source raster".into(),

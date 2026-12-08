@@ -127,9 +127,7 @@ impl Capture {
     #[cfg(feature = "raw")]
     fn require_native(&self, actual: Development) -> Result<(), Error> {
         actual.validate()?;
-        if self
-            .definition
-            .mode
+        if crate::source::DevelopmentRequest::new(self.definition.mode)
             .white_balance()
             .is_some_and(|wb| wb != actual.white_balance)
         {
@@ -242,9 +240,12 @@ impl Capture {
             ));
         }
         if let Some(slot) = &self.initial_photo {
-            let _ = slot.set(InitialPhoto {
-                orientation: header.orientation.as_ref().ok().copied(),
-            });
+            let _ =
+                slot.set(InitialPhoto {
+                    orientation: header.capture_flip.as_ref().ok().and_then(|&flip| {
+                        crate::raw::photo_orientation_from_libraw_flip(flip).ok()
+                    }),
+                });
         }
         Ok(header)
     }
@@ -280,14 +281,18 @@ mod tests {
         assert_eq!(film.initial_photo(), Some(first));
 
         let unity = pollster::block_on(film.acquire(&provider)).unwrap();
-        assert_eq!(unity.white_balance, crate::project::UNITY_WB);
+        assert_eq!(unity.white_balance, crate::source::UNITY_WB);
         assert_eq!(film.initial_photo(), Some(first));
     }
 
     #[test]
     fn cold_acquisition_accepts_the_decoder_layout_and_binds_it_to_the_capture() {
         let raw = crate::raw::fixture::bayer_dng();
-        let (resolved, _) = crate::photo_acquisition::open_source(raw.path(), None).unwrap();
+        let (resolved, _) = crate::photo_acquisition::open_source(
+            raw.path(),
+            crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::AsShot),
+        )
+        .unwrap();
         let capture = Capture::for_source(
             &resolved.source,
             raw.path(),

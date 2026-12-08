@@ -36,7 +36,7 @@ pub(crate) fn encode_supplied(
         support: Some(Support {
             output: region,
             coverage: crate::coverage::Coverage::rectangle(
-                crate::geometry::SourceRegion::try_from(input.finite().unwrap()).unwrap(),
+                crate::geometry::source_region(input.finite().unwrap()).unwrap(),
             ),
         }),
     };

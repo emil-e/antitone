@@ -1,13 +1,13 @@
 //! Resolve physical inputs and attach the captured photo's starting exposure.
 use super::ResolvedSource;
 use crate::source::{
-    Development, DevelopmentRequest, FileKey, Priority, SourceKey, SourceProvider, SourceRequest,
-    identity::SourceFile,
+    Development, DevelopmentRequest, FileKey, Priority, SourceFile, SourceKey, SourceProvider,
+    SourceRequest,
 };
 use crate::{
     Error, development_metadata::Capture, exposure_reference::ReferenceExposure,
     geometry::Orientation, photo_preparation::PreparedSource, processing::InputInterpretation,
-    project::Source, scan::CameraPixels, source::DevelopmentWhiteBalance,
+    project::Source, scan::CameraPixels,
 };
 use std::{
     path::{Path, PathBuf},
@@ -18,8 +18,7 @@ use std::{
 enum Definition {
     Photo(Arc<Photograph>),
     Reference {
-        white_balance: Option<[f64; 4]>,
-
+        development: DevelopmentRequest,
         reference: Arc<OnceLock<ReferenceExposure>>,
     },
 }
@@ -42,7 +41,7 @@ pub struct Acquired {
     record: ResolvedSource,
     key: SourceKey,
     #[cfg(test)]
-    capture_observer: Option<Arc<dyn Fn() + Send + Sync>>,
+    capture_observer: Option<Box<dyn FnOnce() + Send>>,
 }
 
 /// Original camera sites and the development that supplied them; no full-image lease is retained.
@@ -121,7 +120,7 @@ impl CapturedInput {
     pub fn reference(
         path: PathBuf,
         file: FileKey,
-        white_balance: Option<[f64; 4]>,
+        development: DevelopmentRequest,
         input: impl Into<InputInterpretation>,
         reference: Arc<OnceLock<ReferenceExposure>>,
     ) -> Self {
@@ -129,8 +128,7 @@ impl CapturedInput {
             file: SourceFile::new(path, file),
             input: input.into(),
             definition: Definition::Reference {
-                white_balance,
-
+                development,
                 reference,
             },
         }
@@ -138,17 +136,12 @@ impl CapturedInput {
 
     pub fn same_request(&self, other: &Self) -> bool {
         self.file == other.file
-            && DevelopmentWhiteBalance::for_input(self.input)
-                == DevelopmentWhiteBalance::for_input(other.input)
+            && self.input.is_negative() == other.input.is_negative()
             && match (&self.definition, &other.definition) {
                 (Definition::Photo(a), Definition::Photo(b)) => a.development == b.development,
                 (
-                    Definition::Reference {
-                        white_balance: a, ..
-                    },
-                    Definition::Reference {
-                        white_balance: b, ..
-                    },
+                    Definition::Reference { development: a, .. },
+                    Definition::Reference { development: b, .. },
                 ) => a == b,
                 _ => false,
             }
@@ -222,17 +215,16 @@ impl CapturedInput {
                     orientation,
                 ))
             }
-            Definition::Reference { white_balance, .. } => {
-                let development =
-                    DevelopmentRequest::new(DevelopmentWhiteBalance::for_input(self.input))
-                        .with_white_balance(*white_balance);
-                let request = SourceRequest::capture(self.path().to_owned(), development).await?;
+            Definition::Reference { development, .. } => {
+                let request = SourceRequest::capture(self.path().to_owned(), *development).await?;
                 let header = provider.inspect(request).await.map_err(|error| {
                     Error::Project(format!("{}: {error}", self.path().display()))
                 })?;
                 let orientation = header
-                    .orientation
+                    .capture_flip
                     .clone()
+                    .map_err(Error::from)
+                    .and_then(crate::raw::photo_orientation_from_libraw_flip)
                     .map_err(|error| Error::Project(error.to_string()))?;
                 Ok((header.into_key(), orientation))
             }
@@ -280,7 +272,7 @@ impl CapturedInput {
             record,
             key,
             #[cfg(test)]
-            capture_observer: provider.camera_capture_observer(),
+            capture_observer: None,
         })
     }
 
@@ -461,55 +453,110 @@ pub(crate) async fn load_photo(
 mod tests {
     use super::*;
     use crate::{
-        processing::InputSettings,
-        source::{SourceFuture, SourceLoader},
+        photo_acquisition::development_request, processing::InputSettings, source::SourceLoader,
     };
     use futures_lite::future::{block_on, poll_once};
-    use std::{
-        sync::{Mutex, mpsc},
-        time::Duration,
-    };
+    use std::{sync::mpsc, time::Duration};
 
     #[test]
-    fn cancelling_actual_camera_capture_waits_for_the_running_worker_and_yields_no_samples() {
-        struct ObservedCapture {
-            backend: SourceLoader,
-            observe: Arc<dyn Fn() + Send + Sync>,
+    fn explicit_development_is_loaded_before_checking_negative_compatibility() {
+        use crate::source::DevelopmentWhiteBalance;
+
+        let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
+        let loader = SourceLoader::new();
+        let negative = InputSettings::default().interpretation();
+        let reference = |development| {
+            CapturedInput::reference(
+                raw.path().to_owned(),
+                FileKey::new(raw.path()),
+                development,
+                negative,
+                Arc::default(),
+            )
+        };
+
+        // The physical request is honored even when it cannot supply a negative.
+        let as_shot = reference(development_request(InputInterpretation::Digital));
+        let (key, _) = block_on(as_shot.inspect(&loader)).unwrap();
+        assert_eq!(key.development().mode, DevelopmentWhiteBalance::AsShot);
+        assert_eq!(key.development().white_balance, [2., 1., 3., 1.]);
+        let developed = block_on(loader.load_source(key, Priority::Foreground)).unwrap();
+        assert_eq!(developed.white_balance(), [2., 1., 3., 1.]);
+        let result = block_on(as_shot.source(&loader, Priority::Foreground));
+        assert!(matches!(result, Err(Error::Raw(message))
+            if message == "source white balance differs from input interpretation"));
+
+        let unity = reference(development_request(negative));
+        let prepared = block_on(unity.source(&loader, Priority::Foreground)).unwrap();
+        assert_eq!(
+            prepared.developed().white_balance(),
+            crate::source::UNITY_WB
+        );
+        loader.close();
+    }
+
+    #[test]
+    fn cacheless_preparation_does_not_bypass_backend_development_validation() {
+        use crate::scan::DevelopedSource;
+        use crate::source::{DevelopmentWhiteBalance, Error as SourceError, SourceFuture};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Existing {
+            source: Arc<DevelopedSource>,
+            calls: AtomicUsize,
         }
 
-        impl SourceProvider for ObservedCapture {
-            fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_> {
-                self.backend.load_source(key, priority)
-            }
-
-            fn camera_capture_observer(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
-                Some(self.observe.clone())
+        impl SourceProvider for Existing {
+            fn load_source(&self, _: SourceKey, _: Priority) -> SourceFuture<'_> {
+                self.calls.fetch_add(1, Ordering::Relaxed);
+                Box::pin(async { Ok::<_, SourceError>(self.source.clone()) })
             }
         }
 
         let file = crate::raw::fixture::bayer_dng();
+        let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
+        let mut development =
+            Development::from_developed(&source, DevelopmentWhiteBalance::AsShot).unwrap();
+        development.camera_to_ap1[0][0] *= 1.01;
+        let key = SourceKey::new(file.path(), &development);
+        assert!(
+            !key.matches(&source),
+            "control must describe different source pixels"
+        );
+
+        let provider = Existing {
+            source,
+            calls: AtomicUsize::new(0),
+        };
+        let result = block_on(load_photo(
+            &provider,
+            key,
+            Priority::Foreground,
+            Default::default(),
+            Arc::default(),
+        ));
+        assert!(result.is_err());
+        assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn cancelling_actual_camera_capture_waits_for_the_running_worker_and_yields_no_samples() {
+        let file = crate::raw::fixture::bayer_dng();
         let input = CapturedInput::reference(
             file.path().to_owned(),
             FileKey::new(file.path()),
-            Some([1.; 4]),
+            development_request(InputSettings::default()),
             InputSettings::default(),
             Arc::default(),
         );
         let (entered, started) = mpsc::channel();
         let (release, resume) = mpsc::channel();
-        let resume = Mutex::new(resume);
-        let provider = ObservedCapture {
-            backend: SourceLoader::new(),
-            observe: Arc::new(move || {
-                entered.send(()).unwrap();
-                resume
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(5))
-                    .unwrap();
-            }),
-        };
-        let acquired = block_on(input.source(&provider, Priority::Foreground)).unwrap();
+        let provider = SourceLoader::new();
+        let mut acquired = block_on(input.source(&provider, Priority::Foreground)).unwrap();
+        acquired.capture_observer = Some(Box::new(move || {
+            entered.send(()).unwrap();
+            resume.recv_timeout(Duration::from_secs(5)).unwrap();
+        }));
         let original = Arc::downgrade(acquired.developed());
         let cancelled = crate::cancellation::Cancellation::default();
         let mut capture = std::pin::pin!(acquired.camera_samples(&cancelled));
@@ -525,6 +572,6 @@ mod tests {
         release.send(()).unwrap();
         assert!(block_on(capture).unwrap().is_none());
         assert!(original.upgrade().is_none());
-        provider.backend.close_and_wait().unwrap();
+        provider.close();
     }
 }

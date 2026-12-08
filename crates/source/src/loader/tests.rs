@@ -1,15 +1,16 @@
 use super::*;
-use crate::{photo_acquisition as source_metadata, raw::fixture, scan::DevelopedSource};
+use crate::{DevelopedSource, DevelopmentWhiteBalance, raw::fixture};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 fn request(path: &std::path::Path) -> Request {
-    let (expected, _) = source_metadata::open_source(path, Some([1.; 4])).unwrap();
-    let file = crate::source::FileKey::new(path);
-    let key = Some(SourceKey::for_load(path, file, &expected.development));
+    let development = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
+    let (_, expected) = Development::read_header(path, development).unwrap();
+    let file = crate::FileKey::new(path);
+    let key = Some(SourceKey::for_load(path, file, &expected));
 
     Request {
         path: path.to_owned(),
-        wb: Some([1.; 4]),
+        development,
         key,
     }
 }
@@ -220,7 +221,7 @@ fn foreground_runs_before_the_next_background_native_phase_on_one_thread() {
 
 #[test]
 fn selecting_the_last_eager_source_promotes_its_existing_queued_load() {
-    use crate::source::SourceCache;
+    use crate::SourceCache;
 
     let first = fixture::bayer_dng();
     let middle = fixture::bayer_dng();
@@ -372,19 +373,19 @@ fn actual_native_development_preserves_frozen_pixels_and_native_charge() {
     }
 }
 
-#[cfg(all(feature = "gpu", feature = "project"))]
+#[cfg(feature = "gpu")]
 #[test]
-fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
-    #[cfg(feature = "logging")]
-    let _session = std::env::var_os("ANTITONE_LOG_DIR").and_then(|_| crate::logging::init());
-    use std::sync::atomic::{AtomicUsize, Ordering};
+fn native_source_acquisition_uses_shared_gpu_and_honors_live_admission() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    static CAN_START_GPU: AtomicBool = AtomicBool::new(true);
     let (device, queue) = pollster::block_on(async {
-        let adapter = crate::gpu::instance()
+        let adapter = antitone_gpu::instance()
             .request_adapter(&Default::default())
             .await
             .unwrap();
         let supported = adapter.limits();
-        crate::gpu::submission::request_device(
+        antitone_gpu::submission::request_device(
             &adapter,
             &wgpu::DeviceDescriptor {
                 required_limits: wgpu::Limits {
@@ -405,16 +406,16 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
     let _submissions_observation = gate.observe_submissions(move || {
         observed.fetch_add(1, Ordering::Relaxed);
     });
-    let demosaicer = Arc::new(crate::raw::demosaic::Demosaicer::new(
-        &device,
-        &queue,
-        4 << 20,
-    ));
-    let scheduler = SourceLoader::start_native(Arc::new(|_, _, _| Ok(())), Some(demosaicer));
-    let base = [837u16, 537, 537, 133];
-    let file = crate::raw::sony_fixture::source_with_pixels(|x, y| {
-        512 + base[((y % 2) * 2 + x % 2) as usize]
+    let scheduler = SourceLoader::with_gpu(&device, &queue, 4 << 20, || {
+        CAN_START_GPU.load(Ordering::Relaxed)
     });
+    let base = [837u16, 537, 537, 133];
+    let bayer_file = || {
+        crate::raw::sony_fixture::source_with_pixels(|x, y| {
+            512 + base[((y % 2) * 2 + x % 2) as usize]
+        })
+    };
+    let file = bayer_file();
     let result = scheduler
         .load(request(file.path()), Priority::Foreground, || false)
         .unwrap();
@@ -445,6 +446,23 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
             "SDK DNG must not enter GPU DHT"
         );
     }
+
+    CAN_START_GPU.store(false, Ordering::Relaxed);
+    // A second locator forces development instead of reusing the GPU result.
+    let second_file = bayer_file();
+    let cpu_result = scheduler
+        .load(request(second_file.path()), Priority::Foreground, || false)
+        .unwrap();
+    assert_eq!(
+        cpu_result.demosaic_backend(),
+        crate::raw::DemosaicBackend::LibRaw
+    );
+    assert_eq!(
+        submitted.load(Ordering::Relaxed),
+        bayer_submissions,
+        "the host can defer acceleration without submitting GPU work"
+    );
+
     let image = result.camera_image().unwrap();
     for y in 0..image.height {
         for x in 0..image.width {
@@ -464,9 +482,7 @@ fn native_source_acquisition_submits_bayer_work_through_the_shared_gpu_gate() {
 #[ignore = "explicit composed native-overlap diagnostic; needs private RAW samples"]
 fn composed_native_overlap_throughput_and_foreground_latency() {
     use std::time::{Duration, Instant};
-    #[cfg(feature = "logging")]
-    let _session = std::env::var_os("ANTITONE_LOG_DIR").and_then(|_| crate::logging::init());
-    fn same_development(a: &crate::scan::DevelopedSource, b: &crate::scan::DevelopedSource) {
+    fn same_development(a: &crate::DevelopedSource, b: &crate::DevelopedSource) {
         let a = a.camera_image().unwrap();
         let b = b.camera_image().unwrap();
         assert_eq!((a.width, a.height), (b.width, b.height));
@@ -481,7 +497,9 @@ fn composed_native_overlap_throughput_and_foreground_latency() {
     }
     let root = std::env::var_os("ANTITONE_RAW_SAMPLES")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples"));
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../samples")
+        });
     let paths: Vec<std::path::PathBuf> = ["DSC04378.ARW", "DSC04397.ARW"]
         .iter()
         .map(|name| root.join(name))
@@ -516,13 +534,7 @@ fn composed_native_overlap_throughput_and_foreground_latency() {
         native_calls.load(Ordering::Relaxed)
     };
     let name = |i: usize| paths[i].file_name().unwrap().to_string_lossy().into_owned();
-    let normal = || {
-        matches!(
-            crate::sys::memory_pressure(),
-            crate::sys::MemoryPressure::Normal
-        )
-    };
-    type Developed = std::sync::Arc<crate::scan::DevelopedSource>;
+    type Developed = std::sync::Arc<crate::DevelopedSource>;
     type Timed = (Duration, Duration, Duration, Developed, Developed);
     let solo: Vec<Vec<(Duration, Developed)>> = paths
         .iter()
@@ -536,11 +548,10 @@ fn composed_native_overlap_throughput_and_foreground_latency() {
                     let wall = start.elapsed();
                     assert_eq!(native_calls.load(Ordering::Relaxed) - before, 1);
                     println!(
-                        "solo {} rep {} {:?} (pressure normal: {})",
+                        "solo {} rep {} {:?}",
                         path.file_name().unwrap().to_string_lossy(),
                         rep,
                         wall,
-                        normal()
                     );
                     (wall, developed)
                 })
@@ -575,14 +586,13 @@ fn composed_native_overlap_throughput_and_foreground_latency() {
             let pair = start.elapsed();
             assert_eq!(native_calls.load(Ordering::Relaxed) - before, 2);
             println!(
-                "yield pair rep {} {} {:?} | {} {:?} | pair {:?} (pressure normal: {})",
+                "yield pair rep {} {} {:?} | {} {:?} | pair {:?}",
                 rep,
                 name(0),
                 a_wall,
                 name(1),
                 b_wall,
                 pair,
-                normal()
             );
             (a_wall, b_wall, pair, a, b)
         })
@@ -613,53 +623,50 @@ fn composed_native_overlap_throughput_and_foreground_latency() {
             let roll = start.elapsed();
             assert_eq!(native_calls.load(Ordering::Relaxed) - before, 2);
             println!(
-                "roll rep {} {} {:?} | {} {:?} | roll {:?} (pressure normal: {})",
+                "roll rep {} {} {:?} | {} {:?} | roll {:?}",
                 rep,
                 name(0),
                 a_wall,
                 name(1),
                 b_wall,
                 roll,
-                normal()
             );
             (a_wall, b_wall, roll, a, b)
         })
         .collect();
-    let foreground_under_load: Vec<(Duration, Developed)> =
-        (0..3)
-            .map(|rep| {
-                let before = fresh_schedule();
-                let background_job = request(&paths[1]);
-                let background_scheduler = scheduler.clone();
-                let background = std::thread::spawn(move || {
-                    let started = Instant::now();
-                    let developed = background_scheduler
-                        .load(background_job, Priority::Eager, || false)
-                        .unwrap();
-                    (started.elapsed(), developed)
-                });
-                // The background development is inside its unpack call when the
-                // foreground demand arrives, as behind a live roll fill.
-                std::thread::sleep(Duration::from_millis(200));
-                let foreground_job = request(&paths[0]);
-                let start = Instant::now();
-                let developed = scheduler
-                    .load(foreground_job, Priority::Foreground, || false)
+    let foreground_under_load: Vec<(Duration, Developed)> = (0..3)
+        .map(|rep| {
+            let before = fresh_schedule();
+            let background_job = request(&paths[1]);
+            let background_scheduler = scheduler.clone();
+            let background = std::thread::spawn(move || {
+                let started = Instant::now();
+                let developed = background_scheduler
+                    .load(background_job, Priority::Eager, || false)
                     .unwrap();
-                let wall = start.elapsed();
-                let (background_wall, _) = background.join().unwrap();
-                assert_eq!(native_calls.load(Ordering::Relaxed) - before, 2);
-                println!(
-                    "foreground-under-load rep {} {} {:?} | background total {:?} (pressure normal: {})",
-                    rep,
-                    name(0),
-                    wall,
-                    background_wall,
-                    normal()
-                );
-                (wall, developed)
-            })
-            .collect();
+                (started.elapsed(), developed)
+            });
+            // The background development is inside its unpack call when the
+            // foreground demand arrives, as behind a live roll fill.
+            std::thread::sleep(Duration::from_millis(200));
+            let foreground_job = request(&paths[0]);
+            let start = Instant::now();
+            let developed = scheduler
+                .load(foreground_job, Priority::Foreground, || false)
+                .unwrap();
+            let wall = start.elapsed();
+            let (background_wall, _) = background.join().unwrap();
+            assert_eq!(native_calls.load(Ordering::Relaxed) - before, 2);
+            println!(
+                "foreground-under-load rep {} {} {:?} | background total {:?}",
+                rep,
+                name(0),
+                wall,
+                background_wall,
+            );
+            (wall, developed)
+        })
+        .collect();
     // The overlapped and loaded schedules must produce the solo development.
     same_development(&rolls[0].3, &solo[0][0].1);
     same_development(&rolls[0].4, &solo[1][0].1);
@@ -1209,7 +1216,8 @@ fn closing_releases_parked_raw_backing_on_its_owner_after_active_work_returns() 
         Box::new(move |task| {
             if task.request.path == path_a {
                 assert!(backing.is_none(), "the parked step must not be resumed");
-                let (_, mut raw) = source_metadata::open_source(&path_a, task.request.wb).unwrap();
+                let (mut raw, _) =
+                    Development::read_header(&path_a, task.request.development).unwrap();
                 raw.ensure_unpacked().unwrap();
                 backing = Some((raw, NotifyDrop(dropped.clone())));
                 parked.send(std::thread::current().id()).unwrap();
@@ -1244,7 +1252,7 @@ fn closing_releases_parked_raw_backing_on_its_owner_after_active_work_returns() 
     until(&scheduler, |state| state.queue.len() == 1);
     drop(first);
     scheduler.close();
-    assert!(matches!(second.result(), Err(Error::UnusableSample(_))));
+    assert!(matches!(second.result(), Err(Error::Unavailable(_))));
     assert!(matches!(cleanup.try_recv(), Err(mpsc::TryRecvError::Empty)));
 
     finish_active.send(()).unwrap();
@@ -1260,13 +1268,16 @@ fn sdk_development_holds_native_execution_exclusive_end_to_end() {
     // overlap would halve the running call's team while the peer blocks.
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng();
-    let (record, raw) = source_metadata::open_source(a.path(), Some([1.; 4])).unwrap();
+    let (raw, _) = Development::read_header(
+        a.path(),
+        DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
+    )
+    .unwrap();
     assert!(
         raw.metadata().uses_sdk(),
         "the fixture must exercise the direct SDK route"
     );
     drop(raw);
-    drop(record);
     let live = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
     let (counted, observed) = (live.clone(), peak.clone());

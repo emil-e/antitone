@@ -23,7 +23,6 @@ mod lut;
 
 pub const SCHEMA_VERSION: u32 = 48;
 /// Negative scanning is independent of the camera's as-shot white balance.
-pub const UNITY_WB: [f64; 4] = [1.; 4];
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
@@ -237,7 +236,7 @@ impl Default for Project {
 impl Project {
     /// Negative uses unity WB; Digital resolves the source's as-shot WB at acquisition.
     pub fn acquisition_wb(&self) -> Option<[f64; 4]> {
-        self.input.development_wb()
+        crate::photo_acquisition::development_request(&self.input).white_balance()
     }
 
     pub fn source_ids(&self) -> impl ExactSizeIterator<Item = SourceId> + DoubleEndedIterator + '_ {

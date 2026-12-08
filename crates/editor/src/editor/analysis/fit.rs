@@ -488,7 +488,7 @@ impl Fit {
             if let Some(correction) = &self.correction {
                 correction.gpu.validate_matrix(
                     self.cameras[index].camera_to_ap1,
-                    crate::processing::MAX_SOURCE_GAIN,
+                    crate::source::MAX_SOURCE_GAIN,
                 )?;
                 crate::photographic::camera::SourceGeometry::new(
                     [area.x, area.y, area.width, area.height],
@@ -532,7 +532,7 @@ fn read_classifier_rgb(
         &request,
         || (stop.borrow_mut())(),
         |block, pixels| {
-            let block = antitone::geometry::SourceRegion::try_from(block)?;
+            let block = antitone::geometry::source_region(block)?;
             for (i, p) in pixels.iter().enumerate() {
                 if p[3] < 0. || !p.iter().all(|v| v.is_finite()) {
                     return Err(Error::NumericalOverflow.into());

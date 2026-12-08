@@ -51,7 +51,7 @@ fn authored_capture_balance_is_per_source_across_input_stage_switches() {
                 pollster::block_on(physical.source(&loader, Priority::Foreground)).unwrap();
             let scan = acquired.developed();
             let expected = if input.is_negative() {
-                crate::project::UNITY_WB
+                crate::source::UNITY_WB
             } else {
                 [balance[0], balance[1], balance[2], balance[1]]
             };
@@ -161,7 +161,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let expected = document.project.source(id).unwrap();
             assert_eq!(
                 expected.orientation.unwrap_or_default(),
-                header.photo_orientation().unwrap()
+                crate::raw::photo_orientation(&header).unwrap()
             );
             let loader = source_loading::SourceLoader::new();
             let load = |document: &DocumentScope,
@@ -185,7 +185,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 if digital {
                     header.as_shot_wb()
                 } else {
-                    crate::project::UNITY_WB
+                    crate::source::UNITY_WB
                 }
             );
             assert!(scan.camera_to_ap1().is_finite());

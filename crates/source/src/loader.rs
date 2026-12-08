@@ -2,8 +2,8 @@
 //! thread; consumers join immutable completion, independently of optional cache
 //! ownership and UI tickets. Started work stays pinned to its owner, and at most
 //! two owners overlap independent sources, yielding to foreground demand.
-use super::{Development, DevelopmentRequest, DevelopmentWhiteBalance, SourceKey, SourceProvider};
-use crate::{Error, scan::DevelopedSource};
+use super::{Development, DevelopmentRequest, SourceKey, SourceProvider};
+use crate::{DevelopedSource, Error};
 use std::{
     collections::HashMap,
     future::Future,
@@ -28,7 +28,7 @@ pub enum Priority {
 #[derive(Clone)]
 pub(crate) struct Request {
     pub path: PathBuf,
-    pub wb: Option<[f64; 4]>,
+    pub development: DevelopmentRequest,
     pub key: Option<SourceKey>,
 }
 
@@ -222,7 +222,7 @@ impl Future for LoadFuture {
 impl LoadFuture {
     fn result(&self) -> Result<Option<Arc<DevelopedSource>>, Error> {
         if self.shared.state.lock().unwrap().closed {
-            return Err(Error::UnusableSample("RAW development worker stopped"));
+            return Err(Error::Unavailable("RAW development worker stopped"));
         }
         self.task
             .result
@@ -230,14 +230,14 @@ impl LoadFuture {
             .unwrap()
             .clone()
             .transpose()
-            .map_err(Error::Project)
+            .map_err(Error::Acquisition)
     }
 
     #[cfg(test)]
     fn wait(&self, cancelled: impl Fn() -> bool) -> Result<Arc<DevelopedSource>, Error> {
         loop {
             if cancelled() {
-                return Err(Error::UnusableSample("source demand retired"));
+                return Err(Error::Unavailable("source demand retired"));
             }
             if let Some(source) = self.result()? {
                 return Ok(source);
@@ -281,7 +281,7 @@ impl SourceProvider for SourceLoader {
         Box::pin(async move {
             let source = self.submit_key(key.clone(), priority)?.await?;
             if !key.matches(&source) {
-                return Err(Error::Project(
+                return Err(Error::Acquisition(
                     "developed source differs from requested development".into(),
                 ));
             }
@@ -304,22 +304,23 @@ impl SourceLoader {
         )
     }
 
-    /// Accelerate admitted Bayer development on the host's existing device and queue.
+    /// Allow source development to use the host's device and its matching guarded queue.
+    /// The allowance is for active GPU work, not retained pixels. The worker checks
+    /// `can_start_gpu` immediately before starting admitted GPU work; declining it
+    /// leaves CPU development available.
     #[cfg(feature = "gpu")]
-    pub fn with_gpu(device: &wgpu::Device, queue: &crate::gpu::submission::Queue) -> Self {
-        // One serialized working set, separate from optional image retention. Unknown
-        // hardware memory gives zero admission and retains native CPU development.
-        let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
-        let demosaicer = Arc::new(
-            crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes)
-                .with_cpu_fallback_when(|| {
-                    crate::sys::memory_pressure() != crate::sys::MemoryPressure::Normal
-                }),
-        );
+    pub fn with_gpu(
+        device: &wgpu::Device,
+        queue: &antitone_gpu::submission::Queue,
+        working_bytes: u64,
+        can_start_gpu: fn() -> bool,
+    ) -> Self {
+        let demosaicer = crate::raw::demosaic::Demosaicer::new(device, queue, working_bytes)
+            .with_start_permission(can_start_gpu);
         Self::start_native(
             #[cfg(test)]
             Arc::new(|_, _, _| Ok(())),
-            Some(demosaicer),
+            Some(Arc::new(demosaicer)),
         )
     }
 
@@ -370,8 +371,9 @@ impl SourceLoader {
                     #[cfg(feature = "gpu")]
                     raw.set_demosaicer(demosaicer.clone());
                     raw.set_development_share(task.share.load(Ordering::Relaxed));
-                    let developed = DevelopedSource::from_raw(raw, task.request.wb)
-                        .map_err(|e| e.to_string())?;
+                    let developed =
+                        DevelopedSource::from_raw(raw, task.request.development.white_balance())
+                            .map_err(|e| e.to_string())?;
                     #[cfg(test)]
                     observe(
                         &task.request.path,
@@ -387,15 +389,9 @@ impl SourceLoader {
                     #[cfg(test)]
                     observe(&task.request.path, NativePhase::Open, None)?;
                     let request = &task.request;
-                    let mode = request.key.as_ref().map_or_else(
-                        || DevelopmentWhiteBalance::from_white_balance(request.wb),
-                        |key| key.development().mode,
-                    );
-                    let (mut raw, development) = Development::read_header(
-                        &request.path,
-                        DevelopmentRequest::new(mode).with_white_balance(request.wb),
-                    )
-                    .map_err(|error| format!("{}: {error}", request.path.display()))?;
+                    let (mut raw, development) =
+                        Development::read_header(&request.path, request.development)
+                            .map_err(|error| format!("{}: {error}", request.path.display()))?;
                     // The bridge serializes SDK transactions process-wide, so the
                     // develop phase must not share native execution with anything.
                     task.sdk.store(raw.metadata().uses_sdk(), Ordering::Relaxed);
@@ -533,16 +529,19 @@ impl SourceLoader {
         cancelled: impl Fn() -> bool,
     ) -> Result<Arc<DevelopedSource>, Error> {
         if cancelled() {
-            return Err(Error::UnusableSample("source demand retired"));
+            return Err(Error::Unavailable("source demand retired"));
         }
         self.submit_request(request, priority)?.wait(cancelled)
     }
 
     fn submit_key(&self, key: SourceKey, priority: Priority) -> Result<LoadFuture, Error> {
+        let development = key.development();
+        let request = DevelopmentRequest::new(development.mode)
+            .with_white_balance(Some(development.white_balance));
         self.submit_request(
             Request {
                 path: key.path().to_owned(),
-                wb: Some(key.development().white_balance),
+                development: request,
                 key: Some(key),
             },
             priority,
@@ -554,7 +553,7 @@ impl SourceLoader {
         let future = {
             let mut state = shared.state.lock().unwrap();
             if state.closed {
-                return Err(Error::UnusableSample("RAW development worker stopped"));
+                return Err(Error::Unavailable("RAW development worker stopped"));
             }
             state.live.retain(|(_, source)| source.strong_count() != 0);
             let existing = request.key.as_ref().and_then(|key| {

@@ -7,7 +7,11 @@ use crate::rendering::preview::PhotographRequest;
 fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng");
-    let (source, _) = crate::photo_acquisition::open_source(&path, Some([1.; 4])).unwrap();
+    let (source, _) = crate::photo_acquisition::open_source(
+        &path,
+        crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
+    )
+    .unwrap();
     let mut project = crate::project::Project {
         input: Calibration {
             dmin: DVec3::splat(0.8),

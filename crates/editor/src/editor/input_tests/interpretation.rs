@@ -53,7 +53,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                     .unwrap()
                     .developed
                     .white_balance(),
-                crate::project::UNITY_WB
+                crate::source::UNITY_WB
             );
             assert_eq!(
                 editor.history_label(history::Direction::Undo),
@@ -78,7 +78,7 @@ fn mixed_import_preserves_negative_and_the_active_workspace() {
                     .unwrap()
                     .developed
                     .white_balance(),
-                crate::project::UNITY_WB
+                crate::source::UNITY_WB
             );
         });
     });
@@ -291,9 +291,11 @@ fn proxy_only_reinterpretation_retains_source_view_transforms_without_a_photo_vi
             ),
         )
         .unwrap();
-        let (record, header) =
-            crate::photo_acquisition::open_source(raw.path(), Some(crate::project::UNITY_WB))
-                .unwrap();
+        let (record, header) = crate::photo_acquisition::open_source(
+            raw.path(),
+            crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
+        )
+        .unwrap();
         let expected = header
             .metadata()
             .source_preview(record.development.white_balance)

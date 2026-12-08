@@ -828,11 +828,11 @@ fn negative_source_preview_routes_libraw_and_sdk_viewing_white_to_canvas_and_car
         let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
         assert!(editor.input().is_negative() && !editor.input().ready());
         assert_eq!(ready.developed.metadata().uses_sdk(), uses_sdk);
-        assert_eq!(ready.developed.white_balance(), crate::project::UNITY_WB);
+        assert_eq!(ready.developed.white_balance(), crate::source::UNITY_WB);
 
         // Use a separate as-shot development as the reference, not SourcePreview.
         let balanced = DevelopedSource::open(path, None).unwrap();
-        assert_ne!(balanced.white_balance(), crate::project::UNITY_WB);
+        assert_ne!(balanced.white_balance(), crate::source::UNITY_WB);
         let source_ap1 = ready.developed.camera_to_ap1() * ready.developed.pixel(32, 32).unwrap();
         let balanced_ap1 = balanced.camera_to_ap1() * balanced.pixel(32, 32).unwrap();
         assert!((balanced_ap1 - source_ap1).abs().max_element() > 0.01);
@@ -914,7 +914,7 @@ fn digital_source_inspection_does_not_balance_as_shot_development_twice() {
             DevelopedSource::open(&source.path, None)
                 .unwrap()
                 .white_balance(),
-            crate::project::UNITY_WB
+            crate::source::UNITY_WB
         );
         let expected = ProcessingParameters::source_inspection(1.37).unwrap();
         let positive = editor.thumbnail_recipe(id).unwrap().unwrap();
@@ -2057,7 +2057,7 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             &SourceKey::new(
                 &source,
                 FileKey::new(&path),
-                crate::source::DevelopmentWhiteBalance::for_input(&document.project.input),
+                crate::photo_acquisition::development_request(&document.project.input).mode,
                 &document.development_metadata,
             ),
             &Proxy::from_cached([2, 1], vec![[1., 2., 3., 0.]; 2], glam::DMat3::IDENTITY).unwrap(),

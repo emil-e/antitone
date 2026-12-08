@@ -30,7 +30,7 @@ impl Source for Codes {
 
     fn domain(&self) -> Domain {
         Domain {
-            bounds: Some(self.area.try_into().unwrap()),
+            bounds: Some(crate::geometry::cell_region(self.area).unwrap()),
             grid: Grid::axis_aligned([0.; 2], [1.; 2]),
         }
     }
@@ -39,7 +39,7 @@ impl Source for Codes {
         &self,
         r: crate::evaluation::CellRegion,
     ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
-        let r = crate::geometry::SourceRegion::try_from(r)?;
+        let r = crate::geometry::source_region(r)?;
         Ok((r.y..r.bottom())
             .flat_map(|y| {
                 (r.x..r.right()).map(move |x| {
@@ -57,7 +57,7 @@ fn evaluate(
     region: SourceRegion,
     tile: [u32; 2],
 ) -> (Vec<[f32; 4]>, u64) {
-    let bounds: CellRegion = region.try_into().unwrap();
+    let bounds: CellRegion = crate::geometry::cell_region(region).unwrap();
     let grid = root.domain().grid;
     let request = context
         .request(root, Region { bounds, grid }, Tiling { tile })
@@ -324,7 +324,7 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
         let codes = (raw * 65535.).as_vec3();
         let camera = source(Arc::new(ConstantCodes {
             domain: Domain {
-                bounds: Some(region.try_into().unwrap()),
+                bounds: Some(crate::geometry::cell_region(region).unwrap()),
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             },
             value: [codes.x, codes.y, codes.z, 0.],
@@ -344,7 +344,7 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
             .request(
                 image.clone(),
                 Region {
-                    bounds: region.try_into().unwrap(),
+                    bounds: crate::geometry::cell_region(region).unwrap(),
                     grid: image.domain().grid,
                 },
                 Tiling { tile: [2, 1] },
@@ -436,7 +436,7 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
         .request(
             root,
             Region {
-                bounds: region.try_into().unwrap(),
+                bounds: crate::geometry::cell_region(region).unwrap(),
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             },
             Tiling { tile: [4, 3] },
@@ -451,7 +451,7 @@ fn camera_light_uses_original_coordinates_and_shared_correction_before_interpret
             &evaluation,
             || false,
             |block, actual| {
-                let block = crate::geometry::SourceRegion::try_from(block)?;
+                let block = crate::geometry::source_region(block)?;
                 for (index, pixel) in actual.iter().enumerate() {
                     let point = [
                         block.x + index as u32 % block.width,
@@ -534,7 +534,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
     .unwrap();
     let region = SourceRegion::from([area.x + 7, area.y + 9, 51, 35]);
     let matrix = super::test_support::matrix();
-    let (roll, stack) = super::test_support::settings(area.try_into().unwrap());
+    let (roll, stack) = super::test_support::settings(crate::geometry::cell_region(area).unwrap());
     let scalar_roll = RollPipeline::new(roll).unwrap();
     let scalar_stack = AdjustmentLayerStack::new(stack.layers().to_vec()).unwrap();
     for settings in [
@@ -567,7 +567,12 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
         )
         .unwrap();
         let camera = evaluate(&queue, &context, photo.codes.clone(), region, tile).0;
-        assert_eq!(camera, codes.read(region.try_into().unwrap()).unwrap());
+        assert_eq!(
+            camera,
+            codes
+                .read(crate::geometry::cell_region(region).unwrap())
+                .unwrap()
+        );
         let mut expected = vec![Vec::new(); 4];
         let mut signed_hdr = [false; 2];
         let mut repair_effect = 0_f64;

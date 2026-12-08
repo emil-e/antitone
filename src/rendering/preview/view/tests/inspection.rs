@@ -16,7 +16,7 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
         tags.push((0x7032, 8, order.signed(&[2, 8192, 8192])));
         let file = sony::source(order, tags, false, false);
         let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
-        let codes = scan.tile_region(scan.area(), 0, 0, 64, 64).unwrap();
+        let codes = crate::scan::tile_region(&scan, scan.area(), 0, 0, 64, 64).unwrap();
         assert!(codes.iter().any(|p| p[..3].iter().any(|v| *v > 65535.)));
         let (device, queue, renderer, kernels) = context().await;
         let cpu = crate::ocio::CpuRenderer::new(OutputTarget::Srgb).unwrap();
@@ -89,7 +89,10 @@ fn sony_corrected_source_inspection_preserves_headroom_flat_field_and_rendered_p
                 }
             }
         }
-        assert_eq!(scan.tile_region(scan.area(), 0, 0, 64, 64).unwrap(), codes);
+        assert_eq!(
+            crate::scan::tile_region(&scan, scan.area(), 0, 0, 64, 64).unwrap(),
+            codes
+        );
     });
 }
 
@@ -107,9 +110,15 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
             .unwrap()
             .with_identity(identity);
         assert!(spec.same_source(&positive));
-        let codes = scan
-            .tile_region(scan.area(), 0, 0, scan.area().width, scan.area().height)
-            .unwrap();
+        let codes = crate::scan::tile_region(
+            &scan,
+            scan.area(),
+            0,
+            0,
+            scan.area().width,
+            scan.area().height,
+        )
+        .unwrap();
         let mut previous: Option<Arc<DisplayFrame>> = None;
         let mut uncorrected = None;
         let mut worst_linear = 0f32;

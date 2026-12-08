@@ -290,10 +290,10 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                 )
                 .unwrap()
                 .white_balance()
-                    == crate::project::UNITY_WB
+                    == crate::source::UNITY_WB
             }));
         });
-        let scan = DevelopedSource::open(&paths[0], Some(crate::project::UNITY_WB)).unwrap();
+        let scan = DevelopedSource::open(&paths[0], Some(crate::source::UNITY_WB)).unwrap();
         harness.update(|e| {
             e.set_dmin(Some(
                 crate::sampling::camera::reference(
@@ -406,7 +406,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                     .unwrap()
                     .developed
                     .white_balance(),
-                crate::project::UNITY_WB
+                crate::source::UNITY_WB
             )
         });
         let before_open = harness.read(|editor| editor.document.state.project.clone());
@@ -434,7 +434,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                     .unwrap()
                     .developed
                     .white_balance(),
-                crate::project::UNITY_WB
+                crate::source::UNITY_WB
             )
         });
         wait_settled(&mut harness);

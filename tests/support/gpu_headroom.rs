@@ -5,7 +5,8 @@ use antitone::{
     flat_field::FlatField,
     photographic::camera::SourceGeometry,
     photographic::stages::flat_field::GpuFlatField,
-    processing::{DEFAULT_GAMMA, InputSettings, MAX_CAMERA_SOURCE_CODE, Response, RollSettings},
+    processing::{DEFAULT_GAMMA, InputSettings, Response, RollSettings},
+    source::MAX_CAMERA_SOURCE_CODE,
 };
 use std::sync::Arc;
 

@@ -1,11 +1,11 @@
-#[cfg(feature = "project")]
+#[cfg(feature = "metadata")]
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Path identity shared by source consumers and caches. Canonical when available.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "project", derive(Serialize, Deserialize))]
-#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
+#[cfg_attr(feature = "metadata", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "metadata", serde(deny_unknown_fields))]
 pub struct FileKey {
     pub(crate) path: PathBuf,
 }
@@ -33,14 +33,14 @@ impl FileKey {
 }
 
 /// The path a caller asked to open and the identity already captured for reuse.
-#[cfg(feature = "project")]
+#[cfg(feature = "native")]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SourceFile {
+pub struct SourceFile {
     pub locator: PathBuf,
     pub key: FileKey,
 }
 
-#[cfg(feature = "project")]
+#[cfg(feature = "native")]
 impl SourceFile {
     pub fn new(locator: PathBuf, key: FileKey) -> Self {
         Self { locator, key }

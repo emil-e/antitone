@@ -31,7 +31,7 @@ pub(crate) fn compose_images(
             "healing requires original neutral cells",
         ));
     }
-    let active = crate::geometry::SourceRegion::try_from(base.domain().finite()?)?;
+    let active = crate::geometry::source_region(base.domain().finite()?)?;
     if replacements.is_empty() {
         return Ok(base);
     }
@@ -44,7 +44,9 @@ pub(crate) fn compose_images(
             return Err(Error::InvalidParameter("repair mask exceeds the source"));
         }
         if !image.domain().same_grid(base.domain())
-            || !image.domain().contains_region(region.try_into()?)
+            || !image
+                .domain()
+                .contains_region(crate::geometry::cell_region(region)?)
         {
             return Err(Error::InvalidParameter(
                 "replacement image differs from its original neutral cells",
@@ -69,12 +71,12 @@ pub(crate) fn healing_image(base: &Value, repair: &Repair) -> Result<Value, Erro
         ));
     }
     repair.mask.validate()?;
-    let active = crate::geometry::SourceRegion::try_from(base.domain().finite()?)?;
+    let active = crate::geometry::source_region(base.domain().finite()?)?;
     let bounds = bounds(&repair.mask);
     if !active.contains_region(bounds) {
         return Err(Error::InvalidParameter("repair mask exceeds the source"));
     }
-    let region = bounds.try_into()?;
+    let region = crate::geometry::cell_region(bounds)?;
     let calculation = Heal {
         repair: repair.clone(),
         active,
@@ -155,7 +157,7 @@ impl Heal {
     fn input_regions(&self) -> Result<Vec<CellRegion>, Error> {
         input_regions(&self.repair, self.active)?
             .into_iter()
-            .map(CellRegion::try_from)
+            .map(crate::geometry::cell_region)
             .collect()
     }
 }
@@ -196,7 +198,7 @@ impl BaseImage for Inputs<'_> {
         needed: Option<&[bool]>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<Vec<Ap1>>, Error> {
-        let region: CellRegion = region.try_into()?;
+        let region: CellRegion = crate::geometry::cell_region(region)?;
         let input =
             self.0
                 .iter()

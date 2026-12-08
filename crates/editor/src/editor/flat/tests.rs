@@ -99,7 +99,7 @@ fn removed_reference_preview_does_not_reuse_a_deleted_record() {
     editor.document.project.input = crate::project::Project::default().input;
     let negative = acquire(&editor);
     assert_eq!(negative.development.mode, DevelopmentWhiteBalance::Unity);
-    assert_eq!(negative.development.white_balance, crate::project::UNITY_WB);
+    assert_eq!(negative.development.white_balance, crate::source::UNITY_WB);
     assert_ne!(
         digital.development.white_balance,
         negative.development.white_balance

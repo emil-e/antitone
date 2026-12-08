@@ -43,7 +43,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
                 .binding
                 .development()
                 .white_balance,
-            crate::project::UNITY_WB
+            crate::source::UNITY_WB
         );
     }
     loader.close();
@@ -215,7 +215,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
             let camera = pollster::block_on(acquired.camera_samples(&Cancellation::default()))
                 .unwrap()
                 .unwrap();
-            assert_eq!(camera.development().white_balance, crate::project::UNITY_WB);
+            assert_eq!(camera.development().white_balance, crate::source::UNITY_WB);
             assert_eq!(
                 matrix,
                 glam::DMat3::from_cols_array_2d(&camera.development().camera_to_ap1),

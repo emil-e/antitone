@@ -96,7 +96,7 @@ fn chain(
                     &device.limits(),
                     roll,
                     snapshot,
-                    crate::geometry::SourceRegion::try_from(domain.finite().unwrap()).unwrap(),
+                    crate::geometry::source_region(domain.finite().unwrap()).unwrap(),
                 )
                 .unwrap(),
             ),

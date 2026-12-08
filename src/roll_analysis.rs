@@ -6,9 +6,10 @@ use crate::{
     color::{AP1_TO_XYZ, Balance, neutral_wb, wb_matrix},
     processing::{
         Calibration, FilmInterpretation, InputInterpretation, Inversion, NegativeInput,
-        RollSettings, exposure_multiplier, validate_camera_matrix,
+        RollSettings, exposure_multiplier,
     },
     sampling,
+    source::validate_camera_matrix,
 };
 
 mod gamma;

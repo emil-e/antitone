@@ -4,10 +4,11 @@
 
 use antitone::{
     color::AP1_TO_XYZ,
-    project::{Project, UNITY_WB},
+    project::Project,
     raw::Rect,
     roll_analysis::{FrameSamples, MAX_SAMPLES_PER_FRAME, estimate},
     scan::DevelopedSource,
+    source::UNITY_WB,
 };
 use glam::DVec3;
 use std::path::PathBuf;

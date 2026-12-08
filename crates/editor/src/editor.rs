@@ -233,14 +233,14 @@ fn prepare_source_scheduled(
             crate::development_metadata::Capture::for_source(
                 source,
                 file.path(),
-                crate::source::DevelopmentWhiteBalance::for_input(input),
+                crate::photo_acquisition::development_request(input).mode,
                 &Default::default(),
             ),
         ),
         None => crate::photo_acquisition::CapturedInput::reference(
             path,
             file,
-            wb,
+            crate::photo_acquisition::development_request(input).with_white_balance(wb),
             input,
             Arc::default(),
         ),
@@ -319,7 +319,14 @@ impl Editor {
             looks.clone(),
         );
         display.start_targets();
-        let developments = source_loading::SourceLoader::with_gpu(device, queue);
+
+        // Active GPU work has a separate budget from retained pixels.
+        // When RAM is unknown, leave source development on CPU.
+        let working_bytes = (crate::sys::physical_memory() / 4).min(3 << 30);
+        let developments =
+            source_loading::SourceLoader::with_gpu(device, queue, working_bytes, || {
+                crate::sys::memory_pressure() == crate::sys::MemoryPressure::Normal
+            });
         let thumbnails = Thumbnails::new(display.clone(), developments.clone());
         let scopes = Scopes::new(device);
         let device = device.clone();

@@ -2,7 +2,7 @@ use super::{
     InspectedHeader, PreviewFuture, PreviewLoader, PreviewResult, Priority, SourceCache,
     SourceFuture, SourceKey, SourceProvider, SourceRequest,
 };
-use crate::{Error, scan::CameraPixels};
+use crate::{CameraPixels, Error};
 use futures_util::future::BoxFuture;
 use std::sync::Arc;
 
@@ -63,7 +63,7 @@ impl SourceProvider for CachedProvider {
             }
             let source = self.backend.load_source(key.clone(), priority).await?;
             if !key.matches(&source) {
-                return Err(Error::Project(
+                return Err(Error::Acquisition(
                     "developed source differs from requested development".into(),
                 ));
             }
@@ -73,7 +73,7 @@ impl SourceProvider for CachedProvider {
         })
     }
 
-    fn known_viewing(&self, key: &SourceKey) -> Option<crate::raw::SourcePreview> {
+    fn known_viewing(&self, key: &SourceKey) -> Option<crate::SourcePreview> {
         self.headers.viewing(key)
     }
 
@@ -138,13 +138,13 @@ pub(super) async fn proxy<P: SourceProvider + ?Sized>(
     }
     let source = provider.load_source(key.clone(), priority).await?;
     if !key.matches(&source) {
-        return Err(Error::Project(
+        return Err(Error::Acquisition(
             "proxy source differs from requested development".into(),
         ));
     }
-    let proxy = crate::background::run(move |_| CameraPixels::from_source(&source).map(Arc::new))
+    let proxy = crate::run_blocking(move || CameraPixels::from_source(&source).map(Arc::new))
         .await
-        .map_err(|_| Error::UnusableSample("proxy preparation panicked"))??;
+        .map_err(|_| Error::Unavailable("proxy preparation panicked"))??;
     if let Some(cache) = cache {
         cache.publish_proxy(key, proxy.clone())?;
     }
@@ -154,7 +154,7 @@ pub(super) async fn proxy<P: SourceProvider + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{scan::DevelopedSource, source::Development};
+    use crate::{DevelopedSource, Development};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Backend {
@@ -175,8 +175,7 @@ mod tests {
         let file = crate::raw::fixture::bayer_dng();
         let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
         let development =
-            Development::from_developed(&scan, crate::source::DevelopmentWhiteBalance::AsShot)
-                .unwrap();
+            Development::from_developed(&scan, crate::DevelopmentWhiteBalance::AsShot).unwrap();
         let key = SourceKey::capture(file.path(), &development).unwrap();
         let backend = Arc::new(Backend {
             source: scan.clone(),
@@ -217,7 +216,7 @@ mod tests {
             owner.upgrade().is_none(),
             "pixel leases do not retain the cache"
         );
-        assert!(!proxy.pixels.is_empty());
+        assert!(!proxy.pixels().is_empty());
         drop(proxy);
         assert!(
             pixels.upgrade().is_none(),

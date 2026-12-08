@@ -34,7 +34,7 @@ impl Initialization {
     ) -> Result<CapturedInput, Error> {
         let record = project.source(id)?.clone();
         let interpretation = project.input.interpretation();
-        let development = self.development(&record, &file.path, interpretation, metadata);
+        let development = self.development(&record, file.path(), interpretation, metadata);
         Ok(CapturedInput::photo(
             path,
             file,
@@ -59,7 +59,7 @@ impl Initialization {
             .request(
                 source,
                 origin,
-                crate::source::DevelopmentWhiteBalance::for_input(input),
+                crate::photo_acquisition::development_request(input).mode,
                 metadata,
             )
             .with_reference(reference)

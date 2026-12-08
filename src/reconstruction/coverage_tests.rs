@@ -10,7 +10,7 @@ use crate::{
 fn verify(frame: FrameRaster, exterior: bool) {
     let area = frame.composition.area();
     let input = Domain {
-        bounds: Some(area.try_into().unwrap()),
+        bounds: Some(crate::geometry::cell_region(area).unwrap()),
         grid: Grid::axis_aligned([0.; 2], [1.; 2]),
     };
     let mut grid = Grid::from(frame);

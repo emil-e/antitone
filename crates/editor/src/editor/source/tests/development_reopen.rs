@@ -23,7 +23,7 @@ fn cold_uninspected_recipe_requires_header_orientation_unless_an_edit_supplies_i
     let mut opened = Project::load(&path).unwrap();
     let id = opened.sources[0].id;
     let row = opened.source(id).unwrap();
-    let mode = crate::source::DevelopmentWhiteBalance::for_input(&opened.input);
+    let mode = crate::photo_acquisition::development_request(&opened.input).mode;
     let capture = crate::development_metadata::Capture::for_source(
         row,
         raw.path(),

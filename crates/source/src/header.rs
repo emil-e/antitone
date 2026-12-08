@@ -1,7 +1,7 @@
 use super::{
     CaptureTime, Development, DevelopmentRequest, FileKey, SourceKey, identity::SourceFile,
 };
-use crate::{Error, geometry::Orientation, raw::SourcePreview};
+use crate::{Error, SourcePreview};
 use futures_util::{
     FutureExt,
     future::{BoxFuture, WeakShared},
@@ -24,26 +24,20 @@ impl SourceRequest {
     }
 
     /// Capture the identity of a file not already registered with the document.
-    pub(crate) async fn capture(
-        locator: PathBuf,
-        development: DevelopmentRequest,
-    ) -> Result<Self, Error> {
-        crate::background::run(move |cancelled| {
-            if cancelled.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
+    pub async fn capture(locator: PathBuf, development: DevelopmentRequest) -> Result<Self, Error> {
+        crate::run_blocking(move || {
             let locator = if locator.is_absolute() {
                 locator
             } else {
                 std::env::current_dir()
-                    .map_err(|error| Error::Project(error.to_string()))?
+                    .map_err(|error| Error::Acquisition(error.to_string()))?
                     .join(locator)
             };
             let identity = FileKey::new(&locator);
             Ok(Self::new(locator, identity, development))
         })
         .await
-        .map_err(|_| Error::UnusableSample("source locator worker panicked"))?
+        .map_err(|_| Error::Unavailable("source locator worker panicked"))?
     }
 }
 
@@ -52,7 +46,7 @@ impl SourceRequest {
 pub struct InspectedHeader {
     pub(super) key: SourceKey,
     pub capture_time: Option<CaptureTime>,
-    pub orientation: Result<Orientation, Error>,
+    pub capture_flip: Result<i32, Error>,
     pub viewing: SourcePreview,
 }
 
@@ -68,10 +62,7 @@ impl InspectedHeader {
 
 /// Inspect a captured RAW on a blocking worker, without retaining its native handle.
 pub(super) async fn read(request: SourceRequest) -> Result<InspectedHeader, Error> {
-    crate::background::run(move |cancelled| {
-        if cancelled.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
+    crate::run_blocking(move || {
         let (raw, development) = Development::read_header_with(
             request.file.key.path(),
             Some(&request.file.key),
@@ -83,7 +74,7 @@ pub(super) async fn read(request: SourceRequest) -> Result<InspectedHeader, Erro
         ))
     })
     .await
-    .map_err(|_| Error::UnusableSample("source header worker panicked"))?
+    .map_err(|_| Error::Unavailable("source header worker panicked"))?
 }
 
 type Read = BoxFuture<'static, Result<InspectedHeader, Error>>;
@@ -174,7 +165,7 @@ impl Headers {
     }
 
     /// An admitted native lease supplies facts for its exact resolved gains only.
-    pub(super) fn observe_developed(&self, key: &SourceKey, source: &crate::scan::DevelopedSource) {
+    pub(super) fn observe_developed(&self, key: &SourceKey, source: &crate::DevelopedSource) {
         if source.path() != key.file().path() {
             return;
         }
@@ -228,7 +219,7 @@ fn facts(key: SourceKey, metadata: &crate::raw::Metadata) -> InspectedHeader {
     InspectedHeader {
         key,
         capture_time: metadata.capture_time(),
-        orientation: metadata.photo_orientation(),
+        capture_flip: metadata.capture_flip().map_err(Into::into),
         viewing,
     }
 }
@@ -241,7 +232,7 @@ fn for_file(mut header: InspectedHeader, file: SourceFile) -> InspectedHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{DevelopmentWhiteBalance, Priority, SourceLoader, SourceProvider};
+    use crate::{DevelopmentWhiteBalance, Priority, SourceLoader, SourceProvider};
     use futures_lite::future::{block_on, poll_once};
 
     #[test]
@@ -332,7 +323,7 @@ mod tests {
         let as_shot = DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot);
         let request = SourceRequest::new(path.clone(), identity.clone(), as_shot);
         let loader = SourceLoader::new();
-        let scope = std::sync::Arc::new(crate::source::SourceCache::new(1 << 20));
+        let scope = std::sync::Arc::new(crate::SourceCache::new(1 << 20));
         let viewer = scope.provider(loader.provider(None));
         let export = scope.provider_without_pixel_retention(loader.provider(None));
         assert!(block_on(viewer.inspect(request.clone())).is_err());
@@ -381,7 +372,7 @@ mod tests {
         let loader = SourceLoader::new();
         let provider = loader.provider(None);
         let header = block_on(provider.inspect(request)).unwrap();
-        assert_eq!(header.orientation.unwrap(), Orientation::default());
+        assert_eq!(header.capture_flip.unwrap(), 0);
         assert_eq!(
             header.key.development().mode,
             DevelopmentWhiteBalance::AsShot

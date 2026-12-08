@@ -582,7 +582,11 @@ fn sufficient_camera_preview_and_developed_card_have_matching_display_size() {
         .unwrap();
     let base = crate::raw_fixture::bayer_dng();
     let raw = crate::preview_fixture::append(base.path(), [1616, 1080], &jpeg, false, Some(2));
-    let (record, _) = crate::photo_acquisition::open_source(raw.path(), Some([1.; 4])).unwrap();
+    let (record, _) = crate::photo_acquisition::open_source(
+        raw.path(),
+        crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::Unity),
+    )
+    .unwrap();
     let provider = crate::source::SourceLoader::new().provider(None);
     let native_key = crate::source::SourceKey::new(raw.path(), &record.development);
     let preview = pollster::block_on(provider.load_preview(native_key))

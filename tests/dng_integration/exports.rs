@@ -59,7 +59,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     let scan = DevelopedSource::open(&source.path, loaded.acquisition_wb()).unwrap();
     let development = Development::from_developed(
         &scan,
-        antitone::source::DevelopmentWhiteBalance::for_input(&loaded.input),
+        antitone::photo_acquisition::development_request(&loaded.input).mode,
     )
     .unwrap();
 

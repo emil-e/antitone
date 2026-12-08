@@ -107,7 +107,7 @@ impl FlatField {
         if camera_means.iter().any(|p| {
             !p.is_finite()
                 || p.min_element() <= 0.
-                || p.max_element() > crate::processing::MAX_SOURCE_GAIN
+                || p.max_element() > crate::source::MAX_SOURCE_GAIN
         }) {
             return Err(Error::UnusableSample(
                 "flat-field camera means exceed the positive developed-source domain",

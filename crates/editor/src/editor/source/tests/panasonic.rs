@@ -2,8 +2,9 @@ use super::*;
 use crate::{
     panasonic_fixture,
     processing::InputSettings,
-    project::{Save, UNITY_WB},
+    project::Save,
     raw::{RawFile, Rect},
+    source::UNITY_WB,
 };
 
 #[cfg(target_os = "macos")]

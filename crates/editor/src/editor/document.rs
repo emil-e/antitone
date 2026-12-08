@@ -95,7 +95,7 @@ impl Document {
     ) -> Result<SourceId> {
         source.orientation.get_or_insert_default();
         let development = crate::source::Development::synthetic(
-            crate::source::DevelopmentWhiteBalance::for_input(&self.project.input),
+            crate::photo_acquisition::development_request(&self.project.input).mode,
             white_balance,
             area,
             glam::DMat3::IDENTITY.to_cols_array_2d(),
@@ -179,7 +179,7 @@ impl Document {
         let development = crate::development_metadata::Capture::for_source(
             source,
             &origin,
-            crate::source::DevelopmentWhiteBalance::for_input(&self.project.input),
+            crate::photo_acquisition::development_request(&self.project.input).mode,
             &self.development_metadata,
         );
 
@@ -357,7 +357,10 @@ impl Document {
     pub fn import(&mut self, paths: &[PathBuf]) -> Result<()> {
         for path in paths {
             if self.find_source(path).is_none() {
-                let (photo, _) = open_source(path, self.project.acquisition_wb())?;
+                let (photo, _) = open_source(
+                    path,
+                    crate::photo_acquisition::development_request(&self.project.input),
+                )?;
                 self.register_resolved(photo)?;
             }
         }
@@ -558,8 +561,11 @@ fn rebase_relative(path: &Path, old_parent: &Path, new_parent: &Path) -> Result<
 }
 
 #[cfg(test)]
-pub(super) fn read_source(path: &Path, wb: Option<[f64; 4]>) -> Result<Source> {
-    open_source(path, wb).map(|(source, _)| source.source)
+pub(super) fn read_source(
+    path: &Path,
+    request: crate::source::DevelopmentRequest,
+) -> Result<Source> {
+    open_source(path, request).map(|(source, _)| source.source)
 }
 
 #[cfg(test)]

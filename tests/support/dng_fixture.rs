@@ -60,6 +60,7 @@ impl Default for Fixture {
 }
 
 impl Fixture {
+    #[allow(dead_code)] // Not every suite that includes this fixture needs LinearRaw.
     pub fn lossless_linear_rgb() -> Self {
         let table = (0_u32..1024)
             .flat_map(|code| ((code * code / 64) as u16).to_le_bytes())

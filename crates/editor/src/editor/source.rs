@@ -412,11 +412,12 @@ impl Editor {
                     .expect("registered source input")
             })
             .unwrap_or_else(|| {
+                let input = self.input().interpretation();
                 crate::photo_acquisition::CapturedInput::reference(
                     path.clone(),
                     self.document.file_key(&path),
-                    self.document.project.acquisition_wb(),
-                    self.input(),
+                    crate::photo_acquisition::development_request(input),
+                    input,
                     Arc::default(),
                 )
             });

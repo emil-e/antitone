@@ -29,7 +29,7 @@ pub struct Demosaicer {
     device: wgpu::Device,
     queue: antitone_gpu::submission::Queue,
     working_bytes: u64,
-    cpu_fallback: fn() -> bool,
+    can_start: fn() -> bool,
     execution: Mutex<()>,
     programs: OnceLock<Result<Programs, String>>,
 }
@@ -138,15 +138,15 @@ impl Demosaicer {
             device: device.clone(),
             queue: queue.clone(),
             working_bytes,
-            cpu_fallback: || false,
+            can_start: || true,
             execution: Mutex::new(()),
             programs: OnceLock::new(),
         }
     }
 
-    /// Allow the host to defer acceleration when its resource policy requires it.
-    pub fn with_cpu_fallback_when(mut self, cpu_fallback: fn() -> bool) -> Self {
-        self.cpu_fallback = cpu_fallback;
+    /// Check host permission after taking the execution lock, before GPU allocation or submission.
+    pub fn with_start_permission(mut self, can_start: fn() -> bool) -> Self {
+        self.can_start = can_start;
         self
     }
 
@@ -163,8 +163,8 @@ impl Demosaicer {
             .execution
             .lock()
             .map_err(|_| "demosaic execution failed")?;
-        if (self.cpu_fallback)() {
-            return Err("demosaic deferred to CPU under memory pressure".into());
+        if !(self.can_start)() {
+            return Err("host deferred GPU work".into());
         }
         let programs = self
             .programs

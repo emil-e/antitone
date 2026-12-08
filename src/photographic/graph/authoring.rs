@@ -319,9 +319,7 @@ impl PhotographTaps {
         let program = input.source_transform().ok_or(Error::InvalidParameter(
             "working photograph has no captured source interpretation",
         ))?;
-        if frame.composition.area()
-            != crate::geometry::SourceRegion::try_from(source.domain().finite()?)?
-        {
+        if frame.composition.area() != crate::geometry::source_region(source.domain().finite()?)? {
             return Err(Error::InvalidParameter(
                 "frame belongs to a different source grid",
             ));
@@ -344,9 +342,7 @@ impl PhotographTaps {
             ));
         }
         if let Some(grading) = input.grade() {
-            grading.require_extent(crate::geometry::SourceRegion::try_from(
-                source.domain().finite()?,
-            )?)?;
+            grading.require_extent(crate::geometry::source_region(source.domain().finite()?)?)?;
         }
         Self::fixture(
             limits,

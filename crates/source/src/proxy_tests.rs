@@ -2,7 +2,8 @@ use super::*;
 
 fn authored_scan() -> Arc<DevelopedSource> {
     DevelopedSource::open(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/raw/patches.dng"),
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/raw/patches.dng"),
         None,
     )
     .unwrap()
@@ -49,6 +50,28 @@ fn minified_camera_proxy_averages_a_bounded_grid_in_continuous_camera_units() {
         "the fixture must expose a regression to a single sample, beyond code rounding"
     );
     assert_eq!(proxy.matrix, scan.camera_to_ap1());
+}
+
+#[test]
+fn restored_proxy_identity_tracks_storage_without_retaining_samples() {
+    let file = crate::FileKey::from_locator(Path::new("source.ARW"));
+    let restore = || {
+        CameraPixels::from_verified_cache(
+            file.clone(),
+            [1, 1],
+            vec![[1., 1., 1., 0.]],
+            DMat3::IDENTITY,
+        )
+        .unwrap()
+    };
+
+    let first = restore();
+    let identity = first.storage_identity();
+    assert!(identity == first.clone().storage_identity());
+    assert!(identity != restore().storage_identity());
+    assert_eq!(identity.file(), Some(file.path()));
+    drop(first);
+    assert!(identity.pixels.upgrade().is_none());
 }
 
 #[test]

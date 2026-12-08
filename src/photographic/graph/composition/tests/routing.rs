@@ -107,8 +107,8 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let proxy = crate::scan::CameraPixels::from_source(&scan).unwrap();
     let camera = ProcessingSource::new_continuous(
         &device,
-        &proxy.pixels,
-        proxy.matrix,
+        proxy.pixels(),
+        proxy.camera_to_ap1(),
         Some(
             SourceGeometry::new(
                 [
@@ -334,7 +334,7 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
     let recipe = |project: &Project| {
         let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
         recipe.neutral.binding = crate::source::Development::synthetic(
-            crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+            crate::photo_acquisition::development_request(&project.input).mode,
             [1.; 4],
             area,
             DMat3::IDENTITY.to_cols_array_2d(),

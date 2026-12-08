@@ -3,10 +3,8 @@
 use crate::{
     Error,
     color::roll_wb_matrix,
-    processing::{
-        InputInterpretation, NegativeInput, RollSettings, exposure_multiplier,
-        validate_camera_matrix,
-    },
+    processing::{InputInterpretation, NegativeInput, RollSettings, exposure_multiplier},
+    source::{MAX_SOURCE_GAIN, validate_camera_matrix},
 };
 use bytemuck::Zeroable;
 use glam::{DMat3, DVec3, Vec4};
@@ -203,10 +201,10 @@ pub(crate) struct CameraMatrix {
 
 impl CameraMatrix {
     pub(crate) fn require_source(matrix: DMat3, continuous: bool) -> Result<(), Error> {
-        crate::processing::validate_camera_matrix(matrix)?;
+        validate_camera_matrix(matrix)?;
         Self::new(matrix)?;
         if continuous {
-            Self::new(matrix * crate::processing::MAX_SOURCE_GAIN)?;
+            Self::new(matrix * MAX_SOURCE_GAIN)?;
         }
         Ok(())
     }

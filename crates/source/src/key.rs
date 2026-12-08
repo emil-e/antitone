@@ -1,9 +1,6 @@
 //! Identity shared by source acquisition and retained pixel storage.
 use super::{FileKey, identity::SourceFile};
-use crate::{
-    scan::{CameraPixels, DevelopedSource},
-    source::Development,
-};
+use crate::{CameraPixels, DevelopedSource, Development};
 use std::path::Path;
 
 /// Capture before development; grade/crop/correction/target/priority and SourceId are excluded.
@@ -28,7 +25,7 @@ impl SourceKey {
         Self::from_file(SourceFile::new(path.to_path_buf(), file), source.clone())
     }
 
-    pub(crate) fn from_file(file: SourceFile, development: Development) -> Self {
+    pub fn from_file(file: SourceFile, development: Development) -> Self {
         Self { file, development }
     }
 
@@ -36,7 +33,6 @@ impl SourceKey {
         &self.file.locator
     }
 
-    #[cfg(feature = "gpu")]
     pub fn file(&self) -> &FileKey {
         &self.file.key
     }
@@ -54,18 +50,19 @@ impl SourceKey {
         Some(Self::for_load(&locator, FileKey::new(&locator), source))
     }
 
-    pub(crate) fn matches(&self, source: &DevelopedSource) -> bool {
+    pub fn matches(&self, source: &DevelopedSource) -> bool {
         Development::from_developed(source, self.development.mode)
             .is_ok_and(|actual| self.development == actual)
     }
 
-    pub(crate) fn matches_proxy(&self, proxy: &CameraPixels) -> bool {
-        proxy.width > 0
-            && proxy.height > 0
-            && proxy.width <= CameraPixels::MAX_EDGE
-            && proxy.height <= CameraPixels::MAX_EDGE
-            && proxy.pixels.len() == proxy.width as usize * proxy.height as usize
-            && proxy.matrix.to_cols_array_2d() == self.development.camera_to_ap1
+    pub fn matches_proxy(&self, proxy: &CameraPixels) -> bool {
+        let [width, height] = proxy.dimensions();
+        width > 0
+            && height > 0
+            && width <= CameraPixels::MAX_EDGE
+            && height <= CameraPixels::MAX_EDGE
+            && proxy.pixels().len() == width as usize * height as usize
+            && proxy.camera_to_ap1().to_cols_array_2d() == self.development.camera_to_ap1
     }
 }
 

@@ -1,7 +1,8 @@
 use super::*;
-use crate::source::{self as source_loading, Priority, SourceLoader, SourceProvider};
-use crate::{raw::fixture, scan::DevelopedSource, source::Charges, source::Development};
-use std::sync::OnceLock;
+use crate::{
+    self as source_loading, DevelopedSource, Development, Priority, SourceLoader, SourceProvider,
+    loader::NativePhase, raw::fixture,
+};
 use std::sync::{
     Weak,
     atomic::{AtomicUsize, Ordering},
@@ -15,8 +16,7 @@ fn input() -> (
     let file = fixture::bayer_dng();
     let source = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
     let development =
-        Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
-            .unwrap();
+        Development::from_developed(&source, crate::DevelopmentWhiteBalance::AsShot).unwrap();
     let key = SourceKey::new(file.path(), &development);
     (file, key, source)
 }
@@ -38,13 +38,13 @@ impl Existing {
 }
 
 impl SourceProvider for Existing {
-    fn load_source(&self, _: SourceKey, priority: Priority) -> crate::source::SourceFuture<'_> {
+    fn load_source(&self, _: SourceKey, priority: Priority) -> crate::SourceFuture<'_> {
         Box::pin(async move {
             self.calls.fetch_add(1, Ordering::Relaxed);
             self.priorities.lock().unwrap().push(priority);
             self.source
                 .upgrade()
-                .ok_or(Error::UnusableSample("fixture lease expired"))
+                .ok_or(Error::Unavailable("fixture lease expired"))
         })
     }
 }
@@ -148,7 +148,7 @@ fn load(
     backend: Arc<dyn SourceProvider>,
     key: SourceKey,
     priority: Priority,
-) -> crate::source::SourceFuture<'static> {
+) -> crate::SourceFuture<'static> {
     let provider = cache.provider(backend);
     Box::pin(async move { provider.load_source(key, priority).await })
 }
@@ -180,7 +180,7 @@ fn concurrent_document_cache_misses_join_native_work_and_one_waiter_can_leave() 
     let developments = Arc::new(AtomicUsize::new(0));
     let observed = developments.clone();
     let scheduler = source_loading::SourceLoader::new_observed(move |_, phase, _| {
-        if matches!(phase, source_loading::NativePhase::UnpackBegin) {
+        if matches!(phase, NativePhase::UnpackBegin) {
             entered.send(()).unwrap();
             resume
                 .lock()
@@ -188,7 +188,7 @@ fn concurrent_document_cache_misses_join_native_work_and_one_waiter_can_leave() 
                 .recv_timeout(Duration::from_secs(5))
                 .unwrap();
         }
-        if matches!(phase, source_loading::NativePhase::DevelopBegin) {
+        if matches!(phase, NativePhase::DevelopBegin) {
             observed.fetch_add(1, Ordering::Relaxed);
         }
         Ok(())
@@ -239,7 +239,7 @@ fn completed_native_result_is_reused_before_any_cache_wrapper_has_published_it()
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
     let scheduler = source_loading::SourceLoader::new_observed(move |_, phase, _| {
-        if matches!(phase, source_loading::NativePhase::DevelopBegin) {
+        if matches!(phase, NativePhase::DevelopBegin) {
             observed.fetch_add(1, Ordering::Relaxed);
         }
         Ok(())
@@ -282,77 +282,6 @@ fn completed_native_result_is_reused_before_any_cache_wrapper_has_published_it()
 }
 
 #[test]
-fn an_interpreted_pixel_lease_remains_discoverable_across_cache_scopes() {
-    let (_file, key, _original) = input();
-    let calls = Arc::new(AtomicUsize::new(0));
-    let observed = calls.clone();
-    let loader = SourceLoader::new_observed(move |_, phase, _| {
-        if matches!(phase, source_loading::NativePhase::DevelopBegin) {
-            observed.fetch_add(1, Ordering::Relaxed);
-        }
-        Ok(())
-    });
-    let cache = Arc::new(SourceCache::new(0));
-    let physical = futures_lite::future::block_on(load(
-        &cache,
-        Arc::new(loader.clone()),
-        key.clone(),
-        source_loading::Priority::Foreground,
-    ))
-    .unwrap();
-    let interpreted = crate::photo_preparation::native(
-        None,
-        &OnceLock::new(),
-        crate::processing::InputSettings::Digital {},
-        &physical,
-    )
-    .unwrap();
-    drop(physical);
-    drop(cache);
-    let next = futures_lite::future::block_on(load(
-        &Arc::new(SourceCache::new(0)),
-        Arc::new(loader.clone()),
-        key,
-        source_loading::Priority::Foreground,
-    ))
-    .unwrap();
-    assert_eq!(
-        calls.load(Ordering::Relaxed),
-        1,
-        "live interpreted pixels must not require another native development"
-    );
-    drop((interpreted, next));
-    loader.close_and_wait().unwrap();
-}
-
-#[test]
-fn cacheless_preparation_does_not_bypass_backend_development_validation() {
-    let (file, _key, source) = input();
-    let mut development =
-        Development::from_developed(&source, crate::source::DevelopmentWhiteBalance::AsShot)
-            .unwrap();
-    development.camera_to_ap1[0][0] *= 1.01;
-    let other_key = SourceKey::capture(file.path(), &development).unwrap();
-    assert!(
-        !other_key.matches(&source),
-        "control must actually describe different source pixels"
-    );
-    let provider = Arc::new(Existing::new(&source));
-    let access: Arc<dyn SourceProvider> = provider.clone();
-    assert!(
-        futures_lite::future::block_on(crate::photo_acquisition::load_photo(
-            access.as_ref(),
-            other_key,
-            source_loading::Priority::Foreground,
-            Default::default(),
-            Arc::default()
-        ))
-        .is_err()
-    );
-    assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
-}
-
-#[test]
 fn native_loader_returns_the_requested_development_and_rejects_a_different_basis() {
     let (_file, key, source) = input();
     let loader = SourceLoader::new();
@@ -376,6 +305,6 @@ fn native_loader_returns_the_requested_development_and_rejects_a_different_basis
         futures_lite::future::block_on(
             loader.load_source(wrong, source_loading::Priority::Foreground)
         ),
-        Err(Error::Project(_))
+        Err(Error::Acquisition(_))
     ));
 }

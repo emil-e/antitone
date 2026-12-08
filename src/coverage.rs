@@ -84,6 +84,7 @@ impl Coverage {
             height: hi[1] - lo[1],
         }
         .validate()
+        .map_err(Into::into)
     }
 
     /// Acquisition bounds including the nearest edge cells for constant source extension.
@@ -125,6 +126,7 @@ impl Coverage {
             height: hi[1] - lo[1],
         }
         .validate()
+        .map_err(Into::into)
     }
 
     pub fn exact_rectangle(self, active: SourceRegion) -> Option<SourceRegion> {

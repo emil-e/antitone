@@ -674,7 +674,7 @@ fn replacing_document_retires_pending_source_and_releases_document_cache() {
             })
             .unwrap();
         app.run_until(Duration::from_secs(10), |_| observed.try_recv().is_ok());
-        assert!(!held.complete(Err(Error::UnusableSample("retired photo"))));
+        assert!(!held.complete(Err(crate::source::Error::Unavailable("retired photo"))));
         drop(probe);
         app.read(|e| {
             assert!(e.document.state.project.sources.is_empty());

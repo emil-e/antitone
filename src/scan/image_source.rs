@@ -1,5 +1,8 @@
 use super::*;
-use crate::processing::{InputInterpretation, InputPipeline};
+use crate::{
+    flat_field::FlatField,
+    processing::{InputInterpretation, InputPipeline},
+};
 
 /// Resolved working-positive sampling in original source coordinates.
 pub struct ImageSource<'a> {
@@ -151,7 +154,7 @@ mod tests {
         let (identity, native) = {
             let scan = DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
             let image = ImageSource::new(&scan, InputInterpretation::Digital, None, None).unwrap();
-            (image.identity().clone(), Arc::downgrade(&scan.raw))
+            (image.identity().clone(), Arc::downgrade(&scan))
         };
         assert!(native.upgrade().is_none());
         drop(identity);

@@ -1,4 +1,6 @@
-use super::{DMat3, DVec3, Metadata};
+use crate::raw::Metadata;
+use antitone_raw::CameraBasis;
+use glam::{DMat3, DVec3};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SourceWhiteBalance {
@@ -29,7 +31,7 @@ impl Metadata {
         let Ok(basis) = self.camera_to_ap1() else {
             return SourcePreview::default();
         };
-        if let super::CameraBasis::XyzD50 {
+        if let CameraBasis::XyzD50 {
             camera,
             daylight,
             as_shot,
@@ -60,8 +62,12 @@ fn native_transform(basis: DMat3, fixed: [f64; 4], desired: [f64; 4]) -> Option<
         (rgb.is_finite() && rgb.min_element() > 0.).then(|| rgb / g)
     };
     let ratio = normalized(desired)? / normalized(fixed)?;
-    let limit = crate::processing::MAX_EXPOSURE.exp2();
-    if !ratio.is_finite() || ratio.min_element() < 1. / limit || ratio.max_element() > limit {
+    // Ignore extreme metadata rather than applying a display-only WB shift beyond 16 stops.
+    const MAX_VIEW_GAIN_RATIO: f64 = 65_536.;
+    if !ratio.is_finite()
+        || ratio.min_element() < 1. / MAX_VIEW_GAIN_RATIO
+        || ratio.max_element() > MAX_VIEW_GAIN_RATIO
+    {
         return None;
     }
     valid_transform(basis * DMat3::from_diagonal(ratio) * basis.inverse())

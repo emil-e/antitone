@@ -65,7 +65,7 @@ impl evaluation::Source for CameraSamples {
         &self,
         region: evaluation::CellRegion,
     ) -> Result<Vec<[f32; 4]>, crate::evaluation::Error> {
-        let region = crate::geometry::SourceRegion::try_from(region)?;
+        let region = crate::geometry::source_region(region)?;
         let mut pixels = Vec::with_capacity((region.width * region.height) as usize);
         for y in region.y..region.y + region.height {
             for x in region.x..region.x + region.width {
@@ -135,7 +135,7 @@ impl ForwardModel for ResponseModel<'_> {
                 interrupted.get() || (**predicate)()
             },
             |block, pixels| {
-                let block = crate::geometry::SourceRegion::try_from(block)?;
+                let block = crate::geometry::source_region(block)?;
                 for (index, pixel) in pixels.iter().enumerate() {
                     let mut predicate = cancelled.borrow_mut();
                     if (**predicate)() {

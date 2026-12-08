@@ -60,7 +60,7 @@ impl Source for ProvisionalPositive {
         if !self.domain().contains_region(region) {
             return Err(Error::InvalidParameter("read exceeds classifier raster").into());
         }
-        let region = crate::geometry::SourceRegion::try_from(region)?;
+        let region = crate::geometry::source_region(region)?;
         let stride = self.size[0] as usize;
         let mut pixels = Vec::with_capacity(region.width as usize * region.height as usize);
         for y in region.y..region.bottom() {

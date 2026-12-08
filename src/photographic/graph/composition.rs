@@ -71,7 +71,7 @@ pub(crate) fn original_unrepaired(
 #[cfg(feature = "project")]
 fn original_basis(codes: &Value, recipe: &ImageRecipe) -> Result<glam::DMat3, Error> {
     if codes.domain().grid != Grid::axis_aligned([0.; 2], [1.; 2])
-        || crate::geometry::SourceRegion::try_from(codes.domain().finite()?)?
+        || crate::geometry::source_region(codes.domain().finite()?)?
             != recipe
                 .neutral
                 .binding
@@ -366,9 +366,7 @@ pub(crate) fn preview(
     request: (FrameRaster, PreviewQuality),
 ) -> Result<Value, Error> {
     let (source, field) = native_arguments(corrections, developed, recipe)?;
-    if request.0.composition.area()
-        != crate::geometry::SourceRegion::try_from(source.domain().finite()?)?
-    {
+    if request.0.composition.area() != crate::geometry::source_region(source.domain().finite()?)? {
         return Err(Error::InvalidParameter(
             "frame belongs to a different source grid",
         ));
@@ -466,7 +464,7 @@ pub(super) fn repair_neutral(
         crate::reconstruction::reconstruct(
             image,
             Domain {
-                bounds: Some(region.try_into()?),
+                bounds: Some(crate::geometry::cell_region(region)?),
                 grid: Grid::axis_aligned([0.; 2], [1.; 2]),
             },
         )?
@@ -607,9 +605,7 @@ pub(super) fn require_original_grid(source: &Value, grading: &Grading) -> Result
             "photographic conversion requires original camera cells",
         ));
     }
-    grading.require_extent(crate::geometry::SourceRegion::try_from(
-        source.domain().finite()?,
-    )?)
+    grading.require_extent(crate::geometry::source_region(source.domain().finite()?)?)
 }
 
 pub(super) fn admit_photograph(

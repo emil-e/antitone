@@ -398,11 +398,11 @@ impl RecipeCapture {
         pixels: &DevelopedSource,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
-        let mode = crate::source::DevelopmentWhiteBalance::for_input(&self.project.input);
+        let mode = crate::photo_acquisition::development_request(&self.project.input).mode;
         let development = crate::source::Development::from_developed(pixels, mode)?;
         let orientation = self
             .initial_orientation
-            .or_else(|| pixels.metadata().photo_orientation().ok());
+            .or_else(|| crate::raw::photo_orientation(&pixels.metadata()).ok());
         self.bind(development, orientation, reference)
     }
 
@@ -424,23 +424,24 @@ impl RecipeCapture {
 
     #[cfg(test)]
     pub(in crate::editor) fn test_recipe(&self) -> Result<ImageRecipe, Error> {
-        use crate::source::{
-            DevelopmentRequest, DevelopmentWhiteBalance, FileKey, SourceProvider, SourceRequest,
-        };
+        use crate::source::{FileKey, SourceProvider, SourceRequest};
         let (development, orientation) = match &self.known_development {
             Some(development) => (development.clone(), self.initial_orientation),
             None => {
-                let mode = DevelopmentWhiteBalance::for_input(&self.project.input);
                 let request = SourceRequest::new(
                     self.file.clone(),
                     FileKey::from_locator(&self.file),
-                    DevelopmentRequest::new(mode),
+                    crate::photo_acquisition::development_request(&self.project.input),
                 );
                 let loader = crate::source::SourceLoader::new();
                 let header = pollster::block_on(loader.inspect(request))?;
                 (
                     header.key().development().clone(),
-                    self.initial_orientation.or_else(|| header.orientation.ok()),
+                    self.initial_orientation.or_else(|| {
+                        header.capture_flip.ok().and_then(|flip| {
+                            crate::raw::photo_orientation_from_libraw_flip(flip).ok()
+                        })
+                    }),
                 )
             }
         };

@@ -141,7 +141,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
 fn uncalibrated_source_working_view_uses_saved_roll_wb_in_both_targets_without_idle_refinement() {
     let directory = tempfile::tempdir().unwrap();
     editor_harness_with_thumbnails(true, |mut harness, capture| {
-        let wb = crate::project::UNITY_WB;
+        let wb = crate::source::UNITY_WB;
         harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut harness);
         harness.read(|editor| {

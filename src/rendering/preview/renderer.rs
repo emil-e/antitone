@@ -156,8 +156,8 @@ impl PreviewRenderer {
             self.looks.clone(),
             targets,
             size,
-            &pixels.pixels,
-            pixels.matrix,
+            pixels.pixels(),
+            pixels.camera_to_ap1(),
             crate::photographic::camera::SourceGeometry::new(source_area, size)?,
         )?
         .with_source(

@@ -11,7 +11,7 @@ struct Original {
 impl Original {
     fn new(locator: PathBuf, raw_root: &Path) -> Result<Self> {
         let captured = FileKey::new(&locator);
-        if !captured.path.starts_with(raw_root) {
+        if !captured.path().starts_with(raw_root) {
             return Err("source is outside explicit ANTITONE_RAW_ROOT".into());
         }
         let original = Self { locator, captured };
@@ -94,7 +94,7 @@ fn capture(
         let wb = case.project.acquisition_wb();
         let scan = monitor.phase("crop-quality-original", || {
             let raw =
-                RawFile::open_with_wb(&original.captured.path, wb).map_err(|e| e.to_string())?;
+                RawFile::open_with_wb(original.captured.path(), wb).map_err(|e| e.to_string())?;
             crate::cache_observation::source_bound(&raw.metadata())?;
             DevelopedSource::from_raw(raw, wb).map_err(|e| e.to_string())
         })?;
@@ -116,7 +116,7 @@ fn capture(
             "project":case.project_path,
             "source":case.spec.source,
             "source_locator":original.locator,
-            "captured_path":original.captured.path,
+            "captured_path":original.captured.path(),
             "white_balance":wb,
             "windows":windows,
         }));
@@ -171,7 +171,7 @@ fn original_freshness_checks_the_locator_after_file_or_parent_symlink_retargetin
         )
         .unwrap();
         assert!(
-            FileKey::new(&original.captured.path) == original.captured,
+            FileKey::new(original.captured.path()) == original.captured,
             "old canonical target is unchanged"
         );
         assert!(
