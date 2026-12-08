@@ -133,14 +133,37 @@ fn unavailable_film_and_paper_blocks_display_but_not_scene_linear_export() {
 }
 
 #[test]
-fn cold_export_binds_the_captured_framing_after_acquisition() {
+fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
+    use crate::{
+        color::ap1_to_ap0,
+        flat_field::{FlatField, FlatFieldSettings},
+        geometry::{Composition, SourcePoint},
+        processing::Pipeline,
+    };
+    use exr::prelude::{FlatSamples, read_first_flat_layer_from_file};
+    use glam::DVec3;
+
     let (mut editor, reads) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone");
     let id = editor.document.visit.current_source.unwrap();
-    let source = editor.document.project.source_mut(id).unwrap();
-    source.crop = Some(crate::crop::Crop::from_region([200, 200, 24, 16].into()));
-    source.orientation.get_or_insert_default().turn_clockwise();
+    let crop = [200, 200, 24, 16];
+    let project = &mut editor.document.state.project;
+    let input = project.input.interpretation();
+    let roll = project.roll;
+    let roll_orientation = project.orientation;
+    let source = project.source_mut(id).unwrap();
+    source.crop = Some(crate::crop::Crop::from_region(crop.into()));
+    let orientation = source.orientation.get_or_insert_default();
+    orientation.turn_clockwise();
+    let photo_orientation = *orientation;
+
+    // A horizontal gain ramp has a closed-form value at each source cell.
+    let left = DVec3::splat(0.75);
+    let right = DVec3::splat(1.25);
+    let map =
+        Arc::new(FlatField::from_nodes(crop, [2, 2], vec![left, right, left, right]).unwrap());
+    *project.input.flat_field_mut().unwrap() = Some(FlatFieldSettings::new("reference.dng", map));
     editor
         .document
         .state
@@ -153,22 +176,75 @@ fn cold_export_binds_the_captured_framing_after_acquisition() {
         .roll_selection
         .reconcile(&editor.document.state.project, Some(id));
 
+    let source_path = editor.document.source_path(id).unwrap();
     let physical = editor.document.source_input(id).unwrap();
     let mut options = draft(directory.path());
     options.scope = Scope::Selected;
+    options.precision = ExrPrecision::Full;
     let request = editor.capture_export(&options).unwrap();
     assert!(matches!(request.photos[0].input, Input::Acquire(_)));
     assert!(physical.development().unwrap().resolved().is_err());
     assert!(reads.lock().unwrap().is_empty());
 
     editor.document.project.source_mut(id).unwrap().crop = None;
+    *editor.document.project.input.flat_field_mut().unwrap() = None;
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let summary =
         pollster::block_on(services.export_batch(request, Cancellation::default(), |_, _| {}));
-    assert_eq!((summary.exported(), summary.failed()), (1, 0));
+    let output = match summary.outcomes.as_slice() {
+        [Outcome::Exported(path)] => path,
+        [Outcome::Failed { error, .. }] => panic!("cold export failed: {error}"),
+        _ => panic!("{}", summary.text()),
+    };
     assert_eq!(reads.lock().unwrap().len(), 1);
-    assert_eq!(exr_size(&directory.path().join("roll-1.exr")), [16, 24]);
+
+    let image = read_first_flat_layer_from_file(output).unwrap();
+    let (width, height) = (image.layer_data.size.0, image.layer_data.size.1);
+    assert_eq!([width, height], [16, 24]);
+    let scan = crate::scan::DevelopedSource::open(&source_path, Some([1.; 4])).unwrap();
+    let pipeline = Pipeline::new(input, roll, scan.camera_to_ap1()).unwrap();
+    let composition = Composition::with_crop(
+        scan.area(),
+        roll_orientation,
+        photo_orientation,
+        Some(crate::crop::Crop::from_region(crop.into())),
+    )
+    .unwrap();
+    let to_ap0 = |camera| ap1_to_ap0() * pipeline.apply(camera).unwrap().rgb;
+    let witnesses = [[201, 202], [222, 213]].map(|[x, y]| {
+        let centre = [f64::from(x) + 0.5, f64::from(y) + 0.5];
+        let t = (centre[0] - f64::from(crop[0])) / f64::from(crop[2]);
+        let camera = scan.pixel(x, y).unwrap();
+        let corrected = to_ap0(camera * left.lerp(right, t));
+        let uncorrected = to_ap0(camera);
+        assert!(
+            (0..3).any(|c| (corrected[c] - uncorrected[c]).abs()
+                > 10. * crate::working_precision::allowance(corrected[c])),
+            "the witness at ({x}, {y}) must distinguish a dropped field"
+        );
+        let [column, row] = composition.source_to_frame(SourcePoint(centre)).0;
+        (row as usize * width + column as usize, corrected)
+    });
+    for channel in &image.layer_data.channel_data.list {
+        let c = match channel.name.to_string().as_str() {
+            "R" => 0,
+            "G" => 1,
+            "B" => 2,
+            name => panic!("unexpected EXR channel {name}"),
+        };
+        let FlatSamples::F32(samples) = &channel.sample_data else {
+            panic!("expected full-float EXR");
+        };
+        for (index, expected) in witnesses {
+            let actual = f64::from(samples[index]);
+            assert!(
+                (actual - expected[c]).abs() <= crate::working_precision::allowance(expected[c]),
+                "EXR pixel {index}, channel {c}: {actual} vs corrected {}",
+                expected[c]
+            );
+        }
+    }
 }
 
 #[test]
