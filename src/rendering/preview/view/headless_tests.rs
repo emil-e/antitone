@@ -7,12 +7,12 @@ use std::sync::{Arc, atomic::Ordering, mpsc};
 use std::time::Duration;
 
 #[test]
-fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_development() {
+fn preview_paths_reject_a_different_file_with_the_same_development() {
     use crate::rendering::preview::{PreviewRenderer, ViewWork};
     use crate::{
         Error,
         evaluation::Context,
-        photographic::stages::look::Looks,
+        photographic::{parameters::ProcessingParameters, stages::look::Looks},
         scan::{CameraPixels, DevelopedSource},
         source::FileKey,
     };
@@ -25,11 +25,13 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
         input: InputSettings::Digital {},
         ..Default::default()
     };
+    project.rendering.grain.enabled = false;
+    project.rendering.halation.enabled = false;
     let id = project
         .add_source(Source {
             id: SourceId(0),
             path: original.path().into(),
-            starting_ev: None,
+            starting_ev: Some(0.),
 
             orientation: Some(Default::default()),
             crop: None,
@@ -45,6 +47,7 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
             .unwrap()
     );
     let frame = FrameRaster::full(recipe.composition).unwrap();
+    let capture = PhotographRequest::Recipe(recipe.clone());
     let (device, queue) = crate::gpu::test_device();
     let renderer = PreviewRenderer::new(
         Context::new(&device, Default::default()),
@@ -57,7 +60,7 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
         &renderer,
         pollster::block_on(ViewKernels::new(&device)).unwrap(),
         &different,
-        &PhotographRequest::Recipe(recipe.clone()),
+        &capture,
         frame,
         targets.get(target),
         None,
@@ -66,7 +69,24 @@ fn native_and_cached_camera_paths_reject_a_different_file_with_the_same_developm
         matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
     );
 
+    let resident = |samples: &CameraPixels| {
+        renderer
+            .resident_proxy(samples, source.layout().unwrap().active_area, target)
+            .unwrap()
+    };
+    let card = resident(&CameraPixels::from_source(&source).unwrap());
+    let inspection = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();
+    for request in [&capture, &inspection] {
+        let root = card.capture_calculation(request).unwrap();
+        card.require_calculation(&root, request.luts()).unwrap();
+    }
+
     let sampled = CameraPixels::from_source(&different).unwrap();
+    let result = resident(&sampled).capture_calculation(&capture);
+    assert!(
+        matches!(result, Err(Error::Raw(message)) if message.contains("different source file"))
+    );
+
     let restored = CameraPixels::from_verified_cache(
         FileKey::new(other.path()),
         sampled.dimensions(),

@@ -5,43 +5,6 @@ use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::rendering::preview::CameraCalculation;
 
 #[test]
-fn resident_admission_rejects_uncaptured_photos_but_accepts_inspection() {
-    pollster::block_on(async {
-        let (_device, _queue, renderer, _kernels) = context().await;
-        let image = Arc::new(
-            CameraCalculation::new_shared(
-                renderer.evaluation().clone(),
-                renderer.looks().clone(),
-                renderer.drt(OutputTarget::Srgb),
-                [2, 2],
-                &[[32000, 20000, 10000, 0]; 4],
-                DMat3::IDENTITY,
-                None,
-            )
-            .await
-            .unwrap(),
-        );
-        let packed = ProcessingParameters::interpret(
-            InputSettings::Digital {},
-            Default::default(),
-            DMat3::IDENTITY,
-        )
-        .unwrap();
-        let admit = |input: AuthoredPhotograph| {
-            let root = image.legacy_calculation(&input)?;
-            image.require_calculation(&root, input.luts())
-        };
-        assert!(matches!(
-            admit(packed.into()),
-            Err(Error::InvalidParameter(
-                "photographic input requires captured interpretation and grading"
-            ))
-        ));
-        assert!(admit(ProcessingParameters::source().into()).is_ok());
-    });
-}
-
-#[test]
 fn fresh_resident_camera_reuses_warm_programs_after_the_startup_handles_retire() {
     pollster::block_on(async {
         let instance = crate::gpu::instance();
