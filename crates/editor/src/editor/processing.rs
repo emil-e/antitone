@@ -35,7 +35,7 @@ pub(super) fn source_stages_with_matrix(
         Grading::new(
             &device.map(wgpu::Device::limits).unwrap_or_default(),
             roll,
-            source.grade_snapshot()?,
+            source.grade_snapshot(),
             area.into(),
         )?,
     ))

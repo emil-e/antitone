@@ -48,7 +48,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .id;
             editor.select_adjustment_layer(crate::editor::adjustment_layers::Target::Layer(id));
             editor.document.visit.adjustment_layers.show_coverage = true;

@@ -1,8 +1,16 @@
-use super::{Editor, Error, SourceId, Target, UiContext, record_mut, ui};
+use super::{Editor, Error, SourceId, Target, UiContext, ui};
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings},
     project::{AdjustmentLayerId, AdjustmentLayerRecord},
 };
+
+fn layer_label(record: &AdjustmentLayerRecord) -> &str {
+    if record.name.trim().is_empty() {
+        "Unnamed layer"
+    } else {
+        &record.name
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct OrderKey(pub(super) AdjustmentLayerId);
@@ -41,20 +49,7 @@ impl DropPosition {
             Self::Above(target) => (target, true),
             Self::Below(target) => (target, false),
         };
-        let index_of = |id| layers.layers.iter().position(|record| record.id == id);
-        let from = index_of(dragged).ok_or(Error::InvalidParameter(
-            "dragged adjustment layer no longer exists",
-        ))?;
-        let target_index = index_of(target).ok_or(Error::InvalidParameter(
-            "destination adjustment layer no longer exists",
-        ))?;
-        let slot = target_index + usize::from(above);
-        let to = slot - usize::from(from < slot);
-        if from != to {
-            let record = layers.layers.remove(from);
-            layers.layers.insert(to, record);
-        }
-        Ok(())
+        layers.move_relative(dragged, target, above)
     }
 }
 
@@ -88,9 +83,12 @@ impl Editor {
         let rows = source
             .and_then(|id| project.source(id).ok())
             .and_then(|source| source.adjustment_layers.as_ref())
-            .map_or(&[][..], |layers| layers.layers.as_slice());
+            .map_or(&[][..], crate::project::AdjustmentLayers::records);
         let selected = rows.iter().find(|row| target == Target::Layer(row.id));
-        let title = selected.map_or_else(|| "Layers".into(), |row| format!("Layers: {}", row.name));
+        let title = selected.map_or_else(
+            || "Layers".into(),
+            |row| format!("Layers: {}", layer_label(row)),
+        );
 
         // Keep list widget identities separate from the photographic controls.
         let expanded = ui
@@ -239,7 +237,7 @@ impl Editor {
 
         let target = Target::Layer(id);
         let mut enabled = record.adjustment.enabled;
-        let edit_name = format!("Edit {}", record.name);
+        let edit_name = format!("Edit {}", layer_label(record));
         let editing = self.mask_target() == Some(id);
         let edit = (record.adjustment.mask != (AdjustmentLayerCoverage::Global {})).then(|| {
             ui::ToolButton::tool(
@@ -257,7 +255,7 @@ impl Editor {
         let (row, toggle, edit) = ui::draggable_icon_row(
             ui,
             mask_icon(record.adjustment.mask),
-            &record.name,
+            layer_label(record),
             selected,
             Some(&mut enabled),
             edit,
@@ -434,7 +432,7 @@ impl Editor {
             .source(source)
             .ok()
             .and_then(|source| source.adjustment_layers.as_ref())
-            .and_then(|layers| layers.layers.iter().find(|record| record.id == id))
+            .and_then(|layers| layers.get(id))
             .map(|record| (source, id, record.name.clone()));
         self.document.visit.adjustment_layers.rename_focus = rename.is_some();
         self.document.visit.adjustment_layers.rename = rename;
@@ -447,18 +445,11 @@ impl Editor {
         if !self.layer_list_active() || Some(source) != self.document.visit.current_source {
             return;
         }
-        if name.trim().is_empty() {
-            self.document.visit.adjustment_layers.rename = None;
-        } else {
-            self.rename_layer(id, name);
-        }
+        self.rename_layer(id, name);
     }
 
     pub(super) fn rename_layer(&mut self, id: AdjustmentLayerId, name: String) {
-        match self.edit_adjustment_layers(|layers| {
-            record_mut(layers, id)?.name = name;
-            Ok(())
-        }) {
+        match self.edit_adjustment_layers(|layers| layers.rename(id, name)) {
             Ok(()) => self.document.visit.adjustment_layers.rename = None,
             Err(error) => self.status = format!("Adjustment edit rejected: {error}"),
         }
@@ -466,10 +457,8 @@ impl Editor {
 
     pub(super) fn set_layer_enabled(&mut self, id: AdjustmentLayerId, enabled: bool) {
         if self.layer_list_active()
-            && let Err(error) = self.edit_adjustment_layers(|layers| {
-                record_mut(layers, id)?.adjustment.enabled = enabled;
-                Ok(())
-            })
+            && let Err(error) = self
+                .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.enabled = enabled))
         {
             self.status = format!("Adjustment edit rejected: {error}");
         }
@@ -494,9 +483,9 @@ impl Editor {
         let record = source
             .adjustment_layers
             .as_ref()
-            .and_then(|layers| layers.layers.iter().find(|record| record.id == id))
+            .and_then(|layers| layers.get(id))
             .ok_or(Error::InvalidParameter("unknown adjustment-layer ID"))?;
-        let title = format!("Delete {}?", record.name);
+        let title = format!("Delete {}?", layer_label(record));
         let response = self.dialogs.show(move |context, dialog, escape| {
             ui::DecisionDialog::new(&title,
                 "This removes the layer and its coverage. Other layers and the RAW file are unchanged.",

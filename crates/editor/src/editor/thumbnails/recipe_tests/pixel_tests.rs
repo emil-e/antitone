@@ -126,21 +126,23 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .unwrap();
     let initialization = document.initialization.clone();
     document.state.capture_initialization(&initialization);
-    document
+    let layers = document
         .project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo = AdjustmentLayerSettings {
-        exposure: 0.4,
-        contrast: 1.15,
-        saturation: 1.1,
-        ..Default::default()
-    };
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.photo = AdjustmentLayerSettings {
+                exposure: 0.4,
+                contrast: 1.15,
+                saturation: 1.1,
+                ..Default::default()
+            }
+        })
+        .unwrap();
     let mut layers = document
         .project
         .source(id)
@@ -166,9 +168,9 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
             },
         )
         .unwrap();
-    assert_eq!(layers.layers.len(), 2);
-    assert_eq!(layers.layers[0].adjustment.photo.exposure, 0.4);
-    assert_eq!(layers.layers[1].adjustment.photo.exposure, -0.7);
+    assert_eq!(layers.records().len(), 2);
+    assert_eq!(layers.records()[0].adjustment.photo.exposure, 0.4);
+    assert_eq!(layers.records()[1].adjustment.photo.exposure, -0.7);
     document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
     let size = [8, 6];
     let pixels = (0..size[1])

@@ -35,7 +35,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_dmax(Some(DVec3::splat(0.02)));
         editor.set_gamma(0.7);
-        editor.photo_settings_mut().exposure = 0.75;
+        editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
         editor.document.project.orientation.turn_clockwise();
         editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(crate::crop::Crop {
@@ -72,7 +72,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
             assert_eq!(source.crop, prior.crop);
             if Some(prior.id) == selected {
                 assert_eq!(
-                    prior.adjustment_layers.as_ref().unwrap().layers[0]
+                    prior.adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
                         .photo
                         .exposure,
@@ -80,7 +80,7 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
                 );
             }
             assert_eq!(
-                source.adjustment_layers.as_ref().unwrap().layers[0]
+                source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
                     .photo,
                 AdjustmentLayerSettings::default()
@@ -173,9 +173,7 @@ fn state() -> Editor {
                 id: SourceId(0),
                 path: "scene.ARW".into(),
 
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                    AdjustmentLayerSettings::default(),
-                )),
+                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
                 repairs: Default::default(),
                 orientation: Some(Default::default()),
                 crop: None,
@@ -187,16 +185,18 @@ fn state() -> Editor {
     editor.document.visit.current_source = Some(id);
     editor.set_gamma(0.9);
     editor.document.project.roll.exposure = 0.;
-    editor.photo_settings_mut().exposure = 1.23456789;
-    editor.photo_settings_mut().wb = Balance {
-        warmth: 0.3,
-        tint: -0.2,
-    };
-    editor.photo_settings_mut().contrast = 0.8;
-    editor.photo_settings_mut().pivot = 0.3;
-    editor.photo_settings_mut().tone_colour_preservation = 0.4;
-    editor.photo_settings_mut().saturation = 1.2;
-    editor.photo_settings_mut().vibrance = 0.6;
+    editor.set_test_photo_settings(|photo| photo.exposure = 1.23456789);
+    editor.set_test_photo_settings(|photo| {
+        photo.wb = Balance {
+            warmth: 0.3,
+            tint: -0.2,
+        }
+    });
+    editor.set_test_photo_settings(|photo| photo.contrast = 0.8);
+    editor.set_test_photo_settings(|photo| photo.pivot = 0.3);
+    editor.set_test_photo_settings(|photo| photo.tone_colour_preservation = 0.4);
+    editor.set_test_photo_settings(|photo| photo.saturation = 1.2);
+    editor.set_test_photo_settings(|photo| photo.vibrance = 0.6);
     editor.document.project.roll.wb = Balance {
         warmth: 0.2,
         tint: -0.1,
@@ -223,10 +223,14 @@ pub(super) fn outcome(document: &Document) -> Outcome {
         .enumerate()
         .map(|(index, source)| {
             let mut layers = source.adjustment_layers.clone().unwrap();
-            layers.layers[0].adjustment.photo = AdjustmentLayerSettings {
-                exposure: if index == 0 { 0.4 } else { -0.4 },
-                ..Default::default()
-            };
+            layers
+                .edit(layers.records()[0].id, |layer| {
+                    layer.photo = AdjustmentLayerSettings {
+                        exposure: if index == 0 { 0.4 } else { -0.4 },
+                        ..Default::default()
+                    }
+                })
+                .unwrap();
             (source.id, layers)
         })
         .collect();
@@ -333,10 +337,10 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     let mut second = editor.document.state.project.sources[0].clone();
     second.id = SourceId(0);
     second.path = "second.ARW".into();
-    second.adjustment_layers.as_mut().unwrap().layers[0]
-        .adjustment
-        .photo
-        .exposure = 0.;
+    let layers = second.adjustment_layers.as_mut().unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.)
+        .unwrap();
     editor.document.state.project.add_source(second).unwrap();
     let before = editor.document.state.project.clone();
     editor.document.visit.canvas.viewport.zoom = Some(1.7);
@@ -407,13 +411,17 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo
     );
     assert_ne!(
         editor.photo_settings(),
-        before.sources[0].adjustment_layers.as_ref().unwrap().layers[0]
+        before.sources[0]
+            .adjustment_layers
+            .as_ref()
+            .unwrap()
+            .records()[0]
             .adjustment
             .photo
     );
@@ -422,7 +430,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo
             .exposure,
@@ -437,22 +445,25 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .zip(&before.sources)
     {
         assert_eq!(
-            after.adjustment_layers.as_ref().unwrap().layers[0]
+            after.adjustment_layers.as_ref().unwrap().records()[0]
                 .adjustment
                 .photo,
             AdjustmentLayerSettings {
-                exposure: after.adjustment_layers.as_ref().unwrap().layers[0]
+                exposure: after.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
                     .photo
                     .exposure,
                 ..AdjustmentLayerSettings::default()
             }
         );
-        after.adjustment_layers.as_mut().unwrap().layers[0]
-            .adjustment
-            .photo = prior.adjustment_layers.as_ref().unwrap().layers[0]
-            .adjustment
-            .photo;
+        let layers = after.adjustment_layers.as_mut().unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| {
+                layer.photo = prior.adjustment_layers.as_ref().unwrap().records()[0]
+                    .adjustment
+                    .photo
+            })
+            .unwrap();
         assert_eq!(&after, prior);
     }
 
@@ -496,11 +507,13 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     );
     assert!(editor.document.dirty());
     editor.document.project.roll.exposure = 0.;
-    editor.photo_settings_mut().exposure = 0.;
-    editor.photo_settings_mut().wb = Balance {
-        warmth: 0.25,
-        tint: -0.15,
-    };
+    editor.set_test_photo_settings(|photo| photo.exposure = 0.);
+    editor.set_test_photo_settings(|photo| {
+        photo.wb = Balance {
+            warmth: 0.25,
+            tint: -0.15,
+        }
+    });
     let manual_photo = editor.photo_settings();
     assert_eq!(editor.document.project.roll.exposure, 0.); // Manual zero is not an auto-placement trigger.
     assert_eq!(editor.photo_settings(), manual_photo);
@@ -527,7 +540,11 @@ fn failure_and_cancel_preserve_all_processing_state() {
         assert_eq!(editor.document.project.roll, before.roll);
         assert_eq!(
             editor.photo_settings(),
-            before.sources[0].adjustment_layers.as_ref().unwrap().layers[0]
+            before.sources[0]
+                .adjustment_layers
+                .as_ref()
+                .unwrap()
+                .records()[0]
                 .adjustment
                 .photo
         );
@@ -813,17 +830,20 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             .zip(&before.sources)
         {
             assert_eq!(
-                after.adjustment_layers.as_ref().unwrap().layers[0]
+                after.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
                     .photo
                     .wb,
                 Balance::default()
             );
-            after.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo = prior.adjustment_layers.as_ref().unwrap().layers[0]
-                .adjustment
-                .photo;
+            let layers = after.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| {
+                    layer.photo = prior.adjustment_layers.as_ref().unwrap().records()[0]
+                        .adjustment
+                        .photo
+                })
+                .unwrap();
             assert_eq!(&after, prior);
         }
         let dmax = editor.dmax().unwrap();
@@ -992,7 +1012,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
                     .adjustment_layers
                     .as_ref()
                     .unwrap()
-                    .layers[0]
+                    .records()[0]
                     .adjustment
                     .photo
                     .exposure,
@@ -1012,7 +1032,7 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
 #[test]
 fn escape_cancels_preparation_without_changing_grade_or_requesting_original_work() {
     let mut editor = ready_state();
-    editor.photo_settings_mut().contrast = 1.2;
+    editor.set_test_photo_settings(|photo| photo.contrast = 1.2);
     editor.document.source = false;
     editor.activities.freeze_time();
     let (reply, receive) = futures_channel::oneshot::channel();

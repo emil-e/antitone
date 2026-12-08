@@ -930,7 +930,7 @@ fn rapid_stroke_batches_publish_every_accepted_repair_with_the_latest_grade_afte
             let exposure = e.photo_settings().exposure;
             e.end_tool();
             assert!(!e.dusting());
-            e.photo_settings_mut().exposure += 0.5;
+            e.set_test_photo_settings(|photo| photo.exposure += 0.5);
             assert_eq!(e.photo_settings().exposure, exposure + 0.5);
             let wanted = capture(e);
             assert_ne!(

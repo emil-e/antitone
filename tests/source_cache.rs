@@ -33,9 +33,7 @@ impl Input {
 
             id: SourceId(1),
             path: file.path().into(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-                Default::default(),
-            )),
+            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
             repairs: Default::default(),
             crop: None,
             orientation: Some(Default::default()),
@@ -324,16 +322,10 @@ fn exact_keys_follow_the_locator_and_development_not_the_grade() {
     let mut input = Input::new();
     let before = input.key.clone();
     input.record.source.id = SourceId(99);
-    input
-        .record
-        .source
-        .adjustment_layers
-        .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 2.0;
+    let layers = input.record.source.adjustment_layers.as_mut().unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 2.0)
+        .unwrap();
     assert_eq!(
         SourceKey::capture(input.file.path(), &input.record.development).unwrap(),
         before

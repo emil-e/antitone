@@ -511,7 +511,9 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
             let source = e.document.visit.current_source.unwrap();
             let repairs = e.dust_repairs(source).unwrap().clone();
             e.edit_adjustment_layers(|layers| {
-                layers.layers[0].adjustment.photo.exposure = 16.;
+                layers
+                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 16.)
+                    .unwrap();
                 Ok(())
             })
             .unwrap();
@@ -523,7 +525,7 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
                     .adjustment_layers
                     .as_ref()
                     .unwrap()
-                    .layers[0]
+                    .records()[0]
                     .adjustment
                     .photo
                     .exposure,
@@ -676,16 +678,18 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
         warmth: 0.1,
         tint: -0.1,
     };
-    *e.photo_settings_mut() = AdjustmentLayerSettings {
-        exposure: 0.5,
-        contrast: 1.2,
-        saturation: 0.7,
-        wb: Balance {
-            warmth: -0.1,
-            tint: 0.1,
-        },
-        ..Default::default()
-    };
+    e.set_test_photo_settings(|photo| {
+        *photo = AdjustmentLayerSettings {
+            exposure: 0.5,
+            contrast: 1.2,
+            saturation: 0.7,
+            wb: Balance {
+                warmth: -0.1,
+                tint: 0.1,
+            },
+            ..Default::default()
+        }
+    });
     e.document.set_target(OutputTarget::Srgb);
     e.document.visit.canvas.viewport.zoom = Some(2.);
     assert_eq!(e.dust_signature().as_ref(), Some(&before));

@@ -68,9 +68,7 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
                 angle: 0.13,
             }),
             repairs: Default::default(),
-            adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                Default::default(),
-            )),
+            adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
         })
         .unwrap();
     (project, id)
@@ -488,7 +486,6 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
                 .source(id)
                 .unwrap()
                 .grade_snapshot()
-                .unwrap()
                 .layers()
                 .iter()
                 .all(|layer| layer.photo.exposure == 0.)

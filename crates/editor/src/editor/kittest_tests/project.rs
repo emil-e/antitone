@@ -109,12 +109,7 @@ fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
             document.project.acquisition_wb(),
             document.project.input.clone(),
             document.project.roll,
-            document
-                .project
-                .source(id)
-                .unwrap()
-                .grade_snapshot()
-                .unwrap(),
+            document.project.source(id).unwrap().grade_snapshot(),
         )
     });
     let scan = DevelopedSource::open(&path, wb).unwrap();
@@ -375,7 +370,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                     .adjustment_layers
                     .as_ref()
                     .unwrap()
-                    .layers[0]
+                    .records()[0]
                     .adjustment
                     .photo,
                 AdjustmentLayerSettings::default()

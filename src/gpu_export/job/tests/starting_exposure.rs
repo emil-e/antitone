@@ -231,7 +231,6 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                     .source(id)
                     .unwrap()
                     .grade_snapshot()
-                    .unwrap()
                     .layers()
                     .iter()
                     .all(|layer| layer.photo.exposure == 0.)

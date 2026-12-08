@@ -33,7 +33,7 @@ fn accepted_mask(editor: &Editor) -> AdjustmentLayerCoverage {
         panic!("select a gradient layer");
     };
     adjustment_layers::layers(editor)
-        .layers
+        .records()
         .iter()
         .find(|record| record.id == id)
         .unwrap()
@@ -110,15 +110,15 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
         harness.try_run_realtime().unwrap();
         let layers = harness.read(adjustment_layers::layers);
 
-        assert_eq!(layers.layers.len(), 2);
+        assert_eq!(layers.records().len(), 2);
         assert_eq!(
-            layers.layers[1].adjustment.photo,
+            layers.records()[1].adjustment.photo,
             AdjustmentLayerSettings::default()
         );
         harness.read(|editor| {
             assert_eq!(
                 editor.adjustment_layer_target(),
-                super::super::adjustment_layers::Target::Layer(layers.layers[1].id)
+                super::super::adjustment_layers::Target::Layer(layers.records()[1].id)
             )
         });
         assert!(
@@ -130,7 +130,7 @@ fn drawing_accepts_on_release_and_keeps_mask_editing_and_exposure_available() {
         workflow::enter_numeric(&mut harness, "Exposure", "0.25");
         harness.read(|editor| {
             assert_eq!(
-                adjustment_layers::layers(editor).layers[1]
+                adjustment_layers::layers(editor).records()[1]
                     .adjustment
                     .photo
                     .exposure,
@@ -232,7 +232,7 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
             });
             harness.read(|editor| {
                 assert_eq!(
-                    adjustment_layers::layers(editor).layers[1]
+                    adjustment_layers::layers(editor).records()[1]
                         .adjustment
                         .photo
                         .exposure,
@@ -353,7 +353,7 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
                 )
             });
             let layers = h.read(adjustment_layers::layers);
-            assert_eq!(layers.layers.len(), if radial { 3 } else { 2 });
+            assert_eq!(layers.records().len(), if radial { 3 } else { 2 });
         }
     });
 }
@@ -470,7 +470,7 @@ fn captured_mask_gestures_leave_shared_navigation_commands_available() {
             let layout = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
             let mask = h.read(|editor| {
                 adjustment_layers::layers(editor)
-                    .layers
+                    .records()
                     .last()
                     .unwrap()
                     .adjustment

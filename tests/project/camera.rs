@@ -12,9 +12,7 @@ fn source() -> Source {
         id: SourceId(0),
         path: "test.ARW".into(),
 
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-            Default::default(),
-        )),
+        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
         repairs: Default::default(),
         orientation: Some(Default::default()),
         crop: None,
@@ -78,7 +76,7 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
         let positive = |p: &Project| {
             antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(
-                    p.sources[0].adjustment_layers.as_ref().unwrap().layers[0]
+                    p.sources[0].adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
                         .photo,
                 ),

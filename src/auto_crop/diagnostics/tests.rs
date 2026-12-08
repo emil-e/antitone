@@ -17,9 +17,7 @@ fn fixture(directory: &Path) -> PathBuf {
             path: "unavailable.ARW".into(),
 
             repairs: Default::default(),
-            adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                Default::default(),
-            )),
+            adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
             orientation: Some(Default::default()),
             crop: None,
         })

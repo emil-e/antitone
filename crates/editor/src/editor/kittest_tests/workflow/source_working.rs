@@ -133,7 +133,6 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
             assert!(
                 opened.project.sources[0]
                     .grade_snapshot()
-                    .unwrap()
                     .layers()
                     .iter()
                     .all(|layer| layer.photo.exposure == 0.)

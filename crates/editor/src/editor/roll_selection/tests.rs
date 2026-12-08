@@ -15,9 +15,9 @@ fn fixture(index: usize) -> Editor {
                     id: SourceId(0),
                     path: format!("photo-{index}.ARW").into(),
 
-                    adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                        AdjustmentLayerSettings::default(),
-                    )),
+                    adjustment_layers: Some(
+                        crate::project::AdjustmentLayers::with_default_global(),
+                    ),
                     repairs: Default::default(),
                     orientation: Some(Default::default()),
                     crop: None,

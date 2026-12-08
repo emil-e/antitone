@@ -159,7 +159,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
         e.document.visit.working_view.fail_next = Some(Error::GpuOutOfMemory(
             "Injected allocation failure; no real memory exhaustion.".into(),
         ));
-        e.photo_settings_mut().exposure += 0.125;
+        e.set_test_photo_settings(|photo| photo.exposure += 0.125);
     });
     h.run_steps(3);
     let accepted = h.read(|e| {
@@ -237,7 +237,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
         e.document.visit.working_view.fail_next = Some(Error::GpuOutOfMemory(
             "Injected failure before navigation".into(),
         ));
-        e.photo_settings_mut().exposure += 0.125;
+        e.set_test_photo_settings(|photo| photo.exposure += 0.125);
     });
     h.run_steps(3);
     assert_passive_status(&h, STALE);
@@ -282,16 +282,16 @@ fn an_unrepresentable_mask_does_not_interrupt_preview_or_prevent_repair() {
         h.update(|editor| {
             editor
                 .edit_adjustment_layers(|layers| {
-                    let layer = &mut layers.layers[0].adjustment;
-                    layer.photo.exposure = 1.;
-                    layer.invert = true;
-                    layer.mask = crate::adjustment_layers::AdjustmentLayerCoverage::Radial {
-                        center: crate::geometry::SourcePoint([216., 88.]),
-                        radii: [f64::MIN_POSITIVE, 1.],
-                        angle: 0.,
-                        feather: 0.5,
-                    };
-                    Ok(())
+                    layers.edit(layers.records()[0].id, |layer| {
+                        layer.photo.exposure = 1.;
+                        layer.invert = true;
+                        layer.mask = crate::adjustment_layers::AdjustmentLayerCoverage::Radial {
+                            center: crate::geometry::SourcePoint([216., 88.]),
+                            radii: [f64::MIN_POSITIVE, 1.],
+                            angle: 0.,
+                            feather: 0.5,
+                        };
+                    })
                 })
                 .unwrap();
         });
@@ -317,10 +317,10 @@ fn an_unrepresentable_mask_does_not_interrupt_preview_or_prevent_repair() {
         h.update(|editor| {
             editor
                 .edit_adjustment_layers(|layers| {
-                    let layer = &mut layers.layers[0].adjustment;
-                    layer.mask = crate::adjustment_layers::AdjustmentLayerCoverage::Global {};
-                    layer.invert = false;
-                    Ok(())
+                    layers.edit(layers.records()[0].id, |layer| {
+                        layer.mask = crate::adjustment_layers::AdjustmentLayerCoverage::Global {};
+                        layer.invert = false;
+                    })
                 })
                 .unwrap();
         });
@@ -367,7 +367,7 @@ fn preview_failure_screenshots() {
                 e.document.visit.working_view.fail_next = Some(Error::GpuOutOfMemory(
                     "Injected allocation failure; no real memory exhaustion.".into(),
                 ));
-                e.photo_settings_mut().exposure += 0.125;
+                e.set_test_photo_settings(|photo| photo.exposure += 0.125);
             });
             h.set_size(size);
             h.run_steps(3);

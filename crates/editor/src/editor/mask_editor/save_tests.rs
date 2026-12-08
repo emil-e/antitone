@@ -69,13 +69,15 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .id;
             let mask = geometry(&editor, radial);
             if !creating {
                 editor
                     .edit_adjustment_layers(|layers| {
-                        layers.layers[0].adjustment.mask = mask;
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.mask = mask)
+                            .unwrap();
                         Ok(())
                     })
                     .unwrap();
@@ -149,15 +151,17 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     );
                     let mut edit = editor.edit_photo("Later grade").unwrap();
                     edit.update(|project| {
-                        let layer = &mut project
+                        let layers = project
                             .source_mut(source)
                             .unwrap()
                             .adjustment_layers
                             .as_mut()
-                            .unwrap()
-                            .layers[0];
-                        layer.adjustment.photo.exposure = 0.75;
-                        layer.name = "Later name".into();
+                            .unwrap();
+                        let id = layers.records()[0].id;
+                        layers
+                            .edit(id, |layer| layer.photo.exposure = 0.75)
+                            .unwrap();
+                        layers.rename(id, "Later name".into()).unwrap();
                     });
                     editor.commit_project(edit).unwrap();
                     if creating {
@@ -179,10 +183,10 @@ fn save_as_preserves_private_mask_intent_and_release_keeps_rebased_paths_and_lat
                     let current = editor.document.project.source(source).unwrap();
                     assert_eq!(current.path, saved.source(source).unwrap().path);
                     let layers = current.adjustment_layers.as_ref().unwrap();
-                    assert_eq!(layers.layers[0].adjustment.photo.exposure, 0.75);
-                    assert_eq!(layers.layers[0].name, "Later name");
-                    assert_eq!(layers.layers.last().unwrap().adjustment.mask, mask);
-                    assert_eq!(layers.layers.len(), if creating { 2 } else { 1 });
+                    assert_eq!(layers.records()[0].adjustment.photo.exposure, 0.75);
+                    assert_eq!(layers.records()[0].name, "Later name");
+                    assert_eq!(layers.records().last().unwrap().adjustment.mask, mask);
+                    assert_eq!(layers.records().len(), if creating { 2 } else { 1 });
                 });
             });
         }
@@ -245,15 +249,22 @@ fn creation_allocates_against_current_layers_after_history_without_reinstalling_
             .adjustment_layers
             .as_ref()
             .unwrap();
-        assert_eq!(layers.layers.len(), before.layers.len() + 1);
-        let added = layers.layers.iter().find(|layer| layer.id == id).unwrap();
+        assert_eq!(layers.records().len(), before.records().len() + 1);
+        let added = layers
+            .records()
+            .iter()
+            .find(|layer| layer.id == id)
+            .unwrap();
         assert!(matches!(
             added.adjustment.mask,
             AdjustmentLayerCoverage::Linear { .. }
         ));
-        for layer in &before.layers {
+        for layer in before.records() {
             assert_eq!(
-                layers.layers.iter().find(|current| current.id == layer.id),
+                layers
+                    .records()
+                    .iter()
+                    .find(|current| current.id == layer.id),
                 Some(layer)
             );
         }

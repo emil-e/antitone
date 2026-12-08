@@ -203,15 +203,18 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                     ));
                     if let Some(contrast) = contrast {
                         for source in &mut editor.document.state.project.sources {
-                            source.adjustment_layers.as_mut().unwrap().layers[0]
-                                .adjustment
-                                .photo = AdjustmentLayerSettings {
-                                contrast,
-                                saturation: 1.3,
-                                tone_colour_preservation: 0.5,
-                                vibrance: 0.5,
-                                ..AdjustmentLayerSettings::default()
-                            };
+                            let layers = source.adjustment_layers.as_mut().unwrap();
+                            layers
+                                .edit(layers.records()[0].id, |layer| {
+                                    layer.photo = AdjustmentLayerSettings {
+                                        contrast,
+                                        saturation: 1.3,
+                                        tone_colour_preservation: 0.5,
+                                        vibrance: 0.5,
+                                        ..AdjustmentLayerSettings::default()
+                                    }
+                                })
+                                .unwrap();
                         }
                     } else {
                         editor.set_dmin(None);

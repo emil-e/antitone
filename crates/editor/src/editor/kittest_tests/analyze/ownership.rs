@@ -478,7 +478,7 @@ fn selected_mask_artwork_stays_out_of_the_source_review_during_moved_out_paintin
         adjustment_layers::show_layers(&mut harness);
         let name = harness.read(|editor| {
             adjustment_layers::layers(editor)
-                .layers
+                .records()
                 .last()
                 .unwrap()
                 .name

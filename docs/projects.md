@@ -30,7 +30,7 @@ Baked Film & paper samples, preparation failures, the imported-LUT session list 
 
 ## Source-owned adjustment layers
 
-The format stores each source's ordered adjustment layers with global, linear or radial coverage. New photos start with one ordinary global layer; an empty stack is valid. The ordered array preserves an existing layer's ID through renaming and reordering. Strict validation rejects unknown fields, malformed geometry and unsupported processing instead of silently dropping a grade. Immutable processing snapshots contain ordered layer values — not names, IDs or allocator history — so metadata edits participate in saved/dirty state without invalidating GPU processing.
+The format stores each source's ordered adjustment layers with global, linear or radial coverage. New photos start with one ordinary global layer; an empty stack is valid. The [layer collection](../src/project/adjustment_layers.rs) preserves unique, nonzero IDs through renaming and reordering. It checks IDs, mask geometry and controls when reading the array; edits check only the changed adjustment before storing it. Processing snapshots copy accepted adjustments in order. Names affect saved/dirty state, not pixels: a blank name is saved as entered and displayed as **Unnamed layer**.
 
 ## Source-owned Dust repairs
 

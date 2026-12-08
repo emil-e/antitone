@@ -46,7 +46,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             editor.apply_photo_action(crate::editor::photo_ui::Action::TurnRight, cx);
             assert_ne!(editor.photo_orientation(), previous);
             let before = editor.history_snapshot();
-            editor.photo_settings_mut().exposure = 0.75;
+            editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
             editor.record_edit(before, "Exposure", Some(selected));
             editor.begin_crop();
             let area = editor.selected_area().unwrap();
@@ -73,7 +73,7 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
             assert_eq!(source.orientation.unwrap_or_default(), orientation);
             assert_eq!(source.crop, Some(crop));
             assert_eq!(
-                source.adjustment_layers.as_ref().unwrap().layers[0]
+                source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
                     .photo
                     .exposure,

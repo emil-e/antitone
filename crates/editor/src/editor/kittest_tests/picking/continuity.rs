@@ -27,7 +27,9 @@ fn metadata_replay(completed: bool) {
         h.update(|editor| {
             editor
                 .edit_adjustment_layers_named("Layer name", |layers| {
-                    layers.layers[0].name = "Renamed".into();
+                    layers
+                        .rename(layers.records()[0].id, "Renamed".into())
+                        .unwrap();
                     Ok(())
                 })
                 .unwrap();
@@ -155,7 +157,9 @@ fn layer_grading_replaces_the_working_image_while_picking() {
     changed_inputs(|editor| {
         editor
             .edit_adjustment_layers(|layers| {
-                layers.layers[0].adjustment.photo.exposure = 0.75;
+                layers
+                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    .unwrap();
                 Ok(())
             })
             .unwrap();

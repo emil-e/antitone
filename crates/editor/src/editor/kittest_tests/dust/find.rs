@@ -30,12 +30,13 @@ fn private_find_dust_review_and_repaired_canvas() {
                 channels[i][channels[i].len() / 10].max(1e-6)
             }))));
             e.set_gamma(1.0);
-            e.photo_settings_mut().exposure = if std::env::var_os("ANTITONE_TRIAL_WINDOW").is_some()
-            {
-                0.
-            } else {
-                1.5
-            };
+            e.set_test_photo_settings(|photo| {
+                photo.exposure = if std::env::var_os("ANTITONE_TRIAL_WINDOW").is_some() {
+                    0.
+                } else {
+                    1.5
+                }
+            });
             e.document.source = false;
         });
         let trial = std::env::var("ANTITONE_STRAND_TRIAL").as_deref() == Ok("1");

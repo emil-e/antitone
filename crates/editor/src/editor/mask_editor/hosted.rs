@@ -42,7 +42,19 @@ impl MaskTool {
     }
 
     pub(super) fn finish(&mut self, editor: &mut Editor) {
-        let result = editor.accept_mask(&self.edit.borrow());
+        let edit = self.edit.borrow();
+        if edit
+            .gesture
+            .as_ref()
+            .and_then(|gesture| gesture.mask)
+            .is_none()
+        {
+            drop(edit);
+            self.edit.borrow_mut().cancel_gesture();
+            return;
+        }
+        let result = editor.accept_mask(&edit);
+        drop(edit);
         match result {
             Ok(id) => {
                 {

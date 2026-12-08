@@ -297,7 +297,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
         });
         h.update(|e| {
             e.document.source = false;
-            e.photo_settings_mut().exposure = 0.75;
+            e.set_test_photo_settings(|photo| photo.exposure = 0.75);
             e.photo_orientation_mut().turn_clockwise();
             e.document.project.orientation.flip_horizontal = true;
         });
@@ -509,10 +509,12 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
                 }
                 editor.document.source = false;
                 editor.document.project.roll.exposure = 0.75;
-                editor.photo_settings_mut().wb = Balance {
-                    warmth: 0.1,
-                    tint: -0.05,
-                };
+                editor.set_test_photo_settings(|photo| {
+                    photo.wb = Balance {
+                        warmth: 0.1,
+                        tint: -0.05,
+                    }
+                });
                 editor.photo_orientation_mut().turns = turns;
                 editor.document.project.orientation.flip_horizontal = reflected;
             });

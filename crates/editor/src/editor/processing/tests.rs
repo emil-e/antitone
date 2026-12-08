@@ -31,9 +31,9 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         id: SourceId(0),
         path: "local-fixture.ARW".into(),
 
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-            editor.photo_settings(),
-        )),
+        adjustment_layers: Some(
+            crate::project::AdjustmentLayers::with_global(editor.photo_settings()).unwrap(),
+        ),
         repairs: Default::default(),
         orientation: Some(Default::default()),
         crop: None,
@@ -107,9 +107,10 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         ),
         1.,
     ));
-    *editor.photo_settings_mut() = editor
+    let selected = editor
         .selected_adjustment_layer_settings()
         .unwrap_or_default();
+    editor.set_test_photo_settings(|photo| *photo = selected);
     (editor, device, queue)
 }
 
@@ -179,30 +180,33 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
             .adjustment_layers
             .as_mut()
             .unwrap();
-        layers.layers[0].name = "Renamed".into();
+        layers
+            .rename(layers.records()[0].id, "Renamed".into())
+            .unwrap();
         editor.source_exposure = 2.;
         editor.document.visit.canvas.viewport.zoom = Some(3.);
         editor.document.set_target(OutputTarget::Srgb);
         let renamed = positive(&editor);
         assert_eq!(first.clone(), renamed.clone());
         let old_snapshot = first.grade.clone();
-        editor
+        let layers = editor
             .document
             .project
             .source_mut(id)
             .unwrap()
             .adjustment_layers
             .as_mut()
-            .unwrap()
-            .layers
-            .reverse();
+            .unwrap();
+        layers
+            .move_relative(layers.records()[1].id, layers.records()[0].id, false)
+            .unwrap();
         let reordered = positive(&editor);
         assert_ne!(first, reordered);
         assert_eq!(first.grade, old_snapshot);
         let adjustment_layers::Target::Layer(selected) = editor.adjustment_layer_target() else {
             panic!("fixture has a selected layer");
         };
-        editor.photo_settings_mut().exposure = 1.;
+        editor.set_test_photo_settings(|photo| photo.exposure = 1.);
         let graded = positive(&editor);
         for (index, record) in editor
             .document
@@ -212,7 +216,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers
+            .records()
             .iter()
             .enumerate()
         {
@@ -379,7 +383,6 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
             .adjustment_layers
             .as_mut()
             .unwrap()
-            .layers
             .clear();
         let empty = positive(&editor);
         assert!(empty.grade.layers().is_empty());
@@ -457,11 +460,15 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
         .project
         .source_mut(id)
         .unwrap()
-        .adjustment_layers = Some(AdjustmentLayers::with_global(AdjustmentLayerSettings {
-        exposure: 0.6,
-        ..Default::default()
-    }));
-    *editor.photo_settings_mut() = editor.selected_adjustment_layer_settings().unwrap();
+        .adjustment_layers = Some(
+        AdjustmentLayers::with_global(AdjustmentLayerSettings {
+            exposure: 0.6,
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    let selected = editor.selected_adjustment_layer_settings().unwrap();
+    editor.set_test_photo_settings(|photo| *photo = selected);
     let capture = |editor: &Editor| PhotographRequest::Recipe(Arc::new(positive(editor)));
 
     with_application(editor, |app| {
@@ -511,17 +518,17 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
         assert_eq!(captured.recipe(), before.capture().recipe());
 
         app.update(|editor| {
-            editor
+            let layers = editor
                 .document
                 .project
                 .source_mut(id)
                 .unwrap()
                 .adjustment_layers
                 .as_mut()
-                .unwrap()
-                .layers[0]
-                .adjustment
-                .strength = 0.35;
+                .unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.strength = 0.35)
+                .unwrap();
         });
         let changed = app.read(capture);
         assert!(changed != captured);
@@ -632,7 +639,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
         let held_recipe = track_recipe(&held);
         let mut requested = vec![held_recipe.clone()];
         for i in 1..=40 {
-            editor.photo_settings_mut().exposure = f64::from(i) / 100.;
+            editor.set_test_photo_settings(|photo| photo.exposure = f64::from(i) / 100.);
             observe(&mut editor);
             let latest = editor.document.visit.canvas.original.request().unwrap();
             let latest_recipe = track_recipe(&latest);

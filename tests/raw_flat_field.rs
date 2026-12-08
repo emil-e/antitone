@@ -1,6 +1,5 @@
 #![cfg(all(feature = "raw", target_os = "macos"))]
 
-use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     flat_field::{FlatField, reference as reference_field, sample_camera_light},
     processing::Calibration,
@@ -236,9 +235,9 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
                     id: SourceId(0),
                     path: fixture(name),
 
-                    adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-                        AdjustmentLayerSettings::default(),
-                    )),
+                    adjustment_layers: Some(
+                        antitone::project::AdjustmentLayers::with_default_global(),
+                    ),
                     repairs: Default::default(),
                     orientation: Some(Default::default()),
                     crop: None,

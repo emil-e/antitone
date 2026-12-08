@@ -47,13 +47,15 @@ fn row_icon_actions_preserve_selection_and_show_active_and_bypassed_states() {
                     &editor.mask_edit().unwrap()
                 ));
                 assert!(
-                    !adjustment_layers::layers(editor).layers[1]
+                    !adjustment_layers::layers(editor).records()[1]
                         .adjustment
                         .enabled
                 );
                 assert_eq!(
                     editor.photo_settings(),
-                    adjustment_layers::layers(editor).layers[0].adjustment.photo
+                    adjustment_layers::layers(editor).records()[0]
+                        .adjustment
+                        .photo
                 );
             });
             assert_eq!(
@@ -126,8 +128,8 @@ fn a_new_mask_remains_in_the_same_editor_for_grading_and_refinement() {
                     &editor.mask_edit().unwrap()
                 ));
                 assert_eq!(
-                    adjustment_layers::layers(editor).layers.len(),
-                    before.layers.len() + 1
+                    adjustment_layers::layers(editor).records().len(),
+                    before.records().len() + 1
                 );
             });
             workflow::enter_numeric(&mut h, "Exposure", "0.25");

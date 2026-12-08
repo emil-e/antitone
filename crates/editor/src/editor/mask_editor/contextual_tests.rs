@@ -11,7 +11,7 @@ fn start(editor: &mut Editor) -> AdjustmentLayerId {
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers[0]
+        .records()[0]
         .id;
     editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
     editor.begin_linear_mask(Some(id));
@@ -41,21 +41,23 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                     *dmax = *dmin;
                 }
             } else {
-                let layer = &mut editor
+                let layers = editor
                     .document
                     .project
                     .source_mut(source)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
-                    .unwrap()
-                    .layers[1]
-                    .adjustment;
-                if let AdjustmentLayerCoverage::Radial { radii, .. } = &mut layer.mask {
-                    radii[0] = f64::MIN_POSITIVE;
-                } else {
-                    panic!("fixture has a radial layer");
-                }
+                    .unwrap();
+                layers
+                    .edit(layers.records()[1].id, |layer| {
+                        if let AdjustmentLayerCoverage::Radial { radii, .. } = &mut layer.mask {
+                            radii[0] = f64::MIN_POSITIVE;
+                        } else {
+                            panic!("fixture has a radial layer");
+                        }
+                    })
+                    .unwrap();
             }
             assert_eq!(
                 editor
@@ -78,12 +80,8 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                 .adjustment_layers
                 .as_mut()
                 .unwrap()
-                .layers
-                .iter_mut()
-                .find(|layer| layer.id == id)
-                .unwrap()
-                .adjustment
-                .mask = mask;
+                .edit(id, |layer| layer.mask = mask)
+                .unwrap();
             assert_eq!(editor.document.state.project, expected);
             assert_eq!(
                 editor
@@ -130,17 +128,7 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let id = start(&mut editor);
         editor
-            .edit_adjustment_layers(|layers| {
-                layers
-                    .layers
-                    .iter_mut()
-                    .find(|layer| layer.id == id)
-                    .unwrap()
-                    .adjustment
-                    .photo
-                    .exposure = 0.75;
-                Ok(())
-            })
+            .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.photo.exposure = 0.75))
             .unwrap();
         let graded = editor.document.state.project.clone();
         let source = editor.document.visit.current_source.unwrap();
@@ -151,7 +139,7 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers
+                .records()
                 .iter()
                 .find(|layer| layer.id == id)
                 .unwrap()
@@ -167,12 +155,10 @@ fn refinement_changes_only_geometry_and_preserves_later_accepted_controls() {
             .adjustment_layers
             .as_mut()
             .unwrap()
-            .layers
-            .iter_mut()
-            .find(|layer| layer.id == id)
-            .unwrap()
-            .adjustment
-            .mask = editor.mask_preview_geometry().unwrap();
+            .edit(id, |layer| {
+                layer.mask = editor.mask_preview_geometry().unwrap()
+            })
+            .unwrap();
         assert!(editor.mask_preview_source().is_some());
         editor.finish_mask(true);
         assert!(editor.masking());
@@ -212,16 +198,15 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
             let mut edit = editor.edit_photo("Before gesture").unwrap();
             edit.update(|project| {
                 if changed_source {
-                    project
+                    let layers = project
                         .source_mut(source)
                         .unwrap()
                         .adjustment_layers
                         .as_mut()
-                        .unwrap()
-                        .layers[0]
-                        .adjustment
-                        .photo
-                        .exposure = 0.75;
+                        .unwrap();
+                    layers
+                        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                        .unwrap();
                 } else {
                     project.rendering.grain.amount = 0.12;
                 }
@@ -238,12 +223,8 @@ fn history_retains_refinement_and_release_applies_only_mask_geometry_to_restored
                 .adjustment_layers
                 .as_mut()
                 .unwrap()
-                .layers
-                .iter_mut()
-                .find(|layer| layer.id == id)
-                .unwrap()
-                .adjustment
-                .mask = mask;
+                .edit(id, |layer| layer.mask = mask)
+                .unwrap();
             assert!(editor.masking());
             assert!(editor.mask_preview_source().is_some());
             editor.finish_mask(true);
@@ -271,16 +252,12 @@ fn removed_or_changed_mask_targets_cannot_be_overwritten_by_a_held_refinement() 
                     if remove {
                         layers.remove(id)?;
                     } else {
-                        layers
-                            .layers
-                            .iter_mut()
-                            .find(|layer| layer.id == id)
-                            .unwrap()
-                            .adjustment
-                            .mask = AdjustmentLayerCoverage::Linear {
-                            start: SourcePoint([2., 3.]),
-                            end: SourcePoint([18., 22.]),
-                        };
+                        layers.edit(id, |layer| {
+                            layer.mask = AdjustmentLayerCoverage::Linear {
+                                start: SourcePoint([2., 3.]),
+                                end: SourcePoint([18., 22.]),
+                            }
+                        })?;
                     }
                     Ok(())
                 })

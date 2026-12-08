@@ -264,7 +264,7 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo,
             AdjustmentLayerSettings::default()

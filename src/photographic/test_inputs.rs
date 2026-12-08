@@ -397,13 +397,16 @@ mod tests {
                     angle: 0.19,
                 }),
                 repairs: Default::default(),
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                    crate::adjustment_layers::AdjustmentLayerSettings {
-                        exposure: 0.2,
-                        saturation: 0.8,
-                        ..Default::default()
-                    },
-                )),
+                adjustment_layers: Some(
+                    crate::project::AdjustmentLayers::with_global(
+                        crate::adjustment_layers::AdjustmentLayerSettings {
+                            exposure: 0.2,
+                            saturation: 0.8,
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap(),
+                ),
             })
             .unwrap();
         project.roll.exposure = 0.35;

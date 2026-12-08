@@ -63,6 +63,66 @@ fn linear_gestures_inverse_map_composition_and_allow_off_image_geometry() {
 }
 
 #[test]
+fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
+    pollster::block_on(async {
+        let (mut editor, _, _) = processing::tests::fixture().await;
+        editor.tab = 1;
+        let source = editor.document.visit.current_source.unwrap();
+        for (index, kind) in [(0, Kind::Linear), (1, Kind::Radial)] {
+            let id = editor
+                .document
+                .project
+                .source(source)
+                .unwrap()
+                .adjustment_layers
+                .as_ref()
+                .unwrap()
+                .records()[index]
+                .id;
+            editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
+            let original = editor.selected_mask().unwrap().mask;
+            let collapsed = match original {
+                AdjustmentLayerCoverage::Linear { start, .. } => {
+                    AdjustmentLayerCoverage::Linear { start, end: start }
+                }
+                AdjustmentLayerCoverage::Radial {
+                    center,
+                    angle,
+                    feather,
+                    ..
+                } => AdjustmentLayerCoverage::Radial {
+                    center,
+                    radii: [0., 1.],
+                    angle,
+                    feather,
+                },
+                _ => panic!("fixture has local gradients"),
+            };
+            match kind {
+                Kind::Linear => editor.begin_linear_mask(Some(id)),
+                Kind::Radial => editor.begin_radial_mask(Some(id)),
+            }
+            let before = editor.document.state.project.clone();
+            let history = editor
+                .history_label(history::Direction::Undo)
+                .map(str::to_owned);
+            let status = editor.status.clone();
+            editor.test_mask_preview(collapsed);
+            assert!(editor.mask_preview_source().is_none());
+            editor.finish_mask(true);
+            assert!(editor.masking() && !editor.mask_dragging());
+            assert_eq!(editor.selected_mask().unwrap().mask, original);
+            assert_eq!(editor.document.state.project, before);
+            assert_eq!(
+                editor.history_label(history::Direction::Undo),
+                history.as_deref()
+            );
+            assert_eq!(editor.status, status);
+        }
+    });
+}
+
+#[test]
 fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_is_ui_only() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
@@ -75,7 +135,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .id;
         editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
         let layout = editor.document.visit.canvas.last_layout.unwrap().0;
@@ -84,7 +144,9 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
         for invert in [false, true] {
             editor
                 .edit_adjustment_layers(|layers| {
-                    layers.layers[0].adjustment.invert = invert;
+                    layers
+                        .edit(layers.records()[0].id, |layer| layer.invert = invert)
+                        .unwrap();
                     Ok(())
                 })
                 .unwrap();
@@ -168,7 +230,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .id;
         editor.select_adjustment_layer(adjustment_layers::Target::Layer(id));
         editor.document.visit.adjustment_layers.show_coverage = true;
@@ -279,7 +341,7 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .as_ref()
             .unwrap()
             .clone();
-        let id = records.layers[0].id;
+        let id = records.records()[0].id;
         let next_id = editor
             .document
             .ids
@@ -316,12 +378,12 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
                 .next_layer(editor.document.project.source(source).unwrap()),
             next_id
         );
-        assert_eq!(accepted.layers[0].id, id);
+        assert_eq!(accepted.records()[0].id, id);
         assert_eq!(
-            accepted.layers[0].adjustment.photo,
-            records.layers[0].adjustment.photo
+            accepted.records()[0].adjustment.photo,
+            records.records()[0].adjustment.photo
         );
-        assert_eq!(accepted.layers[0].adjustment.mask, mask);
+        assert_eq!(accepted.records()[0].adjustment.mask, mask);
         assert_eq!(
             editor.adjustment_layer_target(),
             adjustment_layers::Target::Layer(id)
@@ -349,15 +411,15 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
         editor.test_mask_preview(changed_mask);
         editor.document.project.roll.exposure += 0.1;
         let mut expected = editor.document.project.clone();
-        expected
+        let layers = expected
             .source_mut(source)
             .unwrap()
             .adjustment_layers
             .as_mut()
-            .unwrap()
-            .layers[0]
-            .adjustment
-            .mask = changed_mask;
+            .unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| layer.mask = changed_mask)
+            .unwrap();
         assert!(editor.mask_preview_source().is_some());
         editor.finish_mask(true);
         assert!(editor.mask_preview_geometry().is_none());

@@ -485,7 +485,7 @@ fn decision_dialogs_expose_safe_actions_and_fit_normal_and_narrow_viewports() {
                 editor.status
             )
         });
-        harness.update(|editor| editor.photo_settings_mut().exposure = 1.25);
+        harness.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
         let before = harness.read(|editor| editor.document.state.project.clone());
         let selected = harness.read(|editor| editor.document.visit.current_source);
         harness.get_by_label("Viewer help").click();
@@ -584,7 +584,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
                 editor.status
             )
         });
-        harness.update(|editor| editor.photo_settings_mut().exposure = 1.25);
+        harness.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
         let directory = tempfile::tempdir().unwrap();
         let project_path = directory.path().join("project.json");
         let saved = harness.read(|editor| {
@@ -595,7 +595,7 @@ fn operation_failures_are_acknowledged_without_promoting_failed_candidates() {
         });
         harness.update(|editor| *editor.document = saved);
         let saved_bytes = std::fs::read(&project_path).unwrap();
-        harness.update(|editor| editor.photo_settings_mut().exposure = 2.);
+        harness.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 2.));
         let before = harness.read(|editor| editor.document.state.project.clone());
         let selected = harness.read(|editor| editor.document.visit.current_source);
         let size = egui::vec2(800., 600.);

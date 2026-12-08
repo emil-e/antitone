@@ -47,10 +47,12 @@ fn fixture() -> Editor {
             .enumerate()
         {
             let source = editor.document.state.project.source_mut(id).unwrap();
-            source.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo
-                .exposure = index as f64 * 0.75;
+            let layers = source.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| {
+                    layer.photo.exposure = index as f64 * 0.75
+                })
+                .unwrap();
             source.crop = Some(crate::crop::Crop {
                 center: [200., 200.],
                 size: if index == 0 { [16, 16] } else { [24, 12] },

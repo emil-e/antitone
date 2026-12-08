@@ -141,7 +141,7 @@ fn save_and_cancelled_export_leave_armed_mask_creation_ready_for_an_ordinary_dra
                         .adjustment_layers
                         .as_ref()
                         .unwrap()
-                        .layers
+                        .records()
                         .len(),
                     2
                 );

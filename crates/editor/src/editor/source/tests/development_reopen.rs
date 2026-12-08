@@ -305,10 +305,10 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
                 "the fixture must exercise the named decoder"
             );
             let record = document.project.source_mut(id).unwrap();
-            record.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo
-                .exposure = 0.375;
+            let layers = record.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.375)
+                .unwrap();
             document.project.roll.exposure = 0.25;
             if !digital {
                 let area = document.fixture_area(id);

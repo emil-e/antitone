@@ -231,12 +231,14 @@ fn exercise_analyze(
                 )
                 .unwrap(),
         );
-        editor.photo_settings_mut().exposure = 0.5;
-        editor.photo_settings_mut().wb = Balance {
-            warmth: 0.1,
-            tint: -0.05,
-        };
-        editor.photo_settings_mut().contrast = 1.2;
+        editor.set_test_photo_settings(|photo| photo.exposure = 0.5);
+        editor.set_test_photo_settings(|photo| {
+            photo.wb = Balance {
+                warmth: 0.1,
+                tint: -0.05,
+            }
+        });
+        editor.set_test_photo_settings(|photo| photo.contrast = 1.2);
         let ids = adjustment_layers::install_layers(editor);
         let mut layers = editor
             .document
@@ -246,8 +248,12 @@ fn exercise_analyze(
             .adjustment_layers
             .clone()
             .unwrap();
-        layers.layers[0].adjustment.photo.exposure = 0.25;
-        layers.layers[1].adjustment.enabled = false;
+        layers
+            .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.25)
+            .unwrap();
+        layers
+            .edit(layers.records()[1].id, |layer| layer.enabled = false)
+            .unwrap();
         for id in editor
             .document
             .state
@@ -334,7 +340,7 @@ fn exercise_analyze(
     harness.read(|editor| assert!(editor.status.starts_with("Analyzed 2"), "{}", editor.status));
     harness.read(|editor| {
         let photo = editor.document.project.source(selected.unwrap()).unwrap();
-        let global = &photo.adjustment_layers.as_ref().unwrap().layers[0];
+        let global = &photo.adjustment_layers.as_ref().unwrap().records()[0];
         assert_eq!(
             editor.adjustment_layer_target(),
             super::super::adjustment_layers::Target::Layer(global.id)
@@ -358,15 +364,15 @@ fn exercise_analyze(
         for (mut source, prior) in after.sources.clone().into_iter().zip(&before.sources) {
             if after.contains_source(source.id) {
                 assert_eq!(
-                    source.adjustment_layers.as_ref().unwrap().layers[0]
+                    source.adjustment_layers.as_ref().unwrap().records()[0]
                         .adjustment
                         .photo,
                     AdjustmentLayerSettings::default()
                 );
                 let layers = source.adjustment_layers.as_ref().unwrap();
-                assert_eq!(layers.layers.len(), 1);
+                assert_eq!(layers.records().len(), 1);
                 assert_eq!(
-                    layers.layers[0].adjustment.mask,
+                    layers.records()[0].adjustment.mask,
                     crate::adjustment_layers::AdjustmentLayerCoverage::Global {}
                 );
                 assert!(
@@ -374,17 +380,20 @@ fn exercise_analyze(
                         .adjustment_layers
                         .as_ref()
                         .unwrap()
-                        .layers
+                        .records()
                         .iter()
-                        .all(|record| record.id != layers.layers[0].id)
+                        .all(|record| record.id != layers.records()[0].id)
                 );
                 source.adjustment_layers = prior.adjustment_layers.clone();
             }
-            source.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo = prior.adjustment_layers.as_ref().unwrap().layers[0]
-                .adjustment
-                .photo;
+            let layers = source.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| {
+                    layer.photo = prior.adjustment_layers.as_ref().unwrap().records()[0]
+                        .adjustment
+                        .photo
+                })
+                .unwrap();
             assert_eq!(&source, prior);
         }
         if let Some(correction) = correction {
@@ -410,7 +419,7 @@ fn exercise_analyze(
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment;
         editor
             .edit_adjustment_layers(|layers| {
@@ -546,7 +555,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         harness.update(|editor| {
             editor.document.project.orientation.turn_clockwise();
             editor.photo_orientation_mut().flip_horizontal = true;
-            editor.photo_settings_mut().exposure = 1.25;
+            editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
         });
 
         let before = harness.read(|editor| editor.document.state.project.clone());

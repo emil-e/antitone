@@ -145,17 +145,14 @@ impl MaskEdit {
         let mask = gesture
             .mask
             .ok_or(Error::InvalidParameter("draw a gradient first"))?;
-        mask.validate()?;
         if let Some(id) = self.target {
             let record = layers
-                .layers
-                .iter_mut()
-                .find(|record| record.id == id)
+                .get(id)
                 .ok_or(Error::InvalidParameter("unknown adjustment-layer ID"))?;
             if Some(record.adjustment.mask) != gesture.original {
                 return Err(Error::InvalidParameter("mask geometry changed"));
             }
-            record.adjustment.mask = mask;
+            layers.edit(id, |layer| layer.mask = mask)?;
             Ok(id)
         } else {
             let id = allocate()?;
@@ -310,7 +307,7 @@ impl Editor {
                     .ok_or(Error::InvalidParameter("no selected source"))?,
             )?
             .clone();
-        self.overlay_adjustment_layer_settings(&mut source, self.photo_settings());
+        self.overlay_adjustment_layer_settings(&mut source, self.photo_settings())?;
         source.orientation = Some(self.photo_orientation());
         source.crop = self.photo_crop();
         Ok(source)
@@ -327,9 +324,7 @@ impl Editor {
             .ok()?
             .adjustment_layers
             .as_ref()?
-            .layers
-            .iter()
-            .find(|record| record.id == id)
+            .get(id)
             .map(|record| record.adjustment)
             .filter(|layer| layer.mask != (AdjustmentLayerCoverage::Global {}))
     }
@@ -359,7 +354,7 @@ impl Editor {
                     source
                         .adjustment_layers
                         .as_ref()
-                        .and_then(|layers| layers.layers.iter().find(|record| record.id == id))
+                        .and_then(|layers| layers.get(id))
                         .map(|record| record.adjustment.mask)
                         .ok_or(Error::InvalidParameter("unknown adjustment-layer ID"))
                 })
@@ -501,7 +496,7 @@ impl Editor {
         let original = self.selected_mask().map(|layer| layer.mask);
         let mut edit = active.borrow_mut();
         edit.begin_drag(layout, layout.image.center(), original);
-        edit.gesture.as_mut().expect("started gesture").mask = Some(mask);
+        edit.propose(mask);
     }
 
     #[cfg(test)]
@@ -668,12 +663,18 @@ impl MaskEdit {
     }
 
     fn update(&mut self, layout: CanvasLayout, point: egui::Pos2) {
-        let Some(gesture) = &mut self.gesture else {
-            return;
+        if let Some(gesture) = &self.gesture {
+            self.propose(gesture.drag.update(layout, point));
+        }
+    }
+
+    fn propose(&mut self, mask: AdjustmentLayerCoverage) {
+        let collapsed = match mask {
+            AdjustmentLayerCoverage::Linear { start, end } => start == end,
+            AdjustmentLayerCoverage::Radial { radii, .. } => radii.contains(&0.),
+            AdjustmentLayerCoverage::Global {} => false,
         };
-        let mask = gesture.drag.update(layout, point);
-        gesture.mask = Some(mask);
-        self.error = mask.validate().err().map(|error| error.to_string());
+        self.gesture.as_mut().expect("active mask drag").mask = (!collapsed).then_some(mask);
     }
 
     fn paint(

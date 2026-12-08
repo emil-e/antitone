@@ -29,9 +29,7 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
 
         path,
 
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-            Default::default(),
-        )),
+        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
         repairs: Default::default(),
         orientation: Some(Default::default()),
         crop: None,

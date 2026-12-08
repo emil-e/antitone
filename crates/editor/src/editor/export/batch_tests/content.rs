@@ -94,7 +94,7 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
         let scan =
             crate::scan::DevelopedSource::open(&editor.document.source_path(id).unwrap(), wb)
                 .unwrap();
-        grades.push(project.source(id).unwrap().grade_snapshot().unwrap());
+        grades.push(project.source(id).unwrap().grade_snapshot());
         scans.push(scan);
     }
     let scalar = |source: usize, grade: usize| {
@@ -123,20 +123,19 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     settings.precision = ExrPrecision::Full;
     let request = editor.capture_export(&settings).unwrap();
     editor.document.project.roll.exposure += 1.;
-    editor.photo_settings_mut().exposure += 2.;
+    editor.set_test_photo_settings(|photo| photo.exposure += 2.);
 
-    editor
+    let layers = editor
         .document
         .project
         .source_mut(project.sources[1].id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = -2.;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = -2.)
+        .unwrap();
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let summary =

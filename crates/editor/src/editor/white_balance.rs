@@ -67,7 +67,7 @@ impl LayerInput {
         let index = source
             .adjustment_layers
             .as_ref()
-            .and_then(|layers| layers.layers.iter().position(|record| record.id == id))
+            .and_then(|layers| layers.records().iter().position(|record| record.id == id))
             .ok_or("Unknown WB layer")?;
         Ok(Self { recipe, index })
     }
@@ -223,15 +223,7 @@ pub(super) fn set_layer(
     };
     editor
         .edit_adjustment_layers_named("Calibration pick", |layers| {
-            let layer = layers
-                .layers
-                .iter_mut()
-                .find(|layer| layer.id == id)
-                .ok_or(Error::InvalidParameter(
-                    "WB pick target layer no longer exists",
-                ))?;
-            layer.adjustment.photo.wb = value;
-            Ok(())
+            layers.edit(id, |layer| layer.photo.wb = value)
         })
         .map_err(|error| format!("Pick rejected: {error}"))?;
     editor.status = "Wb neutral correction applied".into();

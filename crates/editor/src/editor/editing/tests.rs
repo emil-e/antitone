@@ -234,15 +234,18 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
     let source = editor.document.visit.current_source.unwrap();
     let mut edit = editor.edit_photo("Photo draft").unwrap();
     edit.update(|project| {
-        let record = &mut project
+        let layers = project
             .source_mut(source)
             .unwrap()
             .adjustment_layers
             .as_mut()
-            .unwrap()
-            .layers[0];
-        record.adjustment.photo.exposure = 0.75;
-        record.adjustment.strength = 0.4;
+            .unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| {
+                layer.photo.exposure = 0.75;
+                layer.strength = 0.4;
+            })
+            .unwrap();
     });
     let effective = editor.document.project_snapshot();
     let record = &effective
@@ -251,7 +254,7 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers[0];
+        .records()[0];
     assert_eq!(record.adjustment.photo.exposure, 0.75);
     assert_eq!(record.adjustment.strength, 0.4);
     assert_eq!(editor.photo_settings().exposure, 0.75);

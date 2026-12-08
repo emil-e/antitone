@@ -28,7 +28,7 @@ impl From<&Source> for PhotoIds {
         let layer = source
             .adjustment_layers
             .iter()
-            .flat_map(|stack| &stack.layers)
+            .flat_map(crate::project::AdjustmentLayers::records)
             .map(|record| record.id.0)
             .max()
             .unwrap_or(0);

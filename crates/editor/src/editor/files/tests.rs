@@ -348,7 +348,7 @@ fn numeric_save(route: SaveInput) {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo
                 .exposure,
@@ -421,7 +421,7 @@ fn numeric_save(route: SaveInput) {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo
                 .exposure,
@@ -571,7 +571,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
         .save(&path, crate::project::Save::New)
         .unwrap();
     let id = editor.document.visit.current_source.unwrap();
-    editor.photo_settings_mut().exposure = 1.25;
+    editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
     let context = egui::Context::default();
     with_application(editor, |app| {
         app.enter(|e, cx| e.guard_transition(Transition::Close, cx));
@@ -598,7 +598,7 @@ fn save_decision_queues_the_snapshot_with_its_original_continuation() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo
                 .exposure,
@@ -618,7 +618,7 @@ fn project_replace_decision_preserves_destination_snapshot_and_continuation() {
     let path = directory.path().join("existing.antitone");
     std::fs::write(&path, b"existing destination").unwrap();
     let id = editor.document.visit.current_source.unwrap();
-    editor.photo_settings_mut().exposure = 1.25;
+    editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
     let context = egui::Context::default();
     with_application(editor, |app| {
         app.enter(|e, cx| {
@@ -654,7 +654,7 @@ fn project_replace_decision_preserves_destination_snapshot_and_continuation() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo
                 .exposure,
@@ -678,7 +678,7 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
         let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_dmax(Some(DVec3::splat(0.02)));
-        editor.photo_settings_mut().exposure = 1.25;
+        editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
         editor.document.project.roll.exposure = -0.25;
         *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
             x: 20,
@@ -824,9 +824,7 @@ fn fixture() -> Editor {
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
 
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                    AdjustmentLayerSettings::default(),
-                )),
+                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
                 repairs: Default::default(),
                 orientation: Some(Default::default()),
                 crop: None,
@@ -847,14 +845,16 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             let id = editor.document.visit.current_source.unwrap();
-            *editor.photo_settings_mut() = AdjustmentLayerSettings {
-                contrast: 0.4,
-                pivot: 0.25,
-                tone_colour_preservation: 0.75,
-                saturation: 1.3,
-                vibrance: 0.25,
-                ..AdjustmentLayerSettings::default()
-            };
+            editor.set_test_photo_settings(|photo| {
+                *photo = AdjustmentLayerSettings {
+                    contrast: 0.4,
+                    pivot: 0.25,
+                    tone_colour_preservation: 0.75,
+                    saturation: 1.3,
+                    vibrance: 0.25,
+                    ..AdjustmentLayerSettings::default()
+                }
+            });
             editor.document.project.orientation.flip_horizontal = true;
             editor.document.project.orientation.turn_clockwise();
             editor.photo_orientation_mut().turn_clockwise();
@@ -887,16 +887,19 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             other.path = "second.ARW".into();
             other.orientation = Some(Orientation::default());
             other.crop = None;
-            other.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo = AdjustmentLayerSettings {
-                contrast: 1.6,
-                saturation: 0.7,
-                tone_colour_preservation: 0.25,
-                vibrance: 0.75,
-                ..AdjustmentLayerSettings::default()
-            };
-            let other_photo = other.adjustment_layers.as_ref().unwrap().layers[0]
+            let layers = other.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| {
+                    layer.photo = AdjustmentLayerSettings {
+                        contrast: 1.6,
+                        saturation: 0.7,
+                        tone_colour_preservation: 0.25,
+                        vibrance: 0.75,
+                        ..AdjustmentLayerSettings::default()
+                    }
+                })
+                .unwrap();
+            let other_photo = other.adjustment_layers.as_ref().unwrap().records()[0]
                 .adjustment
                 .photo;
             let other_id = editor.document.register(other).unwrap();
@@ -942,7 +945,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
 #[test]
 fn input_rejects_a_conflicting_photo_edit_without_retiring_it_or_changing_accepted_values() {
     let mut editor = fixture();
-    editor.photo_settings_mut().exposure = 7.123456789012345;
+    editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
     let before = editor.document.state.project.clone();
     let active = editor.visit_lifetime();
     with_application(editor, |app| {
@@ -1004,15 +1007,17 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
     let mut other = editor.document.state.project.source(one).unwrap().clone();
     other.path = "unvisited.ARW".into();
     let two = editor.document.state.project.add_source(other).unwrap();
-    *editor.photo_settings_mut() = AdjustmentLayerSettings {
-        exposure: 7.123456789012345,
-        contrast: 1.6,
-        pivot: 0.25,
-        tone_colour_preservation: 0.75,
-        saturation: 1.3,
-        vibrance: 0.25,
-        ..AdjustmentLayerSettings::default()
-    };
+    editor.set_test_photo_settings(|photo| {
+        *photo = AdjustmentLayerSettings {
+            exposure: 7.123456789012345,
+            contrast: 1.6,
+            pivot: 0.25,
+            tone_colour_preservation: 0.75,
+            saturation: 1.3,
+            vibrance: 0.25,
+            ..AdjustmentLayerSettings::default()
+        }
+    });
     editor.document.project.roll.exposure = -0.23456789012345678;
     let photo = editor.photo_settings();
     let roll = editor.document.project.roll;
@@ -1029,7 +1034,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo,
             photo
@@ -1041,7 +1046,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo,
             AdjustmentLayerSettings::default()
@@ -1158,7 +1163,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0];
+                .records()[0];
             assert_eq!(
                 e.adjustment_layer_target(),
                 super::super::adjustment_layers::Target::Layer(record.id)
@@ -1181,7 +1186,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                     .adjustment_layers
                     .as_ref()
                     .unwrap()
-                    .layers[0]
+                    .records()[0]
                     .adjustment
                     .photo
                     .exposure,
@@ -1212,7 +1217,7 @@ fn shortcut_save_captures_the_current_accepted_document_after_edit_commit() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo,
             app.read(|e| e.photo_settings())

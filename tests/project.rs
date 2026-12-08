@@ -48,9 +48,7 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
             id: SourceId(0),
             path: name.into(),
 
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-                AdjustmentLayerSettings::default(),
-            )),
+            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
             repairs: Default::default(),
             orientation: Some(Default::default()),
             crop: None,
@@ -72,22 +70,24 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
             tint: -0.23456789012345678,
         };
     }
-    project
+    let layers = project
         .source_mut(dmin_source_id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo = AdjustmentLayerSettings {
-        exposure: 0.5,
-        wb: Balance {
-            warmth: 0.1,
-            tint: -0.05,
-        },
-        ..AdjustmentLayerSettings::default()
-    };
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.photo = AdjustmentLayerSettings {
+                exposure: 0.5,
+                wb: Balance {
+                    warmth: 0.1,
+                    tint: -0.05,
+                },
+                ..AdjustmentLayerSettings::default()
+            }
+        })
+        .unwrap();
     (project, dmin_source_id, dmax_source_id)
 }
 
@@ -207,7 +207,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers[0]
+        .records()[0]
         .adjustment
         .photo;
     let photo = AdjustmentLayerSettings {
@@ -220,15 +220,15 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
         vibrance: 0.456789012345,
         ..before
     };
-    project
+    let layers = project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo = photo;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo = photo)
+        .unwrap();
     let path = directory.path().join("grade.antitone.json");
     project.save(&path, Save::New).unwrap();
     assert_eq!(
@@ -239,7 +239,7 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo,
         photo
@@ -290,24 +290,21 @@ fn photographic_settings_roundtrip_and_absent_fields_preserve_current_grades() {
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo,
         before
     );
-    project
+    let layers = project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .contrast = 2_f64.next_up();
+        .unwrap();
     assert!(
-        project
-            .save(&directory.path().join("invalid-grade.antitone"), Save::New)
+        layers
+            .edit(layers.records()[0].id, |layer| layer.photo.contrast =
+                2_f64.next_up())
             .is_err()
     );
 }
@@ -500,7 +497,7 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo,
     );
@@ -531,7 +528,7 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo
         ),
@@ -721,7 +718,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo,
         ),
@@ -755,7 +752,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .photo,
         ),
@@ -988,27 +985,17 @@ fn extended_white_balance_roundtrips_only_at_roll_scope() {
     let path = dir.path().join("invalid-wb.antitone");
     std::fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
-    project
+    let layers = project
         .source_mut(source)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .wb = extended;
-    assert!(project.save(&path, Save::Replace).is_err());
-    project
-        .source_mut(source)
-        .unwrap()
-        .adjustment_layers
-        .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .wb = Balance::default();
+        .unwrap();
+    assert!(
+        layers
+            .edit(layers.records()[0].id, |layer| layer.photo.wb = extended)
+            .is_err()
+    );
     let InputSettings::Film {
         interpretation:
             antitone::processing::FilmInterpretation::Negative {
@@ -1034,18 +1021,18 @@ fn malformed_source_records_and_rgb_references_are_rejected() {
         serde_json::json!({"bytes": 1, "blake3": "a".repeat(64)});
     assert!(serde_json::from_value::<Project>(identity).is_err());
     let mut numeric = project.clone();
-    numeric
+    let layers = numeric
         .source_mut(source_id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .wb
-        .warmth = f64::INFINITY;
-    assert!(numeric.save(&path, Save::New).is_err());
+        .unwrap();
+    assert!(
+        layers
+            .edit(layers.records()[0].id, |layer| layer.photo.wb.warmth =
+                f64::INFINITY)
+            .is_err()
+    );
     for rgb in [[f64::NAN, 0.1, 0.1], [0., 0.1, 0.1], [-1e-8, 0.1, 0.1]] {
         let mut partial = project.clone();
         partial.input = InputSettings::Film {
@@ -1102,9 +1089,7 @@ fn mixed_source(path: &str) -> Source {
         id: SourceId(0),
         path,
 
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-            AdjustmentLayerSettings::default(),
-        )),
+        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
         repairs: Default::default(),
         orientation: Some(Default::default()),
         crop: None,

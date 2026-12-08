@@ -245,7 +245,7 @@ impl Project {
             },
             denoise: self.input.noise_reduction(),
             roll: self.roll,
-            grade: source.grade_snapshot()?,
+            grade: source.grade_snapshot(),
             composition: Composition::with_crop(
                 active_area,
                 self.orientation,

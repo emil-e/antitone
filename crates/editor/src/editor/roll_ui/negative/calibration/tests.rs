@@ -192,7 +192,7 @@ fn roll_balance_picker_uses_one_patch_and_commits_both_balances_together() {
     editor.load_input(Calibration { dmin, dmax }.into());
     editor.document.project.roll.exposure = 0.5;
     editor.document.project.roll.wb.warmth = 0.2;
-    editor.photo_settings_mut().wb.tint = 0.2;
+    editor.set_test_photo_settings(|photo| photo.wb.tint = 0.2);
     let before = editor.document.state.project.clone();
     let input = editor.input();
 

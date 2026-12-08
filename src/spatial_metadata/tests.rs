@@ -39,9 +39,7 @@ fn fixture() -> (TempDir, Project, Metadata, Vec<Input>) {
                 path: path.clone(),
 
                 repairs: Default::default(),
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                    Default::default(),
-                )),
+                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
                 orientation: Some(Default::default()),
                 crop: None,
             })
@@ -277,16 +275,15 @@ fn invalid_or_crossed_geometry_never_becomes_available_coverage() {
 fn compatibility_uses_source_locators_and_measurement_basis_not_grade_order_or_crop() {
     let (_dir, mut project, metadata, mut inputs) = fixture();
     project.sources.reverse();
-    project
+    let layers = project
         .source_mut(inputs[0].source)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 1.;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.)
+        .unwrap();
     project.source_mut(inputs[0].source).unwrap().crop =
         Some(Crop::from_region([173, 269, 960, 1440].into()));
     inputs.reverse();

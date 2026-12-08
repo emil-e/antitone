@@ -165,17 +165,16 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
         !thumbnails.processed.cache.contains(&plain_key),
         "replacement completion must retire the carried old card at zero optional retention"
     );
-    document
+    let layers = document
         .project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 1.;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.)
+        .unwrap();
     let failed_key = tests::key(&document, id);
     thumbnails
         .processed
@@ -189,17 +188,16 @@ fn authored_positive_cards_keep_grade_reuse_and_freshness() {
         thumbnails.processed.cache.contains(&graded_key),
         "a failed downstream grade must not discard compatible visible neutral content"
     );
-    document
+    let layers = document
         .project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 0.25;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.25)
+        .unwrap();
     let readmitted = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert!(readmitted.positive().is_some());
     assert_changed_pixels(&device, &queue, &graded, &readmitted);
@@ -235,17 +233,16 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     );
     let plain = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert!(plain.positive().is_some());
-    document
+    let layers = document
         .project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 0.5;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.5)
+        .unwrap();
     let graded = complete(&mut thumbnails, &document, tests::key(&document, id)).unwrap();
     assert!(graded.positive().is_some());
     assert_changed_pixels(&device, &queue, &plain, &graded);
@@ -376,19 +373,20 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
                 }
                 editor.document.state.project.set_gamma(gamma);
                 editor.set_gamma(gamma);
-                editor
+                let layers = editor
                     .document
                     .project
                     .source_mut(id)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
-                    .unwrap()
-                    .layers[0]
-                    .adjustment
-                    .photo
-                    .exposure = exposure;
-                editor.photo_settings_mut().exposure = exposure;
+                    .unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| {
+                        layer.photo.exposure = exposure
+                    })
+                    .unwrap();
+                editor.set_test_photo_settings(|photo| photo.exposure = exposure);
             });
             let mut output = frame(app);
             assert!(
@@ -490,18 +488,17 @@ fn grading_keeps_the_previous_card_visible_and_replacement_does_not_accumulate_v
             );
         }
         app.update(|editor| {
-            editor
+            let layers = editor
                 .document
                 .project
                 .source_mut(id)
                 .unwrap()
                 .adjustment_layers
                 .as_mut()
-                .unwrap()
-                .layers[0]
-                .adjustment
-                .photo
-                .exposure = 1.25;
+                .unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.25)
+                .unwrap();
             let key = tests::key(&editor.document, id);
             editor
                 .document
@@ -550,17 +547,16 @@ fn replacing_a_grade_preserves_other_photos_in_the_roll_cache() {
     let other_key = tests::key(&document, other);
     complete(&mut thumbnails, &document, first_key.clone()).unwrap();
     let other_product = complete(&mut thumbnails, &document, other_key.clone()).unwrap();
-    document
+    let layers = document
         .project
         .source_mut(first)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 0.5;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.5)
+        .unwrap();
     let replacement = tests::key(&document, first);
     complete(&mut thumbnails, &document, replacement.clone()).unwrap();
     assert!(!thumbnails.processed.cache.contains(&first_key));
@@ -585,17 +581,16 @@ fn previous_card_presentation_requires_matching_source_framing_and_target() {
     let mut document = document();
     let id = document.project.sources[0].id;
     let original = tests::key(&document, id);
-    document
+    let layers = document
         .project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 0.5;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.5)
+        .unwrap();
     let graded = tests::key(&document, id);
     assert!(original.same_presentation(&graded));
     document.project.set_gamma(1.2);

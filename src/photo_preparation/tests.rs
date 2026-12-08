@@ -104,9 +104,7 @@ fn binding_acquired_exposure_preserves_the_recipe_and_prefers_its_supplied_value
         id: crate::project::SourceId(0),
         path: file.path().to_owned(),
 
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-            Default::default(),
-        )),
+        adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
         repairs: Default::default(),
         orientation: Some(crate::raw::photo_orientation(&metadata).unwrap()),
         crop: None,

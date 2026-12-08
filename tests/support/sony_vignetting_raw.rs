@@ -220,9 +220,7 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             path: file.path().into(),
 
             repairs: Default::default(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-                Default::default(),
-            )),
+            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
             orientation: Some(Default::default()),
             crop: None,
         })

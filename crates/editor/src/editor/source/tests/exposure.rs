@@ -60,12 +60,15 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
         .project
         .source_mut(first_id)
         .unwrap()
-        .adjustment_layers = Some(crate::project::AdjustmentLayers::with_global(
-        crate::adjustment_layers::AdjustmentLayerSettings {
-            exposure: -0.3,
-            ..Default::default()
-        },
-    ));
+        .adjustment_layers = Some(
+        crate::project::AdjustmentLayers::with_global(
+            crate::adjustment_layers::AdjustmentLayerSettings {
+                exposure: -0.3,
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
     let edited = request(&document).load(&scheduler, &|| false).unwrap();
     assert_eq!(edited.context.reference.as_ref(), Some(&reference));
     assert_eq!(document.project.roll.exposure, 1.);
@@ -75,7 +78,6 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
             .source(first_id)
             .unwrap()
             .grade_snapshot()
-            .unwrap()
             .layers()[0]
             .photo
             .exposure,

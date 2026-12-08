@@ -21,7 +21,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
             e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
             e.set_dmax(Some(DVec3::splat(128. / 4031.)));
             e.set_gamma(0.75);
-            e.photo_settings_mut().exposure = 0.5;
+            e.set_test_photo_settings(|photo| photo.exposure = 0.5);
             e.document.source = false;
             e.document.project.orientation.turn_clockwise();
             e.photo_orientation_mut().flip_horizontal = true;

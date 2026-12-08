@@ -251,7 +251,7 @@ fn private_scan_review_approval_and_single_undo() {
         assert_eq!(before, app.read(|e| e.document.state.project.clone()));
         let graded = app.enter(|e, cx| {
             review.apply(e, cx, selected).unwrap();
-            e.photo_settings_mut().exposure += 0.5;
+            e.set_test_photo_settings(|photo| photo.exposure += 0.5);
             e.document.state.project.clone()
         });
         assert_ne!(before, graded);

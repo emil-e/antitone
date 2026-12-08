@@ -242,7 +242,9 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
                 h.update(|editor| {
                     editor
                         .edit_adjustment_layers(|layers| {
-                            layers.layers[0].adjustment.photo.exposure = 0.6;
+                            layers
+                                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.6)
+                                .unwrap();
                             Ok(())
                         })
                         .unwrap()

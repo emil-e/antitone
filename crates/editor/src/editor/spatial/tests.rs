@@ -102,7 +102,7 @@ fn confirm_with_cached_camera_evidence(
 fn edited_review_reuses_cached_camera_evidence_but_the_next_review_starts_from_detection() {
     let (scheduler, starts) = observed();
     let mut editor = fixture(scheduler.clone());
-    editor.photo_settings_mut().exposure = 0.75;
+    editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
     let accepted = editor.document.project.clone();
     with_application(editor, |app| {
         app.enter(|e, cx| e.request_analysis(cx));
@@ -158,7 +158,7 @@ fn edited_review_reuses_cached_camera_evidence_but_the_next_review_starts_from_d
 fn missing_cached_camera_evidence_and_an_unavailable_worker_preserve_the_entire_prior_grade() {
     let (scheduler, _) = observed();
     let mut editor = fixture(scheduler.clone());
-    editor.photo_settings_mut().exposure = 0.75;
+    editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
     let accepted = editor.document.project.clone();
     let undo = editor.history_label(history::Direction::Undo);
     with_application(editor, |app| {
