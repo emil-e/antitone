@@ -10,8 +10,6 @@ use crate::photographic::stages::grading::Grading;
 use crate::reconstruction::reconstruct_cells;
 use std::sync::Arc;
 
-pub(crate) mod admission;
-pub use admission::prepare as validate_controls;
 #[cfg(test)]
 pub(crate) mod authoring;
 #[cfg(all(

@@ -130,8 +130,8 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         let changed_program = InputTransform::new(changed_input, program.matrix()).unwrap();
         assert_ne!(program, changed_program);
         assert_eq!(
-            bytemuck::bytes_of(&program.neutral_parameters().unwrap()),
-            bytemuck::bytes_of(&changed_program.neutral_parameters().unwrap()),
+            bytemuck::bytes_of(&program.neutral_parameters()),
+            bytemuck::bytes_of(&changed_program.neutral_parameters()),
             "control must collide after shader packing"
         );
         let changed_gamma = SourceRequest::new(

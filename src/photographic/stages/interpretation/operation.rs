@@ -5,8 +5,8 @@ use crate::{
     Error,
     evaluation::*,
     float_hash::f64 as hash_f64,
-    photographic::parameters::{ProcessingParameters, STAGE_NEGATIVE},
-    processing::{InputInterpretation, RollSettings},
+    photographic::parameters::{CameraMatrix, ProcessingParameters, STAGE_NEGATIVE},
+    processing::InputInterpretation,
 };
 use std::hash::{Hash, Hasher};
 
@@ -77,11 +77,7 @@ impl Hash for Interpretation {
 impl Interpretation {
     fn parameters(&self) -> Result<ProcessingParameters, Error> {
         match self {
-            Self::Program(program) => ProcessingParameters::interpret(
-                program.input(),
-                RollSettings::default(),
-                glam::DMat3::IDENTITY,
-            ),
+            Self::Program(program) => Ok(program.neutral_parameters()),
             Self::Packed(parameters) => Ok(*parameters),
             #[cfg(test)]
             Self::Unavailable => Err(Error::InvalidParameter(
@@ -102,13 +98,15 @@ fn native_parameters(interpretation: &Interpretation) -> Result<ProcessingParame
 
 pub struct Native {
     identity: NativeIdentity,
+    parameters: ProcessingParameters,
 }
 
 impl Native {
     pub fn new(interpretation: Interpretation) -> Result<Self, Error> {
-        native_parameters(&interpretation)?;
+        let parameters = native_parameters(&interpretation)?;
         Ok(Self {
             identity: NativeIdentity(interpretation, None),
+            parameters,
         })
     }
 
@@ -117,6 +115,7 @@ impl Native {
         let luminance = (parameters.stage == STAGE_NEGATIVE).then(|| camera_luminance(matrix));
         Ok(Self {
             identity: NativeIdentity(interpretation, luminance),
+            parameters,
         })
     }
 }
@@ -172,9 +171,7 @@ impl Operation for Native {
 
 impl Native {
     pub(crate) fn function(&self) -> Function {
-        let NativeIdentity(interpretation, luminance) = self.identity;
-        let parameters =
-            native_parameters(&interpretation).expect("captured interpretation was admitted");
+        let NativeIdentity(_, luminance) = self.identity;
         let entry = if luminance.is_some() {
             "native_negative"
         } else {
@@ -188,7 +185,7 @@ impl Native {
             ),
             entry,
         )
-        .with_uniform(2, &parameters);
+        .with_uniform(2, &self.parameters);
         if let Some(luminance) = luminance {
             function = function.with_uniform(4, &luminance.as_vec3().extend(0.));
         }
@@ -197,22 +194,29 @@ impl Native {
 }
 
 pub struct Working {
-    interpretation: Interpretation,
-    matrix: glam::DMat3,
+    identity: WorkingIdentity,
+    parameters: ProcessingParameters,
+    camera: CameraMatrix,
 }
 
 impl Working {
     pub fn new(interpretation: Interpretation, matrix: glam::DMat3) -> Result<Self, Error> {
-        interpretation.parameters()?;
-        crate::photographic::parameters::CameraMatrix::new(matrix)?;
+        let parameters = interpretation.parameters()?;
+        let camera = match interpretation {
+            Interpretation::Program(program) if program.matrix() == matrix => {
+                program.packed_camera()
+            }
+            _ => CameraMatrix::new(matrix)?,
+        };
         Ok(Self {
-            interpretation,
-            matrix,
+            identity: WorkingIdentity(interpretation, matrix),
+            parameters,
+            camera,
         })
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct WorkingIdentity(Interpretation, glam::DMat3);
 
 impl Hash for WorkingIdentity {
@@ -226,10 +230,7 @@ impl Hash for WorkingIdentity {
 
 impl Operation for Working {
     fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new(WorkingIdentity(
-            self.interpretation,
-            self.matrix,
-        )))
+        Some(RetainedKey::new(self.identity))
     }
 
     fn reads(
@@ -253,7 +254,7 @@ impl Operation for Working {
             vec![inputs[0].request(output)?],
             value::Operation::pointwise_function(
                 "native to working v1",
-                WorkingIdentity(self.interpretation, self.matrix),
+                self.identity,
                 self.function(),
             ),
         )
@@ -263,12 +264,6 @@ impl Operation for Working {
 
 impl Working {
     pub(crate) fn function(&self) -> Function {
-        let parameters = self
-            .interpretation
-            .parameters()
-            .expect("captured interpretation was admitted");
-        let matrix = crate::photographic::parameters::CameraMatrix::new(self.matrix)
-            .expect("captured camera matrix was admitted");
         Function::new(
             format!(
                 "{}\n{}",
@@ -277,7 +272,7 @@ impl Working {
             ),
             "native_to_working",
         )
-        .with_uniform(2, &parameters)
-        .with_uniform(3, &matrix)
+        .with_uniform(2, &self.parameters)
+        .with_uniform(3, &self.camera)
     }
 }

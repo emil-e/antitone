@@ -1149,7 +1149,64 @@ fn ordered_attenuation_and_amplification_restore_the_input() {
 }
 
 #[test]
-fn extreme_stacks_render_while_unrepresentable_masks_and_mismatched_camera_basis_reject() {
+fn unrepresentable_masks_are_no_ops_even_when_inverted() {
+    let (device, queue, kernel) = context();
+    let area = SourceRegion::from([0, 0, 8, 8]);
+    let (camera, pixels) = source(&device, area, [8, 8], matrix());
+    let exposure = AdjustmentLayerSettings {
+        exposure: 1.,
+        ..Default::default()
+    };
+    let global = AdjustmentLayer::global(exposure);
+    let extreme = [
+        AdjustmentLayerCoverage::Radial {
+            center: SourcePoint([0.5, 0.5]),
+            radii: [f64::MIN_POSITIVE, 1.],
+            angle: 0.,
+            feather: 0.5,
+        },
+        AdjustmentLayerCoverage::Linear {
+            start: SourcePoint([0., 0.]),
+            end: SourcePoint([f64::MIN_POSITIVE, 0.]),
+        },
+    ];
+    let render = |layers| {
+        let grade = AuthoredPhotograph::new(
+            &device.limits(),
+            calibration(),
+            RollSettings::default(),
+            AdjustmentLayerSnapshot::new(layers).unwrap(),
+            matrix(),
+            area,
+        )
+        .unwrap();
+        read(
+            &device,
+            &queue,
+            &kernel,
+            &camera,
+            pixels.len(),
+            &grade,
+            None,
+        )
+    };
+    let ungraded = render(vec![]);
+    let expected = render(vec![global]);
+    assert_ne!(expected, ungraded, "the usable layer must change the image");
+    for mask in extreme {
+        for invert in [false, true] {
+            let omitted = AdjustmentLayer {
+                invert,
+                ..adjustment(mask, exposure)
+            };
+            assert_eq!(render(vec![omitted]), ungraded);
+            assert_eq!(render(vec![omitted, global]), expected);
+        }
+    }
+}
+
+#[test]
+fn extreme_stacks_render_but_mismatched_camera_basis_rejects() {
     let (device, _queue, kernel) = context();
     let area = SourceRegion::from([0, 0, 8, 8]);
     let active = adjustment(
@@ -1210,34 +1267,6 @@ fn extreme_stacks_render_while_unrepresentable_masks_and_mismatched_camera_basis
         );
     }
 
-    let tiny = adjustment(
-        AdjustmentLayerCoverage::Radial {
-            center: SourcePoint([0., 0.]),
-            radii: [f64::MIN_POSITIVE, 1.],
-            angle: 0.,
-            feather: 0.5,
-        },
-        AdjustmentLayerSettings {
-            exposure: 1.,
-            ..Default::default()
-        },
-    );
-    let snapshot = AdjustmentLayerSnapshot::new(vec![
-        antitone::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings::default()),
-        tiny,
-    ])
-    .unwrap();
-    assert!(
-        AuthoredPhotograph::new(
-            &device.limits(),
-            calibration(),
-            RollSettings::default(),
-            snapshot,
-            matrix(),
-            area
-        )
-        .is_err()
-    );
     let grade =
         AuthoredPhotograph::new(
             &device.limits(),

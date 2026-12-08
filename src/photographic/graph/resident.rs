@@ -35,7 +35,6 @@ pub(crate) fn codes(source: &ProcessingSource, raster: Raster) -> Result<Value, 
 }
 
 pub(crate) fn photograph(
-    limits: &wgpu::Limits,
     camera: Value,
     source: &ProcessingSource,
     field: Option<Arc<GpuFlatField>>,
@@ -64,7 +63,6 @@ pub(crate) fn photograph(
         ));
     }
     let grading = grading.for_grid(0).with_camera_coordinates(geometry);
-    composition::admit_photograph(limits, program, &grading)?;
     validate_camera_range(program.matrix(), field.as_deref(), source.continuous)?;
     let mapping = Mapping::Resident(geometry);
     let corrected = camera_image(camera, field, mapping);

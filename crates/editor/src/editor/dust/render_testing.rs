@@ -35,7 +35,6 @@ pub(super) fn repaired_pixels(
     let limits = gpu.evaluation.device().limits();
     let (input, matrix) = recipe.neutral.processing_transform().unwrap();
     let image = original_image(
-        &limits,
         crate::photographic::camera::camera_source(source).unwrap(),
         correction,
         InputTransform::new(input, matrix).unwrap(),

@@ -76,7 +76,7 @@ impl SourceImages {
         process: impl FnOnce(Value) -> Result<Value, Error>,
     ) -> Result<PhotographTaps, Error> {
         let (roll, graded) = if let Some(grading) = grading {
-            let roll = grading.roll(neutral.clone())?;
+            let roll = grading.roll(neutral.clone());
             let graded = grading.layers(roll.clone())?;
             (roll, graded)
         } else {
@@ -140,7 +140,6 @@ impl Assembly {
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn original_chain(
-    limits: &wgpu::Limits,
     developed: &Arc<crate::scan::DevelopedSource>,
     reference_ev: Option<f64>,
     field: Option<Arc<GpuFlatField>>,
@@ -159,8 +158,7 @@ pub(crate) fn original_chain(
         developed.camera_to_ap1()
     };
     let node = crate::photographic::camera::camera_source(developed)?;
-    let photograph =
-        PhotographTaps::authored(limits, node, field, input, matrix, &input.definition())?;
+    let photograph = PhotographTaps::authored(node, field, input, matrix, &input.definition())?;
     display_output(photograph.processed, input.luts(), looks, target)
 }
 
@@ -283,24 +281,22 @@ impl PhotographTaps {
     }
 
     pub(crate) fn new(
-        limits: &wgpu::Limits,
         source: Value,
         field: Option<Arc<GpuFlatField>>,
         input: &AuthoredPhotograph,
         matrix: glam::DMat3,
     ) -> Result<Self, Error> {
-        Self::authored(limits, source, field, input, matrix, &Default::default())
+        Self::authored(source, field, input, matrix, &Default::default())
     }
 
     pub(crate) fn authored(
-        limits: &wgpu::Limits,
         source: Value,
         field: Option<Arc<GpuFlatField>>,
         input: &AuthoredPhotograph,
         matrix: glam::DMat3,
         definition: &Assembly,
     ) -> Result<Self, Error> {
-        let (mut assembly, images) = Self::original_fixture(limits, source, field, input, matrix)?;
+        let (mut assembly, images) = Self::original_fixture(source, field, input, matrix)?;
         assembly.grain = definition.grain;
         assembly.halation = definition.halation;
         assembly.seed = definition.seed;
@@ -310,7 +306,6 @@ impl PhotographTaps {
 
     #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
     pub(crate) fn preview_with_input(
-        limits: &wgpu::Limits,
         source: Value,
         field: Option<Arc<GpuFlatField>>,
         input: &AuthoredPhotograph,
@@ -324,13 +319,11 @@ impl PhotographTaps {
                 "frame belongs to a different source grid",
             ));
         }
-        let (assembly, images) =
-            Self::original_fixture(limits, source, field, input, program.matrix())?;
+        let (assembly, images) = Self::original_fixture(source, field, input, program.matrix())?;
         assembly.preview(images, Mapping::Originals, frame)
     }
 
     fn original_fixture(
-        limits: &wgpu::Limits,
         source: Value,
         field: Option<Arc<GpuFlatField>>,
         input: &AuthoredPhotograph,
@@ -344,19 +337,10 @@ impl PhotographTaps {
         if let Some(grading) = input.grade() {
             grading.require_extent(crate::geometry::source_region(source.domain().finite()?)?)?;
         }
-        Self::fixture(
-            limits,
-            source,
-            field,
-            Mapping::Originals,
-            matrix,
-            true,
-            input,
-        )
+        Self::fixture(source, field, Mapping::Originals, matrix, true, input)
     }
 
     pub(crate) fn from_resident_fixture(
-        limits: &wgpu::Limits,
         source: &ProcessingSource,
         input: &AuthoredPhotograph,
         raster: crate::photographic::raster::Raster,
@@ -392,7 +376,6 @@ impl PhotographTaps {
         );
         let mapping = Mapping::Resident(source.geometry());
         let (assembly, images) = Self::fixture(
-            limits,
             camera,
             input.field.clone(),
             mapping,
@@ -404,7 +387,6 @@ impl PhotographTaps {
     }
 
     fn fixture(
-        limits: &wgpu::Limits,
         codes: Value,
         field: Option<Arc<GpuFlatField>>,
         mapping: Mapping,
@@ -412,29 +394,26 @@ impl PhotographTaps {
         continuous: bool,
         input: &AuthoredPhotograph,
     ) -> Result<(Assembly, SourceImages), Error> {
-        if let Some(program) = input.source_transform() {
-            if program.matrix() != matrix {
-                return Err(Error::InvalidParameter(
-                    "photographic conversion matrix differs from captured input",
-                ));
-            }
-            input.validate_controls(limits)?;
+        if input
+            .source_transform()
+            .is_some_and(|program| program.matrix() != matrix)
+        {
+            return Err(Error::InvalidParameter(
+                "photographic conversion matrix differs from captured input",
+            ));
         }
 
         let interpretation = match input.source_transform() {
             Some(program) => Interpretation::Program(*program),
-            None if !input.is_positive() => Interpretation::Packed(input.parameters()),
+            None if !input.is_positive() => Interpretation::Packed(input.packed_parameters()?),
             None => Interpretation::Unavailable,
         };
         let images =
             SourceImages::from_codes(codes, field, mapping, matrix, continuous, interpretation)?;
         let mut assembly = input.definition();
-        if input.parameters().graded() {
+        if input.is_positive() {
             assembly.repairs = input.repairs.clone();
             assembly.replacements = input.replacements.clone();
-        }
-
-        if input.parameters().graded() {
             let grading = input
                 .grade()
                 .ok_or(Error::InvalidParameter(
@@ -451,7 +430,6 @@ impl PhotographTaps {
     }
 
     pub(crate) fn authored_original(
-        limits: &wgpu::Limits,
         source: Value,
         field: Option<Arc<GpuFlatField>>,
         program: crate::photographic::stages::interpretation::InputTransform,
@@ -459,10 +437,7 @@ impl PhotographTaps {
         repairs: Vec<crate::dust_repair::Repair>,
         definition: &Assembly,
     ) -> Result<Self, Error> {
-        use super::composition::{admit_photograph, require_original_grid};
-
-        require_original_grid(&source, &grading)?;
-        admit_photograph(limits, program, &grading)?;
+        super::composition::require_original_grid(&source, &grading)?;
         let images = SourceImages::from_codes(
             source,
             field,

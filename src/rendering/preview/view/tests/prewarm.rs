@@ -107,13 +107,9 @@ fn fresh_context_support_can_paint_default_grading_inspection_and_first_active_l
         let complete = |source: Arc<PreparedRaster>, input: &AuthoredPhotograph, target| {
             let capture =
                 crate::photographic::graph::request::PhotographRequest::Fixture(input.clone());
-            let prefix = PhotographRequest::filtered_fixture(
-                &device.limits(),
-                &source.spec,
-                source.definition.clone(),
-                input,
-            )
-            .unwrap();
+            let prefix =
+                PhotographRequest::filtered_fixture(&source.spec, source.definition.clone(), input)
+                    .unwrap();
             let endpoint = capture
                 .display(prefix, renderer.looks(), renderer.drt(target))
                 .unwrap();

@@ -51,10 +51,10 @@ impl HalationSettings {
     }
 
     pub fn parameters(self, crop_size: [u32; 2]) -> Result<Option<HalationParameters>, Error> {
-        self.validate()?;
-        if !self.active() {
+        if !self.enabled || self.strength == 0. {
             return Ok(None);
         }
+        self.validate()?;
         let extent = crop_size[0].min(crop_size[1]);
         if extent == 0 {
             return Err(Error::InvalidParameter(

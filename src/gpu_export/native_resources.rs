@@ -85,7 +85,6 @@ fn native_output_resources() {
                 let layout = block_layout(composition, plan);
                 let photograph =
                     crate::photographic::graph::authoring::PhotographTaps::authored_original(
-                        &device.limits(),
                         crate::photographic::camera::camera_source(&scan)?,
                         None,
                         crate::photographic::stages::interpretation::InputTransform::for_source(

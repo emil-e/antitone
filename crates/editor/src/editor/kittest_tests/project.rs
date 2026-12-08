@@ -242,7 +242,7 @@ fn interpretation_numeric_edits_accept_extreme_valid_processing_and_reject_inval
                 toe: 2.5,
                 shoulder: 0.02,
             };
-            validate_positive(editor).unwrap();
+            prepare_positive(editor).unwrap();
         });
         stage(&mut harness, "Roll");
         // Exercise the control domain without imposing an independent Roll WB limit.

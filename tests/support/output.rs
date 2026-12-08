@@ -61,7 +61,6 @@ impl Request<'_> {
         let program =
             ImageSource::new(self.source, self.input, self.reference_ev, None)?.gpu_program()?;
         let photograph = original_image(
-            &device.limits(),
             camera_source(self.source)?,
             self.field,
             program,

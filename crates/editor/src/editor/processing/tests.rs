@@ -286,9 +286,7 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
             actual.neutral.processing_transform().unwrap().1,
             glam::DMat3::IDENTITY
         );
-        PhotographRequest::Recipe(Arc::new(actual))
-            .validate(&device.limits())
-            .unwrap();
+        recipe_stages(&actual, &device.limits()).unwrap();
         let map = Arc::new(
             crate::flat_field::FlatField::from_nodes(
                 editor.document.state.fixture_area(source.id),
@@ -394,9 +392,9 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
 }
 
 #[test]
-fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
+fn offscreen_extreme_mask_does_not_veto_reference_edits() {
     pollster::block_on(async {
-        let (mut editor, device, _) = fixture().await;
+        let (mut editor, _, _) = fixture().await;
         let id = editor.document.visit.current_source.unwrap();
         let mut other = editor.document.state.project.source(id).unwrap().clone();
         other.path = "offscreen.ARW".into();
@@ -412,30 +410,8 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
         layers
             .add("Unrepresentable mask".into(), adjustment)
             .unwrap();
-        other.adjustment_layers = Some(layers.clone());
-        let mut disabled = other.clone();
-        for record in &mut disabled.adjustment_layers.as_mut().unwrap().layers {
-            record.adjustment.enabled = false;
-        }
-        validate_source(
-            Some(&device),
-            editor.input(),
-            editor.document.project.roll,
-            &disabled,
-            editor.document.state.fixture_area(disabled.id),
-        )
-        .unwrap();
-        assert!(
-            validate_source(
-                Some(&device),
-                editor.input(),
-                editor.document.project.roll,
-                &other,
-                editor.document.state.fixture_area(disabled.id),
-            )
-            .is_err()
-        );
-        let other_id = editor.document.state.project.add_source(other).unwrap();
+        other.adjustment_layers = Some(layers);
+        editor.document.state.project.add_source(other).unwrap();
         let mut expected = editor.document.state.project.clone();
         let dmin = editor.dmin().unwrap() * 1.1;
         let dmax = editor.dmax().unwrap() * 0.9;
@@ -455,19 +431,8 @@ fn offscreen_unrenderable_layer_does_not_veto_reference_edits() {
         calibration::set_dmin(&mut editor, dmin).unwrap();
         calibration::set_dmax(&mut editor, dmax).unwrap();
         assert_eq!(editor.document.state.project, expected);
-        assert!(
-            validate_source(
-                Some(&device),
-                editor.input(),
-                editor.document.project.roll,
-                editor.document.state.project.source(other_id).unwrap(),
-                editor.document.state.fixture_area(disabled.id),
-            )
-            .is_err(),
-            "the offscreen layer still cannot render"
-        );
         editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 editor.input(),
                 editor.document.project.roll,
                 editor.photo_settings(),

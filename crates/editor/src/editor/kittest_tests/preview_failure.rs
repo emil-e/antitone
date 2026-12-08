@@ -274,6 +274,74 @@ fn preview_failure_stays_in_status_bar_and_recovers_on_an_ordinary_edit() {
 }
 
 #[test]
+fn an_unrepresentable_mask_does_not_interrupt_preview_or_prevent_repair() {
+    tools::calibrated_harness(|mut h| {
+        wait_for(&mut h, |editor| {
+            editor.document.visit.working_view.idle() && editor.canvas_frame.displayed.is_some()
+        });
+        h.update(|editor| {
+            editor
+                .edit_adjustment_layers(|layers| {
+                    let layer = &mut layers.layers[0].adjustment;
+                    layer.photo.exposure = 1.;
+                    layer.invert = true;
+                    layer.mask = crate::adjustment_layers::AdjustmentLayerCoverage::Radial {
+                        center: crate::geometry::SourcePoint([216., 88.]),
+                        radii: [f64::MIN_POSITIVE, 1.],
+                        angle: 0.,
+                        feather: 0.5,
+                    };
+                    Ok(())
+                })
+                .unwrap();
+        });
+        workflow::wait_settled(&mut h);
+        let extreme = h.read(|editor| {
+            assert!(editor.preview_failure_status().is_none());
+            let shown = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let crate::rendering::preview::PhotographRequest::Recipe(recipe) = shown.capture()
+            else {
+                panic!("expected the new positive preview");
+            };
+            let mask = recipe.grade.layers()[0].mask;
+            assert!(matches!(
+                mask,
+                crate::adjustment_layers::AdjustmentLayerCoverage::Radial {
+                    radii: [f64::MIN_POSITIVE, 1.],
+                    ..
+                }
+            ));
+            recipe.clone()
+        });
+
+        h.update(|editor| {
+            editor
+                .edit_adjustment_layers(|layers| {
+                    let layer = &mut layers.layers[0].adjustment;
+                    layer.mask = crate::adjustment_layers::AdjustmentLayerCoverage::Global {};
+                    layer.invert = false;
+                    Ok(())
+                })
+                .unwrap();
+        });
+        workflow::wait_settled(&mut h);
+        h.read(|editor| {
+            assert!(editor.preview_failure_status().is_none());
+            let shown = editor.canvas_frame.displayed.as_ref().unwrap().view();
+            let crate::rendering::preview::PhotographRequest::Recipe(recipe) = shown.capture()
+            else {
+                panic!("expected the repaired positive preview");
+            };
+            assert_ne!(recipe.grade, extreme.grade);
+            assert_eq!(
+                recipe.grade.layers()[0].mask,
+                crate::adjustment_layers::AdjustmentLayerCoverage::Global {}
+            );
+        });
+    });
+}
+
+#[test]
 #[ignore = "optional read-only photograph for preview-error screenshots"]
 fn preview_failure_screenshots() {
     let path = PathBuf::from(

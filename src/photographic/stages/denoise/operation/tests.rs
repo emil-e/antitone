@@ -53,6 +53,21 @@ fn denoise_preserves_orthogonal_detail_and_tiles() {
         values: data.clone(),
     }));
     assert!(input.same_definition(&apply(input.clone(), Default::default()).unwrap()));
+    let unused_scale = DenoiseSettings {
+        scale: 0.,
+        ..Default::default()
+    };
+    assert!(input.same_definition(&apply(input.clone(), unused_scale).unwrap()));
+    assert!(
+        apply(
+            input.clone(),
+            DenoiseSettings {
+                luminance: 0.5,
+                ..unused_scale
+            }
+        )
+        .is_err()
+    );
     let read = |root, tile| read(&context, &queue, root, tile, region);
     let with = |luminance, chroma| {
         apply(

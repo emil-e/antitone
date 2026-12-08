@@ -2,7 +2,9 @@
 use crate::{
     evaluation,
     photographic::graph::camera_response,
-    photographic::stages::display_rendering as drt,
+    photographic::stages::{
+        display_rendering as drt, grading::Grading, interpretation::InputTransform,
+    },
     processing::NegativeInput,
     rendering::OutputTarget,
     roll_analysis::gpu::{CameraSampler, ResponseModel},
@@ -477,12 +479,11 @@ impl Fit {
                 return Ok(None);
             }
             let area = self.cameras[index].pixels.area();
-            crate::photographic::graph::validate_controls(
+            InputTransform::new(&candidate.input, self.cameras[index].camera_to_ap1)?;
+            Grading::new(
                 &self.evaluation.device().limits(),
-                &candidate.input,
                 candidate.roll,
-                &record.grade_snapshot()?,
-                self.cameras[index].camera_to_ap1,
+                record.grade_snapshot()?,
                 area,
             )?;
             if let Some(correction) = &self.correction {

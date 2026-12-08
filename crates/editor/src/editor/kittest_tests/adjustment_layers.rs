@@ -84,7 +84,7 @@ pub(super) fn install_layers(editor: &mut Editor) -> [AdjustmentLayerId; 2] {
     editor.document.seed_fixture_ids(source);
 
     editor.select_adjustment_layer(super::super::adjustment_layers::Target::Layer(sky));
-    validate_positive(editor).unwrap();
+    prepare_positive(editor).unwrap();
     [sky, ground]
 }
 

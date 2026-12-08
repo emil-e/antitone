@@ -1,15 +1,17 @@
 use super::*;
+#[cfg(test)]
+use crate::photographic::stages::{grading::Grading, interpretation::InputTransform};
 use crate::processing::InputSettings;
 
 #[cfg(test)]
-pub(super) fn validate_source(
+pub(super) fn source_stages(
     device: Option<&wgpu::Device>,
     input: impl Into<InputSettings>,
     roll: RollSettings,
     source: &Source,
     area: [u32; 4],
-) -> Result<(), Error> {
-    validate_source_with_matrix(
+) -> Result<(InputTransform, Grading), Error> {
+    source_stages_with_matrix(
         device,
         input.into(),
         roll,
@@ -20,27 +22,40 @@ pub(super) fn validate_source(
 }
 
 #[cfg(test)]
-pub(super) fn validate_source_with_matrix(
+pub(super) fn source_stages_with_matrix(
     device: Option<&wgpu::Device>,
     input: InputSettings,
     roll: RollSettings,
     source: &Source,
     area: [u32; 4],
     matrix: glam::DMat3,
-) -> Result<(), Error> {
-    let snapshot = source.grade_snapshot()?;
-    if !input.ready() {
-        return Ok(());
-    }
-    crate::photographic::graph::validate_controls(
-        &device.map(|device| device.limits()).unwrap_or_default(),
-        input,
-        roll,
-        &snapshot,
-        matrix,
-        area.into(),
-    )
-    .map(|_| ())
+) -> Result<(InputTransform, Grading), Error> {
+    Ok((
+        InputTransform::new(input, matrix)?,
+        Grading::new(
+            &device.map(wgpu::Device::limits).unwrap_or_default(),
+            roll,
+            source.grade_snapshot()?,
+            area.into(),
+        )?,
+    ))
+}
+
+#[cfg(test)]
+pub(super) fn recipe_stages(
+    recipe: &crate::image_recipe::ImageRecipe,
+    limits: &wgpu::Limits,
+) -> Result<(InputTransform, Grading), Error> {
+    let (input, matrix) = recipe.neutral.processing_transform()?;
+    Ok((
+        InputTransform::new(input, matrix)?,
+        Grading::new(
+            limits,
+            recipe.roll,
+            recipe.grade.clone(),
+            recipe.composition.area(),
+        )?,
+    ))
 }
 
 impl Editor {
@@ -131,7 +146,7 @@ impl Editor {
     }
 
     #[cfg(test)]
-    pub(super) fn validated_positive_recipe(
+    pub(super) fn prepared_positive_recipe(
         &self,
         input: impl Into<InputSettings>,
         roll: RollSettings,
@@ -145,7 +160,7 @@ impl Editor {
             .device()
             .map(wgpu::Device::limits)
             .unwrap_or_default();
-        crate::rendering::preview::PhotographRequest::Recipe(recipe.clone()).validate(&limits)?;
+        recipe_stages(&recipe, &limits)?;
         Ok(recipe)
     }
 }

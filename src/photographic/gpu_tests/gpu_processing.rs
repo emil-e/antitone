@@ -585,11 +585,11 @@ fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
     )])
     .unwrap();
     assert!(
-        AuthoredPhotograph::validate_limits(
+        AuthoredPhotograph::new(
             &limits,
             extreme,
             RollSettings::default(),
-            &valid,
+            valid,
             DMat3::from_diagonal(DVec3::splat(1e20)),
             area
         )
@@ -602,11 +602,11 @@ fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
         })])
         .unwrap();
     assert!(
-        AuthoredPhotograph::validate_limits(
+        AuthoredPhotograph::new(
             &limits,
             extreme,
             RollSettings::default(),
-            &extreme_grade,
+            extreme_grade,
             DMat3::IDENTITY,
             area
         )
@@ -637,11 +637,11 @@ fn extreme_finite_response_and_grade_controls_remain_packable_for_gpu_execution(
             exposure: 16.0,
             ..Default::default()
         })])
-        .and_then(|snapshot| AuthoredPhotograph::validate_limits(
+        .and_then(|snapshot| AuthoredPhotograph::new(
             &wgpu::Limits::default(),
             interpretation,
             roll,
-            &snapshot,
+            snapshot,
             DMat3::from_diagonal(DVec3::splat(1e30)),
             SourceRegion {
                 x: 0,

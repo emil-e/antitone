@@ -254,45 +254,14 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
         let directory = tempfile::tempdir().unwrap();
         let bad = editor.document.project.sources[0].id;
         let good = editor.document.project.sources[1].id;
-        let mut layers = crate::project::AdjustmentLayers::default();
-        layers
-            .add(
-                "Unrepresentable mask".into(),
-                crate::adjustment_layers::AdjustmentLayer {
-                    mask: crate::adjustment_layers::AdjustmentLayerCoverage::Radial {
-                        center: crate::geometry::SourcePoint([200., 200.]),
-                        radii: [f64::MIN_POSITIVE, 1.],
-                        angle: 0.,
-                        feather: 0.5,
-                    },
-                    photo: AdjustmentLayerSettings {
-                        exposure: 1.,
-                        ..Default::default()
-                    },
-                    enabled: true,
-                    invert: false,
-                    strength: 1.,
-                },
-            )
-            .unwrap();
-        editor
-            .document
-            .project
-            .source_mut(bad)
-            .unwrap()
-            .adjustment_layers = Some(layers);
-        serde_json::to_value(&editor.document.project).unwrap();
-        assert!(
-            crate::editor::tests::photograph(
-                &editor.document.capture(),
-                bad,
-                &editor.source_services.as_ref().unwrap().device.limits()
-            )
-            .is_err()
-        );
+        let unavailable = editor.document.project.source_mut(bad).unwrap();
         if missing {
-            editor.document.project.source_mut(bad).unwrap().path =
-                directory.path().join("unavailable.dng");
+            unavailable.path = directory.path().join("unavailable.dng");
+        } else {
+            // A saved crop can outlive the source geometry it was authored against.
+            unavailable.crop = Some(crate::crop::Crop::from_region(
+                [100_000, 100_000, 16, 16].into(),
+            ));
         }
         let expected_read = editor.document.source_path(good).unwrap();
         let before = editor.document.project.clone();

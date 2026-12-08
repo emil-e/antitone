@@ -126,13 +126,8 @@ impl CameraFixture {
         output: &wgpu::Buffer,
         input: &AuthoredPhotograph,
     ) -> Result<(), Error> {
-        let image = PhotographTaps::from_resident_fixture(
-            &device.limits(),
-            source,
-            input,
-            Self::raster(source),
-        )?
-        .processed;
+        let image =
+            PhotographTaps::from_resident_fixture(source, input, Self::raster(source))?.processed;
         self.record(device, encoder, output, image)
     }
 

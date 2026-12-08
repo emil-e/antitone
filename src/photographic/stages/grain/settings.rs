@@ -186,10 +186,10 @@ impl GrainSettings {
 
     /// Resolve source-unit lengths from the logical crop, never the viewport or padded raster.
     pub fn parameters(self, frame_size: [u32; 2]) -> Result<Option<GrainResponse>, Error> {
-        self.validate()?;
         if !self.enabled {
             return Ok(None);
         }
+        self.validate()?;
         let frame_extent = frame_size[0].min(frame_size[1]);
         if frame_extent == 0 {
             return Err(Error::InvalidParameter(

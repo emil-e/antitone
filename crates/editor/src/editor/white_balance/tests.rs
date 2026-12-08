@@ -4,23 +4,18 @@ use crate::{editor::PickerCase, raw::Rect};
 use glam::DVec3;
 use std::time::Duration;
 
-fn unrenderable_layer() -> crate::adjustment_layers::AdjustmentLayer {
-    crate::adjustment_layers::AdjustmentLayer {
-        mask: crate::adjustment_layers::AdjustmentLayerCoverage::Radial {
-            center: crate::geometry::SourcePoint([8., 8.]),
-            radii: [f64::MIN_POSITIVE, 1.],
-            angle: 0.,
-            feather: 0.5,
+fn warm_layer() -> crate::adjustment_layers::AdjustmentLayer {
+    crate::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
+        wb: Balance {
+            warmth: 0.35,
+            tint: 0.2,
         },
-        ..crate::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
-            exposure: 1.,
-            ..Default::default()
-        })
-    }
+        ..Default::default()
+    })
 }
 
 #[test]
-fn roll_wb_feature_measures_before_its_existing_balance_and_unrenderable_adjustment_layers() {
+fn roll_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([350, 600, 450]);
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     editor = crate::editor::tests::accepted_input(editor, InputSettings::Digital {});
@@ -79,19 +74,10 @@ fn roll_wb_feature_measures_before_its_existing_balance_and_unrenderable_adjustm
     assert!((neutral - DVec3::splat(neutral.y)).abs().max_element() / neutral.y < 2e-6);
     editor
         .edit_adjustment_layers(|layers| {
-            layers.add("Unrenderable".into(), unrenderable_layer())?;
+            layers.add("Warm downstream".into(), warm_layer())?;
             Ok(())
         })
         .unwrap();
-    assert!(
-        editor
-            .validated_positive_recipe(
-                editor.input(),
-                editor.document.project.roll,
-                editor.photo_settings()
-            )
-            .is_err()
-    );
     let input = editor.document.project.input.clone();
     let photo = editor.photo_settings();
     assert_ne!(expected, editor.document.project.roll.wb);
@@ -149,9 +135,7 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
             }),
         )
         .unwrap();
-    layers
-        .add("Unrenderable downstream".into(), unrenderable_layer())
-        .unwrap();
+    layers.add("Warm downstream".into(), warm_layer()).unwrap();
     editor
         .document
         .project
@@ -203,15 +187,6 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
     );
     set_layer(&mut editor, actual, (source, Target::Layer(selected))).unwrap();
     assert_eq!(editor.photo_settings().wb, actual);
-    assert!(
-        editor
-            .validated_positive_recipe(
-                editor.input(),
-                editor.document.project.roll,
-                editor.photo_settings()
-            )
-            .is_err()
-    );
 }
 
 #[test]

@@ -76,7 +76,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
     assert_eq!(dmin as f32, 0.);
     assert_eq!(dmax as f32, 0.);
     assert!(
-        crate::editor::processing::validate_source_with_matrix(
+        crate::editor::processing::source_stages_with_matrix(
             Some(&device),
             document.project.input.clone(),
             document.project.roll,

@@ -61,10 +61,10 @@ impl FineChromaBand {
 }
 
 pub(crate) fn apply(image: Value, settings: DenoiseSettings) -> Result<Value, Error> {
-    settings.validate()?;
     if !settings.enabled() {
         return Ok(image);
     }
+    settings.validate()?;
 
     let domain = image.domain();
     let weights = settings.weights();

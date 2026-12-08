@@ -67,7 +67,6 @@ pub(crate) fn refine_cancellable(
     }
     source.validate_area(view.area)?;
     let root = crate::photographic::graph::authoring::original_chain(
-        &device.limits(),
         source,
         reference_ev,
         field,

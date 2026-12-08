@@ -79,6 +79,12 @@ fn incompatible_reference_fails_only_the_positive_view_and_can_be_repicked() {
                     Some("Calibration pick")
                 );
             });
+            wait_for(&mut h, |editor| {
+                matches!(
+                    editor.document.visit.working_view.error,
+                    Some(Error::InvalidCalibration { .. })
+                )
+            });
             let error = h
                 .get_by_label_contains("Positive preview unavailable:")
                 .rect();
