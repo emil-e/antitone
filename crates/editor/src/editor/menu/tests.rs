@@ -223,7 +223,28 @@ fn scopes_menu_updates_the_same_preference_without_dirtying_the_project() {
     let before = editor.document.state.project.clone();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("preferences.json");
-    editor.preference_store = Some(preferences::Store::open(path.clone()).unwrap().0);
+    std::fs::write(
+        &path,
+        r#"{
+        "scopes_visible":false,
+        "filmstrip_height":192.5,
+        "cache_limits":{"cpu_bytes":0,"gpu_bytes":"invalid"}
+    }"#,
+    )
+    .unwrap();
+    let defaults = editor.cache_limits();
+    let (store, restored) = preferences::Store::open(path.clone(), defaults).unwrap();
+    editor.apply_preferences(restored);
+    editor.preference_store = Some(store);
+    assert!(!editor.scopes.visible);
+    assert_eq!(editor.preferences.filmstrip_height, 192.5);
+    assert_eq!(
+        editor.cache_limits(),
+        super::super::cache_limits::CacheLimits {
+            cpu_bytes: 0,
+            gpu_bytes: defaults.gpu_bytes,
+        }
+    );
     let visible = editor.scopes.visible;
     host::App::menu_action(&mut editor, Action::Scopes);
     frame(&mut editor, &context);
@@ -232,9 +253,8 @@ fn scopes_menu_updates_the_same_preference_without_dirtying_the_project() {
         editor.application_menu_state().checked(Action::Scopes),
         Some(!visible)
     );
-    assert_eq!(
-        preferences::Store::open(path).unwrap().1.scopes_visible,
-        !visible
-    );
+    let (_, saved) = preferences::Store::open(path, defaults).unwrap();
+    assert_eq!(saved.scopes_visible, !visible);
+    assert_eq!(saved.cache_limits, Some(editor.cache_limits()));
     assert_eq!(editor.document.state.project, before);
 }

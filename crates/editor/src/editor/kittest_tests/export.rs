@@ -28,8 +28,11 @@ fn fixture_editor(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir)) {
             {
                 editor.document.state.project.source_mut(id).unwrap().crop = editor.photo_crop();
             }
-            let (store, _) =
-                preferences::Store::open(directory.path().join("preferences.json")).unwrap();
+            let (store, _) = preferences::Store::open(
+                directory.path().join("preferences.json"),
+                editor.cache_limits(),
+            )
+            .unwrap();
             editor.preference_store = Some(store);
             editor.preferences.export_folder = Some(directory.path().to_owned());
         });
@@ -144,9 +147,12 @@ fn dialog_preserves_project_state_and_exports_all_with_its_own_target() {
         harness.key_press(egui::Key::Escape);
         harness.try_run_realtime().unwrap();
         harness.read(|editor| assert!(editor.document.export.form.is_none()));
-        let restored = preferences::Store::open(directory.path().join("preferences.json"))
-            .unwrap()
-            .1;
+        let restored = preferences::Store::open(
+            directory.path().join("preferences.json"),
+            harness.read(Editor::cache_limits),
+        )
+        .unwrap()
+        .1;
         assert_eq!(restored.export_folder.as_deref(), Some(directory.path()));
     });
 }

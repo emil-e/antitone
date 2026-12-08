@@ -13,7 +13,8 @@ fn settings_close_commits_its_number_and_native_select_all_keeps_text_focus() {
         harness.try_run_realtime().unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("preferences.json");
-        let store = preferences::Store::open(path.clone()).unwrap().0;
+        let defaults = harness.read(Editor::cache_limits);
+        let store = preferences::Store::open(path.clone(), defaults).unwrap().0;
         harness.update(|editor| editor.preference_store = Some(store));
         let project = harness.read(|editor| editor.document.state.project.clone());
         harness.update(host::App::native_menu_installed);
@@ -33,7 +34,10 @@ fn settings_close_commits_its_number_and_native_select_all_keeps_text_focus() {
         harness.read(|editor| assert!(editor.menus.panel.is_none()));
         harness.read(|editor| assert!(!editor.allow_close));
         harness.read(|editor| assert_eq!(editor.cache_limits().cpu_bytes, 37 * cache_limits::MIB));
-        let saved_limits = preferences::Store::open(path).unwrap().1.cache_limits;
+        let saved_limits = preferences::Store::open(path, defaults)
+            .unwrap()
+            .1
+            .cache_limits;
         harness.read(|editor| assert_eq!(saved_limits, Some(editor.cache_limits())));
         harness.read(|editor| assert_eq!(editor.document.state.project, project));
     });

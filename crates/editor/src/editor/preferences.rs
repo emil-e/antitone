@@ -1,11 +1,17 @@
-use super::{Editor, cache_limits, ui};
+use super::{
+    Editor,
+    cache_limits::{self, CacheLimits},
+    filmstrip, ui,
+};
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use std::{collections::BTreeMap, io::Write, path::PathBuf};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+const VERSION: u32 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub(super) struct Preferences {
     version: u32,
     pub(super) sections: BTreeMap<String, bool>,
@@ -13,7 +19,7 @@ pub(super) struct Preferences {
     pub(super) scope_height_ratio: f32,
     pub(super) filmstrip_height: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) cache_limits: Option<super::cache_limits::CacheLimits>,
+    pub(super) cache_limits: Option<CacheLimits>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) export_folder: Option<PathBuf>,
 }
@@ -21,7 +27,7 @@ pub(super) struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: VERSION,
             sections: BTreeMap::new(),
             scopes_visible: true,
             scope_height_ratio: super::scopes::DEFAULT_HEIGHT_RATIO,
@@ -32,22 +38,93 @@ impl Default for Preferences {
     }
 }
 
+fn version() -> u32 {
+    VERSION
+}
+
+// Decode the version strictly. Keep the settings as raw JSON so a bad value,
+// including a number outside the parser's range, cannot veto its siblings.
+#[derive(Deserialize)]
+struct StoredPreferences<'a> {
+    #[serde(default = "version")]
+    version: u32,
+    #[serde(borrow)]
+    sections: Option<&'a RawValue>,
+    #[serde(borrow)]
+    scopes_visible: Option<&'a RawValue>,
+    #[serde(borrow)]
+    scope_height_ratio: Option<&'a RawValue>,
+    #[serde(borrow)]
+    filmstrip_height: Option<&'a RawValue>,
+    #[serde(borrow)]
+    cache_limits: Option<&'a RawValue>,
+    #[serde(borrow)]
+    export_folder: Option<&'a RawValue>,
+}
+
+type Fields<'a> = BTreeMap<String, &'a RawValue>;
+
+fn decode<'a, T: Deserialize<'a>>(raw: &'a RawValue) -> Option<T> {
+    serde_json::from_str(raw.get()).ok()
+}
+
 impl Preferences {
-    fn validate(&self) -> Result<()> {
-        if self.version != 1 {
-            return Err(format!("unsupported UI preferences version {}", self.version).into());
+    fn read(content: &str, cache_defaults: CacheLimits) -> Result<Self> {
+        // Serde also accepts positional arrays for structs; the preference file is keyed.
+        if !content.trim_ascii_start().starts_with('{') {
+            return Err("UI preferences must be a JSON object".into());
         }
-        if self.cache_limits.is_some_and(|limits| !limits.valid()) {
-            return Err("invalid cache limits: use whole MiB within the byte counter range".into());
+        let stored: StoredPreferences<'_> = serde_json::from_str(content)?;
+        if stored.version != VERSION {
+            return Err(format!("unsupported UI preferences version {}", stored.version).into());
         }
-        if !self.scope_height_ratio.is_finite()
-            || self.scope_height_ratio <= 0.
-            || !self.filmstrip_height.is_finite()
-            || !(52.0..=240.0).contains(&self.filmstrip_height)
-        {
-            return Err("invalid UI preference dimensions".into());
-        }
-        Ok(())
+
+        let defaults = Self::default();
+        let sections = stored
+            .sections
+            .and_then(decode::<Fields<'_>>)
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, raw)| Some((name, decode(raw)?)))
+            .collect();
+        let cache_limits = stored
+            .cache_limits
+            .and_then(decode::<Fields<'_>>)
+            .map(|limits| {
+                let read_limit = |key, fallback| {
+                    limits
+                        .get(key)
+                        .copied()
+                        .and_then(decode)
+                        .map_or(fallback, cache_limits::whole_mib)
+                };
+                CacheLimits {
+                    cpu_bytes: read_limit("cpu_bytes", cache_defaults.cpu_bytes),
+                    gpu_bytes: read_limit("gpu_bytes", cache_defaults.gpu_bytes),
+                }
+            });
+        Ok(Self {
+            sections,
+            scopes_visible: stored
+                .scopes_visible
+                .and_then(decode)
+                .unwrap_or(defaults.scopes_visible),
+            scope_height_ratio: stored
+                .scope_height_ratio
+                .and_then(decode::<f32>)
+                .filter(|ratio| ratio.is_finite() && *ratio > 0.)
+                .unwrap_or(defaults.scope_height_ratio),
+            filmstrip_height: stored
+                .filmstrip_height
+                .and_then(decode::<f32>)
+                .filter(|height| height.is_finite())
+                .map_or(defaults.filmstrip_height, |height| {
+                    height.clamp(filmstrip::MIN_HEIGHT, filmstrip::MAX_HEIGHT)
+                }),
+            cache_limits,
+            export_folder: stored.export_folder.and_then(decode),
+            ..defaults
+        })
     }
 }
 
@@ -57,19 +134,15 @@ pub(super) struct Store {
 }
 
 impl Store {
-    pub(super) fn open_default() -> Result<(Self, Preferences)> {
+    pub(super) fn open_default(cache_defaults: CacheLimits) -> Result<(Self, Preferences)> {
         let directory = crate::sys::config_dir("Antitone")
             .ok_or("user configuration directory is unavailable for UI preferences")?;
-        Self::open(directory.join("ui-preferences.json"))
+        Self::open(directory.join("ui-preferences.json"), cache_defaults)
     }
 
-    pub(super) fn open(path: PathBuf) -> Result<(Self, Preferences)> {
-        let saved = match std::fs::read(&path) {
-            Ok(bytes) => {
-                let preferences: Preferences = serde_json::from_slice(&bytes)?;
-                preferences.validate()?;
-                Some(preferences)
-            }
+    pub(super) fn open(path: PathBuf, cache_defaults: CacheLimits) -> Result<(Self, Preferences)> {
+        let saved = match std::fs::read_to_string(&path) {
+            Ok(content) => Some(Preferences::read(&content, cache_defaults)?),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
@@ -78,7 +151,6 @@ impl Store {
     }
 
     pub(super) fn save(&mut self, preferences: &Preferences) -> Result<()> {
-        preferences.validate()?;
         if self.saved.as_ref() == Some(preferences) {
             return Ok(());
         }
@@ -98,7 +170,7 @@ impl Store {
 
 impl Editor {
     pub fn restore_ui_preferences(&mut self) {
-        match Store::open_default() {
+        match Store::open_default(self.cache_limits()) {
             Ok((store, preferences)) => {
                 self.apply_preferences(preferences);
                 self.preference_store = Some(store);
@@ -187,15 +259,21 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cache_limits::MIB;
+
+    const CACHE_DEFAULTS: CacheLimits = CacheLimits {
+        cpu_bytes: 1024 * MIB,
+        gpu_bytes: 256 * MIB,
+    };
 
     #[test]
     fn missing_preferences_and_partial_objects_use_first_run_defaults() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("preferences.json");
-        let (_, preferences) = Store::open(path.clone()).unwrap();
+        let (_, preferences) = Store::open(path.clone(), CACHE_DEFAULTS).unwrap();
         assert_eq!(preferences, Preferences::default());
         std::fs::write(&path, r#"{"scopes_visible":false,"future_hint":true}"#).unwrap();
-        let (_, preferences) = Store::open(path).unwrap();
+        let (_, preferences) = Store::open(path, CACHE_DEFAULTS).unwrap();
         assert!(!preferences.scopes_visible);
         assert_eq!(
             preferences.scope_height_ratio,
@@ -208,14 +286,14 @@ mod tests {
     fn preferences_round_trip_atomically_without_project_or_view_state() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("nested/preferences.json");
-        let (mut store, mut preferences) = Store::open(path.clone()).unwrap();
+        let (mut store, mut preferences) = Store::open(path.clone(), CACHE_DEFAULTS).unwrap();
         preferences.sections.insert("roll-exposure".into(), true);
         preferences.sections.insert("photo-exposure".into(), false);
         preferences.scopes_visible = false;
         preferences.scope_height_ratio = 1.2345;
         preferences.filmstrip_height = 193.5;
         store.save(&preferences).unwrap();
-        let (mut reopened, restored) = Store::open(path.clone()).unwrap();
+        let (mut reopened, restored) = Store::open(path.clone(), CACHE_DEFAULTS).unwrap();
         assert_eq!(restored, preferences);
         let before = std::fs::metadata(&path).unwrap().modified().unwrap();
         reopened.save(&restored).unwrap();
@@ -236,12 +314,12 @@ mod tests {
 
     #[test]
     fn chosen_cache_limits_persist_including_zero_and_survive_other_hardware_defaults() {
-        use super::super::cache_limits::{CacheLimits, Hardware, MIB};
         use crate::sys::GpuMemory;
+        use cache_limits::Hardware;
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("preferences.json");
         std::fs::write(&path, r#"{"scopes_visible":false}"#).unwrap();
-        let (mut store, mut preferences) = Store::open(path.clone()).unwrap();
+        let (mut store, mut preferences) = Store::open(path.clone(), CACHE_DEFAULTS).unwrap();
         assert!(preferences.cache_limits.is_none());
         let first = Hardware {
             ram_bytes: Some(16 << 30),
@@ -250,12 +328,12 @@ mod tests {
         .defaults();
         preferences.cache_limits.get_or_insert(first);
         store.save(&preferences).unwrap();
-        let (mut store, mut restored) = Store::open(path.clone()).unwrap();
         let other = Hardware {
             ram_bytes: Some(64 << 30),
             gpu: GpuMemory::Unknown,
         }
         .defaults();
+        let (mut store, mut restored) = Store::open(path.clone(), other).unwrap();
         restored.cache_limits.get_or_insert(other);
         assert_eq!(restored.cache_limits, Some(first));
         assert!(!restored.scopes_visible);
@@ -264,44 +342,131 @@ mod tests {
             gpu_bytes: 0,
         });
         store.save(&restored).unwrap();
-        let (_, mut reopened) = Store::open(path.clone()).unwrap();
+        let (_, mut reopened) = Store::open(path.clone(), CACHE_DEFAULTS).unwrap();
         reopened.cache_limits.get_or_insert(other);
         assert_eq!(reopened.cache_limits, restored.cache_limits);
         // Explicit reset, unlike a relaunch, deliberately selects fresh defaults.
         reopened.cache_limits = Some(other);
         store.save(&reopened).unwrap();
-        assert_eq!(Store::open(path).unwrap().1.cache_limits, Some(other));
+        assert_eq!(
+            Store::open(path, CACHE_DEFAULTS).unwrap().1.cache_limits,
+            Some(other)
+        );
     }
 
     #[test]
-    fn invalid_changes_do_not_replace_the_last_saved_preferences() {
+    fn usable_fields_survive_bad_siblings_and_the_store_remains_writable() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("preferences.json");
-        let (mut store, mut preferences) = Store::open(path.clone()).unwrap();
-        store.save(&preferences).unwrap();
-        let before = std::fs::read(&path).unwrap();
-        preferences.filmstrip_height = f32::NAN;
-        assert!(store.save(&preferences).is_err());
-        assert_eq!(std::fs::read(path).unwrap(), before);
+        let content = r#"{
+            "version": 1,
+            "sections": {"photo-exposure": false, "roll-exposure": "wrong type"},
+            "scopes_visible": false,
+            "scope_height_ratio": 1e400,
+            "filmstrip_height": 198.5,
+            "cache_limits": {"cpu_bytes": -1, "gpu_bytes": 0, "future": true},
+            "export_folder": "exports"
+        }"#;
+        std::fs::write(&path, content).unwrap();
+        let (mut store, mut restored) = Store::open(path.clone(), CACHE_DEFAULTS).unwrap();
+        assert_eq!(
+            restored.sections,
+            BTreeMap::from([("photo-exposure".into(), false)])
+        );
+        assert!(!restored.scopes_visible);
+        assert_eq!(
+            restored.scope_height_ratio,
+            Preferences::default().scope_height_ratio
+        );
+        assert_eq!(restored.filmstrip_height, 198.5);
+        assert_eq!(
+            restored.cache_limits,
+            Some(CacheLimits {
+                cpu_bytes: CACHE_DEFAULTS.cpu_bytes,
+                gpu_bytes: 0,
+            })
+        );
+        assert_eq!(restored.export_folder, Some(PathBuf::from("exports")));
+        store.save(&restored).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), content);
+
+        restored.scopes_visible = true;
+        store.save(&restored).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            saved,
+            serde_json::json!({
+                "version": 1,
+                "sections": {"photo-exposure": false},
+                "scopes_visible": true,
+                "scope_height_ratio": 0.6,
+                "filmstrip_height": 198.5,
+                "cache_limits": {"cpu_bytes": CACHE_DEFAULTS.cpu_bytes, "gpu_bytes": 0},
+                "export_folder": "exports"
+            })
+        );
+        assert_eq!(Store::open(path, CACHE_DEFAULTS).unwrap().1, restored);
     }
 
     #[test]
-    fn malformed_future_and_invalid_preferences_are_reported_and_left_intact() {
+    fn finite_filmstrip_heights_and_numeric_cache_limits_are_bounded_independently() {
+        let defaults = Preferences::default();
+        for (height, expected) in [(12., 52.), (260., 240.)] {
+            let content = format!(
+                r#"{{
+                "scope_height_ratio": 1.25,
+                "filmstrip_height": {height},
+                "cache_limits": {{"cpu_bytes": 3145729}}
+            }}"#
+            );
+            let restored = Preferences::read(&content, CACHE_DEFAULTS).unwrap();
+            assert_eq!(restored.scope_height_ratio, 1.25);
+            assert_eq!(restored.filmstrip_height, expected);
+            assert_eq!(
+                restored.cache_limits,
+                Some(CacheLimits {
+                    cpu_bytes: 3 * MIB,
+                    gpu_bytes: CACHE_DEFAULTS.gpu_bytes,
+                })
+            );
+        }
+        let restored = Preferences::read(
+            r#"{"scope_height_ratio":0,"filmstrip_height":"wide","cache_limits":{"cpu_bytes":0,"gpu_bytes":18446744073709551615}}"#,
+            CACHE_DEFAULTS,
+        ).unwrap();
+        assert_eq!(restored.scope_height_ratio, defaults.scope_height_ratio);
+        assert_eq!(restored.filmstrip_height, defaults.filmstrip_height);
+        assert_eq!(
+            restored.cache_limits,
+            Some(CacheLimits {
+                cpu_bytes: 0,
+                gpu_bytes: cache_limits::MAX_MIB * MIB,
+            })
+        );
+    }
+
+    #[test]
+    fn unreadable_json_and_unknown_versions_are_not_opened_for_writing() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("preferences.json");
         for content in [
             "not json",
-            r#"{"version":2}"#,
-            r#"{"filmstrip_height":-1}"#,
-            r#"{"scope_height_ratio":0}"#,
-            r#"{"cache_limits":{"cpu_bytes":-1,"gpu_bytes":0}}"#,
-            r#"{"cache_limits":{"cpu_bytes":1,"gpu_bytes":0}}"#,
-            r#"{"cache_limits":{"cpu_bytes":1048576}}"#,
-            r#"{"cache_limits":{"cpu_bytes":0,"gpu_bytes":0,"future":1}}"#,
+            r#"{"version":1,"scope_height_ratio":}"#,
+            "[]",
+            r#"{"version":null}"#,
+            r#"{"version":"1"}"#,
+            r#"{"version":2,"scopes_visible":false}"#,
+            r#"{"version":2,"version":1}"#,
         ] {
             std::fs::write(&path, content).unwrap();
-            assert!(Store::open(path.clone()).is_err());
+            assert!(Store::open(path.clone(), CACHE_DEFAULTS).is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), content);
         }
+
+        let invalid_utf8 = b"{\"unknown\":\"\xff\"}";
+        std::fs::write(&path, invalid_utf8).unwrap();
+        assert!(Store::open(path.clone(), CACHE_DEFAULTS).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), invalid_utf8);
     }
 }
