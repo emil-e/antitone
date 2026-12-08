@@ -34,14 +34,16 @@ impl HalationSettings {
     }
 
     pub fn active(self) -> bool {
-        self.enabled && self.strength > 0.
+        self.enabled && self.strength != 0.
     }
 
+    /// Keep disabled controls finite for persistence, even when no halo uses them.
     pub fn validate(self) -> Result<(), Error> {
         if !self.size.is_finite()
-            || !(MIN_SIZE..=MAX_SIZE).contains(&self.size)
             || !self.strength.is_finite()
-            || !(0. ..=MAX_STRENGTH).contains(&self.strength)
+            || self.active()
+                && (!(MIN_SIZE..=MAX_SIZE).contains(&self.size)
+                    || !(0. ..=MAX_STRENGTH).contains(&self.strength))
         {
             return Err(Error::InvalidParameter(
                 "halation size or strength outside supported range",
@@ -51,7 +53,7 @@ impl HalationSettings {
     }
 
     pub fn parameters(self, crop_size: [u32; 2]) -> Result<Option<HalationParameters>, Error> {
-        if !self.enabled || self.strength == 0. {
+        if !self.active() {
             return Ok(None);
         }
         self.validate()?;

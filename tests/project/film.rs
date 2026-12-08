@@ -81,6 +81,46 @@ fn camera_model_roundtrips_explicit_response_and_rejects_missing_or_unknown_shap
 }
 
 #[test]
+fn inactive_noise_reduction_retains_its_scale_until_an_amount_is_nonzero() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("noise-reduction.antitone");
+    let mut film = project();
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut film.input
+    else {
+        unreachable!("film fixture");
+    };
+    noise_reduction.scale = 64.;
+    let disabled = *noise_reduction;
+    film.save(&path, Save::New).unwrap();
+    let restored = Project::load(&path).unwrap();
+    assert_eq!(restored.input.noise_reduction(), Some(disabled));
+
+    let mut wire = serde_json::to_value(&restored).unwrap();
+    for amount in ["luminance", "chroma"] {
+        let mut active = wire.clone();
+        active["input"]["noise_reduction"][amount] = 0.25.into();
+        std::fs::write(&path, serde_json::to_vec(&active).unwrap()).unwrap();
+        assert!(Project::load(&path).is_err(), "{amount}");
+    }
+    wire["input"]["noise_reduction"]["scale"] = serde_json::Value::Null;
+    std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
+
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut film.input
+    else {
+        unreachable!("film fixture");
+    };
+    noise_reduction.scale = f64::NAN;
+    let before = std::fs::read(&path).unwrap();
+    assert!(film.save(&path, Save::Replace).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn film_gamma_balance_roundtrips_under_its_own_key() {
     let mut film = project();
     let gamma_balance = Balance {
