@@ -35,7 +35,7 @@ mod sony_fixture;
 mod working_precision;
 
 #[cfg(all(test, target_os = "macos"))]
-#[path = "../../../native/cache_observation.rs"]
+#[path = "../../../tests/support/cache_observation/mod.rs"]
 mod cache_observation;
 #[cfg(test)]
 #[path = "../../../tests/support/dng_fixture.rs"]

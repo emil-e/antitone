@@ -67,14 +67,14 @@ Run the normal native setup from the repository root. It verifies the archive an
 ./scripts/build-libraw.sh
 ```
 
-On Windows, use `scripts/build-libraw.ps1`. Both scripts consume [dht-hashes.txt](dht-hashes.txt) and select a build directory by the corrected-source hash. Patch changes require updating that manifest. [Native development](../../docs/native-development.md#reusing-native-builds) covers compatible dependency reuse.
+On Windows, use `scripts/build-libraw.ps1`. Both scripts consume [dht-hashes.txt](dht-hashes.txt) and select a build directory by the corrected-source hash. Patch changes require updating that manifest. [Native development](../../../../docs/native-development.md#reusing-native-builds) covers compatible dependency reuse.
 
 For additional checks on macOS, after native setup:
 
 ```sh
-revision=$(awk -F= '$1 == "patched" {print substr($2, 1, 12)}' native/libraw/dht-hashes.txt)
+revision=$(awk -F= '$1 == "patched" {print substr($2, 1, 12)}' crates/raw/native/libraw/dht-hashes.txt)
 libraw="$PWD/.cache/native-deps/LibRaw-0.22.3-$revision-rawspeed-openmp"
-speed_revision=$(awk -F= '$1 == "revision" {print substr($2, 1, 12)}' native/rawspeed/pins.txt)
+speed_revision=$(awk -F= '$1 == "revision" {print substr($2, 1, 12)}' crates/raw/native/rawspeed/pins.txt)
 rawspeed="$PWD/.cache/native-deps/rawspeed-$speed_revision-macos-arm64"
 omp_version=$(awk -F= '$1 == "version" {print $2}' native/openmp/pins.txt)
 openmp="$PWD/.cache/native-deps/openmp-$omp_version-install"
@@ -82,7 +82,7 @@ mkdir -p .cache/libraw-checks
 for sanitizer in thread address,undefined,float-cast-overflow; do
     name=$(printf '%s' "$sanitizer" | tr , -)
     clang++ -std=c++17 -g -O1 -fsanitize="$sanitizer" -I"$libraw" \
-        native/libraw/dht_safety.cpp "$libraw/lib/rawspeed_adapter.o" "$libraw/lib/libraw_r.a" \
+        crates/raw/native/libraw/dht_safety.cpp "$libraw/lib/rawspeed_adapter.o" "$libraw/lib/libraw_r.a" \
         "$rawspeed/lib/librawspeed.a" "$rawspeed/lib/libpugixml.a" \
         -L"$openmp/lib" -Wl,-rpath,"$openmp/lib" -lomp -lz \
         -o ".cache/libraw-checks/$name"

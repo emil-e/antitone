@@ -71,7 +71,7 @@ class NoticeCollection(unittest.TestCase):
     def test_libraw_notices_follow_the_corrected_source_revision_or_explicit_override(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            manifest = root / "native/libraw/dht-hashes.txt"
+            manifest = root / "crates/raw/native/libraw/dht-hashes.txt"
             manifest.parent.mkdir(parents=True)
             with (
                 patch.object(packager, "ROOT", root),
@@ -90,7 +90,7 @@ class NoticeCollection(unittest.TestCase):
     def test_rawspeed_notices_keep_the_embedded_database_and_dependency_pins(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            pins = root / "native/rawspeed/pins.txt"
+            pins = root / "crates/raw/native/rawspeed/pins.txt"
             pins.parent.mkdir(parents=True)
             pins.write_text(f"revision={'a' * 40}\npugixml_version=1.15\n")
             prefix = root / f".cache/native-deps/rawspeed-{'a' * 12}-macos-arm64/share/licenses"
@@ -117,8 +117,8 @@ class NoticeCollection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             paths = [
-                "native/dht/README.md",
-                "native/dht/LICENSE.LGPL-2.1",
+                "crates/raw/native/dht/README.md",
+                "crates/raw/native/dht/LICENSE.LGPL-2.1",
                 "crates/raw/src/raw/demosaic/dht.wgsl",
             ]
             for path in paths:

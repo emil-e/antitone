@@ -129,5 +129,4 @@ fn rectangle(active: SourceRegion, q: Quad) -> Result<Crop, Error> {
 mod tests;
 
 #[cfg(test)]
-#[path = "../native/crop_quality/mod.rs"]
 pub(crate) mod diagnostics;

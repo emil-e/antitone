@@ -518,7 +518,7 @@ fn authored_dng_tiffs_reopen_with_independent_imageio_storage_and_profiles() {
     let checker = directory.path().join("tiff-reference");
     let compiled = Command::new("/usr/bin/clang++")
         .args(["-std=c++17", "-O2"])
-        .arg(root.join("native/tiff_reference.mm"))
+        .arg(root.join("tests/raw_dng/tiff_reference.mm"))
         .args([
             "-framework",
             "Foundation",

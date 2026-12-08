@@ -29,7 +29,7 @@ def validate(folder, files=None):
             ("generator_sha256", ROOT / "scripts/spektrafilm/export.py"),
             ("characteristic_sha256", ROOT / "scripts/spektrafilm/characteristic.py"),
             ("characteristic_definition_sha256", ROOT / "assets/looks/reference-negative.json"),
-            ("reference_helper_sha256", ROOT / "native/spektrafilm/reference.cpp"),
+            ("reference_helper_sha256", ROOT / "scripts/spektrafilm/reference.cpp"),
             ("environment_lock_sha256", ROOT / "scripts/spektrafilm/requirements.lock"),
             ("build_tool_sha256", ROOT / "scripts/spektrafilm/build.py"),
             ("authoring_reference_sha256", ROOT / "assets/ocio/authoring-reference.json"),

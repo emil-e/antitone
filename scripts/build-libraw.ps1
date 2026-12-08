@@ -13,7 +13,7 @@ $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path -Parent $PSScriptRoot
 $cache = Join-Path $root '.cache/native-deps'
 $archive = Join-Path $cache 'LibRaw-0.22.3.tar.gz'
-$hashes = Get-Content -Raw (Join-Path $root 'native/libraw/dht-hashes.txt') | ConvertFrom-StringData
+$hashes = Get-Content -Raw (Join-Path $root 'crates/raw/native/libraw/dht-hashes.txt') | ConvertFrom-StringData
 $directory = "LibRaw-0.22.3-$($hashes.patched.Substring(0, 12))-rawspeed-llvm-$Arch"
 $source = Join-Path $cache $directory
 $expected = '7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c'
@@ -26,7 +26,7 @@ Get-PinnedNativeSource -Archive $archive `
 $dht = Join-Path $source 'src/demosaic/dht_demosaic.cpp'
 $actual = (Get-FileHash -Algorithm SHA256 $dht).Hash.ToLowerInvariant()
 if ($actual -eq $hashes.upstream) {
-    & git -c core.autocrlf=false -c core.eol=lf -C $root apply --directory=".cache/native-deps/$directory" native/libraw/dht.patch
+    & git -c core.autocrlf=false -c core.eol=lf -C $root apply --directory=".cache/native-deps/$directory" crates/raw/native/libraw/dht.patch
     if ($LASTEXITCODE -ne 0) { throw 'Could not apply the pinned LibRaw DHT correction.' }
 } elseif ($actual -ne $hashes.patched) {
     throw 'LibRaw DHT source differs from the pinned upstream and patched revisions.'
@@ -37,7 +37,7 @@ if ((Get-FileHash -Algorithm SHA256 $dht).Hash.ToLowerInvariant() -ne $hashes.pa
 
 $tools = Get-NativeWindowsTools -Root $root -Arch $Arch -HostArch $HostArch
 & (Join-Path $PSScriptRoot 'build-rawspeed.ps1') -Arch $Arch -HostArch $HostArch
-$pins = Get-Content -Raw (Join-Path $root 'native/rawspeed/pins.txt') | ConvertFrom-StringData
+$pins = Get-Content -Raw (Join-Path $root 'crates/raw/native/rawspeed/pins.txt') | ConvertFrom-StringData
 $omp = Get-Content -Raw (Join-Path $root 'native/openmp/pins.txt') | ConvertFrom-StringData
 $openmp = Join-Path $cache "openmp-$($omp.version)-windows-$Arch-install"
 $rawspeed = Join-Path $cache "rawspeed-$($pins.revision.Substring(0,12))-windows-$Arch"
@@ -46,15 +46,15 @@ Push-Location $source
 try {
     $environment = @(
         "set `"PATH=$openmp/bin;$clangBin;%PATH%`"",
-        "set `"INCLUDE=$openmp/include;$root/native/rawspeed;$rawspeed/include;$rawspeed/include/rawspeed;%INCLUDE%`"",
+        "set `"INCLUDE=$openmp/include;$root/crates/raw/native/rawspeed;$rawspeed/include;$rawspeed/include/rawspeed;%INCLUDE%`"",
         "set `"LIB=$openmp/lib;$rawspeed/lib;%LIB%`""
     ) -join ' && '
     $target = "--target=$($tools.Target)"
     $build = "nmake /f Makefile.msvc CC=clang-cl `"COPT_OPT=/clang:-fopenmp $target /DUSE_RAWSPEED3`" lib\libraw_static.lib"
-    $adapter = "clang-cl /nologo /std:c++20 /EHsc /MD /O2 /clang:-fopenmp $target /c `"$root/native/rawspeed/adapter.cpp`" /Foobject\rawspeed_adapter.obj"
+    $adapter = "clang-cl /nologo /std:c++20 /EHsc /MD /O2 /clang:-fopenmp $target /c `"$root/crates/raw/native/rawspeed/adapter.cpp`" /Foobject\rawspeed_adapter.obj"
     Invoke-NativeWindowsCommand $tools "$environment && $build && $adapter"
     foreach ($check in @('dht_safety', 'rawspeed_adoption')) {
-        $testSource = if ($check -eq 'dht_safety') { "$root/native/libraw/dht_safety.cpp" } else { "$root/native/rawspeed/adoption_tests.cpp" }
+        $testSource = if ($check -eq 'dht_safety') { "$root/crates/raw/native/libraw/dht_safety.cpp" } else { "$root/crates/raw/native/rawspeed/adoption_tests.cpp" }
         $test = @(
             "clang-cl /nologo /std:c++17 /EHsc /MD /O1 /clang:-fopenmp $target",
             "/DWIN32 /DLIBRAW_NODLL /I. `"$testSource`" object\rawspeed_adapter.obj",

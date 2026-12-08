@@ -116,7 +116,7 @@ ANTITONE_RAW_ROOT=/absolute/read-only-samples ANTITONE_REGION_ROLL=roll-name \
 
 ### Marked crop quality and original-pixel inspection
 
-Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../native/crop_quality/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, the measured `active_area` (`[x,y,width,height]`), optional [`areas`](../src/scan_regions.rs) for scoring a proposal, and marks/windows in **original developed-source coordinates** (not oriented, cropped or preview coordinates):
+Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../src/auto_crop/diagnostics/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, the measured `active_area` (`[x,y,width,height]`), optional [`areas`](../src/scan_regions.rs) for scoring a proposal, and marks/windows in **original developed-source coordinates** (not oriented, cropped or preview coordinates):
 
 ```json
 {"margins_percent":[0,0.5],"cases":[{
@@ -145,7 +145,7 @@ The native helper creates ImageIO source previews and contact sheets:
 
 ```sh
 mkdir -p .cache/roll-check
-/usr/bin/clang -fobjc-arc -Wall -Wextra -Werror native/image_contacts.m \
+/usr/bin/clang -fobjc-arc -Wall -Wextra -Werror scripts/image_contacts.m \
   -framework Foundation -framework ImageIO -framework CoreGraphics -framework CoreText \
   -o .cache/roll-check/image-contacts
 .cache/roll-check/image-contacts previews .cache/roll-check/source /absolute/samples/*.ARW
@@ -456,7 +456,7 @@ If other GPU consumers are not known to be idle, timings are indicative rather t
 
 ### Preflight and independent reopening
 
-For read-only preflight diagnosis without RAW loading or export, run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib resource_preflight_only -- --ignored --nocapture`. The [monitor](../native/cache_observation.rs) reports its current start conditions. Low reported free memory alone is not a pressure alarm; macOS can reclaim cached pages.
+For read-only preflight diagnosis without RAW loading or export, run `cargo test --locked --offline --release -p antitone --features gpu,raw,project,render --lib resource_preflight_only -- --ignored --nocapture`. The [monitor](../tests/support/cache_observation/mod.rs) reports its current start conditions. Low reported free memory alone is not a pressure alarm; macOS can reclaim cached pages.
 
 ImageIO provides independent TIFF reopening:
 
@@ -466,7 +466,7 @@ cargo test --locked --offline --features raw,export,ocio-reference --test raw_dn
   -- --ignored --nocapture
 ```
 
-This compiles [the native checker](../native/tiff_reference.mm), creates all products in an isolated temporary directory, and checks dimensions, RGB16 storage and pinned ICC bytes including malformed/wrong/multi-image/RGB8 rejection.
+This compiles [the native checker](../tests/raw_dng/tiff_reference.mm), creates all products in an isolated temporary directory, and checks dimensions, RGB16 storage and pinned ICC bytes including malformed/wrong/multi-image/RGB8 rejection.
 
 ## macOS presentation
 

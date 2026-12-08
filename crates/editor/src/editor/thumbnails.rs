@@ -1129,7 +1129,6 @@ mod source_cache_tests;
 #[cfg(test)]
 mod style_tests;
 #[cfg(all(test, target_os = "macos"))]
-#[path = "../../../../native/editor_switching_observation.rs"]
 mod switch_observation;
 #[cfg(test)]
 mod tests;

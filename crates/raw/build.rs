@@ -15,10 +15,10 @@ use msvc_environment::developer_environment;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=LIBRAW_SOURCE");
-    println!("cargo:rerun-if-changed=../../native/raw_bridge.cpp");
-    println!("cargo:rerun-if-changed=../../native/raw_bridge.h");
+    println!("cargo:rerun-if-changed=native/raw_bridge.cpp");
+    println!("cargo:rerun-if-changed=native/raw_bridge.h");
     println!("cargo:rerun-if-changed=../../native/logging.h");
-    println!("cargo:rerun-if-changed=../../native/highlights.h");
+    println!("cargo:rerun-if-changed=../../native/raw-development/highlights.h");
     #[cfg(feature = "native")]
     build_raw();
 }
@@ -38,10 +38,10 @@ fn native_pin(path: &str, key: &str) -> String {
 #[cfg(feature = "native")]
 fn build_raw() {
     use std::{fs, path::PathBuf};
-    println!("cargo:rerun-if-changed=../../native/rawspeed");
+    println!("cargo:rerun-if-changed=native/rawspeed");
     let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
-    let revision = native_pin("../../native/libraw/dht-hashes.txt", "patched");
-    let speed_revision = native_pin("../../native/rawspeed/pins.txt", "revision");
+    let revision = native_pin("native/libraw/dht-hashes.txt", "patched");
+    let speed_revision = native_pin("native/rawspeed/pins.txt", "revision");
     for (pin, length) in [(&revision, 64), (&speed_revision, 40)] {
         assert!(pin.len() == length && pin.bytes().all(|c| c.is_ascii_hexdigit()));
     }
@@ -159,13 +159,14 @@ fn build_raw() {
     let mut adapter = bridge.clone();
     bridge
         .include(&root)
-        .file("../../native/raw_bridge.cpp")
+        .include("../../native")
+        .file("native/raw_bridge.cpp")
         .compile("antitone_raw_bridge");
     adapter
         .std("c++20")
         .include(speed.join("include"))
         .include(speed.join("include/rawspeed"))
-        .file("../../native/rawspeed/adapter.cpp")
+        .file("native/rawspeed/adapter.cpp")
         .compile("antitone_rawspeed_adapter");
     for directory in [root.join("lib"), speed.join("lib"), openmp.join("lib")] {
         println!("cargo:rustc-link-search=native={}", directory.display());

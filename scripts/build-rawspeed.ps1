@@ -6,7 +6,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'windows-native.ps1')
 $root = Split-Path -Parent $PSScriptRoot
 $cache = Join-Path $root '.cache/native-deps'
-$pins = Get-Content -Raw (Join-Path $root 'native/rawspeed/pins.txt') | ConvertFrom-StringData
+$pins = Get-Content -Raw (Join-Path $root 'crates/raw/native/rawspeed/pins.txt') | ConvertFrom-StringData
 $omp = Get-Content -Raw (Join-Path $root 'native/openmp/pins.txt') | ConvertFrom-StringData
 & (Join-Path $PSScriptRoot 'build-openmp.ps1') -Arch $Arch -HostArch $HostArch
 $openmp = Join-Path $cache "openmp-$($omp.version)-windows-$Arch-install"
@@ -21,9 +21,9 @@ Get-PinnedNativeSource -Archive (Join-Path $cache "rawspeed-$revision.tar.gz") `
 Get-PinnedNativeSource -Archive (Join-Path $cache "pugixml-$($pins.pugixml_version).tar.gz") `
     -Url "https://codeload.github.com/zeux/pugixml/tar.gz/refs/tags/v$($pins.pugixml_version)" `
     -Sha256 $pins.pugixml_sha256 -Destination $pugi -Marker 'CMakeLists.txt'
-$build = Join-Path $prefix 'build'
+$build = Join-Path $prefix 'cmake-build'
 $configure = @(
-    "`"$($tools.CMake)`"", "-S `"$root/native/rawspeed`"", "-B `"$build`"", '-G Ninja',
+    "`"$($tools.CMake)`"", "-S `"$root/crates/raw/native/rawspeed`"", "-B `"$build`"", '-G Ninja',
     '-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_MAKE_PROGRAM=`"$($tools.Ninja)`"",
     "-DCMAKE_CXX_COMPILER=`"$($tools.Clang)`"",
     "-DCMAKE_CXX_COMPILER_TARGET=$($tools.Target)",

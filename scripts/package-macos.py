@@ -111,43 +111,35 @@ def copy_monochrome_notices(notices):
             copy_notice(path, notices / relative.parent)
 
 
-def native_pins(component):
-    return dict(
-        line.split("=", 1)
-        for line in (ROOT / f"native/{component}/pins.txt").read_text().splitlines()
-    )
+def read_pins(path):
+    return dict(line.split("=", 1) for line in (ROOT / path).read_text().splitlines())
 
 
 def openmp_prefix():
-    return ROOT / f".cache/native-deps/openmp-{native_pins('openmp')['version']}-install"
-
-
-def rawspeed_prefix():
-    return (
-        ROOT / f".cache/native-deps/rawspeed-{native_pins('rawspeed')['revision'][:12]}-macos-arm64"
-    )
+    version = read_pins("native/openmp/pins.txt")["version"]
+    return ROOT / f".cache/native-deps/openmp-{version}-install"
 
 
 def copy_rawspeed_notices(notices):
+    pins = "crates/raw/native/rawspeed/pins.txt"
+    revision = read_pins(pins)["revision"]
+    prefix = ROOT / f".cache/native-deps/rawspeed-{revision[:12]}-macos-arm64"
     for name in ["RawSpeed-LGPL.txt", "RawSpeed-credits.txt", "cameras.xml", "pugixml.txt"]:
-        copy_notice(rawspeed_prefix() / "share/licenses" / name, notices / "RawSpeed")
-    copy_notice("native/rawspeed/pins.txt", notices / "RawSpeed")
+        copy_notice(prefix / "share/licenses" / name, notices / "RawSpeed")
+    copy_notice(pins, notices / "RawSpeed")
 
 
 def libraw_source():
     if "LIBRAW_SOURCE" in os.environ:
         return Path(os.environ["LIBRAW_SOURCE"])
-    hashes = dict(
-        line.split("=", 1)
-        for line in (ROOT / "native/libraw/dht-hashes.txt").read_text().splitlines()
-    )
+    hashes = read_pins("crates/raw/native/libraw/dht-hashes.txt")
     return ROOT / f".cache/native-deps/LibRaw-0.22.3-{hashes['patched'][:12]}-rawspeed-openmp"
 
 
 def copy_dht_notices(notices):
     for path in [
-        "native/dht/README.md",
-        "native/dht/LICENSE.LGPL-2.1",
+        "crates/raw/native/dht/README.md",
+        "crates/raw/native/dht/LICENSE.LGPL-2.1",
         "crates/raw/src/raw/demosaic/dht.wgsl",
     ]:
         copy_notice(path, notices / "DHT")
@@ -198,7 +190,7 @@ def write_notices(resources):
     for name in ["COPYRIGHT", "LICENSE.LGPL", "LICENSE.CDDL"]:
         copy_notice(raw / name, notices / "LibRaw")
     for name in ["dht.patch", "dht-hashes.txt"]:
-        copy_notice(f"native/libraw/{name}", notices / "LibRaw")
+        copy_notice(f"crates/raw/native/libraw/{name}", notices / "LibRaw")
     copy_rawspeed_notices(notices)
     copy_dht_notices(notices)
     copy_notice(openmp_prefix() / "share/licenses/LLVM-OpenMP.txt", notices / "OpenMP")

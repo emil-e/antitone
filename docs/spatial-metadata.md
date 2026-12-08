@@ -1,6 +1,6 @@
 # Shared film and picture metadata
 
-Spatial metadata describes the developed source rather than a tool's preferred crop or sampling inset. Analyze and Auto-crop request the same document-owned preparation through normal source/CPU services. Ready regions are reused within the open document independently of either consumer's accepted choices. Authored workflow checks and cached replay are separate from photographic, physical-input and resource assessment.
+Spatial metadata describes the developed source rather than a tool's preferred crop or sampling inset. Analyze and Auto-crop request the same document-owned preparation through normal source/CPU services. Ready regions are reused within the open document independently of either consumer's accepted choices.
 
 ## One description, independent consumers
 
@@ -54,10 +54,8 @@ cargo test --locked --offline --features project --test project
 cargo clippy --locked --offline --features project --lib --tests -- -D warnings
 ```
 
-The opt-in `observe_spatial_metadata_cached_roll` check uses `raw,project`, an explicit version-1 protocol and a fresh ignored output directory. It reads frozen camera-code proxies and runs native line detection, not RAW development or the editor. This evidence predates corrected Sony/HDR/direct-DNG paths; agreement and marked-window accounting are not current-development or independent whole-picture acceptance. Native setup follows the normal [contributor workflow](native-development.md#reusing-native-builds).
-
 Start in [spatial metadata](../src/spatial_metadata.rs), [preparation](../src/scan_regions/material/framing/mod.rs), [consumer geometry](../src/auto_crop.rs) and [project I/O](../src/project.rs).
 
 ## Evidence and remaining acceptance
 
-Supplied candidates and cached camera-code replays exercise geometry and consumer consistency; photographic content preservation still needs independent marks on current corrected Sony, HDR and direct-DNG captures, including partial frames and neighbours. Bounded native searches and camera-continuation rules have no calibrated photographic error rate. Native keyboard/pointer use and aggregate preparation memory/latency remain separate checks in [diagnostics](diagnostics.md). Shared detection and Analyze's original-pixel numerical sampling remain separate workloads; bounded captures do not establish their aggregate resource acceptance.
+Authored controls exercise geometry and consumer consistency. Assess photographic content preservation with independent marks on corrected Sony, HDR and direct-DNG captures, including partial frames and neighbours. Bounded native searches and camera-continuation rules have no calibrated photographic error rate. Native keyboard/pointer use and aggregate preparation memory/latency remain separate checks in [diagnostics](diagnostics.md). Shared detection and Analyze's original-pixel numerical sampling remain separate workloads; bounded captures do not establish their aggregate resource acceptance.

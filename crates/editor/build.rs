@@ -24,11 +24,11 @@ fn main() {
     #[cfg(windows)]
     {
         openmp_runtime::stage_windows_runtime(&runtime);
-        println!("cargo:rerun-if-changed=../../native/antitone.rc");
-        println!("cargo:rerun-if-changed=../../assets/branding/icon.ico");
-        // Preserve the resource compiler's repository-relative include layout.
-        std::env::set_current_dir("../..").expect("Antitone repository root");
-        embed_resource::compile("native/antitone.rc", embed_resource::NONE)
+        const RESOURCE: &str = "native/antitone.rc";
+        const BRANDING: &str = "../../assets/branding";
+        println!("cargo:rerun-if-changed={RESOURCE}");
+        println!("cargo:rerun-if-changed={BRANDING}/icon.ico");
+        embed_resource::compile(RESOURCE, embed_resource::ParamsIncludeDirs([BRANDING]))
             .manifest_required()
             .expect("Could not embed the Windows application resources");
     }

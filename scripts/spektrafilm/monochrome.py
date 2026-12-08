@@ -44,7 +44,7 @@ PRODUCERS = [
     Path(__file__).with_name("characteristic.py"),
     DEFINITION,
     *SOURCES,
-    ROOT / "native/spektrafilm/reference.cpp",
+    ROOT / "scripts/spektrafilm/reference.cpp",
     ROOT / "assets/ocio/authoring-reference.json",
 ]
 
@@ -249,7 +249,7 @@ def generate(upstream, output, scratch):
             "-Wextra",
             "-Werror",
             "-I" + str(prefix / "include"),
-            str(ROOT / "native/spektrafilm/reference.cpp"),
+            str(ROOT / "scripts/spektrafilm/reference.cpp"),
             "-L" + str(prefix / "lib"),
             "-Wl,-rpath," + str(prefix / "lib"),
             "-lOpenColorIO",

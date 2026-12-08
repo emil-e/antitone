@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 ./scripts/generate-ocio-reference.sh "$@"
 cargo run --locked --offline --package antitone-ocio-tools --bin antitone-rendering-probe
-/usr/bin/clang++ -std=c++17 -O2 native/profile_reference.mm \
+/usr/bin/clang++ -std=c++17 -O2 scripts/profile_reference.mm \
     -framework Foundation -framework CoreGraphics -framework CoreImage \
     -o .cache/probes/profile-reference
 .cache/probes/profile-reference

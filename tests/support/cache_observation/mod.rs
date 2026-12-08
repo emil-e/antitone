@@ -1,5 +1,4 @@
 //! Test-only stops and sampled process measurements, not cache admission policy.
-#[path = "cache_observation_tests.rs"]
 mod tests;
 use objc2_metal::MTLDevice;
 unsafe extern "C" {

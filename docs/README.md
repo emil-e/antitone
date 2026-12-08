@@ -48,7 +48,7 @@ Where each area's implementation lives — navigation, not specification. Follow
 | Workflows | [application](../crates/editor/src/application.rs), [blocking execution](../src/background.rs), [picking](../crates/editor/src/editor/picking.rs), [export](../crates/editor/src/editor/export.rs) | Feature-owned async execution, borrowed UI context, off-thread work |
 | Persistence | [project](../src/project.rs), [document](../crates/editor/src/editor/document.rs), [document owner](../crates/editor/src/editor/document_scope.rs) | Accepted state, history and cache lifetime, compatibility |
 | Host | [host](../crates/editor/src/platform/host.rs), [macOS](../crates/editor/src/platform/macos.rs), [Windows](../crates/editor/src/platform/windows.rs), [full-display inspection](../crates/editor/src/platform/fullscreen.rs) | Event loop, surface, presentation, native menus, window placement |
-| Branding | [assets](../assets/branding/README.md), [generator](../native/branding_assets.swift), [macOS packaging](../scripts/package-macos.py) | Portable artwork and relocatable local-test application bundle |
+| Branding | [assets](../assets/branding/README.md), [generator](../scripts/branding_assets.swift), [macOS packaging](../scripts/package-macos.py) | Portable artwork and relocatable local-test application bundle |
 
 The editor binary opts into host-owned placement. AppKit stores the window frame in native defaults; [Win32 placement](../crates/editor/src/platform/windows/window_placement.rs) uses `%LOCALAPPDATA%\Antitone\window-placement.json` and remembers whether the window was maximized. Keep fullscreen geometry out of this state and keep placement out of editor preferences and projects.
 
