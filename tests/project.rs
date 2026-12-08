@@ -349,18 +349,43 @@ mod grain {
     }
 
     #[test]
-    fn malformed_grain_settings_reject_even_when_disabled() {
+    fn inactive_grain_retains_out_of_range_values_but_active_grain_rejects_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("grain.antitone");
+        let project = Project::default();
+        for (key, value) in [
+            ("image_sigma", serde_json::json!(0.)),
+            ("size", serde_json::json!(0.)),
+            ("amount", serde_json::json!(0.21)),
+            ("colour", serde_json::json!(-0.1)),
+        ] {
+            let mut wire = serde_json::to_value(&project).unwrap();
+            wire["rendering"]["grain"] = serde_json::to_value(GrainSettings::default()).unwrap();
+            wire["rendering"]["grain"][key] = value.clone();
+            std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+
+            let restored = Project::load(&path).unwrap();
+            restored.save(&path, Save::Replace).unwrap();
+            let saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved["rendering"]["grain"][key], value);
+            assert_eq!(Project::load(&path).unwrap(), restored);
+
+            wire["rendering"]["grain"]["enabled"] = true.into();
+            std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+            assert!(Project::load(&path).is_err(), "{key}");
+        }
+    }
+
+    #[test]
+    fn malformed_grain_fields_reject_even_when_disabled() {
         let mut project = Project::default();
         project.rendering.grain = GrainPreset::ThirtyFiveMm.settings();
         let value = serde_json::to_value(&project).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("invalid-grain.antitone");
         for (key, bad_value) in [
-            ("image_sigma", serde_json::json!(0.)),
             ("extra", serde_json::json!(1)),
-            ("size", serde_json::json!(0.)),
-            ("amount", serde_json::json!(0.21)),
-            ("colour", serde_json::json!(-0.1)),
             ("amount", serde_json::Value::Null),
         ] {
             let mut bad = value.clone();
@@ -429,7 +454,32 @@ mod halation {
     }
 
     #[test]
-    fn malformed_halation_settings_reject_even_when_disabled() {
+    fn inactive_halation_retains_out_of_range_values_but_active_halation_rejects_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("halation.antitone");
+        for (enabled, size, strength) in [(false, 0., -0.1), (false, 0.1, 1.1), (true, 0., 0.)] {
+            let mut project = Project::default();
+            let settings = HalationSettings {
+                enabled,
+                size,
+                strength,
+            };
+            project.rendering.halation = settings;
+            project.save(&path, Save::Replace).unwrap();
+            assert_eq!(Project::load(&path).unwrap().rendering.halation, settings);
+
+            let mut wire = serde_json::to_value(&project).unwrap();
+            wire["rendering"]["halation"]["enabled"] = true.into();
+            if strength == 0. {
+                wire["rendering"]["halation"]["strength"] = 0.25.into();
+            }
+            std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+            assert!(Project::load(&path).is_err(), "{settings:?}");
+        }
+    }
+
+    #[test]
+    fn malformed_halation_fields_reject_even_when_disabled() {
         let mut project = Project::default();
         project.rendering.halation = HalationSettings {
             enabled: true,
@@ -440,9 +490,6 @@ mod halation {
         let path = directory.path().join("invalid-halo.antitone");
         for (key, invalid) in [
             ("extra", serde_json::json!(1)),
-            ("size", serde_json::json!(0.)),
-            ("strength", serde_json::json!(-0.1)),
-            ("strength", serde_json::json!(1.1)),
             ("strength", serde_json::Value::Null),
         ] {
             let mut bad = value.clone();

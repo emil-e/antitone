@@ -142,6 +142,7 @@ impl GrainSettings {
         *self == Self::default()
     }
 
+    /// Inactive controls need finite stored values, not usable rendering parameters.
     pub fn validate(self) -> Result<(), Error> {
         if !self.amount.is_finite()
             || !self.size.is_finite()
@@ -151,6 +152,9 @@ impl GrainSettings {
             return Err(Error::InvalidParameter(
                 "film emulation settings must be finite",
             ));
+        }
+        if !self.enabled {
+            return Ok(());
         }
         if !(MIN_AMOUNT..=MAX_AMOUNT).contains(&self.amount) {
             return Err(Error::InvalidParameter(
@@ -436,8 +440,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_finite_and_out_of_range_values() {
-        let base = GrainSettings::default();
+    fn active_grain_rejects_nonfinite_and_out_of_range_values() {
+        let base = GrainSettings {
+            enabled: true,
+            ..Default::default()
+        };
         for settings in [
             GrainSettings {
                 amount: f64::NAN,

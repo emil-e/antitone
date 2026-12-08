@@ -257,9 +257,11 @@ mod tests {
     #[test]
     fn grain_edits_check_the_resized_image_sigma_without_checking_halation() {
         let mut editor = crate::editor::tests::fixture();
+        editor.document.project.rendering.halation.enabled = true;
         editor.document.project.rendering.halation.strength = halation::MAX_STRENGTH + 1.;
         // The size control scales both independently saved lengths. A valid Size
         // can still push the computed image sigma out of range.
+        editor.document.project.rendering.grain.enabled = true;
         editor.document.project.rendering.grain.size = 0.02;
         editor.document.project.rendering.grain.image_sigma = 0.04;
 
@@ -278,6 +280,7 @@ mod tests {
     #[test]
     fn halation_edits_check_halation_without_checking_grain() {
         let mut editor = crate::editor::tests::fixture();
+        editor.document.project.rendering.grain.enabled = true;
         editor.document.project.rendering.grain.amount = grain::MAX_AMOUNT + 1.;
 
         editor.halation_control(response("strength"), |halation| halation.strength = 0.25);

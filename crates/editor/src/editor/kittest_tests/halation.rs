@@ -1,6 +1,77 @@
 use super::{workflow::enter_numeric, *};
 
 #[test]
+fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
+    use crate::{
+        halation::HalationSettings,
+        processing::InputSettings,
+        project::{Project, Source},
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("texture.antitone");
+    let mut project = Project {
+        input: InputSettings::Digital {},
+        ..Default::default()
+    };
+    project
+        .add_source(Source::new(fixture("roll-0.dng")))
+        .unwrap();
+    project.rendering.grain = GrainSettings {
+        amount: 0.3,
+        ..Default::default()
+    };
+    project.rendering.halation = HalationSettings {
+        size: 0.,
+        ..Default::default()
+    };
+    std::fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+
+    editor_harness(|mut h, _| {
+        h.enter(|editor, cx| editor.open_project(path, cx));
+        wait_opened_photo(&mut h);
+        grain::painted(&mut h);
+        stage(&mut h, "Rendering");
+        h.read(|editor| {
+            assert_eq!(editor.document.project.rendering, project.rendering);
+            assert!(!editor.document.dirty());
+        });
+
+        let checkbox = egui::accesskit::Role::CheckBox;
+        for (toggle, reason, field, value) in [
+            ("Enable", "film emulation amount", "Amount", "0.07"),
+            ("Enable halation", "halation size", "Core size", "0.100"),
+        ] {
+            let before = h.read(|editor| editor.document.project.rendering.clone());
+            let spin = egui::accesskit::Role::SpinButton;
+            scroll_to_control(&mut h, spin, field);
+            h.get_by_role_and_label(spin, field).click();
+            h.step();
+            assert!(h.ctx.text_edit_focused());
+            scroll_to_control(&mut h, checkbox, toggle);
+            h.get_by_role_and_label(checkbox, toggle).click();
+            h.step();
+            h.read(|editor| {
+                assert_eq!(editor.document.project.rendering, before);
+                assert!(editor.status.contains(reason), "{}", editor.status);
+            });
+
+            enter_numeric(&mut h, field, value);
+            scroll_to_control(&mut h, checkbox, toggle);
+            h.get_by_role_and_label(checkbox, toggle).click();
+            h.step();
+        }
+        grain::painted(&mut h);
+        h.read(|editor| {
+            let rendering = &editor.document.project.rendering;
+            assert!(rendering.grain.enabled && rendering.halation.enabled);
+            assert_eq!(rendering.grain.amount, 0.07);
+            assert_eq!(rendering.halation.size, 0.1);
+        });
+    });
+}
+
+#[test]
 fn digital_halation_controls_route_and_persist_independently_of_grain() {
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.add_raws(vec![fixture("roll-0.dng")], cx));

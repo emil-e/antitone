@@ -6,7 +6,7 @@ use super::{
     numeric_cancelled,
 };
 use egui::{Response, Ui};
-use std::ops::RangeInclusive;
+use std::{cell::RefCell, ops::RangeInclusive};
 
 const PARAMETER_COLUMN_GAP: f32 = 8.;
 
@@ -237,13 +237,32 @@ fn numeric_field(
     let numeric = ui
         .push_id("numeric", |ui| {
             ui.spacing_mut().button_padding.x = 2.;
+            let formatter = ui.style().number_formatter.clone();
+            let displayed = RefCell::new(String::new());
             let mut field = egui::DragValue::new(value)
                 .speed(row.speed.unwrap_or(row.step))
                 .range(row.range.clone())
                 .clamp_existing_to_range(false)
                 .min_decimals(2.min(decimals))
                 .max_decimals(decimals)
-                .update_while_editing(false);
+                .update_while_editing(false)
+                .custom_formatter(|value, precision| {
+                    let text = formatter.format(value, precision);
+                    displayed.borrow_mut().clone_from(&text);
+                    text
+                })
+                .custom_parser(|text| {
+                    // DragValue parses on blur even if the user left the text untouched.
+                    if text == displayed.borrow().as_str() {
+                        return None;
+                    }
+                    text.chars()
+                        .filter(|c| !c.is_whitespace())
+                        .map(|c| if c == '−' { '-' } else { c })
+                        .collect::<String>()
+                        .parse()
+                        .ok()
+                });
             if let Some(unit) = row.unit {
                 field = field.suffix(egui::RichText::new(format!(" {unit}")).small().weak());
             }
@@ -259,14 +278,6 @@ fn numeric_field(
     let cancelled = numeric_cancelled(ui, &numeric);
     if cancelled {
         *value = previous;
-    } else if numeric.lost_focus() {
-        // Focus alone rewrites the stored value with its formatted text; keep the accepted
-        // value when the only thing that changed is that display rounding.
-        let factor = 10f64.powi(decimals as i32);
-        let displayed = (previous * factor).round() / factor;
-        if *value == displayed && previous != displayed {
-            *value = previous;
-        }
     }
     (numeric, cancelled)
 }

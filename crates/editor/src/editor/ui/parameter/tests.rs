@@ -539,6 +539,48 @@ fn focus_alone_does_not_round_the_stored_value() {
 }
 
 #[test]
+fn focusing_an_out_of_range_number_preserves_it_but_typing_applies_the_bounds() {
+    for (stored, typed, bounded) in [(1.3, "1.5", 1.), (-0.3, "-0.5", 0.)] {
+        let context = egui::Context::default();
+        let row = ParameterRow::new("bounded", "Value", 0. ..=1.);
+        let mut value = stored;
+        let draw = |value: &mut f64, events| {
+            frame(
+                &context,
+                value,
+                &row,
+                270.,
+                true,
+                events,
+                egui::Modifiers::NONE,
+            )
+        };
+        let (_, numeric, _) = draw(&mut value, vec![]);
+        let point = numeric.rect.center();
+        for pressed in [true, false] {
+            draw(&mut value, pointer(point, pressed));
+        }
+        let (_, editing, _) = draw(&mut value, vec![]);
+        assert!(editing.has_focus());
+        for pressed in [true, false] {
+            draw(&mut value, pointer(egui::pos2(4., 4.), pressed));
+        }
+        assert_eq!(value, stored);
+
+        for pressed in [true, false] {
+            draw(&mut value, pointer(point, pressed));
+        }
+        draw(&mut value, vec![egui::Event::Text(typed.into())]);
+        draw(
+            &mut value,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        draw(&mut value, vec![]);
+        assert_eq!(value, bounded);
+    }
+}
+
+#[test]
 fn an_interrupted_precision_drag_does_not_pin_the_value() {
     let context = egui::Context::default();
     let mut value = 0.;

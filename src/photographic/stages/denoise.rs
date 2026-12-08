@@ -42,8 +42,11 @@ impl DenoiseSettings {
         self.luminance != 0. || self.chroma != 0.
     }
 
+    /// Scale needs to be usable only when an amount is nonzero.
     pub fn validate(self) -> Result<(), Error> {
-        if !(Self::MIN_SCALE..=Self::MAX_SCALE).contains(&self.scale) {
+        if !self.scale.is_finite()
+            || self.enabled() && !(Self::MIN_SCALE..=Self::MAX_SCALE).contains(&self.scale)
+        {
             return Err(Error::InvalidParameter("invalid denoise scale"));
         }
         if ![self.luminance, self.chroma]
