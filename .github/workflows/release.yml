@@ -40,7 +40,7 @@ jobs:
           path: |
             .cache/native-deps
             .cache/deps
-          key: native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/libraw/**', 'native/rawspeed/**', 'native/openmp/**', 'scripts/setup-native.sh', 'scripts/build-*.sh', 'scripts/xtask/src/main.rs') }}
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/raw/native/libraw/**', 'crates/raw/native/rawspeed/**', 'native/openmp/**', 'scripts/setup-native.sh', 'scripts/build-*.sh', 'scripts/xtask/src/main.rs') }}
           restore-keys: |
             native-${{ runner.os }}-${{ runner.arch }}-
       - name: Cache Cargo downloads
@@ -105,7 +105,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
-          rawspeed_revision=$(awk -F= '$1 == "revision" {print $2}' native/rawspeed/pins.txt)
+          rawspeed_revision=$(awk -F= '$1 == "revision" {print $2}' crates/raw/native/rawspeed/pins.txt)
           notes=$(cat <<EOF
           Windows CI builds the x64 ZIP and verifies command-line startup; it does not test the editor interactively.
 

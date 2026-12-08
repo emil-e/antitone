@@ -1,5 +1,5 @@
 # Pinned corrections need LF; empty unified-diff context lines contain a significant space.
-/native/libraw/*.patch text eol=lf whitespace=-blank-at-eol
+/crates/raw/native/libraw/*.patch text eol=lf whitespace=-blank-at-eol
 
 # Preserve the exact bytes of inference graphs and their export sources.
 /assets/models/*.pt binary
@@ -13,8 +13,7 @@
 /scripts/spektrafilm/*.py text eol=lf
 /scripts/spektrafilm/requirements.lock text eol=lf
 /scripts/spektrafilm/direct-paper-requirements.txt text eol=lf
-/native/spektrafilm/*.cpp text eol=lf
-/native/authoring/*.cpp text eol=lf
+/scripts/spektrafilm/*.cpp text eol=lf
 /assets/spektrafilm/*.json text eol=lf
 /assets/spektrafilm/index.rs text eol=lf
 /assets/spektrafilm/*.z -text

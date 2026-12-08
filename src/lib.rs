@@ -166,7 +166,7 @@ pub mod scopes;
     feature = "render",
     target_os = "macos"
 ))]
-#[path = "../native/cache_observation.rs"]
+#[path = "../tests/support/cache_observation/mod.rs"]
 pub(crate) mod cache_observation;
 #[cfg(all(
     test,
@@ -205,10 +205,6 @@ mod raw_test_support;
 
 #[cfg(all(test, feature = "ocio-reference", target_os = "macos"))]
 mod view_sampling_tests;
-
-#[cfg(all(test, feature = "raw", feature = "project"))]
-#[path = "../native/spatial_observation.rs"]
-mod spatial_observation;
 
 #[cfg(all(test, feature = "gpu"))]
 mod shader_validation_tests;

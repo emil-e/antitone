@@ -25,7 +25,7 @@ From the repository root on macOS with Apple’s command-line developer tools:
 ./scripts/generate-branding.sh
 ```
 
-[`native/branding_assets.swift`](../../native/branding_assets.swift) owns the geometry and typography, emits both vector and raster assets, and uses `iconutil` for ICNS. Intermediate icon sets and Swift caches stay in `.cache/branding-assets/`. Normal app builds use the checked-in assets and do not need asset generation or font downloads.
+[`scripts/branding_assets.swift`](../../scripts/branding_assets.swift) owns the geometry and typography, emits both vector and raster assets, and uses `iconutil` for ICNS. Intermediate icon sets and Swift caches stay in `.cache/branding-assets/`. Normal app builds use the checked-in assets and do not need asset generation or font downloads.
 
 The checked-in, unmodified [Arimo Bold source](https://github.com/googlefonts/Arimo/tree/4a6255f269916ae7ad3fc2706b0935e7621396b8) is used only for regeneration. Its [SIL Open Font License](fonts/OFL.txt) accompanies `fonts/Arimo-Bold.ttf`; no font is installed globally or embedded in the application. The window/index artwork is project-authored.
 

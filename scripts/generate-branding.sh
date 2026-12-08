@@ -9,4 +9,4 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 
 mkdir -p .cache/branding-assets/swift-module-cache
-swift -module-cache-path .cache/branding-assets/swift-module-cache native/branding_assets.swift
+swift -module-cache-path .cache/branding-assets/swift-module-cache scripts/branding_assets.swift

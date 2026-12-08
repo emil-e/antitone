@@ -92,7 +92,7 @@ def export(args, scratch):
             "-Wextra",
             "-Werror",
             "-I" + str(prefix / "include"),
-            str(ROOT / "native/spektrafilm/reference.cpp"),
+            str(ROOT / "scripts/spektrafilm/reference.cpp"),
             "-L" + str(prefix / "lib"),
             "-Wl,-rpath," + str(prefix / "lib"),
             "-lOpenColorIO",
@@ -411,7 +411,7 @@ def export(args, scratch):
             **dataclasses.asdict(finishing),
             "exposure_calibration": "Common authoring-reference gray 0.18; negative/media print time targets viewed Y=0.1 through the same finish.",
         },
-        "reference_helper_sha256": sha(ROOT / "native/spektrafilm/reference.cpp"),
+        "reference_helper_sha256": sha(ROOT / "scripts/spektrafilm/reference.cpp"),
         "source_lut_sha256": sha(
             upstream / "src/spektrafilm/data/luts/spectral_upsampling/irradiance_xy_tc.npy"
         ),

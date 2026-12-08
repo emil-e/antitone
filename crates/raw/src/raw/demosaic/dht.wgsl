@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Copyright 2013 Anton Petrusevich. Derived from LibRaw 0.22.3 DHT.
 // Antitone modifications: corrected ranges/borders and GPU immutable cleanup.
-// See native/dht/README.md and native/dht/LICENSE.LGPL-2.1.
+// See crates/raw/native/dht/README.md and crates/raw/native/dht/LICENSE.LGPL-2.1.
 struct Parameters {
     dims: vec4u,
     config: vec4u,

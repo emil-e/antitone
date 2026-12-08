@@ -4,7 +4,7 @@
 #include "dng_image.h"
 #include "dng_opcode_list.h"
 #include "dng_opcodes.h"
-#include "highlights.h"
+#include "raw-development/highlights.h"
 #include <cstdint>
 #include <vector>
 

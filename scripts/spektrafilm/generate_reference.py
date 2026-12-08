@@ -31,7 +31,7 @@ def generate(output):
                 "-Wextra",
                 "-Werror",
                 "-I" + str(prefix / "include"),
-                str(ROOT / "native/authoring/generate_reference.cpp"),
+                str(ROOT / "scripts/spektrafilm/generate_reference.cpp"),
                 "-L" + str(prefix / "lib"),
                 "-Wl,-rpath," + str(prefix / "lib"),
                 "-lOpenColorIO",

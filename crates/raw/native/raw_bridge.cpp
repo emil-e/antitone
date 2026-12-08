@@ -1,6 +1,6 @@
 #include "raw_bridge.h"
 #include "logging.h"
-#include "highlights.h"
+#include "raw-development/highlights.h"
 #include "rawspeed/adapter.h"
 #include <libraw/libraw.h>
 #include <algorithm>

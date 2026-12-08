@@ -113,7 +113,7 @@ foreach ($path in @(
         Copy-Item $source (Join-Path $notices (Split-Path -Leaf $path))
     }
 }
-$rawHashes = Get-Content -Raw (Join-Path $root 'native/libraw/dht-hashes.txt') | ConvertFrom-StringData
+$rawHashes = Get-Content -Raw (Join-Path $root 'crates/raw/native/libraw/dht-hashes.txt') | ConvertFrom-StringData
 $rawSource = if ($env:LIBRAW_SOURCE) {
     $env:LIBRAW_SOURCE
 } else {
@@ -125,9 +125,9 @@ foreach ($name in @('COPYRIGHT', 'LICENSE.LGPL', 'LICENSE.CDDL')) {
     Copy-Item (Join-Path $rawSource $name) (Join-Path $rawNotices $name)
 }
 foreach ($name in @('dht.patch', 'dht-hashes.txt')) {
-    Copy-Item (Join-Path $root "native/libraw/$name") (Join-Path $rawNotices $name)
+    Copy-Item (Join-Path $root "crates/raw/native/libraw/$name") (Join-Path $rawNotices $name)
 }
-$rs = Get-Content -Raw (Join-Path $root 'native/rawspeed/pins.txt') | ConvertFrom-StringData
+$rs = Get-Content -Raw (Join-Path $root 'crates/raw/native/rawspeed/pins.txt') | ConvertFrom-StringData
 $rawspeed = Join-Path $root ".cache/native-deps/rawspeed-$($rs.revision.Substring(0, 12))-windows-x64"
 $rsNotices = Join-Path $notices 'RawSpeed'
 $ompNotices = Join-Path $notices 'OpenMP'
@@ -137,10 +137,10 @@ foreach ($name in @('RawSpeed-LGPL.txt', 'RawSpeed-credits.txt', 'cameras.xml', 
 }
 $dhtNotices = Join-Path $notices 'DHT'
 New-Item -ItemType Directory -Force $dhtNotices | Out-Null
-foreach ($path in @('native/dht/README.md', 'native/dht/LICENSE.LGPL-2.1', 'crates/raw/src/raw/demosaic/dht.wgsl')) {
+foreach ($path in @('crates/raw/native/dht/README.md', 'crates/raw/native/dht/LICENSE.LGPL-2.1', 'crates/raw/src/raw/demosaic/dht.wgsl')) {
     Copy-Item (Join-Path $root $path) $dhtNotices
 }
-Copy-Item (Join-Path $root 'native/rawspeed/pins.txt') $rsNotices
+Copy-Item (Join-Path $root 'crates/raw/native/rawspeed/pins.txt') $rsNotices
 Copy-Item (Join-Path $openmp 'share/licenses/LLVM-OpenMP.txt') $ompNotices
 $spektrafilm = Join-Path $notices 'spektrafilm'
 New-Item -ItemType Directory -Force $spektrafilm | Out-Null
