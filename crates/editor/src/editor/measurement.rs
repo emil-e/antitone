@@ -8,20 +8,8 @@ pub(super) mod testing;
 #[cfg(test)]
 mod tests;
 
-use crate::{evaluation::Context, gpu::submission::Queue};
-
-pub(super) type Gpu<'a> = (&'a Context, &'a Queue);
-pub(super) type GpuCapture = (Context, Queue);
-
-pub(super) fn capture_gpu(editor: &Editor) -> Option<GpuCapture> {
-    let services = editor.source_services.as_ref()?;
-    Some((services.evaluation.clone(), services.queue.clone()))
-}
-
-pub(super) fn query_gpu(capture: Option<&GpuCapture>) -> Result<Gpu<'_>, Error> {
-    let (context, queue) =
-        capture.ok_or_else(|| Error::Gpu("image-query services unavailable".into()))?;
-    Ok((context, queue))
+pub(super) fn query_gpu(capture: Option<&GpuHandles>) -> Result<&GpuHandles, Error> {
+    capture.ok_or_else(|| Error::Gpu("image-query services unavailable".into()))
 }
 
 /// Await photographic work with cancellable measurement feedback, independently of selection.

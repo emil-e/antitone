@@ -677,7 +677,7 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
             );
         }
     }
-    let services = e.source_services.as_ref().unwrap().clone();
+    let gpu = e.gpu.clone().unwrap();
     let field = e.correction().gpu().unwrap();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
@@ -734,13 +734,8 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         });
         // The completed photo's AP1 basis must survive even while the reference is active.
         for (repair, expected) in completed.repairs.iter().zip(&expected) {
-            let actual = render_testing::repaired_pixels(
-                &scan,
-                &completed,
-                repair,
-                field.clone(),
-                &services,
-            );
+            let actual =
+                render_testing::repaired_pixels(&scan, &completed, repair, field.clone(), &gpu);
             assert_eq!(actual.len(), expected.len());
             for (&(point, actual), &(expected_point, expected)) in actual.iter().zip(expected) {
                 assert_eq!(point, expected_point);
@@ -853,8 +848,12 @@ fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one()
 }
 
 #[test]
-fn real_search_authors_a_donor_before_dust_reports_a_nonfatal_failed_heal() {
-    let e = coherent_editor();
+fn real_search_uses_tool_resources_without_source_services_and_reports_a_nonfatal_failed_heal() {
+    let mut e = coherent_editor();
+    let source_services = e.source_services.take().unwrap();
+    e.begin_dust_cleanup();
+    assert!(e.dusting());
+    assert!(e.gpu.take().is_some());
     with_application(e, |app| {
         let stroke = app.enter(|e, cx| {
             let active = e.document.visit.canvas.ready.as_ref().unwrap().area;
@@ -874,6 +873,7 @@ fn real_search_authors_a_donor_before_dust_reports_a_nonfatal_failed_heal() {
             );
             assert!(!e.dust_donor_regions().is_empty());
         });
+        app.update(|e| e.source_services = Some(source_services));
         paint(app);
         app.run_until(Duration::from_secs(10), |e| {
             e.dust_render_state() == "Repair failed"

@@ -34,7 +34,7 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
     let captured = editor.correction();
     let input = editor.capture_source_context().unwrap();
     *editor.document.project.input.flat_field_mut().unwrap() = None;
-    let services = editor.source_services.clone().unwrap();
+    let gpu = editor.gpu.clone().unwrap();
     drop(editor);
 
     let context = pollster::block_on(input).unwrap();
@@ -53,14 +53,7 @@ fn captured_measurement_keeps_the_shared_gpu_copy_after_correction_replacement_a
     let expected =
         crate::sampling::camera::reference_coverage(&scan, scan_field.as_deref(), coverage)
             .unwrap();
-    let samples = query::Samples::new(
-        (&services.evaluation, &services.queue),
-        &context.source,
-        field,
-        coverage,
-        &|| false,
-    )
-    .unwrap();
+    let samples = query::Samples::new(&gpu, &context.source, field, coverage, &|| false).unwrap();
     let actual = samples
         .mean(samples.camera_light().unwrap(), &|| false)
         .unwrap();
@@ -79,7 +72,10 @@ fn original_grid_measurement_does_not_require_display_initialization() {
             .await
             .unwrap()
     });
-    let gpu = (Context::new(&device, Default::default()), queue);
+    let gpu = GpuHandles {
+        evaluation: crate::evaluation::Context::new(&device, Default::default()),
+        queue,
+    };
 
     let coverage = Coverage::rectangle(Rect {
         x: scan.area().x + 8,
@@ -88,14 +84,7 @@ fn original_grid_measurement_does_not_require_display_initialization() {
         height: 32,
     });
     let expected = crate::sampling::camera::reference_coverage(&scan, None, coverage).unwrap();
-    let samples = query::Samples::new(
-        query_gpu(Some(&gpu)).unwrap(),
-        &scan,
-        None,
-        coverage,
-        &|| false,
-    )
-    .unwrap();
+    let samples = query::Samples::new(&gpu, &scan, None, coverage, &|| false).unwrap();
     let actual = samples
         .mean(samples.camera_light().unwrap(), &|| false)
         .unwrap();
@@ -106,9 +95,7 @@ fn original_grid_measurement_does_not_require_display_initialization() {
 // change the source beneath the captured measurement.
 #[cfg(target_os = "macos")]
 #[test]
-fn the_awaiting_calibration_feature_uses_its_captured_source_without_painting() {
-    use crate::source as source_loading;
-
+fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
     pollster::block_on(async {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("working.dng");
@@ -149,12 +136,10 @@ fn the_awaiting_calibration_feature_uses_its_captured_source_without_painting() 
         .unwrap();
         let lease = Arc::downgrade(&scan);
         let mut editor = Editor::state();
-        editor.source_services = Some(crate::editor::source::Services::fixture(
-            source_loading::SourceLoader::new(),
-            &device,
-            &queue,
-            &renderers,
-        ));
+        editor.gpu = Some(GpuHandles {
+            evaluation: renderers.evaluation().clone(),
+            queue,
+        });
         editor.document.visit.current_source = Some(
             editor
                 .document
@@ -530,7 +515,7 @@ fn pending_source_acquisition_does_not_block_independent_work() {
         });
     services.sources = provider;
     let source = editor.capture_source_context().unwrap();
-    let gpu = capture_gpu(&editor).unwrap();
+    let gpu = editor.gpu.clone().unwrap();
     crate::application::test_support::with_application(editor, |app| {
         let measurement = app
             .access()
@@ -539,7 +524,7 @@ fn pending_source_acquisition_does_not_block_independent_work() {
                     let context = source.await?;
                     query(&cx, move |cancelled| {
                         let samples = query::Samples::new(
-                            query_gpu(Some(&gpu))?,
+                            &gpu,
                             &context.source,
                             context.correction.gpu()?,
                             region,

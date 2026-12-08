@@ -51,10 +51,7 @@ fn roll_wb_feature_measures_before_its_existing_balance_and_unrenderable_adjustm
     .unwrap();
     assert!((working - DVec3::splat(working.y)).abs().max_element() > 0.001);
     let expected = query::roll(
-        (
-            &editor.source_services.as_ref().unwrap().evaluation,
-            &editor.source_services.as_ref().unwrap().queue,
-        ),
+        measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
         &editor
             .document
             .visit
@@ -188,10 +185,7 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
             captured_image.reference.as_ref(),
             None,
             region,
-            (
-                &editor.source_services.as_ref().unwrap().evaluation,
-                &editor.source_services.as_ref().unwrap().queue,
-            ),
+            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
             &|| false,
         )
         .unwrap();
@@ -325,10 +319,7 @@ fn masked_and_partial_layer_wb_picks_neutralize_the_captured_patch_before_own_cr
                     .as_ref(),
                 None,
                 Coverage::rectangle(patch),
-                (
-                    &editor.source_services.as_ref().unwrap().evaluation,
-                    &editor.source_services.as_ref().unwrap().queue,
-                ),
+                measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
                 &|| false,
             )
             .unwrap();
@@ -454,10 +445,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
                         .as_ref(),
                     None,
                     region,
-                    (
-                        &editor.source_services.as_ref().unwrap().evaluation,
-                        &editor.source_services.as_ref().unwrap().queue,
-                    ),
+                    measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
                     &|| false,
                 )
                 .unwrap()
@@ -542,7 +530,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
         height: 32,
     });
     let input = LayerInput::capture(&editor).unwrap();
-    let services = editor.source_services.clone().unwrap();
+    let gpu = editor.gpu.clone().unwrap();
     let before = editor.photo_settings().wb;
     crate::application::test_support::with_application(editor, |app| {
         let reading = app
@@ -557,7 +545,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
                             image.reference.as_ref(),
                             None,
                             region,
-                            (&services.evaluation, &services.queue),
+                            measurement::query_gpu(Some(&gpu)).unwrap(),
                             &|| cancelled.is_cancelled(),
                         )
                     })
@@ -681,10 +669,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
                 .as_ref(),
             None,
             region,
-            (
-                &editor.source_services.as_ref().unwrap().evaluation,
-                &editor.source_services.as_ref().unwrap().queue,
-            ),
+            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
             &|| false,
         )
         .unwrap();
@@ -803,10 +788,7 @@ fn completed_wb_measurement_cannot_publish_after_cancellation_photo_or_document_
                     .as_ref(),
                 None,
                 region,
-                (
-                    &editor.source_services.as_ref().unwrap().evaluation,
-                    &editor.source_services.as_ref().unwrap().queue,
-                ),
+                measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
                 &|| false,
             )
             .unwrap();
@@ -947,10 +929,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
             None,
             None,
             Coverage::rectangle(patch),
-            (
-                &editor.source_services.as_ref().unwrap().evaluation,
-                &editor.source_services.as_ref().unwrap().queue,
-            ),
+            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
             &|| false,
         )
         .unwrap();
@@ -968,10 +947,7 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
             captured_image.reference.as_ref(),
             None,
             Coverage::rectangle(patch),
-            (
-                &editor.source_services.as_ref().unwrap().evaluation,
-                &editor.source_services.as_ref().unwrap().queue,
-            ),
+            measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
             &|| false,
         )
         .unwrap();

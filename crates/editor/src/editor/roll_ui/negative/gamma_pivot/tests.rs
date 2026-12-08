@@ -118,25 +118,22 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
         let expected = |app: &App<'_>, gamma| {
             let (source, input, wb, gpu) = app.read(|editor| {
                 let project = &editor.document.state.project;
+                let gpu = editor.gpu.clone().unwrap();
                 (
-                    capture_reference(editor, project.input.interpretation()).unwrap(),
+                    capture_reference(editor, project.input.interpretation(), Some(gpu.clone()))
+                        .unwrap(),
                     project.input.negative_input().unwrap(),
                     project.roll.wb,
-                    measurement::capture_gpu(editor).unwrap(),
+                    gpu,
                 )
             });
             let reference = pollster::block_on(source).unwrap();
             let proposed = crate::processing::NegativeInput { gamma, ..input };
             reference
                 .evidence
-                .compensate(
-                    (&gpu.0, &gpu.1),
-                    input,
-                    proposed,
-                    reference.camera_to_ap1,
-                    wb,
-                    &|| false,
-                )
+                .compensate(&gpu, input, proposed, reference.camera_to_ap1, wb, &|| {
+                    false
+                })
                 .unwrap()
         };
         let start_source = app.read(|editor| editor.document.visit.current_source.unwrap());

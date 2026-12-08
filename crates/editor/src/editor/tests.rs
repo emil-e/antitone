@@ -245,8 +245,8 @@ pub(super) fn accepted_input(editor: Editor, input: InputSettings) -> Editor {
 
 pub(super) fn with_document_services(mut editor: Editor) -> Editor {
     let mut resources = authored_fixture(&[]);
-    let services = resources.source_services.take().unwrap();
-    editor.source_services = Some(services);
+    editor.gpu = resources.gpu.take();
+    editor.source_services = resources.source_services.take();
     editor
 }
 

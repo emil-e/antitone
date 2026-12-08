@@ -62,7 +62,7 @@ impl DustTool {
         let Ok(source) = editor.capture_source_context() else {
             return;
         };
-        let gpu = crate::editor::measurement::capture_gpu(editor);
+        let gpu = self.gpu.clone();
         let state = self.interaction.feedback.clone();
         self.feedback_task = cx.spawn(move |cx| async move {
             let results = match source.await {
@@ -88,17 +88,16 @@ impl DustTool {
 fn evaluate(
     context: source::Context,
     recipe: crate::image_recipe::ImageRecipe,
-    gpu: Option<crate::editor::measurement::GpuCapture>,
+    gpu: Option<GpuHandles>,
     cancelled: &Cancellation,
 ) -> Result<Vec<RepairFeedback>, Error> {
     let stopped = || cancelled.is_cancelled();
     let recipe = recipe.with_acquired_reference(&context.source, context.reference.as_ref())?;
-    let (evaluation, queue) =
-        gpu.ok_or_else(|| Error::Gpu("repair image-query services unavailable".into()))?;
+    let gpu = gpu.ok_or_else(|| Error::Gpu("repair image-query services unavailable".into()))?;
     let source = crate::dust_repair::image_source::Source::from_recipe(
         context.correction.gpu()?,
-        &evaluation,
-        &queue,
+        &gpu.evaluation,
+        &gpu.queue,
         &context.source,
         &recipe,
     )?;

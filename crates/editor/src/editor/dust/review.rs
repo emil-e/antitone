@@ -35,6 +35,7 @@ enum Phase {
 /// The photo tool owns the task, not the document. Dropping the tool or cancelling
 /// releases publication rights even while a blocking read or donor search unwinds.
 pub(super) struct Review {
+    gpu: Option<GpuHandles>,
     phase: Rc<RefCell<Phase>>,
     task: async_executor::Task<()>,
     thumbnails: Option<async_executor::Task<()>>,
@@ -100,7 +101,11 @@ impl Review {
         }
     }
 
-    pub(super) fn start(editor: &mut Editor, cx: &UiContext<'_, Editor>) -> Result<Self, String> {
+    pub(super) fn start(
+        editor: &Editor,
+        cx: &UiContext<'_, Editor>,
+        gpu: Option<GpuHandles>,
+    ) -> Result<Self, String> {
         let source = editor
             .document
             .visit
@@ -199,6 +204,7 @@ impl Review {
             })
             .ok_or("Application stopped")?;
         Ok(Self {
+            gpu,
             task,
             thumbnails: None,
             composition,
@@ -388,10 +394,7 @@ impl Review {
             .document
             .image_recipe(source)
             .map_err(|e| e.to_string())?;
-        let services = editor
-            .source_services
-            .clone()
-            .ok_or("Missing repair services")?;
+        let gpu = self.gpu.clone().ok_or("Missing repair services")?;
         let state = self.phase.clone();
         let activity = editor.activities.start(
             ActivityOptions::new("Creating dust repairs…")
@@ -409,8 +412,8 @@ impl Review {
                     let context = context.await?;
                     crate::background::run(move |cancel| -> Result<Batch, String> {
                         let total = selected.len();
-                        let mut donors = search::prepare(&context, &services, &recipe)
-                            .map_err(|e| e.to_string())?;
+                        let mut donors =
+                            search::prepare(&context, &gpu, &recipe).map_err(|e| e.to_string())?;
                         let mut batch = Batch::default();
                         for (index, (rank, p, fitted)) in selected.into_iter().enumerate() {
                             reporter.progress(index, total);

@@ -2,7 +2,7 @@
 
 use crate::Error;
 use crate::coverage::Coverage;
-use crate::evaluation;
+use crate::editor::GpuHandles;
 use crate::evaluation::Grid;
 use crate::evaluation::Region;
 use crate::evaluation::Tiling;
@@ -16,8 +16,7 @@ use std::sync::Arc;
 pub(in crate::editor) const FORWARD_RESIDUAL_FLOOR: f64 = 16. * f32::EPSILON as f64;
 
 pub(in crate::editor) struct Samples<'a> {
-    context: &'a evaluation::Context,
-    queue: &'a crate::gpu::submission::Queue,
+    gpu: &'a GpuHandles,
     developed: &'a DevelopedSource,
     pub(in crate::editor) source: Value,
     field: Option<Arc<GpuFlatField>>,
@@ -26,7 +25,7 @@ pub(in crate::editor) struct Samples<'a> {
 
 impl<'a> Samples<'a> {
     pub(in crate::editor) fn new(
-        (context, queue): super::Gpu<'a>,
+        gpu: &'a GpuHandles,
         developed: &'a Arc<DevelopedSource>,
         field: Option<Arc<GpuFlatField>>,
         coverage: Coverage,
@@ -41,8 +40,7 @@ impl<'a> Samples<'a> {
         let source = crate::photographic::camera::camera_source(developed)?;
 
         Ok(Self {
-            context,
-            queue,
+            gpu,
             developed,
             source,
             field,
@@ -56,7 +54,7 @@ impl<'a> Samples<'a> {
         cancelled: &dyn Fn() -> bool,
         mut consume: impl FnMut([u32; 2], [f32; 4], f64) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let evaluation = self.context.request(
+        let evaluation = self.gpu.evaluation.request(
             image,
             Region {
                 bounds: self.coverage.bounds(self.developed.area())?.try_into()?,
@@ -65,9 +63,11 @@ impl<'a> Samples<'a> {
             Tiling { tile: [512, 128] },
         )?;
 
-        let result = self
-            .context
-            .read(self.queue, &evaluation, cancelled, |region, pixels| {
+        let result = self.gpu.evaluation.read(
+            &self.gpu.queue,
+            &evaluation,
+            cancelled,
+            |region, pixels| {
                 let region = antitone::geometry::SourceRegion::try_from(region)?;
                 for (index, pixel) in pixels.iter().enumerate() {
                     let point = [
@@ -80,7 +80,8 @@ impl<'a> Samples<'a> {
                     }
                 }
                 Ok(())
-            })?;
+            },
+        )?;
         result.ok_or(Error::Cancelled)?;
 
         Ok(())
@@ -156,7 +157,7 @@ mod tests {
     fn camera_measurements_accept_native_white_through_the_production_query() {
         let file = crate::raw_fixture::bayer_dng_with_rgb([65535; 3]);
         let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-        let services = editor.source_services.as_ref().unwrap();
+        let gpu = editor.gpu.as_ref().unwrap();
         let source = &editor
             .document
             .visit
@@ -166,14 +167,7 @@ mod tests {
             .unwrap()
             .developed;
         let coverage = Coverage::rectangle(source.area());
-        let samples = Samples::new(
-            (&services.evaluation, &services.queue),
-            source,
-            None,
-            coverage,
-            &|| false,
-        )
-        .unwrap();
+        let samples = Samples::new(gpu, source, None, coverage, &|| false).unwrap();
         assert_eq!(
             samples
                 .mean(samples.camera_light().unwrap(), &|| false)

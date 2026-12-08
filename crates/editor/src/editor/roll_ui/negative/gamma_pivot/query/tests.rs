@@ -116,8 +116,7 @@ fn negative(gamma: f64) -> NegativeInput {
 fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() {
     let file = crate::raw_fixture::bayer_dng_with_rgb([16000, 20000, 24000]);
     let editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
-    let services = editor.source_services.as_ref().unwrap();
-    let gpu = (&services.evaluation, &services.queue);
+    let gpu = editor.gpu.as_ref().unwrap();
     let pixels = vec![[0.2, 0.4, 0.5, 0.], [0.6, 0.3, 0.25, 0.]];
     let evidence = Evidence {
         camera: evaluation::source(Arc::new(Pixels {
@@ -283,8 +282,7 @@ fn corrected_nonuniform_source_coverage_matches_individually_transformed_origina
         .unwrap()
         .unwrap();
     let scan = editor.source_context().unwrap().source;
-    let services = editor.source_services.as_ref().unwrap();
-    let gpu = (&services.evaluation, &services.queue);
+    let gpu = editor.gpu.as_ref().unwrap();
     let coverage = Coverage::new(
         [
             [190.25, 70.75],

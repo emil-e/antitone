@@ -25,7 +25,7 @@ fn changed_framing_prevents_stale_inspection_and_approval() {
     let mut crop = original.crop();
     crop.size = crop.size.map(|v| v / 2);
     with_application(editor, |app| {
-        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let mut review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });
@@ -82,7 +82,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
     editor.commit_project(edit).unwrap();
 
     with_application(editor, |app| {
-        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let mut review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });
@@ -121,7 +121,7 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
     editor.set_dmax(Some(DVec3::splat(0.02)));
     with_application(editor, |app| {
         let before = app.read(|e| e.document.state.project.clone());
-        let review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });
@@ -143,14 +143,21 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
     let source = editor.document.visit.current_source.unwrap();
     with_application(editor, |app| {
         let before = app.read(|e| e.document.state.project.clone());
-        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let mut review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });
         review.sensitivity = 100.;
-        app.enter(|e, cx| review.approve(e, cx));
+        let (source_services, gpu) = app.enter(|e, cx| {
+            let services = e.source_services.take().unwrap();
+            let gpu = e.gpu.take().unwrap();
+            review.approve(e, cx);
+            (services, gpu)
+        });
         app.run_until(Duration::from_secs(30), |_| !review.active());
         app.enter(|e, cx| {
+            e.source_services = Some(source_services);
+            e.gpu = Some(gpu);
             let repairs = e.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 2, "{}", e.status);
             for point in [[96, 96], [224, 128]] {
@@ -218,7 +225,7 @@ fn private_scan_review_approval_and_single_undo() {
     editor.document.source = false;
     with_application(editor, |app| {
         let before = app.read(|e| e.document.state.project.clone());
-        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        let mut review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
         app.run_until(Duration::from_secs(90), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });

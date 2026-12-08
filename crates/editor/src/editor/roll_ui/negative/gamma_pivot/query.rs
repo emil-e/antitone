@@ -1,6 +1,6 @@
 //! Bounded original evidence and shared-GPU forward responses for the gamma pivot.
 
-use crate::editor::measurement::Gpu;
+use crate::editor::GpuHandles;
 use crate::{
     Error,
     color::{AP1_TO_XYZ, Balance, ap1_to_cones, opponent_coordinates},
@@ -78,10 +78,13 @@ fn plan(coverage: Coverage, area: SourceRegion) -> Result<Vec<([u32; 2], f64)>, 
     Ok(cells.into_iter().collect())
 }
 
-fn read(gpu: Gpu<'_>, image: Value, cancelled: &dyn Fn() -> bool) -> Result<Vec<[f32; 4]>, Error> {
-    let (context, queue) = gpu;
+fn read(
+    gpu: &GpuHandles,
+    image: Value,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<[f32; 4]>, Error> {
     let domain = image.domain();
-    let request = context.request(
+    let request = gpu.evaluation.request(
         image,
         Region {
             bounds: domain.finite()?,
@@ -90,8 +93,8 @@ fn read(gpu: Gpu<'_>, image: Value, cancelled: &dyn Fn() -> bool) -> Result<Vec<
         BUDGET,
     )?;
     let mut pixels = Vec::new();
-    context
-        .read(queue, &request, cancelled, |_, block| {
+    gpu.evaluation
+        .read(&gpu.queue, &request, cancelled, |_, block| {
             pixels.extend_from_slice(block);
             Ok(())
         })?
@@ -102,7 +105,7 @@ fn read(gpu: Gpu<'_>, image: Value, cancelled: &dyn Fn() -> bool) -> Result<Vec<
 type Sample = ([f32; 4], f64);
 
 fn camera_samples(
-    gpu: Gpu<'_>,
+    gpu: &GpuHandles,
     developed: &DevelopedSource,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -179,7 +182,7 @@ impl Evidence {
     }
 
     pub(super) fn capture_midtones(
-        gpu: Gpu<'_>,
+        gpu: &GpuHandles,
         developed: &DevelopedSource,
         field: Option<Arc<GpuFlatField>>,
         coverage: Coverage,
@@ -199,7 +202,7 @@ impl Evidence {
 
     fn mean(
         &self,
-        gpu: Gpu<'_>,
+        gpu: &GpuHandles,
         negative: NegativeInput,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<DVec3, Error> {
@@ -219,7 +222,7 @@ impl Evidence {
 
     pub(super) fn compensate(
         &self,
-        gpu: Gpu<'_>,
+        gpu: &GpuHandles,
         from: NegativeInput,
         to: NegativeInput,
         matrix: DMat3,
@@ -242,7 +245,7 @@ impl Evidence {
 }
 
 fn positive_samples(
-    gpu: Gpu<'_>,
+    gpu: &GpuHandles,
     camera: Value,
     negative: NegativeInput,
     cancelled: &dyn Fn() -> bool,

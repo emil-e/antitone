@@ -8,7 +8,7 @@ use crate::{
 #[test]
 fn weight_images_preserve_original_coordinates_for_identity_controls_and_disabled_layers() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
-    let services = editor.source_services.as_ref().unwrap();
+    let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
     let patch = SourceRegion {
         x: ready.area.x + ready.area.width / 3,
@@ -31,7 +31,7 @@ fn weight_images_preserve_original_coordinates_for_identity_controls_and_disable
         feather: 1.,
     };
     let samples = Samples::new(
-        (&services.evaluation, &services.queue),
+        gpu,
         &ready.developed,
         None,
         Coverage::rectangle(patch),
@@ -100,7 +100,7 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
         crate::editor::tests::authored_fixture(&["patches.dng"]),
         InputSettings::Digital {},
     );
-    let services = editor.source_services.as_ref().unwrap();
+    let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
     let coverage = Coverage::rectangle(SourceRegion {
         x: area.x + area.width / 3,
@@ -129,7 +129,7 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
     for (enabled, invert, strength) in [(false, false, 1.), (true, false, 0.), (true, true, 1.)] {
         assert!(matches!(
             layer(
-                (&services.evaluation, &services.queue),
+                gpu,
                 &scan,
                 None,
                 None,
@@ -142,7 +142,7 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
     }
     assert!(matches!(
         layer(
-            (&services.evaluation, &services.queue),
+            gpu,
             &scan,
             None,
             None,
@@ -155,7 +155,7 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
     let checks = std::cell::Cell::new(0);
     assert!(matches!(
         layer(
-            (&services.evaluation, &services.queue),
+            gpu,
             &scan,
             None,
             None,
@@ -169,7 +169,7 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
         Err(Error::Cancelled)
     ));
     let balance = layer(
-        (&services.evaluation, &services.queue),
+        gpu,
         &scan,
         None,
         None,
@@ -212,7 +212,7 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         } else {
             editor
         };
-        let services = editor.source_services.as_ref().unwrap();
+        let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
         let context = editor.source_context().unwrap();
         let scan = context.source;
         let available = context.reference.as_ref();
@@ -244,7 +244,6 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
                 AdjustmentLayerSettings::default(),
             )
             .unwrap();
-        let gpu = (&services.evaluation, &services.queue);
         let roll_balance = roll(
             gpu,
             &scan,
@@ -294,7 +293,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
         crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]),
         InputSettings::Digital {},
     );
-    let services = editor.source_services.as_ref().unwrap();
+    let gpu = measurement::query_gpu(editor.gpu.as_ref()).unwrap();
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
     let coverage = Coverage::rectangle(SourceRegion {
         x: area.x + 8,
@@ -340,7 +339,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
             .unwrap();
         recipe.neutral.reference = scan_reference.clone();
         let roll_balance = roll(
-            (&services.evaluation, &services.queue),
+            gpu,
             &scan,
             scan_reference.as_ref(),
             None,
@@ -350,7 +349,7 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
         )
         .unwrap();
         let layer_balance = layer(
-            (&services.evaluation, &services.queue),
+            gpu,
             &scan,
             scan_reference.as_ref(),
             None,

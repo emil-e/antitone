@@ -257,6 +257,12 @@ fn prepare_source_scheduled(
     Ok((ready, source))
 }
 
+#[derive(Clone)]
+struct GpuHandles {
+    evaluation: crate::evaluation::Context,
+    queue: crate::gpu::submission::Queue,
+}
+
 pub struct Editor {
     started: bool,
     menus: menu::Menus,
@@ -288,6 +294,7 @@ pub struct Editor {
     allow_close: bool,
     developments: Option<source_loading::SourceLoader>,
     source_services: Option<source::Services>,
+    gpu: Option<GpuHandles>,
     dust_search: antitone_dust_detection::search::FindDust,
     semantic_wb: crate::semantic_wb::SemanticWb,
 }
@@ -321,9 +328,13 @@ impl Editor {
 
         editor.initialize_viewer(&device, &queue);
         editor.look.services = Some(look::Services::new(device.limits()));
+        editor.gpu = Some(GpuHandles {
+            evaluation: evaluation.clone(),
+            queue: queue.clone(),
+        });
         editor.source_services = Some(source::Services {
             sources: developments.provider(None),
-            evaluation: evaluation.clone(),
+            evaluation,
             #[cfg(test)]
             looks: looks.clone(),
             display: display.clone(),
@@ -414,6 +425,7 @@ impl Editor {
         let mut editor = Self {
             developments: None,
             source_services: None,
+            gpu: None,
             dust_search: crate::inference::find_dust(),
             semantic_wb: crate::inference::semantic_wb(),
             scopes: Scopes::default(),

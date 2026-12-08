@@ -40,10 +40,7 @@ fn measured_reference(editor: &Editor, region: crate::coverage::Coverage) -> DVe
     )
     .unwrap();
     let actual = query::reference(
-        (
-            &editor.source_services.as_ref().unwrap().evaluation,
-            &editor.source_services.as_ref().unwrap().queue,
-        ),
+        measurement::query_gpu(editor.gpu.as_ref()).unwrap(),
         &editor
             .document
             .visit
@@ -77,7 +74,7 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
     for code in [0, 1] {
         let file = crate::raw_fixture::bayer_dng_with_rgb([code; 3]);
         let editor = setup(file.path().to_str().unwrap());
-        let services = editor.source_services.as_ref().unwrap();
+        let gpu = editor.gpu.as_ref().unwrap();
         let source = &editor
             .document
             .visit
@@ -94,12 +91,12 @@ fn reference_accepts_positive_camera_light_below_one_code_but_not_zero() {
         )
         .unwrap();
         let field = crate::photographic::stages::flat_field::GpuFlatField::new(
-            services.evaluation.device(),
+            gpu.evaluation.device(),
             std::sync::Arc::new(map),
         )
         .unwrap();
         let measured = query::reference(
-            (&services.evaluation, &services.queue),
+            gpu,
             source,
             Some(std::sync::Arc::new(field)),
             patch(&editor),

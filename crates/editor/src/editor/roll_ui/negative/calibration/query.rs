@@ -5,7 +5,7 @@ use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::{
     Error,
     coverage::Coverage,
-    editor::{measurement::query::Samples, white_balance::roll_from_samples},
+    editor::{GpuHandles, measurement::query::Samples, white_balance::roll_from_samples},
     image_recipe::ImageRecipe,
     photographic::stages::interpretation::log_ratio,
     processing::Calibration,
@@ -15,7 +15,7 @@ use crate::{
 use std::sync::Arc;
 
 pub(super) fn reference(
-    gpu: measurement::Gpu<'_>,
+    gpu: &GpuHandles,
     source: &Arc<DevelopedSource>,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
@@ -39,7 +39,7 @@ pub(super) struct RollBalancePick {
 }
 
 pub(super) fn roll_balance(
-    gpu: measurement::Gpu<'_>,
+    gpu: &GpuHandles,
     source: &Arc<DevelopedSource>,
     field: Option<Arc<GpuFlatField>>,
     coverage: Coverage,
