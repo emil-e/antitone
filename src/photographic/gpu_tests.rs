@@ -398,7 +398,8 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                         .source_continuous(&device, &pixels, Some(geometry))
                         .unwrap();
                     let pipeline =
-                        AuthoredPhotograph::compose(program, grade.clone(), source_area).unwrap();
+                        AuthoredPhotograph::compose(program.clone(), grade.clone(), source_area)
+                            .unwrap();
                     let mut encoder = device.create_command_encoder(&Default::default());
                     kernel
                         .encode_grade(&device, &mut encoder, &source, &output, &pipeline)

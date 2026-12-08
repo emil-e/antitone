@@ -33,32 +33,35 @@ fn native_and_working_identity_use_captured_values_not_uniform_packing() {
     {
         *gamma = gamma.next_up();
     }
-    let a = Native::new(original).unwrap();
+    let a = Native::new(original.clone()).unwrap();
     let b = Native::new(capture(changed)).unwrap();
     assert!(
         a.function().bindings == b.function().bindings,
         "control must collide in packed native constants"
     );
     assert_ne!(a.key(), b.key());
-    assert_eq!(a.key(), Native::new(original).unwrap().key());
+    assert_eq!(a.key(), Native::new(capture(input)).unwrap().key());
 
     let matrix = DMat3::IDENTITY;
-    let rendered = Native::for_camera(original, matrix).unwrap();
-    let other_camera =
-        Native::for_camera(original, DMat3::from_diagonal(DVec3::new(1.2, 1., 1.))).unwrap();
+    let rendered = Native::for_camera(original.clone(), matrix).unwrap();
+    let other_camera = Native::for_camera(
+        original.clone(),
+        DMat3::from_diagonal(DVec3::new(1.2, 1., 1.)),
+    )
+    .unwrap();
     assert_ne!(a.key(), rendered.key());
     assert_ne!(rendered.key(), other_camera.key());
 
     let mut changed = matrix;
     changed.x_axis.x = changed.x_axis.x.next_up();
-    let a = Working::new(original, matrix).unwrap();
+    let a = Working::new(original.clone(), matrix).unwrap();
     let b = Working::new(original, changed).unwrap();
     assert!(
         a.function().bindings == b.function().bindings,
         "control must collide in packed camera constants"
     );
     assert_ne!(a.key(), b.key());
-    assert_eq!(a.key(), Working::new(original, matrix).unwrap().key());
+    assert_eq!(a.key(), Working::new(capture(input), matrix).unwrap().key());
 }
 
 #[test]
@@ -79,11 +82,16 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
     }
     let source = e::source(Arc::new(Unread));
     let program = InputTransform::new(InputInterpretation::Digital, DMat3::IDENTITY).unwrap();
-    let neutral = |program: InputTransform| {
+    let neutral = |program: &InputTransform| {
         let camera = camera_image(source.clone(), None, Mapping::Originals);
-        interpret_camera(camera, Interpretation::Program(program), program.matrix()).unwrap()
+        interpret_camera(
+            camera,
+            Interpretation::Program(program.clone()),
+            program.matrix(),
+        )
+        .unwrap()
     };
-    let base = neutral(program);
+    let base = neutral(&program);
     let support = RepairMask::new([30, 30], [3, 3], vec![true; 9]).unwrap();
     let repaired = definition::compose(
         base.clone(),
@@ -104,7 +112,7 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
     assert!(authoring::has_correction(&repaired, None));
     let changed = InputTransform::new(InputInterpretation::Digital, DMat3::IDENTITY * 2.).unwrap();
     let foreign_heal = definition::healing_image(
-        &neutral(changed),
+        &neutral(&changed),
         &Repair {
             id: RepairId(2),
             origin: RepairOrigin::Manual,
@@ -123,7 +131,7 @@ fn repair_dag_provenance_is_described_without_pixels_and_rejects_mixed_interpret
         input_transform(&foreign_repair).is_err(),
         "a lowered whole CPU value must retain its upstream interpretation facts"
     );
-    let conflicting = definition::compose_images(base, vec![(support, neutral(changed))]).unwrap();
+    let conflicting = definition::compose_images(base, vec![(support, neutral(&changed))]).unwrap();
     assert!(
         input_transform(&conflicting).is_err(),
         "one photographic input must not claim conflicting branch interpretations"
@@ -298,7 +306,7 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
         Mapping::Originals,
         matrix,
         true,
-        Interpretation::Program(program),
+        Interpretation::Program(program.clone()),
     )
     .unwrap();
 

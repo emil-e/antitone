@@ -10,7 +10,7 @@ use crate::{
 };
 use std::hash::{Hash, Hasher};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Interpretation {
     Program(InputTransform),
     Packed(ProcessingParameters),
@@ -120,7 +120,7 @@ impl Native {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NativeIdentity(pub Interpretation, Option<glam::DVec3>);
 
 impl Hash for NativeIdentity {
@@ -137,7 +137,7 @@ impl Hash for NativeIdentity {
 
 impl Operation for Native {
     fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new(self.identity))
+        Some(RetainedKey::new(self.identity.clone()))
     }
 
     fn reads(
@@ -161,7 +161,7 @@ impl Operation for Native {
             vec![inputs[0].request(output)?],
             value::Operation::pointwise_function(
                 "native camera interpretation v2",
-                self.identity,
+                self.identity.clone(),
                 self.function(),
             ),
         )
@@ -171,7 +171,7 @@ impl Operation for Native {
 
 impl Native {
     pub(crate) fn function(&self) -> Function {
-        let NativeIdentity(_, luminance) = self.identity;
+        let luminance = self.identity.1;
         let entry = if luminance.is_some() {
             "native_negative"
         } else {
@@ -202,7 +202,7 @@ pub struct Working {
 impl Working {
     pub fn new(interpretation: Interpretation, matrix: glam::DMat3) -> Result<Self, Error> {
         let parameters = interpretation.parameters()?;
-        let camera = match interpretation {
+        let camera = match &interpretation {
             Interpretation::Program(program) if program.matrix() == matrix => {
                 program.packed_camera()
             }
@@ -216,7 +216,7 @@ impl Working {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct WorkingIdentity(Interpretation, glam::DMat3);
 
 impl Hash for WorkingIdentity {
@@ -230,7 +230,7 @@ impl Hash for WorkingIdentity {
 
 impl Operation for Working {
     fn key(&self) -> Option<RetainedKey> {
-        Some(RetainedKey::new(self.identity))
+        Some(RetainedKey::new(self.identity.clone()))
     }
 
     fn reads(
@@ -254,7 +254,7 @@ impl Operation for Working {
             vec![inputs[0].request(output)?],
             value::Operation::pointwise_function(
                 "native to working v1",
-                self.identity,
+                self.identity.clone(),
                 self.function(),
             ),
         )

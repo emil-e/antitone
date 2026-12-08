@@ -323,12 +323,9 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
         }));
         let program = InputTransform::new(&input, matrix).unwrap();
         let corrected = camera_image(camera, None, Mapping::Originals);
-        let image = composition::interpret_camera(
-            corrected,
-            Interpretation::Program(program),
-            program.matrix(),
-        )
-        .unwrap();
+        let image =
+            composition::interpret_camera(corrected, Interpretation::Program(program), matrix)
+                .unwrap();
         let expected = scalar.apply(codes.as_dvec3() / 65535.).unwrap();
         let mut sum = DVec3::ZERO;
         let mut cells = 0;

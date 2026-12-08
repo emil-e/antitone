@@ -306,7 +306,7 @@ impl CameraCalculation {
                 self.camera(raster)?,
                 &self.source,
                 input.field.clone(),
-                *program,
+                program.clone(),
                 input.grade().expect("admitted photograph").clone(),
                 &input.repairs,
             )?)?

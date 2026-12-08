@@ -104,8 +104,11 @@ pub(crate) fn has_filtered_inspection(image: &Value) -> bool {
 }
 
 /// Source execution captured separately from photographic controls.
-#[derive(Clone, Copy, Debug)]
-pub struct InputTransform {
+#[derive(Clone, Debug)]
+pub struct InputTransform(std::sync::Arc<PreparedInput>);
+
+#[derive(Debug)]
+struct PreparedInput {
     input: InputInterpretation,
     matrix: DMat3,
     parameters: ProcessingParameters,
@@ -114,7 +117,7 @@ pub struct InputTransform {
 
 impl PartialEq for InputTransform {
     fn eq(&self, other: &Self) -> bool {
-        self.input == other.input && self.matrix == other.matrix
+        self.input() == other.input() && self.matrix() == other.matrix()
     }
 }
 
@@ -131,20 +134,20 @@ impl InputTransform {
         let camera = CameraMatrix::new(matrix)?;
         let parameters =
             ProcessingParameters::interpret(input, Default::default(), DMat3::IDENTITY)?;
-        Ok(Self {
+        Ok(Self(std::sync::Arc::new(PreparedInput {
             input,
             matrix,
             parameters,
             camera,
-        })
+        })))
     }
 
     pub(crate) fn input(&self) -> InputInterpretation {
-        self.input
+        self.0.input
     }
 
     pub(crate) fn matrix(&self) -> DMat3 {
-        self.matrix
+        self.0.matrix
     }
 
     #[cfg(all(test, feature = "raw"))]
@@ -166,15 +169,15 @@ impl InputTransform {
         pixels: &[[f32; 4]],
         geometry: Option<crate::photographic::camera::SourceGeometry>,
     ) -> Result<ProcessingSource, Error> {
-        ProcessingSource::new_continuous(device, pixels, self.matrix, geometry)
+        ProcessingSource::new_continuous(device, pixels, self.matrix(), geometry)
     }
 
     pub(crate) fn neutral_parameters(&self) -> ProcessingParameters {
-        self.parameters
+        self.0.parameters
     }
 
     pub(super) fn packed_camera(&self) -> CameraMatrix {
-        self.camera
+        self.0.camera
     }
 
     #[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
@@ -184,9 +187,9 @@ impl InputTransform {
         reference_ev: Option<f64>,
     ) -> Result<bool, Error> {
         Ok(self
-            .input
+            .input()
             .positive_matrix(source.camera_to_ap1(), reference_ev)?
-            == self.matrix)
+            == self.matrix())
     }
 }
 

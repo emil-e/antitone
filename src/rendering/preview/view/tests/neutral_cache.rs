@@ -119,7 +119,7 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
         .unwrap()
         .remove(0);
         assert!(repeated.same_pixels_as(&source));
-        let program = *wanted.program().unwrap();
+        let program = wanted.program().unwrap();
         let mut changed_input = program.input();
         if let crate::processing::InputInterpretation::Film(
             crate::processing::FilmInterpretation::Negative { gamma, .. },
@@ -128,7 +128,7 @@ fn independent_neutral_consumers_share_the_value_with_and_without_optional_reten
             *gamma = gamma.next_up();
         }
         let changed_program = InputTransform::new(changed_input, program.matrix()).unwrap();
-        assert_ne!(program, changed_program);
+        assert_ne!(program, &changed_program);
         assert_eq!(
             bytemuck::bytes_of(&program.neutral_parameters()),
             bytemuck::bytes_of(&changed_program.neutral_parameters()),

@@ -130,7 +130,8 @@ fn recipe_unrepaired(
     let program = InputTransform::from_recipe(&recipe.neutral)?;
     validate_camera_range(program.matrix(), field.as_deref(), continuous)?;
     let camera = recipe_camera(codes, field, recipe, matrix, mapping, continuous)?;
-    interpret_camera(camera, Interpretation::Program(program), program.matrix())
+    let matrix = program.matrix();
+    interpret_camera(camera, Interpretation::Program(program), matrix)
 }
 
 #[cfg(feature = "project")]
@@ -413,7 +414,7 @@ pub(super) fn interpret_camera(
     interpretation: Interpretation,
     matrix: glam::DMat3,
 ) -> Result<Value, Error> {
-    let working = Working::new(interpretation, matrix)?;
+    let working = Working::new(interpretation.clone(), matrix)?;
     let domain = camera.domain();
     let native = Value::from_operation(
         domain,
@@ -605,7 +606,8 @@ pub(super) fn graded_source(
     grading: &Grading,
     repairs: &[crate::dust_repair::Repair],
 ) -> Result<Value, Error> {
-    let unrepaired = interpret_camera(camera, Interpretation::Program(program), program.matrix())?;
+    let matrix = program.matrix();
+    let unrepaired = interpret_camera(camera, Interpretation::Program(program), matrix)?;
     let neutral = repair_neutral(
         unrepaired,
         mapping,

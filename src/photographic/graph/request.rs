@@ -164,7 +164,7 @@ impl PhotographRequest {
             Self::Fixture(input) => {
                 input
                     .source_transform()
-                    .copied()
+                    .cloned()
                     .ok_or(Error::InvalidParameter(
                         "fixture has no input interpretation",
                     ))
@@ -193,7 +193,7 @@ impl PhotographRequest {
             }
             Self::Inspection(_, _) => (None, &[][..]),
             #[cfg(test)]
-            Self::Fixture(input) => (input.source_transform().copied(), input.repairs.as_slice()),
+            Self::Fixture(input) => (input.source_transform().cloned(), input.repairs.as_slice()),
         };
         let (matrix, interpretation) = if let Some(program) = program {
             (program.matrix(), Interpretation::Program(program))
@@ -429,7 +429,7 @@ impl PhotographRequest {
                         codes,
                         source,
                         field,
-                        *program,
+                        program.clone(),
                         input.grade().expect("positive grading").clone(),
                         &input.repairs,
                     )?)?

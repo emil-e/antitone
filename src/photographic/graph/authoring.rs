@@ -404,7 +404,7 @@ impl PhotographTaps {
         }
 
         let interpretation = match input.source_transform() {
-            Some(program) => Interpretation::Program(*program),
+            Some(program) => Interpretation::Program(program.clone()),
             None if !input.is_positive() => Interpretation::Packed(input.packed_parameters()?),
             None => Interpretation::Unavailable,
         };
