@@ -7,31 +7,34 @@ use crate::{
 
 fn local_records() -> AdjustmentLayers {
     let mut layers = AdjustmentLayers::default();
-    for (name, enabled, exposure) in [
-        ("Active", true, 0.5),
-        ("Disabled", false, 1.),
-        ("Identity", true, 0.),
+    for (id, name, enabled, exposure) in [
+        (1, "Active", true, 0.5),
+        (2, "Disabled", false, 1.),
+        (49, "Identity", true, 0.),
     ] {
         layers
-            .add(
-                name.into(),
-                AdjustmentLayer {
-                    mask: AdjustmentLayerCoverage::Linear {
-                        start: SourcePoint([20., 20.]),
-                        end: SourcePoint([500., 300.]),
+            .insert_above(
+                None,
+                crate::project::AdjustmentLayerRecord {
+                    id: crate::project::AdjustmentLayerId(id),
+                    name: name.into(),
+                    adjustment: AdjustmentLayer {
+                        mask: AdjustmentLayerCoverage::Linear {
+                            start: SourcePoint([20., 20.]),
+                            end: SourcePoint([500., 300.]),
+                        },
+                        photo: AdjustmentLayerSettings {
+                            exposure,
+                            ..Default::default()
+                        },
+                        enabled,
+                        invert: false,
+                        strength: 1.,
                     },
-                    photo: AdjustmentLayerSettings {
-                        exposure,
-                        ..Default::default()
-                    },
-                    enabled,
-                    invert: false,
-                    strength: 1.,
                 },
             )
             .unwrap();
     }
-    layers.layers.last_mut().unwrap().id = crate::project::AdjustmentLayerId(49);
     layers
 }
 
@@ -107,7 +110,7 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
         let mut source = candidate.project.source(prior.id).unwrap().clone();
         if before.contains_source(prior.id) {
             assert_eq!(
-                source.adjustment_layers.as_ref().unwrap().layers[0]
+                source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
                     .photo,
                 AdjustmentLayerSettings {
@@ -116,18 +119,21 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
                 }
             );
             let layers = source.adjustment_layers.as_ref().unwrap();
-            assert_eq!(layers.layers.len(), 1);
-            assert_eq!(layers.layers[0].id.0, 50);
+            assert_eq!(layers.records().len(), 1);
+            assert_eq!(layers.records()[0].id.0, 50);
             assert_eq!(
-                layers.layers[0].adjustment.mask,
+                layers.records()[0].adjustment.mask,
                 AdjustmentLayerCoverage::Global {}
             );
             assert_eq!(candidate.ids.next_layer(&source), 51);
-            source.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo = prior.adjustment_layers.as_ref().unwrap().layers[0]
-                .adjustment
-                .photo;
+            let layers = source.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| {
+                    layer.photo = prior.adjustment_layers.as_ref().unwrap().records()[0]
+                        .adjustment
+                        .photo
+                })
+                .unwrap();
             source.adjustment_layers = prior.adjustment_layers.clone();
         }
         assert_eq!(&source, prior);
@@ -151,16 +157,15 @@ fn history_updates_the_retained_reviews_photo_reset_consequence() {
             let source = editor.document.visit.current_source.unwrap();
             let mut edit = editor.edit_photo("Photo grade").unwrap();
             edit.update(|project| {
-                project
+                let layers = project
                     .source_mut(source)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
-                    .unwrap()
-                    .layers[0]
-                    .adjustment
-                    .photo
-                    .exposure = 0.75;
+                    .unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    .unwrap();
             });
             editor.commit_project(edit).unwrap();
             review_tests::prepared(editor, cx);
@@ -196,8 +201,10 @@ fn any_local_record_adds_an_explicit_reset_warning_to_the_area_review() {
                     .project
                     .source_mut(editor.document.visit.current_source.unwrap())
                     .unwrap();
-                let mut layers = local_records();
-                layers.layers = vec![layers.layers[index].clone()];
+                let mut layers = AdjustmentLayers::default();
+                layers
+                    .insert_above(None, local_records().records()[index].clone())
+                    .unwrap();
                 source.adjustment_layers = Some(layers);
 
                 let before = editor.document.state.project.clone();
@@ -232,7 +239,7 @@ fn retired_local_records_and_empty_allocator_history_do_not_trigger_reset_warnin
                 .remove_from_filmstrip(id)
                 .unwrap();
             let mut empty = local_records();
-            empty.layers.clear();
+            empty.clear();
             editor.document.state.project.sources[0].adjustment_layers = Some(empty);
             let before = editor.document.state.project.clone();
             review_tests::prepared(editor, cx);
@@ -284,10 +291,10 @@ fn local_removal_is_installed_only_with_a_successful_current_analysis_candidate(
                 .source(editor.document.visit.current_source.unwrap())
                 .unwrap();
             let layers = source.adjustment_layers.as_ref().unwrap();
-            assert_eq!(layers.layers.len(), 1);
-            assert_eq!(layers.layers[0].id.0, 50);
+            assert_eq!(layers.records().len(), 1);
+            assert_eq!(layers.records()[0].id.0, 50);
             assert_eq!(
-                layers.layers[0].adjustment.mask,
+                layers.records()[0].adjustment.mask,
                 AdjustmentLayerCoverage::Global {}
             );
             assert_eq!(editor.document.ids.next_layer(source), 51);

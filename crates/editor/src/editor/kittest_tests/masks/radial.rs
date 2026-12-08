@@ -11,17 +11,20 @@ fn seed(editor: &mut Editor) {
         .project
         .source_mut(editor.document.visit.current_source.unwrap())
         .unwrap();
-    source.adjustment_layers.as_mut().unwrap().layers[0]
-        .adjustment
-        .mask = AdjustmentLayerCoverage::Radial {
-        center: SourcePoint([
-            area.x as f64 + area.width as f64 * 0.5,
-            area.y as f64 + area.height as f64 * 0.5,
-        ]),
-        radii: [area.width as f64 * 0.25, area.height as f64 * 0.18],
-        angle: 0.3,
-        feather: 0.8,
-    };
+    let layers = source.adjustment_layers.as_mut().unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.mask = AdjustmentLayerCoverage::Radial {
+                center: SourcePoint([
+                    area.x as f64 + area.width as f64 * 0.5,
+                    area.y as f64 + area.height as f64 * 0.5,
+                ]),
+                radii: [area.width as f64 * 0.25, area.height as f64 * 0.18],
+                angle: 0.3,
+                feather: 0.8,
+            }
+        })
+        .unwrap();
 }
 
 fn screen(editor: &Editor, point: SourcePoint) -> egui::Pos2 {
@@ -100,7 +103,7 @@ fn radial_release_accepts_defaults_and_hard_edges_while_escape_discards_tiny_ges
                 )
             });
             let layers = harness.read(adjustment_layers::layers);
-            let record = layers.layers.last().unwrap();
+            let record = layers.records().last().unwrap();
             let AdjustmentLayerCoverage::Radial {
                 center,
                 radii,
@@ -119,7 +122,7 @@ fn radial_release_accepts_defaults_and_hard_edges_while_escape_discards_tiny_ges
             workflow::enter_numeric(&mut harness, "Feather", "0");
             let AdjustmentLayerCoverage::Radial { feather, .. } = harness.read(|editor| {
                 adjustment_layers::layers(editor)
-                    .layers
+                    .records()
                     .last()
                     .unwrap()
                     .adjustment
@@ -298,15 +301,17 @@ fn selected_radial_handles_commit_axes_rotation_and_feather_without_changing_oth
             assert_eq!(angle, moved_angle);
             let mut expected = before;
             harness.read(|editor| {
-                expected
+                let layers = expected
                     .source_mut(editor.document.visit.current_source.unwrap())
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
+                    .unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| {
+                        layer.mask = accepted_mask(editor)
+                    })
                     .unwrap()
-                    .layers[0]
-                    .adjustment
-                    .mask = accepted_mask(editor)
             });
             harness.read(|editor| {
                 assert_eq!(

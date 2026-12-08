@@ -779,7 +779,7 @@ fn positive_view_requests_and_presents_rendering_while_save_is_pending() {
         InputSettings::Digital {},
     );
     editor.document.source = false;
-    editor.photo_settings_mut().exposure = 0.75;
+    editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
     let (entered, reached) = std::sync::mpsc::sync_channel(1);
     let (release, resume) = std::sync::mpsc::sync_channel::<()>(0);
     let resume = std::sync::Mutex::new(resume);

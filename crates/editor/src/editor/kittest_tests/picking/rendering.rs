@@ -90,7 +90,7 @@ fn working_rendering_progresses_while_modal_input_is_reserved() {
                 .unwrap()
         });
         h.update(|editor| {
-            editor.photo_settings_mut().exposure = 0.75;
+            editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
             editor.set_test_busy(true);
         });
         h.step();

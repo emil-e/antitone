@@ -101,16 +101,17 @@ fn numeric_text_is_private_and_tool_start_preserves_other_accepted_values() {
                 } else {
                     assert!(exposure == 0. || exposure == 1.25);
                 }
-                expected
+                let layers = expected
                     .source_mut(source)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
-                    .unwrap()
-                    .layers[0]
-                    .adjustment
-                    .photo
-                    .exposure = exposure;
+                    .unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| {
+                        layer.photo.exposure = exposure
+                    })
+                    .unwrap();
                 assert_eq!(
                     editor.document.project, expected,
                     "no unrelated state changes on tool activation"
@@ -410,7 +411,7 @@ fn numeric_focus_transfer_accepts_each_field_with_independent_undo_in_both_paint
                     .adjustment_layers
                     .as_ref()
                     .unwrap()
-                    .layers[0]
+                    .records()[0]
                     .adjustment
                     .photo;
                 if first == "Exposure" {
@@ -955,10 +956,10 @@ fn history_confirmed_multi_removal_can_restore_an_empty_roll_without_resetting_i
         h.update(|editor| {
             let id = editor.document.state.project.sources[0].id;
             let source = editor.document.state.project.source_mut(id).unwrap();
-            source.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo
-                .exposure = 0.75;
+            let layers = source.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                .unwrap();
             source
                 .repairs
                 .insert(

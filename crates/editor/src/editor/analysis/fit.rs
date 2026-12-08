@@ -483,7 +483,7 @@ impl Fit {
             Grading::new(
                 &self.evaluation.device().limits(),
                 candidate.roll,
-                record.grade_snapshot()?,
+                record.grade_snapshot(),
                 area,
             )?;
             if let Some(correction) = &self.correction {

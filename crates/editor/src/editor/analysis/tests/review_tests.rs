@@ -197,47 +197,48 @@ fn all_ordered_photo_fields_control_the_warning_in_one_review_not_a_second_dialo
                 other.path = "other.ARW".into();
                 match field {
                     0 => {
-                        other.adjustment_layers.as_mut().unwrap().layers[0]
-                            .adjustment
-                            .photo
-                            .exposure = 0.1
+                        let layers = other.adjustment_layers.as_mut().unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.1)
+                            .unwrap()
                     }
                     1 => {
-                        other.adjustment_layers.as_mut().unwrap().layers[0]
-                            .adjustment
-                            .photo
-                            .wb
-                            .warmth = 0.1
+                        let layers = other.adjustment_layers.as_mut().unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.photo.wb.warmth = 0.1)
+                            .unwrap()
                     }
                     2 => {
-                        other.adjustment_layers.as_mut().unwrap().layers[0]
-                            .adjustment
-                            .photo
-                            .contrast = 1.1
+                        let layers = other.adjustment_layers.as_mut().unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.photo.contrast = 1.1)
+                            .unwrap()
                     }
                     3 => {
-                        other.adjustment_layers.as_mut().unwrap().layers[0]
-                            .adjustment
-                            .photo
-                            .pivot = 0.3
+                        let layers = other.adjustment_layers.as_mut().unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.photo.pivot = 0.3)
+                            .unwrap()
                     }
                     4 => {
-                        other.adjustment_layers.as_mut().unwrap().layers[0]
-                            .adjustment
-                            .photo
-                            .tone_colour_preservation = 0.4
+                        let layers = other.adjustment_layers.as_mut().unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| {
+                                layer.photo.tone_colour_preservation = 0.4
+                            })
+                            .unwrap()
                     }
                     5 => {
-                        other.adjustment_layers.as_mut().unwrap().layers[0]
-                            .adjustment
-                            .photo
-                            .saturation = 1.1
+                        let layers = other.adjustment_layers.as_mut().unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.photo.saturation = 1.1)
+                            .unwrap()
                     }
                     _ => {
-                        other.adjustment_layers.as_mut().unwrap().layers[0]
-                            .adjustment
-                            .photo
-                            .vibrance = 0.4
+                        let layers = other.adjustment_layers.as_mut().unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| layer.photo.vibrance = 0.4)
+                            .unwrap()
                     }
                 }
                 add_review_photo(editor, other);
@@ -262,10 +263,10 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
             let mut other = editor.document.state.project.sources[0].clone();
             other.id = SourceId(0);
             other.path = "other.ARW".into();
-            other.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo
-                .exposure = 1.7;
+            let layers = other.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.7)
+                .unwrap();
             let development = editor
                 .document
                 .visit
@@ -342,10 +343,10 @@ fn default_photos_still_require_area_review_but_retired_grades_do_not_trigger_re
             let mut retired = editor.document.state.project.sources[0].clone();
             retired.id = SourceId(0);
             retired.path = "retired.ARW".into();
-            retired.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo
-                .contrast = 1.3;
+            let layers = retired.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.photo.contrast = 1.3)
+                .unwrap();
             let retired = editor.document.state.project.add_source(retired).unwrap();
             editor
                 .document
@@ -578,7 +579,7 @@ fn valid_sampling_exceptions_have_no_inspect_badge_or_extra_photo_warning() {
 fn composed_review_shows_reset_consequence_and_has_one_analyze_or_cancel_action() {
     for accept in [false, true] {
         let mut editor = ready_state();
-        editor.photo_settings_mut().pivot = 0.3;
+        editor.set_test_photo_settings(|photo| photo.pivot = 0.3);
         let ctx = egui::Context::default();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(prepared);

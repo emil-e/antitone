@@ -197,13 +197,20 @@ fn proposed_document(
 impl Editor {
     pub(super) fn analysis_replaces_photos(&self) -> bool {
         self.document.project.sources.iter().any(|source| {
-            source.grade_snapshot().is_ok_and(|snapshot| {
-                !snapshot.layers().is_empty()
-                    && snapshot.layers()
-                        != [crate::adjustment_layers::AdjustmentLayer::global(
+            let records = source
+                .adjustment_layers
+                .as_ref()
+                .map_or(&[][..], crate::project::AdjustmentLayers::records);
+            match records {
+                [] => false,
+                [record] => {
+                    record.adjustment
+                        != crate::adjustment_layers::AdjustmentLayer::global(
                             AdjustmentLayerSettings::default(),
-                        )]
-            })
+                        )
+                }
+                _ => true,
+            }
         })
     }
 

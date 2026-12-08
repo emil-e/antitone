@@ -106,10 +106,12 @@ pub(super) fn unprepared_fixture() -> (Editor, tempfile::TempDir) {
         let mut s = editor.document.state.project.source(id).unwrap().clone();
         s.id = SourceId(0);
         s.path = directory.path().join(format!("photo-{i}.ARW"));
-        s.adjustment_layers.as_mut().unwrap().layers[0]
-            .adjustment
-            .photo
-            .exposure = i as f64 / 10.;
+        let layers = s.adjustment_layers.as_mut().unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| {
+                layer.photo.exposure = i as f64 / 10.
+            })
+            .unwrap();
         std::fs::write(&s.path, b"metadata-only source fixture").unwrap();
         editor
             .document

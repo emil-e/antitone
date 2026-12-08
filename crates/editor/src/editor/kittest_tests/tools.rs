@@ -22,11 +22,13 @@ pub(super) fn calibrated_harness_with_thumbnails<R>(
             editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
             editor.set_dmax(Some(DVec3::splat(128. / 4031.)));
             editor.set_gamma(0.75);
-            editor.photo_settings_mut().exposure = 0.5;
-            editor.photo_settings_mut().wb = Balance {
-                warmth: 0.1,
-                tint: -0.05,
-            };
+            editor.set_test_photo_settings(|photo| photo.exposure = 0.5);
+            editor.set_test_photo_settings(|photo| {
+                photo.wb = Balance {
+                    warmth: 0.1,
+                    tint: -0.05,
+                }
+            });
             editor.document.source = false;
         });
         harness.step();
@@ -382,16 +384,17 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                         )
                     });
                     harness.read(|editor| {
-                        expected
+                        let layers = expected
                             .source_mut(editor.document.visit.current_source.unwrap())
                             .unwrap()
                             .adjustment_layers
                             .as_mut()
+                            .unwrap();
+                        layers
+                            .edit(layers.records()[0].id, |layer| {
+                                layer.photo.wb = editor.photo_settings().wb
+                            })
                             .unwrap()
-                            .layers[0]
-                            .adjustment
-                            .photo
-                            .wb = editor.photo_settings().wb
                     });
                 }
                 harness.read(|editor| assert_eq!(editor.document.state.project, expected));

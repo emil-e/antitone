@@ -1,4 +1,4 @@
-use super::{Editor, Target, UiContext, record_mut, ui};
+use super::{Editor, Target, UiContext, ui};
 use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings};
 
 pub(super) struct LayerControls {
@@ -16,7 +16,7 @@ impl LayerControls {
                 .source(source)
                 .ok()
                 .and_then(|source| source.adjustment_layers.as_ref())
-                .and_then(|layers| layers.layers.iter().find(|record| record.id == id))
+                .and_then(|layers| layers.get(id))
                 .map(|record| record.adjustment),
             _ => None,
         };
@@ -34,10 +34,7 @@ impl LayerControls {
                     let mut invert = adjustment.invert;
                     if adjustment.mask != (AdjustmentLayerCoverage::Global {})
                         && ui.checkbox(&mut invert, "Invert mask").changed()
-                        && let Err(error) = editor.edit_adjustment_layers(|layers| {
-                            record_mut(layers, id)?.adjustment.invert = invert;
-                            Ok(())
-                        })
+                        && let Err(error) = editor.edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.invert = invert))
                     {
                         editor.status = format!("Adjustment edit rejected: {error}");
                     }

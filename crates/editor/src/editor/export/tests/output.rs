@@ -154,11 +154,13 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
         editor.set_dmax(Some(DVec3::splat(128. / 4031.)));
         editor.document.project.roll = RollSettings::default();
-        *editor.photo_settings_mut() = AdjustmentLayerSettings {
-            contrast: 0.8,
-            saturation: 1.3,
-            ..Default::default()
-        };
+        editor.set_test_photo_settings(|photo| {
+            *photo = AdjustmentLayerSettings {
+                contrast: 0.8,
+                saturation: 1.3,
+                ..Default::default()
+            }
+        });
         let before = editor.document.state.project.clone();
         let directory = tempfile::tempdir().unwrap();
         for (name, format) in [
@@ -203,16 +205,15 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
         let expected = tiff_pixels(&source);
         let captured = directory.path().join("captured.tif");
         let mut edited = editor.document.state.project.clone();
-        edited
+        let layers = edited
             .source_mut(editor.document.visit.current_source.unwrap())
             .unwrap()
             .adjustment_layers
             .as_mut()
-            .unwrap()
-            .layers[0]
-            .adjustment
-            .photo
-            .exposure = 0.75;
+            .unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+            .unwrap();
         editor = wait(editor, |editor, cx| {
             editor.export(
                 captured.clone(),
@@ -222,7 +223,7 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             );
             assert!(editor.document.export.operation.is_some());
             // Later accepted edits and visit retirement cannot change the captured file recipe.
-            editor.photo_settings_mut().exposure = 0.75;
+            editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
 
             editor.reinterpret_photo();
         });

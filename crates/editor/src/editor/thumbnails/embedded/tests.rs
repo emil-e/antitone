@@ -811,24 +811,26 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     editor.set_dmax(Some(glam::DVec3::splat(0.02)));
     editor.document.source = false;
     editor.document.project.roll.exposure = 2.;
-    editor
+    let layers = editor
         .document
         .project
         .source_mut(image_key.source.id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo = AdjustmentLayerSettings {
-        contrast: 1.2,
-        pivot: 0.25,
-        tone_colour_preservation: 0.5,
-        saturation: 1.3,
-        vibrance: 0.5,
-        ..AdjustmentLayerSettings::default()
-    };
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.photo = AdjustmentLayerSettings {
+                contrast: 1.2,
+                pivot: 0.25,
+                tone_colour_preservation: 0.5,
+                saturation: 1.3,
+                vibrance: 0.5,
+                ..AdjustmentLayerSettings::default()
+            }
+        })
+        .unwrap();
     assert!(editor.calibration().is_some());
     assert!(
         frame(&mut editor)

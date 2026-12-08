@@ -270,7 +270,7 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
                         .adjustment_layers
                         .as_ref()
                         .unwrap()
-                        .layers
+                        .records()
                         .len()
                         == 1)
                 );

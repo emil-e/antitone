@@ -383,7 +383,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             adjustment_layers::show_layers(&mut h);
             let name = h.read(|editor| {
                 adjustment_layers::layers(editor)
-                    .layers
+                    .records()
                     .last()
                     .unwrap()
                     .name

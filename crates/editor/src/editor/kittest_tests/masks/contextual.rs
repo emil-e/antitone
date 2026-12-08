@@ -164,7 +164,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers
+                .records()
                 .last()
                 .unwrap()
                 .adjustment
@@ -175,7 +175,7 @@ fn refinement_paints_its_draft_and_escape_closes_without_accepting_it() {
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers
+                .records()
                 .last()
                 .unwrap()
                 .adjustment
@@ -261,7 +261,7 @@ fn departing_photo_and_tool_replacement_cannot_publish_a_held_refinement() {
         adjustment_layers::show_layers(&mut h);
         let name = h.read(|editor| {
             adjustment_layers::layers(editor)
-                .layers
+                .records()
                 .last()
                 .unwrap()
                 .name

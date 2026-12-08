@@ -357,19 +357,21 @@ impl Editor {
             .source(source)
             .ok()
             .and_then(|s| s.adjustment_layers.as_ref())
-            .and_then(|layers| layers.layers.iter().find(|record| record.id == layer))
+            .and_then(|layers| layers.get(layer))
             .map(|record| record.adjustment.photo)
             .unwrap_or_default()
     }
 
     #[cfg(test)]
-    pub(super) fn photo_settings_mut(&mut self) -> &mut AdjustmentLayerSettings {
+    pub(super) fn set_test_photo_settings(
+        &mut self,
+        edit: impl FnOnce(&mut AdjustmentLayerSettings),
+    ) {
         let source = self.document.visit.current_source.expect("selected photo");
         let adjustment_layers::Target::Layer(layer) = self.adjustment_layer_target() else {
             panic!("selected layer")
         };
-        &mut self
-            .document
+        self.document
             .state
             .project
             .source_mut(source)
@@ -377,12 +379,8 @@ impl Editor {
             .adjustment_layers
             .as_mut()
             .expect("selected layer stack")
-            .layers
-            .iter_mut()
-            .find(|record| record.id == layer)
-            .expect("selected layer")
-            .adjustment
-            .photo
+            .edit(layer, |layer| edit(&mut layer.photo))
+            .expect("usable fixture layer");
     }
 
     pub(super) fn photo_crop(&self) -> Option<Crop> {

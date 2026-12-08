@@ -121,7 +121,6 @@ fn photographic_construction_is_read_only_and_requires_calibration_only_for_posi
             .adjustment_layers
             .as_mut()
             .unwrap()
-            .layers
             .clear();
         serde_json::to_value(&uncalibrated.project).unwrap();
     });
@@ -141,34 +140,17 @@ fn an_unrepresentable_mask_does_not_make_either_photo_unusable() {
         crate::editor::tests::photograph(&document, good, &device.limits()).unwrap();
         crate::editor::tests::photograph(&document, bad, &device.limits()).unwrap();
         assert_eq!(document.project, before);
-        for record in &mut document
+        let layers = document
             .project
             .source_mut(bad)
             .unwrap()
             .adjustment_layers
             .as_mut()
-            .unwrap()
-            .layers
-        {
-            record.adjustment.enabled = false;
-        }
+            .unwrap();
+        let id = layers.records()[0].id;
+        layers.edit(id, |layer| layer.enabled = false).unwrap();
+        assert!(layers.edit(id, |layer| layer.strength = f64::NAN).is_err());
         crate::editor::tests::photograph(&document, bad, &device.limits()).unwrap();
-        document
-            .project
-            .source_mut(bad)
-            .unwrap()
-            .adjustment_layers
-            .as_mut()
-            .unwrap()
-            .layers[0]
-            .adjustment
-            .strength = f64::NAN;
-        assert!(
-            document
-                .save(&directory.path().join("invalid-layers.antitone"), Save::New)
-                .is_err(),
-            "inactive records must still obey the persisted control contract"
-        );
     });
 }
 

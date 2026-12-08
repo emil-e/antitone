@@ -34,9 +34,7 @@ fn fixture() -> (Project, SourceId) {
             starting_ev: None,
             path: "one.ARW".into(),
 
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-                AdjustmentLayerSettings::default(),
-            )),
+            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
             repairs: Default::default(),
             orientation: Some(Default::default()),
             crop: None,
@@ -86,7 +84,7 @@ fn initial_global_layer_is_serialized_as_an_ordinary_layer_and_empty_stacks_roun
         serde_json::from_value::<Project>(malformed).is_err(),
         "global coverage must not silently discard unsupported geometry"
     );
-    let snapshot = project.source(id).unwrap().grade_snapshot().unwrap();
+    let snapshot = project.source(id).unwrap().grade_snapshot();
     assert_eq!(
         snapshot.layers(),
         &[AdjustmentLayer::global(AdjustmentLayerSettings::default())]
@@ -98,7 +96,6 @@ fn initial_global_layer_is_serialized_as_an_ordinary_layer_and_empty_stacks_roun
         .adjustment_layers
         .as_mut()
         .unwrap()
-        .layers
         .clear();
     let loaded: Project = serde_json::from_value(serde_json::to_value(&project).unwrap()).unwrap();
     serde_json::to_value(&loaded).unwrap();
@@ -107,7 +104,6 @@ fn initial_global_layer_is_serialized_as_an_ordinary_layer_and_empty_stacks_roun
             .source(id)
             .unwrap()
             .grade_snapshot()
-            .unwrap()
             .layers()
             .is_empty()
     );
@@ -121,29 +117,29 @@ fn source_owned_local_records_roundtrip_exactly_without_recomputing_masks() {
     other.adjustment_layers = None;
     let other_id = project.add_source(other).unwrap();
     project.sources.reverse();
-    project
+    let layers = project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers
-        .reverse();
+        .unwrap();
+    layers
+        .move_relative(AdjustmentLayerId(2), AdjustmentLayerId(1), false)
+        .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("grade.json");
     project.save(&path, Save::New).unwrap();
     let loaded = Project::load(&path).unwrap();
     assert_eq!(loaded, project);
     assert_eq!(
-        loaded.source(id).unwrap().grade_snapshot().unwrap(),
-        project.source(id).unwrap().grade_snapshot().unwrap()
+        loaded.source(id).unwrap().grade_snapshot(),
+        project.source(id).unwrap().grade_snapshot()
     );
     assert!(
         loaded
             .source(other_id)
             .unwrap()
             .grade_snapshot()
-            .unwrap()
             .layers()
             .is_empty()
     );
@@ -163,9 +159,13 @@ fn an_empty_stack_roundtrips_without_allocation_history() {
     let mut layers = AdjustmentLayers::default();
     let one = layers.add("First".into(), adjustment()).unwrap();
     let two = layers.add("Second".into(), adjustment()).unwrap();
-    layers.layers.reverse();
-    layers.layers[0].name = "Renamed".into();
-    assert_eq!(layers.layers[0].id, two);
+    layers
+        .move_relative(layers.records()[1].id, layers.records()[0].id, false)
+        .unwrap();
+    layers
+        .rename(layers.records()[0].id, "Renamed".into())
+        .unwrap();
+    assert_eq!(layers.records()[0].id, two);
     layers.remove(one).unwrap();
     layers.remove(two).unwrap();
     let (mut project, id) = fixture();
@@ -180,7 +180,7 @@ fn an_empty_stack_roundtrips_without_allocation_history() {
         .adjustment_layers
         .as_mut()
         .unwrap();
-    assert!(layers.layers.is_empty());
+    assert!(layers.records().is_empty());
     assert_eq!(
         layers.add("New session".into(), adjustment()).unwrap(),
         AdjustmentLayerId(1)
@@ -192,7 +192,16 @@ fn invalid_add_remove_and_exhausted_allocator_do_not_mutate_accepted_records() {
     let mut layers = AdjustmentLayers::default();
     layers.add("First".into(), adjustment()).unwrap();
     let before = layers.clone();
-    assert!(layers.add(" ".into(), adjustment()).is_err());
+    assert!(
+        layers
+            .edit(AdjustmentLayerId(1), |layer| layer.strength = 2.)
+            .is_err()
+    );
+    assert!(
+        layers
+            .move_relative(AdjustmentLayerId(1), AdjustmentLayerId(123), true)
+            .is_err()
+    );
     assert!(
         layers
             .add(
@@ -206,28 +215,23 @@ fn invalid_add_remove_and_exhausted_allocator_do_not_mutate_accepted_records() {
     );
     assert!(layers.remove(AdjustmentLayerId(123)).is_err());
     assert_eq!(layers, before);
-    layers.layers[0].id = AdjustmentLayerId(u64::MAX);
+    let mut last = layers.records()[0].clone();
+    last.id = AdjustmentLayerId(u64::MAX);
+    layers.insert_above(None, last).unwrap();
     let before = layers.clone();
     assert!(layers.add("Exhausted".into(), adjustment()).is_err());
     assert_eq!(layers, before);
 }
 
 #[test]
-fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
+fn malformed_layer_records_fail_to_parse() {
     let (project, _) = with_locals();
     let original = serde_json::to_value(&project).unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("grade.json");
-    project.save(&path, Save::New).unwrap();
-    let saved_bytes = std::fs::read(&path).unwrap();
     let malformed = directory.path().join("malformed-layer.antitone");
     for (pointer, bad) in [
         ("/sources/0/adjustment_layers/0/id", serde_json::json!(0)),
         ("/sources/0/adjustment_layers/1/id", serde_json::json!(1)),
-        (
-            "/sources/0/adjustment_layers/0/name",
-            serde_json::json!(" "),
-        ),
         (
             "/sources/0/adjustment_layers/0/adjustment/strength",
             serde_json::json!(-0.1),
@@ -253,11 +257,10 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
         *json.pointer_mut(pointer).unwrap() = bad;
         std::fs::write(&malformed, serde_json::to_vec(&json).unwrap()).unwrap();
         assert!(Project::load(&malformed).is_err(), "accepted {pointer}");
-        let mut invalid = project.clone();
-        invalid.sources[0].adjustment_layers =
-            Some(serde_json::from_value(json["sources"][0]["adjustment_layers"].clone()).unwrap());
-        assert!(invalid.save(&path, Save::Replace).is_err(), "{pointer}");
-        assert_eq!(std::fs::read(&path).unwrap(), saved_bytes);
+        assert!(
+            serde_json::from_value::<Project>(json).is_err(),
+            "{pointer}"
+        );
     }
     for pointer in [
         "/sources/0/adjustment_layers/0",
@@ -285,22 +288,27 @@ fn malformed_local_state_rejects_and_failed_save_preserves_existing_project() {
 }
 
 #[test]
+fn blank_names_roundtrip_and_processing_ignores_record_metadata() {
+    let (project, id) = with_locals();
+    let snapshot = project.source(id).unwrap().grade_snapshot();
+    let mut external = serde_json::to_value(project).unwrap();
+    external["sources"][0]["adjustment_layers"][0]["name"] = " ".into();
+    external["sources"][0]["adjustment_layers"][0]["id"] = 3.into();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blank-label.antitone");
+    std::fs::write(&path, serde_json::to_vec(&external).unwrap()).unwrap();
+    let mut opened = Project::load(&path).unwrap();
+    opened.save(&path, Save::Replace).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), opened);
+    assert_eq!(serde_json::to_value(&opened).unwrap(), external);
 
-fn processing_snapshot_owns_values_and_ignores_names_ids_and_allocator_metadata() {
-    let (mut project, id) = with_locals();
-    let snapshot = project.source(id).unwrap().grade_snapshot().unwrap();
-    let source = project.source_mut(id).unwrap();
+    let source = opened.source_mut(id).unwrap();
+    assert_eq!(source.grade_snapshot(), snapshot);
     let layers = source.adjustment_layers.as_mut().unwrap();
-    layers.layers[0].name = "Renamed".into();
-    layers.layers[0].id = AdjustmentLayerId(3);
-    assert_eq!(snapshot, source.grade_snapshot().unwrap());
-    source.adjustment_layers.as_mut().unwrap().layers[0]
-        .adjustment
-        .photo
-        .exposure = 2.;
-    source.adjustment_layers.as_mut().unwrap().layers.reverse();
-    assert_ne!(snapshot, source.grade_snapshot().unwrap());
-
+    layers
+        .move_relative(AdjustmentLayerId(2), AdjustmentLayerId(3), false)
+        .unwrap();
+    assert_ne!(snapshot, source.grade_snapshot());
     assert_eq!(snapshot.layers()[0], adjustment());
 }
 
@@ -322,7 +330,7 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
     let mut layers = AdjustmentLayers::default();
     layers.add("Exposure".into(), settings).unwrap();
     project.source_mut(id).unwrap().adjustment_layers = Some(layers);
-    let snapshot = project.source(id).unwrap().grade_snapshot().unwrap();
+    let snapshot = project.source(id).unwrap().grade_snapshot();
     let calibration = Calibration {
         dmin: DVec3::splat(0.2),
         dmax: DVec3::splat(0.02),
@@ -353,7 +361,7 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
             assert!((after.rgb[c] - expected[c]).abs() <= 2e-12 + 2e-11 * expected[c].abs());
         }
     }
-    let empty = project.source(id).unwrap().grade_snapshot().unwrap();
+    let empty = project.source(id).unwrap().grade_snapshot();
     let empty = AdjustmentLayerPipeline::new(input, roll, empty, DMat3::IDENTITY).unwrap();
     assert_eq!(empty.apply(scan, [12, 7]).unwrap(), before);
 }

@@ -101,7 +101,7 @@ fn ids(editor: &Editor) -> Vec<AdjustmentLayerId> {
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers
+        .records()
         .iter()
         .map(|record| record.id)
         .collect()
@@ -155,7 +155,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         editor.set_layer_enabled(order[0], false);
         let source = editor.document.state.project.source(id).unwrap();
         assert!(
-            !source.adjustment_layers.as_ref().unwrap().layers[1]
+            !source.adjustment_layers.as_ref().unwrap().records()[1]
                 .adjustment
                 .enabled
         );
@@ -164,8 +164,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         assert!(
             editor
                 .edit_adjustment_layers(|layers| {
-                    record_mut(layers, order[0])?.adjustment.photo.contrast = f64::NAN;
-                    Ok(())
+                    layers.edit(order[0], |layer| layer.photo.contrast = f64::NAN)
                 })
                 .is_err()
         );
@@ -174,8 +173,6 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
             editor.document.visit.canvas.original.continuation(),
             revision
         );
-        editor.rename_layer(order[0], "  ".into());
-        assert_eq!(editor.document.state.project, before);
         reorder_layer(
             &mut editor,
             order[0],
@@ -201,13 +198,16 @@ fn drop_uses_current_order_and_preserves_edits_made_during_the_drag() {
         let key = begin_reorder(&mut editor, order[0]);
         editor
             .edit_adjustment_layers(|layers| {
-                layers.layers[0].name = "Renamed".into();
-                layers.layers[0].adjustment.strength = 0.5;
-                let mut extra = layers.layers[0].adjustment;
+                layers
+                    .rename(layers.records()[0].id, "Renamed".into())
+                    .unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| layer.strength = 0.5)
+                    .unwrap();
+                let mut extra = layers.records()[0].adjustment;
                 extra.photo = AdjustmentLayerSettings::default();
-                layers.add("Unrelated".into(), extra)?;
-                layers.layers.rotate_right(1);
-                Ok(())
+                let new = layers.add("Unrelated".into(), extra)?;
+                layers.move_relative(new, order[0], false)
             })
             .unwrap();
 
@@ -215,8 +215,12 @@ fn drop_uses_current_order_and_preserves_edits_made_during_the_drag() {
         let source = expected
             .source_mut(editor.document.visit.current_source.unwrap())
             .unwrap();
-        let records = &mut source.adjustment_layers.as_mut().unwrap().layers;
-        records.swap(1, 2);
+        source
+            .adjustment_layers
+            .as_mut()
+            .unwrap()
+            .move_relative(order[0], order[1], true)
+            .unwrap();
         apply_drop(&mut editor, key, DropPosition::Above(order[1]));
         assert_eq!(editor.document.state.project, expected);
         assert!(editor.document.visit.adjustment_layers.reorder.0.is_none());
@@ -241,7 +245,7 @@ fn undo_during_layer_drag_only_blocks_drop_if_the_destination_disappears() {
                         .adjustment_layers
                         .as_mut()
                         .unwrap();
-                    let mut adjustment = layers.layers[0].adjustment;
+                    let mut adjustment = layers.records()[0].adjustment;
                     adjustment.photo = AdjustmentLayerSettings::default();
                     destination = layers.add("New destination".into(), adjustment).unwrap();
                 } else {
@@ -286,7 +290,7 @@ fn drop_positions_insert_without_swapping_neighbours_or_consuming_ids() {
         let (mut editor, _, _) = processing::tests::fixture().await;
         editor
             .edit_adjustment_layers(|layers| {
-                let mut adjustment = layers.layers[0].adjustment;
+                let mut adjustment = layers.records()[0].adjustment;
                 adjustment.photo = AdjustmentLayerSettings::default();
                 layers.add("Identity".into(), adjustment)?;
                 Ok(())
@@ -416,7 +420,6 @@ fn selection_makes_itself_valid_after_arbitrary_stack_changes_without_resurrecti
             .adjustment_layers
             .as_mut()
             .unwrap()
-            .layers
             .clear();
         assert_eq!(editor.adjustment_layer_target(), Target::None);
         editor.document.state.project = original;
@@ -622,7 +625,7 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
         let revision = editor.document.visit.canvas.original.continuation();
         let viewport = editor.document.visit.canvas.viewport;
         let result = editor.edit_adjustment_layers(|layers| {
-            let mut adjustment = layers.layers[0].adjustment;
+            let mut adjustment = layers.records()[0].adjustment;
             adjustment.photo.exposure = 16.;
             adjustment.photo.contrast = 1.6;
             adjustment.strength = 1.;
@@ -662,7 +665,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
         for reorder in [false, true] {
             let (mut editor, _, _) = processing::tests::fixture().await;
             editor.document.project.roll = RollSettings::default();
-            *editor.photo_settings_mut() = AdjustmentLayerSettings::default();
+            editor.set_test_photo_settings(|photo| *photo = AdjustmentLayerSettings::default());
             assert_eq!(editor.gamma(), 0.6);
             let source = editor
                 .document
@@ -670,7 +673,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                 .project
                 .source_mut(editor.document.visit.current_source.unwrap())
                 .unwrap();
-            let base = source.adjustment_layers.as_ref().unwrap().layers[0].adjustment;
+            let base = source.adjustment_layers.as_ref().unwrap().records()[0].adjustment;
             let photos = if reorder {
                 let mut photos = vec![
                     AdjustmentLayerSettings {
@@ -710,7 +713,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
                     )
                     .unwrap();
             }
-            let subject = layers.layers[last].id;
+            let subject = layers.records()[last].id;
             source.adjustment_layers = Some(layers);
             let next_id = editor.document.state.ids.next_layer(source);
 
@@ -741,11 +744,11 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
             let updated = source.adjustment_layers.as_ref().unwrap();
             assert_eq!(editor.document.state.ids.next_layer(source), next_id);
             if reorder {
-                assert_eq!(updated.layers[0].id, subject);
+                assert_eq!(updated.records()[0].id, subject);
             } else {
                 assert!(
                     updated
-                        .layers
+                        .records()
                         .iter()
                         .find(|layer| layer.id == subject)
                         .unwrap()
@@ -771,14 +774,14 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         editor.document.project.roll = RollSettings::default();
-        *editor.photo_settings_mut() = AdjustmentLayerSettings::default();
+        editor.set_test_photo_settings(|photo| *photo = AdjustmentLayerSettings::default());
         let source = editor
             .document
             .state
             .project
             .source_mut(editor.document.visit.current_source.unwrap())
             .unwrap();
-        let base = source.adjustment_layers.as_ref().unwrap().layers[0].adjustment;
+        let base = source.adjustment_layers.as_ref().unwrap().records()[0].adjustment;
         let mut layers = AdjustmentLayers::default();
         for index in 0..4 {
             layers
@@ -796,7 +799,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
                 )
                 .unwrap();
         }
-        let subject = layers.layers[3].id;
+        let subject = layers.records()[3].id;
         source.adjustment_layers = Some(layers);
         let allocator = editor.document.state.ids.next_layer(source);
         editor.select_adjustment_layer(Target::Layer(subject));
@@ -818,10 +821,10 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
             .adjustment_layers
             .as_ref()
             .unwrap();
-        assert!(layers.layers[3].adjustment.enabled);
+        assert!(layers.records()[3].adjustment.enabled);
         assert!(
             layers
-                .layers
+                .records()
                 .iter()
                 .all(|record| record.adjustment.photo.exposure == 16.)
         );
@@ -858,16 +861,13 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .mask;
         editor.reveal_adjustment_layers();
         editor.set_layer_enabled(id, false);
         editor
-            .edit_adjustment_layers(|layers| {
-                record_mut(layers, id)?.adjustment.photo.exposure = 1.25;
-                Ok(())
-            })
+            .edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.photo.exposure = 1.25))
             .unwrap();
         let adjustment = editor
             .document
@@ -878,7 +878,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment;
         assert_eq!(adjustment.mask, mask);
         assert_eq!(adjustment.photo.exposure, 1.25);
@@ -895,7 +895,7 @@ fn disabling_and_editing_an_inactive_record_does_not_drop_its_mask_or_controls()
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers[0]
+                .records()[0]
                 .adjustment
                 .enabled
         );

@@ -45,9 +45,7 @@ impl Editor {
             .ok()?
             .adjustment_layers
             .as_ref()?
-            .layers
-            .iter()
-            .find(|record| record.id == id)
+            .get(id)
             .map(|record| record.adjustment.photo)
     }
 
@@ -55,26 +53,31 @@ impl Editor {
         &self,
         source: &mut Source,
         photo: AdjustmentLayerSettings,
-    ) {
+    ) -> Result<(), Error> {
         if self.document.visit.current_source == Some(source.id)
             && let Target::Layer(id) = self.adjustment_layer_target()
-            && let Some(record) = source
-                .adjustment_layers
-                .as_mut()
-                .and_then(|layers| layers.layers.iter_mut().find(|record| record.id == id))
+            && let Some(layers) = source.adjustment_layers.as_mut()
+            && layers.get(id).is_some()
         {
-            let project = self.document.project_snapshot();
-            if self.editing()
-                && let Ok(source) = project.source(source.id)
-                && let Some(draft) = source
-                    .adjustment_layers
-                    .as_ref()
-                    .and_then(|layers| layers.layers.iter().find(|record| record.id == id))
-            {
-                record.adjustment = draft.adjustment;
-            }
-            record.adjustment.photo = photo;
+            let draft = if self.editing() {
+                self.document
+                    .project_snapshot()
+                    .source(source.id)
+                    .ok()
+                    .and_then(|source| source.adjustment_layers.as_ref())
+                    .and_then(|layers| layers.get(id))
+                    .map(|record| record.adjustment)
+            } else {
+                None
+            };
+            layers.edit(id, |layer| {
+                if let Some(adjustment) = draft {
+                    *layer = adjustment;
+                }
+                layer.photo = photo;
+            })?;
         }
+        Ok(())
     }
 
     pub(super) fn adjustment_layer_snapshot(
@@ -83,8 +86,8 @@ impl Editor {
         photo: AdjustmentLayerSettings,
     ) -> Result<AdjustmentLayerSnapshot, Error> {
         let mut candidate = source.clone();
-        self.overlay_adjustment_layer_settings(&mut candidate, photo);
-        candidate.grade_snapshot()
+        self.overlay_adjustment_layer_settings(&mut candidate, photo)?;
+        Ok(candidate.grade_snapshot())
     }
 
     pub(super) fn adjustment_layer_target(&self) -> Target {
@@ -97,10 +100,9 @@ impl Editor {
             .get()
             .filter(|(selected_source, id)| {
                 Some(*selected_source) == source
-                    && layers
-                        .is_some_and(|layers| layers.layers.iter().any(|record| record.id == *id))
+                    && layers.is_some_and(|layers| layers.get(*id).is_some())
             })
-            .or_else(|| Some((source?, layers?.layers.last()?.id)));
+            .or_else(|| Some((source?, layers?.records().last()?.id)));
         selection.set(selected);
         selected.map_or(Target::None, |(_, id)| Target::Layer(id))
     }
@@ -133,9 +135,10 @@ impl Editor {
                         .project
                         .source(*source)
                         .is_ok_and(|source| {
-                            source.adjustment_layers.as_ref().is_some_and(|layers| {
-                                layers.layers.iter().any(|record| record.id == id)
-                            })
+                            source
+                                .adjustment_layers
+                                .as_ref()
+                                .is_some_and(|layers| layers.get(id).is_some())
                         })
                 })
                 .map(|source| (source, id)),
@@ -173,13 +176,12 @@ impl Editor {
             .ok_or(Error::InvalidParameter("no selected source"))?;
         let source = self.document.state.project.source(id)?;
         let mut candidate = source.clone();
-        self.overlay_adjustment_layer_settings(&mut candidate, self.photo_settings());
+        self.overlay_adjustment_layer_settings(&mut candidate, self.photo_settings())?;
         edit(
             candidate
                 .adjustment_layers
                 .get_or_insert_with(Default::default),
         )?;
-        candidate.grade_snapshot()?;
         draft.update(|project| {
             project
                 .source_mut(id)
@@ -206,13 +208,11 @@ impl Editor {
         if response.changed {
             let result = edit.update(|project| -> Result<(), Error> {
                 let source = project.source_mut(source)?;
-                let record = source
+                source
                     .adjustment_layers
                     .as_mut()
-                    .and_then(|layers| layers.layers.iter_mut().find(|record| record.id == layer))
-                    .ok_or(Error::InvalidParameter("selected layer is unavailable"))?;
-                write(&mut record.adjustment);
-                record.adjustment.validate().map(|_| ())
+                    .ok_or(Error::InvalidParameter("selected layer is unavailable"))?
+                    .edit(layer, write)
             });
             if let Err(error) = result {
                 self.status = format!("Edit rejected: {error}");
@@ -234,15 +234,5 @@ impl Editor {
     }
 }
 
-fn record_mut(
-    layers: &mut AdjustmentLayers,
-    id: AdjustmentLayerId,
-) -> Result<&mut crate::project::AdjustmentLayerRecord, Error> {
-    layers
-        .layers
-        .iter_mut()
-        .find(|record| record.id == id)
-        .ok_or(Error::InvalidParameter("unknown adjustment-layer ID"))
-}
 #[cfg(test)]
 mod tests;

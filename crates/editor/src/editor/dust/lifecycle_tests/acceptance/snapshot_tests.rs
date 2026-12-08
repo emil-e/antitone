@@ -246,16 +246,15 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                 let mut edit = editor.edit_photo("After export capture").unwrap();
                 let source = editor.document.visit.current_source.unwrap();
                 edit.update(|project| {
-                    project
+                    let layers = project
                         .source_mut(source)
                         .unwrap()
                         .adjustment_layers
                         .as_mut()
-                        .unwrap()
-                        .layers[0]
-                        .adjustment
-                        .photo
-                        .exposure += 1.
+                        .unwrap();
+                    layers
+                        .edit(layers.records()[0].id, |layer| layer.photo.exposure += 1.)
+                        .unwrap();
                 });
                 editor.commit_project(edit).unwrap();
                 assert_eq!(editor.dust_repairs(source).unwrap().repairs().len(), 2);

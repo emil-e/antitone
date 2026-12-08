@@ -92,7 +92,7 @@ impl Source {
             path,
             starting_ev: None,
             repairs: Default::default(),
-            adjustment_layers: Some(AdjustmentLayers::with_global(Default::default())),
+            adjustment_layers: Some(AdjustmentLayers::with_default_global()),
             orientation: None,
             crop: None,
         }
@@ -109,9 +109,6 @@ impl Source {
         }
 
         self.repairs.validate_records()?;
-        if let Some(layers) = &self.adjustment_layers {
-            layers.validate()?;
-        }
         Ok(())
     }
 }

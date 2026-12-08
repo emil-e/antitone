@@ -184,7 +184,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers
+            .records()
             .len(),
         2
     );
@@ -351,11 +351,11 @@ fn accepted_history_restores_exact_settings_and_activates_the_edited_photo_witho
         .source_ids()
         .collect::<Vec<_>>();
     let before = editor.history_snapshot();
-    editor.photo_settings_mut().exposure = 7.123456789012345;
+    editor.set_test_photo_settings(|photo| photo.exposure = 7.123456789012345);
     editor.record_edit(before.clone(), "Photo exposure", Some(ids[0]));
     let after = editor.document.state.project.clone();
     editor.document.visit.current_source = Some(ids[1]);
-    *editor.photo_settings_mut() = AdjustmentLayerSettings::default();
+    editor.set_test_photo_settings(|photo| *photo = AdjustmentLayerSettings::default());
     editor.document.visit.canvas.viewport.zoom = Some(1.75);
     let viewport = editor.document.visit.canvas.viewport;
     editor = accept_history(editor, Direction::Undo);
@@ -439,7 +439,7 @@ fn save_as_rebases_both_sides_of_history_and_preserves_the_written_dirty_baselin
         .canonicalize()
         .unwrap();
     let before = editor.history_snapshot();
-    editor.photo_settings_mut().exposure = 1.;
+    editor.set_test_photo_settings(|photo| photo.exposure = 1.);
     editor.record_edit(before, "Exposure", editor.document.visit.current_source);
     let saved = editor.document.save(&new, crate::project::Save::New);
     // The destination directory is intentionally absent: ordinary failed writes do not
@@ -590,7 +590,9 @@ fn draft_preview_preserves_accepted_history_and_metadata_edits_commit_directly()
 
     editor
         .edit_adjustment_layers(|layers| {
-            layers.layers[0].name = "Renamed".into();
+            layers
+                .rename(layers.records()[0].id, "Renamed".into())
+                .unwrap();
             Ok(())
         })
         .unwrap();
@@ -605,32 +607,32 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
     let source = editor.document.visit.current_source.unwrap();
     let mut previous = editor.edit_photo("Exposure").unwrap();
     previous.update(|project| {
-        project
+        let layers = project
             .source_mut(source)
             .unwrap()
             .adjustment_layers
             .as_mut()
-            .unwrap()
-            .layers[0]
-            .adjustment
-            .photo
-            .exposure = 0.75;
+            .unwrap();
+        layers
+            .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+            .unwrap();
     });
     let mut first_accepted = original.clone();
-    first_accepted
+    let layers = first_accepted
         .source_mut(source)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 0.75;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+        .unwrap();
     assert!(
         editor
             .edit_adjustment_layers(|layers| {
-                layers.layers[0].name = "Rejected".into();
+                layers
+                    .rename(layers.records()[0].id, "Rejected".into())
+                    .unwrap();
                 Ok(())
             })
             .is_err()
@@ -641,7 +643,9 @@ fn a_layer_action_rejects_overlap_then_records_its_own_edit_after_completion() {
     editor.commit_project(previous).unwrap();
     editor
         .edit_adjustment_layers(|layers| {
-            layers.layers[0].name = "Renamed".into();
+            layers
+                .rename(layers.records()[0].id, "Renamed".into())
+                .unwrap();
             Ok(())
         })
         .unwrap();
@@ -669,7 +673,7 @@ fn photo_controls_accept_short_updates_with_one_exact_history_entry() {
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers[0];
+        .records()[0];
     assert_eq!(
         editor.adjustment_layer_target(),
         super::super::adjustment_layers::Target::Layer(record.id)
@@ -706,7 +710,7 @@ fn photo_controls_accept_short_updates_with_one_exact_history_entry() {
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo
             .exposure,

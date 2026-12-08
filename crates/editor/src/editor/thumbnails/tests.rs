@@ -143,9 +143,9 @@ pub(super) fn fixture() -> Document {
                     id: SourceId(0),
                     path,
 
-                    adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                        AdjustmentLayerSettings::default(),
-                    )),
+                    adjustment_layers: Some(
+                        crate::project::AdjustmentLayers::with_default_global(),
+                    ),
                     repairs: Default::default(),
                     orientation: Some(Default::default()),
                     crop: None,
@@ -253,17 +253,18 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
     let mut document = fixture();
     let id = document.project.sources[0].id;
     let original = key(&document, id);
-    document
+    let layers = document
         .project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 7.12345;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.photo.exposure = 7.12345
+        })
+        .unwrap();
     document.project.roll.exposure = 1.5;
     document.project.orientation.flip_horizontal = true;
     document.project.orientation.turn_clockwise();
@@ -635,7 +636,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     };
     let first = recipe(&editor, id);
     let other_before = recipe(&editor, other);
-    assert_eq!(first.grade, source.grade_snapshot().unwrap());
+    assert_eq!(first.grade, source.grade_snapshot());
     let unchanged_key = key(&editor.document, id);
     editor.source_white_balance = crate::raw::SourceWhiteBalance::AsShot;
     editor.source_exposure = -2.;
@@ -649,7 +650,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers[0];
+        .records()[0];
     assert_eq!(
         editor.adjustment_layer_target(),
         super::super::adjustment_layers::Target::Layer(record.id)
@@ -684,18 +685,17 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     assert_ne!(recipe(&editor, other), other_before);
     assert_eq!(key(&editor.document, id), accepted_key);
     drop(document_draft);
-    editor
+    let layers = editor
         .document
         .project
         .source_mut(other)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = -1.25;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = -1.25)
+        .unwrap();
     let other_input = recipe(&editor, other);
     assert_eq!(other_input.grade.layers()[0].photo.exposure, -1.25);
     assert_eq!(
@@ -706,7 +706,6 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
             .source(other)
             .unwrap()
             .grade_snapshot()
-            .unwrap()
     );
 }
 

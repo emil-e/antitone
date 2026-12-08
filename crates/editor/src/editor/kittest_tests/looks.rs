@@ -521,7 +521,11 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
             harness.read(|editor| {
                 assert_eq!(
                     editor.photo_settings(),
-                    before.sources[0].adjustment_layers.as_ref().unwrap().layers[0]
+                    before.sources[0]
+                        .adjustment_layers
+                        .as_ref()
+                        .unwrap()
+                        .records()[0]
                         .adjustment
                         .photo
                 )

@@ -23,10 +23,12 @@ fn roll_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
         warmth: 0.3,
         tint: -0.2,
     };
-    editor.photo_settings_mut().wb = Balance {
-        warmth: -0.4,
-        tint: 0.2,
-    };
+    editor.set_test_photo_settings(|photo| {
+        photo.wb = Balance {
+            warmth: -0.4,
+            tint: 0.2,
+        }
+    });
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
     let region = crate::coverage::Coverage::rectangle(Rect {
         x: area.x + 8,
@@ -121,7 +123,8 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
         wb: upstream,
         exposure: 1.,
         ..AdjustmentLayerSettings::default()
-    });
+    })
+    .unwrap();
     let selected = layers
         .add(
             "Selected".into(),
@@ -159,7 +162,11 @@ fn layer_white_balance_pick_captures_only_preceding_layers_and_fits_a_replacemen
     let working_mean = camera_to_working * camera_mean;
     editor
         .edit_adjustment_layers(|layers| {
-            layers.layers[0].adjustment.photo.wb = Balance::default();
+            layers
+                .edit(layers.records()[0].id, |layer| {
+                    layer.photo.wb = Balance::default()
+                })
+                .unwrap();
             Ok(())
         })
         .unwrap();
@@ -358,7 +365,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers;
+        .records();
     let first = layers[0].id;
     let second = layers.last().unwrap().id;
     assert_ne!(first, second);
@@ -447,7 +454,7 @@ fn wb_target_is_locked_while_open_and_cancel_allows_a_new_layer_pick_without_old
                     .adjustment_layers
                     .as_ref()
                     .unwrap()
-                    .layers[0]
+                    .records()[0]
                     .adjustment,
                 first_adjustment
             );
@@ -474,7 +481,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers[0]
+        .records()[0]
         .id;
     let other = AdjustmentLayerSettings {
         exposure: 0.5,
@@ -555,7 +562,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers;
+                .records();
             assert_eq!(
                 layers
                     .iter()
@@ -598,7 +605,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
         .adjustment_layers
         .as_ref()
         .unwrap()
-        .layers[0]
+        .records()[0]
         .id;
     let second_settings = AdjustmentLayerSettings {
         exposure: 0.5,
@@ -682,7 +689,7 @@ fn layer_selection_is_locked_during_wb_measurement_and_unlocked_after_completion
                 .adjustment_layers
                 .as_ref()
                 .unwrap()
-                .layers;
+                .records();
             assert_eq!(
                 layers
                     .iter()
@@ -860,8 +867,9 @@ fn photo_wb_pick_uses_its_captured_baseline_before_upstream_contrast() {
         exposure: -12.,
         contrast: 0.6,
         ..Default::default()
-    });
-    let upstream = layers.layers[0].adjustment;
+    })
+    .unwrap();
+    let upstream = layers.records()[0].adjustment;
     let selected = layers
         .add(
             "WB target".into(),

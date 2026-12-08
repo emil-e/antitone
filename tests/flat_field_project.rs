@@ -1,7 +1,6 @@
 #![cfg(feature = "project")]
 #[path = "support/recipe.rs"]
 mod recipe_fixture;
-use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     flat_field::{FlatField, FlatFieldSettings},
     processing::{DEFAULT_GAMMA, InputSettings, NegativeInput, Response},
@@ -32,9 +31,7 @@ fn fixture() -> Project {
         id: SourceId(0),
         path: "photo.ARW".into(),
 
-        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-            AdjustmentLayerSettings::default(),
-        )),
+        adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
         repairs: Default::default(),
         orientation: Some(Default::default()),
         crop: None,

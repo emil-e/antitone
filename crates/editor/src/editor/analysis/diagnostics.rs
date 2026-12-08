@@ -57,7 +57,7 @@ fn render_roll(
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             project.input.with_calibration((calibration).validate()?),
             project.roll,
-            record.grade_snapshot()?,
+            record.grade_snapshot(),
             source.camera_to_ap1(),
         )?;
         let (w, h) = source.preview_dimensions(384)?;
@@ -214,8 +214,8 @@ fn diagnose_sample_rolls() {
                     .zip(&before.sources)
                 {
                     let layers = after.adjustment_layers.as_ref().unwrap();
-                    assert_eq!(layers.layers.len(), 1);
-                    let photo = layers.layers[0].adjustment.photo;
+                    assert_eq!(layers.records().len(), 1);
+                    let photo = layers.records()[0].adjustment.photo;
                     assert_eq!(photo.wb, Balance::default());
                     assert_eq!(photo.exposure, 0.);
                     after.adjustment_layers = prior.adjustment_layers.clone();

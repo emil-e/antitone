@@ -43,7 +43,6 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
                 .source(selected)
                 .unwrap()
                 .grade_snapshot()
-                .unwrap()
         });
         assert_eq!(snapshot.layers().len(), 4);
         assert_eq!(
@@ -85,8 +84,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
                     .project
                     .source(selected)
                     .unwrap()
-                    .grade_snapshot()
-                    .unwrap(),
+                    .grade_snapshot(),
                 snapshot
             )
         });
@@ -164,8 +162,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
                         .project
                         .source(selected)
                         .unwrap()
-                        .grade_snapshot()
-                        .unwrap(),
+                        .grade_snapshot(),
                     snapshot
                 )
             });

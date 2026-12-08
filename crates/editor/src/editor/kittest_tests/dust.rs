@@ -347,9 +347,9 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
                 tint: -0.02,
             }
         });
-        h.update(|editor| editor.photo_settings_mut().exposure = 0.7);
-        h.update(|editor| editor.photo_settings_mut().contrast = 1.1);
-        h.update(|editor| editor.photo_settings_mut().saturation = 0.8);
+        h.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 0.7));
+        h.update(|editor| editor.set_test_photo_settings(|photo| photo.contrast = 1.1));
+        h.update(|editor| editor.set_test_photo_settings(|photo| photo.saturation = 0.8));
         h.step();
         ready(&mut h, 1);
         h.read(|editor| assert_eq!(editor.dust_signature().as_ref(), Some(&sig)));

@@ -380,10 +380,10 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
         h.update(|editor| {
             let id = editor.document.project.sources[1].id;
             let source = editor.document.project.source_mut(id).unwrap();
-            source.adjustment_layers.as_mut().unwrap().layers[0]
-                .adjustment
-                .photo
-                .exposure = -1.75;
+            let layers = source.adjustment_layers.as_mut().unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.photo.exposure = -1.75)
+                .unwrap();
         });
         let photos = h.read(|editor| editor.document.project.sources.clone());
         assert_ne!(photos[0].adjustment_layers, photos[1].adjustment_layers);

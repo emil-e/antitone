@@ -157,7 +157,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                         .unwrap();
                     assert_eq!(
                         layers
-                            .layers
+                            .records()
                             .iter()
                             .find(|record| record.id == layer)
                             .unwrap()

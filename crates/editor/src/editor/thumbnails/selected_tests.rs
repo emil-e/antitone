@@ -91,9 +91,7 @@ fn add_source(editor: &mut Editor, path: PathBuf) -> SourceId {
                 id: SourceId(0),
                 path: path.clone(),
 
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                    AdjustmentLayerSettings::default(),
-                )),
+                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
                 repairs: Default::default(),
                 orientation: Some(Default::default()),
                 crop: None,
@@ -217,18 +215,17 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                         height: 400,
                     }));
                 editor.document.project.roll.exposure = 1.25;
-                editor
+                let layers = editor
                     .document
                     .project
                     .source_mut(id)
                     .unwrap()
                     .adjustment_layers
                     .as_mut()
-                    .unwrap()
-                    .layers[0]
-                    .adjustment
-                    .photo
-                    .exposure = 0.75;
+                    .unwrap();
+                layers
+                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    .unwrap();
                 let before = editor.document.state.project.clone();
 
                 editor.browse_photo(id, cx);
@@ -837,17 +834,17 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                     }
 
                     editor.document.source = false;
-                    editor
+                    let layers = editor
                         .document
                         .project
                         .source_mut(id)
                         .unwrap()
                         .adjustment_layers
                         .as_mut()
-                        .unwrap()
-                        .layers[0]
-                        .adjustment
-                        .invert = true;
+                        .unwrap();
+                    layers
+                        .edit(layers.records()[0].id, |layer| layer.invert = true)
+                        .unwrap();
                     draw(
                         &device,
                         &queue,
@@ -878,17 +875,17 @@ fn local_snapshots_reach_pending_previews_without_rebuilding_camera_sources() {
                             .unwrap(),
                         &retained
                     ));
-                    editor
+                    let layers = editor
                         .document
                         .project
                         .source_mut(id)
                         .unwrap()
                         .adjustment_layers
                         .as_mut()
-                        .unwrap()
-                        .layers[0]
-                        .adjustment
-                        .invert = false;
+                        .unwrap();
+                    layers
+                        .edit(layers.records()[0].id, |layer| layer.invert = false)
+                        .unwrap();
                 }
                 serde_json::to_value(&editor.document.project).unwrap();
             });

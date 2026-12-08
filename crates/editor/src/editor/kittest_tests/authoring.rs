@@ -74,12 +74,12 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                 assert_eq!(editor.input().gamma(), 0.9, "{}", editor.status);
             });
             adjustment_layers::show_layers(&mut h);
-            let count = h.read(|editor| adjustment_layers::layers(editor).layers.len());
+            let count = h.read(|editor| adjustment_layers::layers(editor).records().len());
             let add = h.get_by_label("Add global");
             assert!(!add.accesskit_node().is_disabled());
             adjustment_layers::click(&mut h, "Add global");
             assert_eq!(
-                h.read(|editor| adjustment_layers::layers(editor).layers.len()),
+                h.read(|editor| adjustment_layers::layers(editor).records().len()),
                 count + 1
             );
             enter_numeric(&mut h, "Exposure", "0.75");
@@ -112,7 +112,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                         "{}",
                         editor.status
                     );
-                    assert_eq!(adjustment_layers::layers(editor).layers.len(), count + 2);
+                    assert_eq!(adjustment_layers::layers(editor).records().len(), count + 2);
                 });
             }
             h.try_run_realtime().unwrap();

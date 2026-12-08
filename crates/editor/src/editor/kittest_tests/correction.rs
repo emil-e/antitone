@@ -1081,7 +1081,9 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             adjustment_layers::install_layers(editor);
             editor
                 .edit_adjustment_layers(|layers| {
-                    layers.layers[0].adjustment.photo.exposure = 0.125;
+                    layers
+                        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.125)
+                        .unwrap();
                     Ok(())
                 })
                 .unwrap();

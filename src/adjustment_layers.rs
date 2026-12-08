@@ -346,6 +346,14 @@ impl AdjustmentLayerSnapshot {
         })
     }
 
+    /// Captures values already checked by the project layer collection.
+    #[cfg(feature = "project")]
+    pub(crate) fn from_accepted(layers: Vec<AdjustmentLayer>) -> Self {
+        Self {
+            layers: AdjustmentLayerStack { layers },
+        }
+    }
+
     /// Explicit owned snapshot payload, excluding allocator bookkeeping.
     pub fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()

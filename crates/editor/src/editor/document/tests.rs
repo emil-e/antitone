@@ -101,19 +101,21 @@ fn uncalibrated_adjustment_stacks_are_durable_and_malformed_coverage_cannot_repl
     assert!(!saved.dirty());
     assert_eq!(Document::open(&path).unwrap().project, before);
     let bytes = std::fs::read(&path).unwrap();
-    document
+    let layers = document
         .project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .mask = AdjustmentLayerCoverage::Linear {
-        start: SourcePoint([0., 0.]),
-        end: SourcePoint([0., 0.]),
-    };
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.mask = AdjustmentLayerCoverage::Linear {
+                start: SourcePoint([0., 0.]),
+                end: SourcePoint([0., 0.]),
+            }
+        })
+        .unwrap();
     let draft = document.project.clone();
     assert!(document.save(&path, Save::Replace).is_err());
     assert_eq!(document.project, draft);
@@ -134,9 +136,9 @@ fn fixture(directory: &Path) -> Document {
                     id: SourceId(0),
                     path,
 
-                    adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                        AdjustmentLayerSettings::default(),
-                    )),
+                    adjustment_layers: Some(
+                        crate::project::AdjustmentLayers::with_default_global(),
+                    ),
                     repairs: Default::default(),
                     orientation: Some(Default::default()),
                     crop: None,
@@ -505,16 +507,16 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
         },
         ..AdjustmentLayerSettings::default()
     };
-    document
+    let layers = document
         .project
         .source_mut(one)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo = photo;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo = photo)
+        .unwrap();
     document.project.sources.reverse();
     let moved = directory.path().join("renamed.ARW");
     std::fs::rename(directory.path().join("one.ARW"), &moved).unwrap();
@@ -528,7 +530,7 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo,
         photo
@@ -541,7 +543,7 @@ fn stable_identity_keeps_photo_edits_independent_of_order_and_locator() {
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo,
         AdjustmentLayerSettings::default()
@@ -557,17 +559,18 @@ fn saved_snapshot_and_save_as_preserve_exact_settings_and_relative_locators() {
     let directory = tempfile::tempdir().unwrap();
     let mut document = fixture(directory.path());
     let one = document.project.sources[0].id;
-    document
+    let layers = document
         .project
         .source_mut(one)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 7.123456789012345;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.photo.exposure = 7.123456789012345
+        })
+        .unwrap();
     assert!(document.dirty());
     let first = directory.path().join("first.antitone");
     let mut saved = document.save(&first, Save::New).unwrap();
@@ -598,7 +601,7 @@ fn saved_snapshot_and_save_as_preserve_exact_settings_and_relative_locators() {
             .adjustment_layers
             .as_ref()
             .unwrap()
-            .layers[0]
+            .records()[0]
             .adjustment
             .photo
             .exposure,

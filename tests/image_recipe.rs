@@ -36,9 +36,7 @@ fn project() -> (Project, SourceId) {
             orientation: Some(Default::default()),
             crop: None,
             repairs: Default::default(),
-            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_global(
-                Default::default(),
-            )),
+            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
         })
         .unwrap();
     (project, id)
@@ -173,16 +171,15 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
         .unwrap();
     assert_ne!(empty, repaired);
     assert!(empty.neutral == repaired.neutral);
-    project
+    let layers = project
         .source_mut(id)
         .unwrap()
         .adjustment_layers
         .as_mut()
-        .unwrap()
-        .layers[0]
-        .adjustment
-        .photo
-        .exposure = 1.;
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.)
+        .unwrap();
     project.roll.exposure = 0.5;
     project.orientation.turn_clockwise();
     let graded = project
@@ -243,10 +240,10 @@ fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correct
     let (mut project, first) = project();
     let mut second = project.source(first).unwrap().clone();
     second.path = "other.ARW".into();
-    second.adjustment_layers.as_mut().unwrap().layers[0]
-        .adjustment
-        .photo
-        .exposure = 2.;
+    let layers = second.adjustment_layers.as_mut().unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 2.)
+        .unwrap();
     let second = project.add_source(second).unwrap();
     let map = Arc::new(
         FlatField::from_nodes([12, 12, 864, 576], [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),

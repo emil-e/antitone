@@ -8,9 +8,7 @@ fn record(path: &str) -> Source {
         id: SourceId(0),
         path: path.into(),
 
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-            Default::default(),
-        )),
+        adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
         repairs: Default::default(),
         orientation: Some(Default::default()),
         crop: None,
@@ -425,8 +423,9 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     crate::project::AdjustmentLayers::with_global(AdjustmentLayerSettings {
                         exposure: 0.7,
                         ..AdjustmentLayerSettings::default()
-                    });
-                let selected_layer = layers.layers[0].id;
+                    })
+                    .unwrap();
+                let selected_layer = layers.records()[0].id;
                 layers
                     .add(
                         "Finishing".into(),

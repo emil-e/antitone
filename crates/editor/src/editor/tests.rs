@@ -145,9 +145,7 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
                 id: SourceId(0),
                 path: "fixture.ARW".into(),
 
-                adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                    AdjustmentLayerSettings::default(),
-                )),
+                adjustment_layers: Some(crate::project::AdjustmentLayers::with_default_global()),
                 repairs: Default::default(),
                 orientation: Some(Default::default()),
                 crop: None,
@@ -650,9 +648,9 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         id: SourceId(0),
         path: "current.ARW".into(),
 
-        adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-            editor.photo_settings(),
-        )),
+        adjustment_layers: Some(
+            crate::project::AdjustmentLayers::with_global(editor.photo_settings()).unwrap(),
+        ),
         repairs: Default::default(),
         orientation: Some(editor.photo_orientation()),
         crop: editor.photo_crop(),
@@ -1570,7 +1568,7 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
     };
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.photo_settings_mut().exposure = 1.25;
+    editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
 
     let recipe = editor
         .capture_output_photo(
@@ -1582,7 +1580,7 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
         .test_recipe()
         .unwrap();
     let grade = recipe.grade;
-    editor.photo_settings_mut().exposure = 7.;
+    editor.set_test_photo_settings(|photo| photo.exposure = 7.);
     assert_eq!(grade.layers()[0].photo.exposure, 1.25);
     assert_eq!(
         grade.layers(),
@@ -1633,13 +1631,7 @@ fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
         .unwrap();
     assert_eq!(
         captured.grade,
-        editor
-            .document
-            .project
-            .source(id)
-            .unwrap()
-            .grade_snapshot()
-            .unwrap()
+        editor.document.project.source(id).unwrap().grade_snapshot()
     );
     super::processing::recipe_stages(&captured, &Default::default()).unwrap();
     assert!(!editor.interaction_blocked());
@@ -2119,9 +2111,9 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
                     id: SourceId(0),
                     path: path.into(),
 
-                    adjustment_layers: Some(crate::project::AdjustmentLayers::with_global(
-                        AdjustmentLayerSettings::default(),
-                    )),
+                    adjustment_layers: Some(
+                        crate::project::AdjustmentLayers::with_default_global(),
+                    ),
                     repairs: Default::default(),
                     orientation: Some(Default::default()),
                     crop: None,
@@ -2361,7 +2353,7 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     with_registered_photo(&mut editor);
     editor.document.visit.current_source = editor.document.state.project.source_ids().next();
     editor.document.project.roll.exposure = 1.23456789;
-    editor.photo_settings_mut().exposure = -2.3456789;
+    editor.set_test_photo_settings(|photo| photo.exposure = -2.3456789);
     let before = editor.document.state.project.clone();
     let dirty = editor.document.dirty();
     let first = controls_frame(&mut editor, &context, 315., vec![]);
@@ -2471,14 +2463,16 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
         tint: 0.2,
     });
     editor.document.project.roll.exposure = 2.;
-    *editor.photo_settings_mut() = AdjustmentLayerSettings {
-        exposure: -1.,
-        wb: Balance {
-            warmth: -0.2,
-            tint: 0.1,
-        },
-        ..AdjustmentLayerSettings::default()
-    };
+    editor.set_test_photo_settings(|photo| {
+        *photo = AdjustmentLayerSettings {
+            exposure: -1.,
+            wb: Balance {
+                warmth: -0.2,
+                tint: 0.1,
+            },
+            ..AdjustmentLayerSettings::default()
+        }
+    });
     let calibration = (editor.dmin(), editor.dmax());
     let photo = editor.photo_settings();
     let shape = crate::processing::Response {
@@ -2537,20 +2531,22 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     for section in ["photo-composition", "photo-white-balance", "photo-exposure"] {
         editor.preferences.sections.insert(section.into(), false);
     }
-    *editor.photo_settings_mut() = AdjustmentLayerSettings {
-        exposure: 1.25,
-        wb: Balance {
-            warmth: 0.2,
-            tint: -0.1,
-        },
-        contrast: 1.2,
-        pivot: 0.25,
-        tone_colour_preservation: 1.,
-        shadows: 1.,
-        highlights: -0.5,
-        saturation: 1.3,
-        vibrance: 1.,
-    };
+    editor.set_test_photo_settings(|photo| {
+        *photo = AdjustmentLayerSettings {
+            exposure: 1.25,
+            wb: Balance {
+                warmth: 0.2,
+                tint: -0.1,
+            },
+            contrast: 1.2,
+            pivot: 0.25,
+            tone_colour_preservation: 1.,
+            shadows: 1.,
+            highlights: -0.5,
+            saturation: 1.3,
+            vibrance: 1.,
+        }
+    });
     let photo = editor.photo_settings();
     let roll = editor.document.project.roll;
     let calibration = (editor.dmin(), editor.dmax());

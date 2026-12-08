@@ -59,12 +59,15 @@ pub(super) fn calibrated_workflow<R>(
                     .adjustment_layers
                     .as_mut()
                     .unwrap();
-                let grade = &mut layers.layers[0].adjustment.photo;
-                grade.exposure = 0.5;
-                grade.wb = Balance {
-                    warmth: 0.1,
-                    tint: -0.05,
-                };
+                layers
+                    .edit(layers.records()[0].id, |layer| {
+                        layer.photo.exposure = 0.5;
+                        layer.photo.wb = Balance {
+                            warmth: 0.1,
+                            tint: -0.05,
+                        };
+                    })
+                    .unwrap();
             });
             editor.commit_project(edit).unwrap();
             editor.browse_photo(id, cx);
@@ -692,10 +695,14 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
         }
         for edit in 0..4 {
             match edit {
-                1 => layers.layers[0].adjustment.photo.exposure = 0.75,
-                2 => layers.layers.reverse(),
+                1 => layers
+                    .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                    .unwrap(),
+                2 => layers
+                    .move_relative(layers.records()[1].id, layers.records()[0].id, false)
+                    .unwrap(),
                 3 => {
-                    layers.layers.remove(0);
+                    layers.remove(layers.records()[0].id).unwrap();
                 }
                 _ => (),
             }

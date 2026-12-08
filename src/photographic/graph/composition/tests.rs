@@ -514,14 +514,15 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     let (mut project, id) = project(crate::processing::InputSettings::Digital {});
     let source = project.source_mut(id).unwrap();
 
-    source.adjustment_layers = Some(crate::project::AdjustmentLayers::with_global(
-        AdjustmentLayerSettings {
+    source.adjustment_layers = Some(
+        crate::project::AdjustmentLayers::with_global(AdjustmentLayerSettings {
             exposure: -0.2,
             contrast: 1.15,
             saturation: 0.9,
             ..Default::default()
-        },
-    ));
+        })
+        .unwrap(),
+    );
     project.roll.exposure = 0.3;
     project.rendering.grain = crate::photographic::stages::grain::GrainSettings {
         enabled: true,

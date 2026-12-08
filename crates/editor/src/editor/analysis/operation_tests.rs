@@ -122,7 +122,7 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
     let mut editor = fixture(sources.clone());
     let first = editor.document.project.sources[0].id;
     assert_eq!(editor.document.visit.current_source, Some(first));
-    editor.photo_settings_mut().exposure = 0.75;
+    editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
     let before = editor.document.project.clone();
     with_application(editor, |app| {
         open(app);
@@ -171,7 +171,7 @@ fn missing_review_entry_rejects_confirmation_but_partial_windows_can_grade_the_r
                 .adjustment_layers
                 .as_ref()
                 .unwrap();
-            assert_eq!(layers.layers[0].adjustment.photo.exposure, 0.);
+            assert_eq!(layers.records()[0].adjustment.photo.exposure, 0.);
             assert!(editor.document.analysis_review().is_none());
             assert!(editor.history_label(Direction::Undo).is_some());
         });

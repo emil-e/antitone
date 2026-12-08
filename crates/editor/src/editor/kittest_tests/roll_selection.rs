@@ -55,19 +55,21 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         harness.update(|e| {
             e.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
             e.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
-            e.document
+            let layers = e
+                .document
                 .state
                 .project
                 .source_mut(ids[0])
                 .unwrap()
                 .adjustment_layers
                 .as_mut()
-                .unwrap()
-                .layers[0]
-                .adjustment
-                .photo
-                .exposure = 0.123456789012345;
-            e.photo_settings_mut().exposure = 0.123456789012345;
+                .unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| {
+                    layer.photo.exposure = 0.123456789012345
+                })
+                .unwrap();
+            e.set_test_photo_settings(|photo| photo.exposure = 0.123456789012345);
             *e.document = e
                 .document
                 .save(&project_path, crate::project::Save::New)
@@ -272,7 +274,7 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
             let source = editor.document.state.project.source(new_id).unwrap();
             assert_eq!(source.path, paths[0]);
             assert_eq!(
-                source.adjustment_layers.as_ref().unwrap().layers[0]
+                source.adjustment_layers.as_ref().unwrap().records()[0]
                     .adjustment
                     .photo
                     .exposure,
