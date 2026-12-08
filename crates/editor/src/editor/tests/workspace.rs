@@ -286,7 +286,8 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
         .unwrap();
     let project = serde_json::to_value(&editor.document.state.project).unwrap();
     let context = egui::Context::default();
-    editor.preference_store = Some(preferences::Store::open(path.clone()).unwrap().0);
+    let defaults = editor.cache_limits();
+    editor.preference_store = Some(preferences::Store::open(path.clone(), defaults).unwrap().0);
     click_section_header(&mut editor, &context, "Gamma & balance");
     editor.tab = 1;
     click_section_header(&mut editor, &context, "White balance");
@@ -302,7 +303,7 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     );
     assert!(!editor.document.dirty());
     host::App::on_exit(&mut editor);
-    let (store, restored) = preferences::Store::open(path).unwrap();
+    let (store, restored) = preferences::Store::open(path, defaults).unwrap();
     assert_eq!(restored, editor.preferences);
     assert!(!restored.sections["photo-exposure"]);
     assert!(!restored.sections["photo-white-balance"]);

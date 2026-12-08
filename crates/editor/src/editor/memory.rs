@@ -10,10 +10,10 @@ pub(super) struct CacheBudgets {
 
 impl CacheBudgets {
     pub fn new(limits: CacheLimits, pressure: Pressure) -> Self {
-        assert!(limits.valid());
+        let bytes = |limit| usize::try_from(limit).unwrap_or(usize::MAX);
         let (sources, images) = match pressure {
-            Pressure::Normal => (limits.cpu_bytes as usize, limits.gpu_bytes as usize),
-            Pressure::Warning => (limits.cpu_bytes as usize / 2, limits.gpu_bytes as usize / 2),
+            Pressure::Normal => (bytes(limits.cpu_bytes), bytes(limits.gpu_bytes)),
+            Pressure::Warning => (bytes(limits.cpu_bytes) / 2, bytes(limits.gpu_bytes) / 2),
             Pressure::Critical => (0, 0),
         };
         Self {

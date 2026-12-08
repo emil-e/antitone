@@ -9,6 +9,9 @@ use super::{
 };
 use std::ops::Range;
 
+pub(super) const MIN_HEIGHT: f32 = 52.;
+pub(super) const MAX_HEIGHT: f32 = 240.;
+
 #[derive(Default)]
 pub(super) struct State {
     reveal: Reveal,
@@ -245,7 +248,7 @@ fn panel(
     preferred_height: f32,
     body: impl FnOnce(&mut egui::Ui, ContactSheetLayout),
 ) -> Option<f32> {
-    let max_height = (ui.ctx().content_rect().height() * 0.35).clamp(52., 240.);
+    let max_height = (ui.ctx().content_rect().height() * 0.35).clamp(MIN_HEIGHT, MAX_HEIGHT);
     let height = preferred_height.min(max_height).min(ui.available_height());
     let panel_id = egui::Id::new("thumbnail-filmstrip");
     if let Some(mut state) = egui::containers::panel::PanelState::load(ui.ctx(), panel_id) {
@@ -257,7 +260,7 @@ fn panel(
     let strip = egui::Panel::bottom(panel_id)
         .resizable(true)
         .default_size(height)
-        .min_size(52.)
+        .min_size(MIN_HEIGHT)
         .max_size(max_height)
         .frame(
             egui::Frame::side_top_panel(ui.style())
@@ -272,7 +275,7 @@ fn panel(
             });
         });
     let actual = strip.response.rect.height();
-    ((actual - height).abs() > 0.5).then(|| actual.clamp(52., 240.))
+    ((actual - height).abs() > 0.5).then(|| actual.clamp(MIN_HEIGHT, MAX_HEIGHT))
 }
 
 fn visible_cards(

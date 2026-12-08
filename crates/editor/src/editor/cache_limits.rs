@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::sys::GpuMemory;
 
@@ -6,19 +6,14 @@ pub(super) const MIB: u64 = 1024 * 1024;
 pub(super) const MAX_MIB: u64 = usize::MAX as u64 / MIB;
 
 /// Optional retained storage, not total process memory or an allocation permission.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct CacheLimits {
     pub cpu_bytes: u64,
     pub gpu_bytes: u64,
 }
 
-impl CacheLimits {
-    pub fn valid(self) -> bool {
-        [self.cpu_bytes, self.gpu_bytes]
-            .into_iter()
-            .all(|bytes| bytes.is_multiple_of(MIB) && bytes / MIB <= MAX_MIB)
-    }
+pub(super) fn whole_mib(bytes: u64) -> u64 {
+    bytes.min(MAX_MIB * MIB) / MIB * MIB
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -39,10 +34,9 @@ impl Hardware {
                 .map_or(256 * MIB, |bytes| bytes / 4),
             GpuMemory::Unknown => 256 * MIB,
         };
-        let round = |bytes: u64| bytes.min(MAX_MIB * MIB) / MIB * MIB;
         CacheLimits {
-            cpu_bytes: round(cpu),
-            gpu_bytes: round(gpu),
+            cpu_bytes: whole_mib(cpu),
+            gpu_bytes: whole_mib(gpu),
         }
     }
 
@@ -124,31 +118,10 @@ mod tests {
     }
 
     #[test]
-    fn exact_mib_units_allow_zero_without_inventing_hardware_minima() {
-        assert!(
-            CacheLimits {
-                cpu_bytes: 0,
-                gpu_bytes: MAX_MIB * MIB
-            }
-            .valid()
-        );
-        assert!(
-            !CacheLimits {
-                cpu_bytes: 1,
-                gpu_bytes: 0
-            }
-            .valid()
-        );
-        for ram in [Some(1), Some(7 * MIB), Some(u64::MAX), None] {
-            assert!(
-                Hardware {
-                    ram_bytes: ram,
-                    gpu: GpuMemory::Unified
-                }
-                .defaults()
-                .valid()
-            );
-        }
+    fn cache_limits_round_down_to_whole_mib_within_the_byte_counter_range() {
+        assert_eq!(whole_mib(0), 0);
+        assert_eq!(whole_mib(2 * MIB - 1), MIB);
+        assert_eq!(whole_mib(u64::MAX), MAX_MIB * MIB);
         assert_eq!(
             Hardware {
                 ram_bytes: Some(1),

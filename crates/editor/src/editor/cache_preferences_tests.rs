@@ -32,7 +32,8 @@ fn cache_controls_are_named_and_reset_persists_without_changing_the_project() {
     let mut editor = tests::fixture();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("preferences.json");
-    editor.preference_store = Some(preferences::Store::open(path.clone()).unwrap().0);
+    let defaults = editor.cache_limits();
+    editor.preference_store = Some(preferences::Store::open(path.clone(), defaults).unwrap().0);
     let limits = CacheLimits {
         cpu_bytes: 0,
         gpu_bytes: 0,
@@ -108,7 +109,7 @@ fn cache_controls_are_named_and_reset_persists_without_changing_the_project() {
         true,
     );
     assert_eq!(
-        preferences::Store::open(path.clone())
+        preferences::Store::open(path.clone(), defaults)
             .unwrap()
             .1
             .cache_limits,
@@ -154,7 +155,10 @@ fn cache_controls_are_named_and_reset_persists_without_changing_the_project() {
     );
     assert_ne!(editor.cache_limits(), limits);
     assert_eq!(
-        preferences::Store::open(path).unwrap().1.cache_limits,
+        preferences::Store::open(path, defaults)
+            .unwrap()
+            .1
+            .cache_limits,
         Some(editor.cache_limits())
     );
     assert_eq!(
