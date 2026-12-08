@@ -4,7 +4,8 @@
 use crate::evaluation::{Function, Value, value};
 use crate::{Error, processing::InputInterpretation};
 use crate::{
-    photographic::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
+    photographic::camera::ProcessingSource,
+    photographic::parameters::{CameraMatrix, ProcessingParameters},
 };
 use glam::DMat3;
 
@@ -103,10 +104,21 @@ pub(crate) fn has_filtered_inspection(image: &Value) -> bool {
 }
 
 /// Source execution captured separately from photographic controls.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct InputTransform {
+#[derive(Clone, Debug)]
+pub struct InputTransform(std::sync::Arc<PreparedInput>);
+
+#[derive(Debug)]
+struct PreparedInput {
     input: InputInterpretation,
     matrix: DMat3,
+    parameters: ProcessingParameters,
+    camera: CameraMatrix,
+}
+
+impl PartialEq for InputTransform {
+    fn eq(&self, other: &Self) -> bool {
+        self.input() == other.input() && self.matrix() == other.matrix()
+    }
 }
 
 impl InputTransform {
@@ -119,24 +131,23 @@ impl InputTransform {
     pub fn new(input: impl Into<InputInterpretation>, matrix: DMat3) -> Result<Self, Error> {
         let input = input.into();
         crate::source::validate_camera_matrix(matrix)?;
-        if !matches!(input, InputInterpretation::Digital) {
-            input
-                .negative_input()
-                .ok_or(Error::InvalidCalibration {
-                    channel: 0,
-                    reason: "measure Dmin and Dmax",
-                })?
-                .parameters()?;
-        }
-        Ok(Self { input, matrix })
+        let camera = CameraMatrix::new(matrix)?;
+        let parameters =
+            ProcessingParameters::interpret(input, Default::default(), DMat3::IDENTITY)?;
+        Ok(Self(std::sync::Arc::new(PreparedInput {
+            input,
+            matrix,
+            parameters,
+            camera,
+        })))
     }
 
     pub(crate) fn input(&self) -> InputInterpretation {
-        self.input
+        self.0.input
     }
 
     pub(crate) fn matrix(&self) -> DMat3 {
-        self.matrix
+        self.0.matrix
     }
 
     #[cfg(all(test, feature = "raw"))]
@@ -158,12 +169,15 @@ impl InputTransform {
         pixels: &[[f32; 4]],
         geometry: Option<crate::photographic::camera::SourceGeometry>,
     ) -> Result<ProcessingSource, Error> {
-        ProcessingSource::new_continuous(device, pixels, self.matrix, geometry)
+        ProcessingSource::new_continuous(device, pixels, self.matrix(), geometry)
     }
 
-    #[cfg(test)]
-    pub(crate) fn neutral_parameters(&self) -> Result<ProcessingParameters, Error> {
-        crate::photographic::parameters::input_parameters(self.input, self.matrix)
+    pub(crate) fn neutral_parameters(&self) -> ProcessingParameters {
+        self.0.parameters
+    }
+
+    pub(super) fn packed_camera(&self) -> CameraMatrix {
+        self.0.camera
     }
 
     #[cfg(all(test, feature = "raw", feature = "project", feature = "render"))]
@@ -173,9 +187,9 @@ impl InputTransform {
         reference_ev: Option<f64>,
     ) -> Result<bool, Error> {
         Ok(self
-            .input
+            .input()
             .positive_matrix(source.camera_to_ap1(), reference_ev)?
-            == self.matrix)
+            == self.matrix())
     }
 }
 
@@ -203,8 +217,8 @@ mod tests {
             *gamma = gamma.next_up();
         }
         let b = InputTransform::new(changed, DMat3::IDENTITY).unwrap();
-        let packed_a = a.neutral_parameters().unwrap();
-        let packed_b = b.neutral_parameters().unwrap();
+        let packed_a = a.neutral_parameters();
+        let packed_b = b.neutral_parameters();
         assert_eq!(
             bytemuck::bytes_of(&packed_a),
             bytemuck::bytes_of(&packed_b),

@@ -129,7 +129,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     let candidate = proposed_document(&fit.request.document, proposed.clone()).unwrap();
     serde_json::to_value(&candidate.project).unwrap();
     let last = candidate.project.source_ids().next_back().unwrap();
-    super::super::super::super::processing::validate_source_with_matrix(
+    super::super::super::super::processing::source_stages_with_matrix(
         Some(fit.evaluation.device()),
         candidate.project.input.clone(),
         candidate.project.roll,

@@ -324,6 +324,15 @@ fn preview_frame(
     Ok(frame)
 }
 
+fn preview_error(ui: &mut egui::Ui, canvas: egui::Rect, subject: &str, error: &Error) {
+    ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(canvas)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    )
+    .label(format!("{subject} unavailable: {error}"));
+}
+
 fn canvas_message(ui: &egui::Ui, rect: egui::Rect, message: impl ToString) {
     ui.painter().text(
         rect.center(),
@@ -577,16 +586,7 @@ impl Editor {
         if bypass {
             recipe.neutral.correction = None;
         }
-        let capture = PhotographRequest::Recipe(Arc::new(recipe));
-        let limits = self
-            .document
-            .visit
-            .working_view
-            .device()
-            .map(|device| device.limits())
-            .unwrap_or_default();
-        capture.validate(&limits)?;
-        Ok(capture)
+        Ok(PhotographRequest::Recipe(Arc::new(recipe)))
     }
 
     fn canvas_image(
@@ -623,12 +623,7 @@ impl Editor {
                 } else {
                     "Positive preview"
                 };
-                ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(canvas)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                )
-                .label(format!("{subject} unavailable: {error}"));
+                preview_error(ui, canvas, subject, &error);
                 return None;
             }
         };
@@ -662,6 +657,10 @@ impl Editor {
         self.observe_original(demand);
         let rendered = match self.working_view(physical_frame, &capture, ui.ctx(), cx) {
             Ok(view) => view,
+            Err(error @ Error::InvalidCalibration { .. }) => {
+                preview_error(ui, canvas, "Positive preview", &error);
+                return None;
+            }
             Err(error) => {
                 self.document.visit.working_view.presentation_failed(error);
                 self.document.visit.working_view.hold(target)

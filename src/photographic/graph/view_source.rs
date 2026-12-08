@@ -44,10 +44,11 @@ impl SourceRequest {
         frame: FrameRaster,
         input: &crate::photographic::test_inputs::AuthoredPhotograph,
     ) -> Result<Self, Error> {
-        let program = input.source_transform().ok_or(Error::InvalidParameter(
-            "working photograph has no captured source interpretation",
-        ))?;
-        program.neutral_parameters()?;
+        if input.source_transform().is_none() {
+            return Err(Error::InvalidParameter(
+                "working photograph has no captured source interpretation",
+            ));
+        }
         Ok(Self {
             fixture: Some(SourceFixture::Photograph(input.clone())),
             field: input.field.as_ref().map(|field| field.field().clone()),
@@ -170,7 +171,6 @@ impl SourceRequest {
             matrix,
             frame.composition.area(),
         )?;
-        fixture.input_transform().neutral_parameters()?;
         Ok(Self {
             fixture: Some(SourceFixture::Photograph(fixture)),
             field,

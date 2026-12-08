@@ -128,7 +128,6 @@ fn repaired_spatial_composition_matches_host_and_image_delivery() {
     };
     let compose = |stages: &crate::photographic::graph::authoring::Assembly| {
         let photograph = PhotographTaps::authored(
-            &device.limits(),
             source(codes.clone()),
             None,
             &input,
@@ -233,14 +232,7 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
             area,
         )
         .unwrap();
-        PhotographTaps::new(
-            &device.limits(),
-            source(codes.clone()),
-            None,
-            &input,
-            glam::DMat3::IDENTITY,
-        )
-        .unwrap()
+        PhotographTaps::new(source(codes.clone()), None, &input, glam::DMat3::IDENTITY).unwrap()
     };
     let original = make(&settings, RollSettings::default(), layers.clone());
     for value in [
@@ -331,12 +323,9 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
         }));
         let program = InputTransform::new(&input, matrix).unwrap();
         let corrected = camera_image(camera, None, Mapping::Originals);
-        let image = composition::interpret_camera(
-            corrected,
-            Interpretation::Program(program),
-            program.matrix(),
-        )
-        .unwrap();
+        let image =
+            composition::interpret_camera(corrected, Interpretation::Program(program), matrix)
+                .unwrap();
         let expected = scalar.apply(codes.as_dvec3() / 65535.).unwrap();
         let mut sum = DVec3::ZERO;
         let mut cells = 0;
@@ -559,7 +548,6 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
         let mut input = AuthoredPhotograph::from(pipeline);
         input.replacements = snapshot.clone();
         let photo = PhotographTaps::new(
-            &device.limits(),
             source(codes.clone()),
             Some(gpu_field.clone()),
             &input,
@@ -724,7 +712,6 @@ fn keeping_a_neutral_image_does_not_retain_its_downstream_grade() {
     let input = AuthoredPhotograph::from(pipeline);
     let pixels = vec![[0.25 * 65535., 0.5 * 65535., 1.5 * 65535., 0.]; 6];
     let photo = PhotographTaps::new(
-        &device.limits(),
         source(Arc::new(Codes { area, pixels })),
         None,
         &input,
@@ -795,7 +782,6 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
     }];
     let graph = |camera: &ProcessingSource| {
         authoring::PhotographTaps::from_resident_fixture(
-            &device.limits(),
             camera,
             &input,
             crate::photographic::raster::Raster::region(area, [64; 2]),
@@ -856,7 +842,6 @@ fn branched_neutral_graphs_keep_correction_and_charge_each_resident_buffer_once(
     );
     let different = input.clone().with_flat_field(Some(other_field.clone()));
     let other = authoring::PhotographTaps::from_resident_fixture(
-        &device.limits(),
         &camera,
         &different,
         crate::photographic::raster::Raster::region(area, [64; 2]),

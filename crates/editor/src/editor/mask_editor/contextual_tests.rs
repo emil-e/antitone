@@ -57,14 +57,15 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                     panic!("fixture has a radial layer");
                 }
             }
-            assert!(
+            assert_eq!(
                 editor
-                    .validated_positive_recipe(
+                    .prepared_positive_recipe(
                         editor.input(),
                         editor.document.project.roll,
-                        editor.photo_settings()
+                        editor.photo_settings(),
                     )
-                    .is_err()
+                    .is_err(),
+                bad_calibration
             );
             let before = editor.document.state.project.clone();
             let id = start(&mut editor);
@@ -84,14 +85,15 @@ fn gradient_refinement_does_not_require_an_executable_image() {
                 .adjustment
                 .mask = mask;
             assert_eq!(editor.document.state.project, expected);
-            assert!(
+            assert_eq!(
                 editor
-                    .validated_positive_recipe(
+                    .prepared_positive_recipe(
                         editor.input(),
                         editor.document.project.roll,
-                        editor.photo_settings()
+                        editor.photo_settings(),
                     )
-                    .is_err()
+                    .is_err(),
+                bad_calibration
             );
             editor.restore_history(history::Direction::Undo, &UiContext::render_only());
             assert_eq!(editor.document.state.project, before);

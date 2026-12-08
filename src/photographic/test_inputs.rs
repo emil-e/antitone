@@ -95,7 +95,6 @@ impl AuthoredPhotograph {
         area: SourceRegion,
     ) -> Result<Self, Error> {
         Self::compose(
-            limits,
             InputTransform::new(input, matrix)?,
             Arc::new(Grading::new(limits, roll, layers, area)?),
             area,
@@ -103,56 +102,16 @@ impl AuthoredPhotograph {
     }
 
     pub fn compose(
-        limits: &wgpu::Limits,
         input: InputTransform,
         grading: Arc<Grading>,
         area: SourceRegion,
     ) -> Result<Self, Error> {
         grading.require_extent(area)?;
-        Self::validate_limits(
-            limits,
-            input.input(),
-            grading.roll_settings(),
-            grading.snapshot(),
-            input.matrix(),
-            area,
-        )?;
         Ok(Self::capture(Processing::Photograph {
             source: Arc::new(input),
             grading,
             area,
         }))
-    }
-
-    pub fn validate_limits(
-        limits: &wgpu::Limits,
-        input: impl Into<InputInterpretation>,
-        roll: RollSettings,
-        layers: &AdjustmentLayerSnapshot,
-        matrix: DMat3,
-        area: SourceRegion,
-    ) -> Result<(), Error> {
-        crate::photographic::graph::admission::prepare(limits, input, roll, layers, matrix, area)
-            .map(|_| ())
-    }
-
-    pub(crate) fn validate_controls(&self, limits: &wgpu::Limits) -> Result<(), Error> {
-        if let Processing::Photograph {
-            source,
-            grading,
-            area,
-        } = &self.processing
-        {
-            crate::photographic::graph::admission::prepare(
-                limits,
-                source.input(),
-                grading.roll_settings(),
-                grading.snapshot(),
-                source.matrix(),
-                *area,
-            )?;
-        }
-        Ok(())
     }
 
     pub fn input_transform(&self) -> &InputTransform {
@@ -310,17 +269,12 @@ impl AuthoredPhotograph {
         }
     }
 
-    pub(crate) fn parameters(&self) -> ProcessingParameters {
+    pub(crate) fn packed_parameters(&self) -> Result<ProcessingParameters, Error> {
         match &self.processing {
-            Processing::Parameters(parameters) => **parameters,
-            Processing::Photograph {
-                source, grading, ..
-            } => ProcessingParameters::interpret(
-                source.input(),
-                grading.roll_settings(),
-                source.matrix(),
-            )
-            .expect("captured photographic constants were admitted"),
+            Processing::Parameters(parameters) => Ok(**parameters),
+            Processing::Photograph { .. } => Err(Error::InvalidParameter(
+                "photographic stages do not use combined processing parameters",
+            )),
         }
     }
 

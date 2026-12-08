@@ -63,7 +63,7 @@ fn layers() -> AdjustmentLayers {
     layers
 }
 
-fn unsupported_locals() -> AdjustmentLayers {
+fn tiny_mask() -> AdjustmentLayers {
     let mut layers = AdjustmentLayers::default();
     layers
         .add(
@@ -128,18 +128,18 @@ fn photographic_construction_is_read_only_and_requires_calibration_only_for_posi
 }
 
 #[test]
-fn per_photo_construction_is_scoped_and_inactive_records_still_obey_data_integrity() {
+fn an_unrepresentable_mask_does_not_make_either_photo_unusable() {
     pollster::block_on(async {
         let device = device().await;
         let directory = tempfile::tempdir().unwrap();
         let mut document = calibrated(directory.path());
         let good = document.project.sources[0].id;
         let bad = document.project.sources[1].id;
-        document.project.source_mut(bad).unwrap().adjustment_layers = Some(unsupported_locals());
+        document.project.source_mut(bad).unwrap().adjustment_layers = Some(tiny_mask());
         serde_json::to_value(&document.project).unwrap();
         let before = document.project.clone();
         crate::editor::tests::photograph(&document, good, &device.limits()).unwrap();
-        assert!(crate::editor::tests::photograph(&document, bad, &device.limits()).is_err());
+        crate::editor::tests::photograph(&document, bad, &device.limits()).unwrap();
         assert_eq!(document.project, before);
         for record in &mut document
             .project
@@ -195,7 +195,7 @@ fn correction_retains_calibration_on_save() {
 }
 
 #[test]
-fn persistence_preserves_valid_photo_grades_even_when_render_admission_rejects_them() {
+fn persistence_preserves_mask_intent_independently_of_rendering() {
     pollster::block_on(async {
         let device = device().await;
         let directory = tempfile::tempdir().unwrap();
@@ -234,21 +234,19 @@ fn persistence_preserves_valid_photo_grades_even_when_render_admission_rejects_t
         let opened = Document::open(&path).unwrap();
         assert_eq!(opened.project, saved.project);
         assert_eq!(opened.ids.next_layer(&opened.project.sources[0]), 3);
-        let mut rejected = saved.clone();
-        rejected.project.sources[0].adjustment_layers = Some(unsupported_locals());
-        let before = rejected.project.clone();
+        let mut edited = saved.clone();
+        edited.project.sources[0].adjustment_layers = Some(tiny_mask());
+        let before = edited.project.clone();
         let bytes = std::fs::read(&path).unwrap();
-        assert!(
-            crate::editor::tests::photograph(&rejected, reference.id, &device.limits()).is_err()
-        );
-        let written = rejected.save(&path, Save::Replace).unwrap();
-        assert_eq!(rejected.project, before);
-        assert!(rejected.dirty());
+        crate::editor::tests::photograph(&edited, reference.id, &device.limits()).unwrap();
+        let written = edited.save(&path, Save::Replace).unwrap();
+        assert_eq!(edited.project, before);
+        assert!(edited.dirty());
         assert_ne!(std::fs::read(&path).unwrap(), bytes);
         assert_eq!(Document::open(&path).unwrap().project, written.project);
         let complete = std::fs::read(&path).unwrap();
-        rejected.project.sources[0].path.clear();
-        assert!(rejected.save(&path, Save::Replace).is_err());
+        edited.project.sources[0].path.clear();
+        assert!(edited.save(&path, Save::Replace).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), complete);
         assert_eq!(saved.project, opened.project);
     });

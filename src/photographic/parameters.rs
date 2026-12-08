@@ -171,14 +171,6 @@ impl ProcessingParameters {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn input_parameters(
-    input: InputInterpretation,
-    matrix: DMat3,
-) -> Result<ProcessingParameters, Error> {
-    ProcessingParameters::interpret(input, RollSettings::default(), matrix)
-}
-
 pub(crate) fn packed_constants(value: DVec3, w: f64) -> Result<Vec4, Error> {
     let packed = value.as_vec3().extend(w as f32);
     if !packed.is_finite() {
@@ -194,7 +186,7 @@ pub(crate) fn matrix_columns(matrix: DMat3) -> [Vec4; 3] {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct CameraMatrix {
     pub(crate) columns: [Vec4; 3],
 }

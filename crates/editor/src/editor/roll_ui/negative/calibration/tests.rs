@@ -396,7 +396,7 @@ fn incompatible_measured_reference_is_retained_and_undoable_until_its_companion_
             );
             assert!(
                 editor
-                    .validated_positive_recipe(
+                    .prepared_positive_recipe(
                         editor.input(),
                         editor.document.project.roll,
                         editor.photo_settings()
@@ -427,7 +427,7 @@ fn incompatible_measured_reference_is_retained_and_undoable_until_its_companion_
             assert_eq!(editor.dmin(), Some(expected));
             assert_eq!(editor.dmax(), Some(DVec3::splat(0.005)));
             editor
-                .validated_positive_recipe(
+                .prepared_positive_recipe(
                     editor.input(),
                     editor.document.project.roll,
                     editor.photo_settings(),

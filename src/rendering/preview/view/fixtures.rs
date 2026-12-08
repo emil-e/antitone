@@ -326,12 +326,8 @@ impl PreparedRaster {
         input: &AuthoredPhotograph,
         previous: Option<&Arc<Self>>,
     ) -> Result<Arc<Self>, Error> {
-        let root = PhotographRequest::filtered_fixture(
-            &source.context().device().limits(),
-            &source.spec,
-            source.definition.clone(),
-            input,
-        )?;
+        let root =
+            PhotographRequest::filtered_fixture(&source.spec, source.definition.clone(), input)?;
         let region = root.domain().finite()?;
         if let Some(previous) = previous {
             let old = previous.definition.output(region)?;

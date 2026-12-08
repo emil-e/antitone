@@ -62,7 +62,6 @@ pub fn resident_camera(context: &Context, targets: &[&Target]) -> Result<(), Err
         InspectionView::new(DMat3::IDENTITY, 0.)?,
     )?;
     let positive = resident::photograph(
-        &device.limits(),
         camera,
         &source,
         None,

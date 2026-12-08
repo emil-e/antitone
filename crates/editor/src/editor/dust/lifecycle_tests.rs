@@ -688,11 +688,11 @@ fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation
     };
     e.document.set_target(OutputTarget::Srgb);
     e.document.visit.canvas.viewport.zoom = Some(2.);
-    assert_eq!(e.dust_signature(), Some(before));
+    assert_eq!(e.dust_signature().as_ref(), Some(&before));
     e.set_gamma(0.8);
-    assert_ne!(e.dust_signature(), Some(before));
+    assert_ne!(e.dust_signature().as_ref(), Some(&before));
     e.set_gamma(crate::processing::DEFAULT_GAMMA);
-    assert_eq!(e.dust_signature(), Some(before));
+    assert_eq!(e.dust_signature().as_ref(), Some(&before));
     let mut balance = e.gamma_balance();
     balance.warmth = 0.05;
     e.set_balance(balance);

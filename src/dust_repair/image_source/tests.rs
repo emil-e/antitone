@@ -192,7 +192,6 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
     let scalar = crate::processing::InputPipeline::new(&input, matrix).unwrap();
     assert!(scalar.apply(DVec3::ZERO).unwrap().rgb.min_element() > f64::from(f32::MAX));
     let graph = crate::photographic::graph::authoring::PhotographTaps::authored_original(
-        &device.limits(),
         crate::photographic::camera::camera_source(&scan).unwrap(),
         None,
         crate::photographic::stages::interpretation::InputTransform::new(input, matrix).unwrap(),

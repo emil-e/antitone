@@ -126,7 +126,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
             assert_eq!(arrow[0], expected_tip);
         }
         let input = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -144,7 +144,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
         assert_eq!(
             input.clone(),
             editor
-                .validated_positive_recipe(
+                .prepared_positive_recipe(
                     &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings()
@@ -174,7 +174,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         editor.document.visit.adjustment_layers.show_coverage = true;
         let before = editor.document.state.project.clone();
         let input = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -285,7 +285,7 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .ids
             .next_layer(editor.document.project.source(source).unwrap());
         let input = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),

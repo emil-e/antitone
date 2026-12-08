@@ -59,7 +59,6 @@ impl OriginalControls<'_> {
             return Err(Error::Gpu("fixture source/photograph mismatch".into()));
         }
         let photograph = PhotographTaps::authored_original(
-            &device.limits(),
             crate::photographic::camera::camera_source(self.source)?,
             self.field,
             InputTransform::for_source(self.source, self.input, self.reference_ev)?,

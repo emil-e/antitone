@@ -2,7 +2,7 @@ use super::workflow::enter_numeric;
 use super::*;
 
 #[test]
-fn gamma_calculation_preserves_independent_control_updates_with_an_unrenderable_layer() {
+fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Roll");
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
@@ -11,7 +11,7 @@ fn gamma_calculation_preserves_independent_control_updates_with_an_unrenderable_
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
             .click();
         h.try_run_realtime().unwrap();
-        let unrenderable = h.update(|editor| {
+        let tiny_mask = h.update(|editor| {
             let source = editor.document.visit.current_source.unwrap();
             let id = editor
                 .document
@@ -22,7 +22,7 @@ fn gamma_calculation_preserves_independent_control_updates_with_an_unrenderable_
                 .as_mut()
                 .unwrap()
                 .add(
-                    "Unrenderable".into(),
+                    "Tiny mask".into(),
                     crate::adjustment_layers::AdjustmentLayer {
                         mask: crate::adjustment_layers::AdjustmentLayerCoverage::Radial {
                             center: crate::geometry::SourcePoint([216., 88.]),
@@ -39,7 +39,7 @@ fn gamma_calculation_preserves_independent_control_updates_with_an_unrenderable_
                     },
                 )
                 .unwrap();
-            assert!(validate_positive(editor).is_err());
+            prepare_positive(editor).unwrap();
             id
         });
         let before = h.read(|editor| editor.document.project.clone());
@@ -84,7 +84,7 @@ fn gamma_calculation_preserves_independent_control_updates_with_an_unrenderable_
         }
         h.update(|editor| {
             editor
-                .edit_adjustment_layers(|layers| layers.remove(unrenderable))
+                .edit_adjustment_layers(|layers| layers.remove(tiny_mask))
                 .unwrap()
         });
         workflow::wait_settled(&mut h);

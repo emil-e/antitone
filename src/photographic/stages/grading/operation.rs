@@ -70,16 +70,6 @@ pub struct Grading {
 }
 
 impl Grading {
-    pub fn validate(
-        limits: &wgpu::Limits,
-        roll: RollSettings,
-        snapshot: &AdjustmentLayerSnapshot,
-        area: SourceRegion,
-    ) -> Result<(), Error> {
-        ProcessingParameters::photographic(roll)?;
-        prepare_layers(limits, snapshot, area.validate()?).map(|_| ())
-    }
-
     pub fn new(
         limits: &wgpu::Limits,
         roll: RollSettings,
@@ -88,14 +78,38 @@ impl Grading {
     ) -> Result<Self, Error> {
         let parameters = ProcessingParameters::photographic(roll)?;
         let area = area.validate()?;
-        let packed = prepare_layers(limits, &snapshot, area)?;
-        let active = snapshot.layers().iter().filter(|a| a.is_active()).count() as u32;
-        let layers = bytemuck::cast_slice(&packed).into();
-        let context = context_parameters(active, area)?;
-        let spatial = snapshot
+        let available = limits
+            .max_buffer_size
+            .min(limits.max_storage_buffer_binding_size);
+        let capacity = available / std::mem::size_of::<AdjustmentLayerParameters>() as u64;
+        let mut packed = Vec::new();
+        for layer in snapshot
             .layers()
             .iter()
-            .any(|layer| layer.is_active() && layer.mask != AdjustmentLayerCoverage::Global {});
+            .copied()
+            .filter(|layer| layer.is_active())
+        {
+            if let Some(parameters) = AdjustmentLayerParameters::new(layer, area)? {
+                if packed.len() as u64 >= capacity {
+                    return Err(Error::Gpu(
+                        "adjustment layers exceed GPU buffer limits".into(),
+                    ));
+                }
+                packed.push(parameters);
+            }
+        }
+
+        let active = u32::try_from(packed.len())
+            .map_err(|_| Error::Gpu("too many adjustment layers".into()))?;
+        let spatial = packed.iter().any(|parameters| parameters.mask_kind != 0);
+        if packed.is_empty() {
+            packed.push(AdjustmentLayerParameters::zeroed());
+        }
+        if spatial {
+            SourceGeometry::new([area.x, area.y, area.width, area.height], [1, 1])?;
+        }
+        let layers = bytemuck::cast_slice(&packed).into();
+        let context = context_parameters(active, area)?;
         Ok(Self {
             parameters,
             roll,
@@ -132,7 +146,8 @@ impl Grading {
         let parameters = AdjustmentLayerParameters::new(
             layer,
             crate::geometry::source_region(input.domain().finite()?)?,
-        )?;
+        )?
+        .unwrap_or_else(AdjustmentLayerParameters::zeroed);
         let code = format!("{}\n{}", Self::shader(), include_str!("layer_weight.wgsl"));
 
         Ok(pointwise(
@@ -171,6 +186,7 @@ impl Grading {
         self.area
     }
 
+    #[cfg(test)]
     pub(crate) fn roll_settings(&self) -> RollSettings {
         self.roll
     }
@@ -205,47 +221,12 @@ impl Grading {
     }
 }
 
-fn prepare_layers(
-    limits: &wgpu::Limits,
-    snapshot: &AdjustmentLayerSnapshot,
-    area: SourceRegion,
-) -> Result<Vec<AdjustmentLayerParameters>, Error> {
-    let active = u32::try_from(snapshot.layers().iter().filter(|a| a.is_active()).count())
-        .map_err(|_| Error::Gpu("too many adjustment layers".into()))?;
-    if active != 0 {
-        SourceGeometry::new([area.x, area.y, area.width, area.height], [1, 1])?;
-    }
-    let bytes = u64::from(active.max(1)) * std::mem::size_of::<AdjustmentLayerParameters>() as u64;
-    if bytes > limits.max_storage_buffer_binding_size || bytes > limits.max_buffer_size {
-        return Err(Error::Gpu(
-            "adjustment layers exceed GPU buffer limits".into(),
-        ));
-    }
-    let mut packed = snapshot
-        .layers()
-        .iter()
-        .copied()
-        .filter(|a| a.is_active())
-        .map(|layer| AdjustmentLayerParameters::new(layer, area))
-        .collect::<Result<Vec<_>, _>>()?;
-    if packed.is_empty() {
-        packed.push(AdjustmentLayerParameters::zeroed());
-    }
-    Ok(packed)
-}
-
-fn supported(bound: f64) -> Result<(), Error> {
-    if !bound.is_finite() || bound > f32::MAX as f64 / 4. {
-        Err(Error::Gpu(
-            "adjustment mask coordinates exceed the f32 range".into(),
-        ))
-    } else {
-        Ok(())
-    }
+fn fits_shader(bound: f64) -> bool {
+    bound <= f32::MAX as f64 / 4.
 }
 
 impl AdjustmentLayerParameters {
-    fn new(adjustment: AdjustmentLayer, area: SourceRegion) -> Result<Self, Error> {
+    fn new(adjustment: AdjustmentLayer, area: SourceRegion) -> Result<Option<Self>, Error> {
         let (kind, origin, x_axis, y_axis, radii, feather) = match adjustment.mask {
             AdjustmentLayerCoverage::Global {} => {
                 (0, DVec2::ZERO, DVec2::ZERO, DVec2::ZERO, [1., 1.], 0.)
@@ -279,24 +260,26 @@ impl AdjustmentLayerParameters {
             f64::from(area.y + area.height),
         );
         let delta = coordinates + origin.abs();
-        supported(delta.max_element())?;
-        if kind == 1 {
-            supported((delta / radii[0]).max_element())?;
-        }
-        for (axis, radius) in [x_axis, y_axis].into_iter().zip(radii) {
-            supported(delta.dot(axis.abs()))?;
-            supported(delta.dot(axis.abs()) / radius)?;
-        }
         let mask_radii = DVec2::from_array(radii).as_vec2();
-        if !mask_radii.is_finite() {
-            return Err(Error::Gpu(
-                "adjustment mask radii exceed the f32 range".into(),
-            ));
+        let fits_axes = [x_axis, y_axis]
+            .into_iter()
+            .zip(radii)
+            .all(|(axis, radius)| {
+                let projection = delta.dot(axis.abs());
+                fits_shader(projection) && fits_shader(projection / radius)
+            });
+        if !mask_radii.to_array().into_iter().all(f32::is_normal)
+            || !fits_shader(delta.max_element())
+            || (kind == 1 && !fits_shader((delta / radii[0]).max_element()))
+            || !fits_axes
+        {
+            // Omit an unrepresentable mask before inversion could turn it into a global grade.
+            return Ok(None);
         }
 
         let photo = adjustment.photo;
         let grade = Grade::new(photo)?;
-        Ok(Self {
+        Ok(Some(Self {
             mask_origin: origin.as_vec2(),
             mask_x_axis: x_axis.as_vec2(),
             mask_y_axis: y_axis.as_vec2(),
@@ -315,7 +298,7 @@ impl AdjustmentLayerParameters {
             mask_kind: kind,
             invert_mask: u32::from(adjustment.invert),
             has_wb: u32::from(photo.wb != Balance::default()),
-        })
+        }))
     }
 }
 
@@ -344,6 +327,74 @@ fn context_parameters(
 mod layout_tests {
     use super::*;
     use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn only_packed_layers_use_device_capacity() {
+        let limits = wgpu::Limits {
+            max_storage_buffer_binding_size: size_of::<AdjustmentLayerParameters>() as u64,
+            ..Default::default()
+        };
+        let area = [0, 0, 8, 8].into();
+        let global = AdjustmentLayer::global(crate::adjustment_layers::AdjustmentLayerSettings {
+            exposure: 1.,
+            ..Default::default()
+        });
+        let tiny = AdjustmentLayer {
+            mask: AdjustmentLayerCoverage::Radial {
+                center: crate::geometry::SourcePoint([3., 3.]),
+                radii: [f64::MIN_POSITIVE, 1.],
+                angle: 0.,
+                feather: 0.5,
+            },
+            invert: true,
+            ..global
+        };
+        let pack = |layers| {
+            Grading::new(
+                &limits,
+                RollSettings::default(),
+                AdjustmentLayerSnapshot::new(layers).unwrap(),
+                area,
+            )
+        };
+        let grading = pack(vec![global, tiny, tiny]).unwrap();
+        assert_eq!(grading.context.layer_count, 1);
+        assert!(!grading.spatial);
+        let grading = pack(vec![tiny]).unwrap();
+        assert!(!grading.active_layers);
+        assert!(
+            matches!(pack(vec![global, global]), Err(Error::Gpu(message))
+            if message.contains("GPU buffer limits"))
+        );
+    }
+
+    #[test]
+    fn global_grade_does_not_need_shader_coordinates() {
+        let area = SourceRegion::from([1 << 24, 0, 8, 8]);
+        let global = AdjustmentLayer::global(crate::adjustment_layers::AdjustmentLayerSettings {
+            exposure: 1.,
+            ..Default::default()
+        });
+        let spatial = AdjustmentLayer {
+            mask: AdjustmentLayerCoverage::Linear {
+                start: crate::geometry::SourcePoint([f64::from(area.x), 0.]),
+                end: crate::geometry::SourcePoint([f64::from(area.x) + 8., 0.]),
+            },
+            ..global
+        };
+        let pack = |layer| {
+            Grading::new(
+                &wgpu::Limits::default(),
+                RollSettings::default(),
+                AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
+                area,
+            )
+        };
+
+        assert!(pack(global).is_ok());
+        assert!(matches!(pack(spatial), Err(Error::Gpu(message))
+            if message.contains("GPU coordinate domain")));
+    }
 
     #[test]
     fn grading_members_match_host_offsets() {

@@ -36,7 +36,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
         };
         let source = editor.document.visit.current_source.unwrap();
         let first = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -45,7 +45,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
         assert_eq!(seed(&first), source.0);
         reinterpret_fixture(&mut editor);
         let reacquired = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -80,7 +80,7 @@ fn film_seed_routing_uses_source_identity_not_visit_identity() {
             .unwrap();
         editor.document.visit.current_source = Some(other);
         let changed = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -117,7 +117,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         editor.select_layer_from_list(Target::Layer(order[0]));
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(order[0]));
         let accepted = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -131,7 +131,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
             "metadata must not invalidate processing"
         );
         let renamed = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -143,7 +143,7 @@ fn list_actions_keep_identity_and_reject_candidates_without_mutating_accepted_re
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(order[0]));
         assert_ne!(
             editor
-                .validated_positive_recipe(
+                .prepared_positive_recipe(
                     &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings()
@@ -295,7 +295,7 @@ fn drop_positions_insert_without_swapping_neighbours_or_consuming_ids() {
         let order = ids(&editor);
         editor.select_adjustment_layer(Target::Layer(order[0]));
         let input = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -349,7 +349,7 @@ fn layer_drop_preserves_accepted_values_after_layer_removal_or_scope_retirement(
             let target = editor.adjustment_layer_target();
             let revision = editor.document.visit.canvas.original.continuation();
             let input = editor
-                .validated_positive_recipe(
+                .prepared_positive_recipe(
                     &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
@@ -371,7 +371,7 @@ fn layer_drop_preserves_accepted_values_after_layer_removal_or_scope_retirement(
             );
             assert_eq!(editor.adjustment_layer_target(), target);
             let current = editor
-                .validated_positive_recipe(
+                .prepared_positive_recipe(
                     &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
@@ -467,7 +467,7 @@ fn starting_crop_preserves_the_selected_layer_and_accepted_grade() {
         editor.select_adjustment_layer(Target::Layer(order[1]));
         let before = editor.document.state.project.clone();
         let processing = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -480,7 +480,7 @@ fn starting_crop_preserves_the_selected_layer_and_accepted_grade() {
         assert_eq!(
             processing.clone(),
             editor
-                .validated_positive_recipe(
+                .prepared_positive_recipe(
                     &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings()
@@ -612,7 +612,7 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
         let accepted = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -646,7 +646,7 @@ fn malformed_mask_edit_preserves_grade_view_revision_and_allocator() {
         );
         assert_eq!(editor.document.visit.canvas.viewport, viewport);
         let current = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -716,7 +716,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
 
             editor.select_adjustment_layer(Target::Layer(subject));
             let accepted = editor
-                .validated_positive_recipe(
+                .prepared_positive_recipe(
                     &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
@@ -755,7 +755,7 @@ fn deep_stack_reorder_and_reenable_preserve_selection_allocator_and_viewport() {
             }
             assert_eq!(editor.document.visit.canvas.viewport, viewport);
             let current = editor
-                .validated_positive_recipe(
+                .prepared_positive_recipe(
                     &editor.document.project.input,
                     editor.document.project.roll,
                     editor.photo_settings(),
@@ -801,7 +801,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
         let allocator = editor.document.state.ids.next_layer(source);
         editor.select_adjustment_layer(Target::Layer(subject));
         let before = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),
@@ -834,7 +834,7 @@ fn reenabling_a_finite_stack_is_not_blocked_by_a_precision_budget() {
         assert_eq!(editor.adjustment_layer_target(), Target::Layer(subject));
         assert_eq!(editor.document.visit.canvas.viewport, viewport);
         let current = editor
-            .validated_positive_recipe(
+            .prepared_positive_recipe(
                 &editor.document.project.input,
                 editor.document.project.roll,
                 editor.photo_settings(),

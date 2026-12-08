@@ -79,7 +79,7 @@ fn authoring_supported_controls_does_not_require_complete_or_compatible_calibrat
                     author_supported_controls(editor, cx);
                     assert!(
                         editor
-                            .validated_positive_recipe(
+                            .prepared_positive_recipe(
                                 editor.input(),
                                 editor.document.project.roll,
                                 editor.photo_settings()
@@ -98,7 +98,7 @@ fn authoring_supported_controls_does_not_require_complete_or_compatible_calibrat
 }
 
 #[test]
-fn authoring_ignores_unrenderable_layers_and_can_remove_them() {
+fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() {
     pollster::block_on(async {
         for offscreen in [true, false] {
             let (mut editor, device, _) = processing::tests::fixture().await;
@@ -120,7 +120,7 @@ fn authoring_ignores_unrenderable_layers_and_can_remove_them() {
                 .as_mut()
                 .unwrap()
                 .add(
-                    "Unrenderable".into(),
+                    "Tiny mask".into(),
                     AdjustmentLayer {
                         mask: AdjustmentLayerCoverage::Radial {
                             center: SourcePoint([121., 74.]),
@@ -135,35 +135,43 @@ fn authoring_ignores_unrenderable_layers_and_can_remove_them() {
                     },
                 )
                 .unwrap();
-            assert!(
-                processing::validate_source(
-                    Some(&device),
-                    editor.input(),
-                    editor.document.project.roll,
-                    editor.document.project.source(source).unwrap(),
-                    editor.document.state.fixture_area(current),
-                )
-                .is_err()
-            );
+            let (_, grading) = processing::source_stages(
+                Some(&device),
+                editor.input(),
+                editor.document.project.roll,
+                editor.document.project.source(source).unwrap(),
+                editor.document.state.fixture_area(current),
+            )
+            .unwrap();
+            let mask = grading.snapshot().layers().last().unwrap().mask;
             crate::application::test_support::with_application(editor, |app| {
                 app.enter(|editor, cx| {
                     author_supported_controls(editor, cx);
+                    let layers = editor
+                        .document
+                        .project
+                        .source(source)
+                        .unwrap()
+                        .adjustment_layers
+                        .as_ref()
+                        .unwrap();
+                    assert_eq!(
+                        layers
+                            .layers
+                            .iter()
+                            .find(|record| record.id == layer)
+                            .unwrap()
+                            .adjustment
+                            .mask,
+                        mask
+                    );
                     if !offscreen {
-                        assert!(
-                            editor
-                                .validated_positive_recipe(
-                                    editor.input(),
-                                    editor.document.project.roll,
-                                    editor.photo_settings()
-                                )
-                                .is_err()
-                        );
                         editor
                             .edit_adjustment_layers(|layers| layers.remove(layer))
                             .unwrap();
                     }
                     editor
-                        .validated_positive_recipe(
+                        .prepared_positive_recipe(
                             editor.input(),
                             editor.document.project.roll,
                             editor.photo_settings(),

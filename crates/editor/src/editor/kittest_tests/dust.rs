@@ -352,7 +352,7 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         h.update(|editor| editor.photo_settings_mut().saturation = 0.8);
         h.step();
         ready(&mut h, 1);
-        h.read(|editor| assert_eq!(editor.dust_signature(), Some(sig)));
+        h.read(|editor| assert_eq!(editor.dust_signature().as_ref(), Some(&sig)));
         h.read(|editor| assert!(first.same_definition(&editor.dust_images()[0])));
         h.read(|editor| {
             let shown = editor.document.visit.working_view.regional().unwrap();

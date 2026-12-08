@@ -208,7 +208,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
             ),
         )
         .unwrap();
-    crate::editor::processing::validate_source(
+    crate::editor::processing::source_stages(
         Some(&device),
         InputSettings::Digital {},
         editor.document.project.roll,
@@ -280,7 +280,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         assert!((1e38_f64 as f32).is_finite());
         assert!(!((1e38_f64 * 3_f64.exp2()) as f32).is_finite());
         let record = document.project.source(id).unwrap();
-        let zero_start = crate::editor::processing::validate_source(
+        let zero_start = crate::editor::processing::source_stages(
             None,
             InputSettings::Digital {},
             document.project.roll,

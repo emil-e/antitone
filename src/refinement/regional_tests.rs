@@ -358,7 +358,6 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
             let frame = FrameRaster { output, ..frame };
             if output == [1, 1] {
                 let original = crate::photographic::graph::authoring::original_chain(
-                    &device.limits(),
                     &scan,
                     None,
                     None,

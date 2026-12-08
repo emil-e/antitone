@@ -130,7 +130,8 @@ fn recipe_unrepaired(
     let program = InputTransform::from_recipe(&recipe.neutral)?;
     validate_camera_range(program.matrix(), field.as_deref(), continuous)?;
     let camera = recipe_camera(codes, field, recipe, matrix, mapping, continuous)?;
-    interpret_camera(camera, Interpretation::Program(program), program.matrix())
+    let matrix = program.matrix();
+    interpret_camera(camera, Interpretation::Program(program), matrix)
 }
 
 #[cfg(feature = "project")]
@@ -244,8 +245,7 @@ fn finish_on_input_grid(
     recipe: &ImageRecipe,
     mapping: Mapping,
 ) -> Result<Value, Error> {
-    let roll = Grading::roll_image(neutral, recipe.roll)?;
-    let graded = recipe_grading(limits, recipe, mapping)?.layers(roll)?;
+    let graded = recipe_grading(limits, recipe, mapping)?.compose(neutral)?;
     film_on_input_grid(graded, recipe)
 }
 
@@ -328,13 +328,6 @@ pub(super) fn recipe_grading(
         }
         grading = grading.with_camera_coordinates(geometry);
     }
-    // Preserve admission of the combined input/Roll constants used by photographic controls.
-    let program = InputTransform::from_recipe(&recipe.neutral)?;
-    crate::photographic::parameters::ProcessingParameters::interpret(
-        program.input(),
-        recipe.roll,
-        program.matrix(),
-    )?;
     Ok(grading)
 }
 
@@ -421,7 +414,7 @@ pub(super) fn interpret_camera(
     interpretation: Interpretation,
     matrix: glam::DMat3,
 ) -> Result<Value, Error> {
-    let working = Working::new(interpretation, matrix)?;
+    let working = Working::new(interpretation.clone(), matrix)?;
     let domain = camera.domain();
     let native = Value::from_operation(
         domain,
@@ -586,7 +579,6 @@ pub(super) fn inspection(
 
 /// Build an original-grid working-positive calculation from explicit stage inputs.
 pub fn original_image(
-    limits: &wgpu::Limits,
     source: Value,
     field: Option<Arc<GpuFlatField>>,
     program: crate::photographic::stages::interpretation::InputTransform,
@@ -594,7 +586,6 @@ pub fn original_image(
     repairs: &[crate::dust_repair::Repair],
 ) -> Result<Value, Error> {
     require_original_grid(&source, &grading)?;
-    admit_photograph(limits, program, &grading)?;
     validate_camera_range(program.matrix(), field.as_deref(), true)?;
     let camera = camera_image(source, field, Mapping::Originals);
     graded_source(camera, program, Mapping::Originals, &grading, repairs)
@@ -608,22 +599,6 @@ pub(super) fn require_original_grid(source: &Value, grading: &Grading) -> Result
     grading.require_extent(crate::geometry::source_region(source.domain().finite()?)?)
 }
 
-pub(super) fn admit_photograph(
-    limits: &wgpu::Limits,
-    program: InputTransform,
-    grading: &Grading,
-) -> Result<(), Error> {
-    admission::prepare(
-        limits,
-        program.input(),
-        grading.roll_settings(),
-        grading.snapshot(),
-        program.matrix(),
-        grading.area(),
-    )
-    .map(|_| ())
-}
-
 pub(super) fn graded_source(
     camera: Value,
     program: InputTransform,
@@ -631,7 +606,8 @@ pub(super) fn graded_source(
     grading: &Grading,
     repairs: &[crate::dust_repair::Repair],
 ) -> Result<Value, Error> {
-    let unrepaired = interpret_camera(camera, Interpretation::Program(program), program.matrix())?;
+    let matrix = program.matrix();
+    let unrepaired = interpret_camera(camera, Interpretation::Program(program), matrix)?;
     let neutral = repair_neutral(
         unrepaired,
         mapping,

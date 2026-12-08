@@ -186,30 +186,31 @@ impl Grading {
 
     pub fn roll_image(input: Value, roll: crate::processing::RollSettings) -> Result<Value, Error> {
         let coverage = input.domain().grid.coverage;
-        Self::roll_at(input, roll, coverage)
+        let parameters = crate::photographic::parameters::ProcessingParameters::photographic(roll)?;
+        Ok(Self::roll_at(input, roll, coverage, &parameters))
     }
 
-    pub fn roll(&self, input: Value) -> Result<Value, Error> {
-        Self::roll_at(input, self.roll, self.coverage)
+    pub fn roll(&self, input: Value) -> Value {
+        Self::roll_at(input, self.roll, self.coverage, &self.parameters)
     }
 
     fn roll_at(
         input: Value,
         roll: crate::processing::RollSettings,
         coverage: u32,
-    ) -> Result<Value, Error> {
-        let parameters = crate::photographic::parameters::ProcessingParameters::photographic(roll)?;
+        parameters: &crate::photographic::parameters::ProcessingParameters,
+    ) -> Value {
         let function = Function::new(Grading::shader(), "evaluation_roll")
-            .with_uniform(2, &parameters)
-            .with_uniform(8, &grading_context(&parameters, coverage));
-        Ok(Value::from_operation(
+            .with_uniform(2, parameters)
+            .with_uniform(8, &grading_context(parameters, coverage));
+        Value::from_operation(
             input.domain(),
             Some(input),
             Grade {
                 definition: GradeDefinition::Roll(roll, coverage),
                 function,
             },
-        ))
+        )
     }
 
     pub fn layers(&self, input: Value) -> Result<Value, Error> {
@@ -233,7 +234,7 @@ impl Grading {
     }
 
     pub fn compose(&self, input: Value) -> Result<Value, Error> {
-        self.layers(self.roll(input)?)
+        self.layers(self.roll(input))
     }
 }
 
@@ -262,7 +263,7 @@ mod tests {
             area,
         )
         .unwrap();
-        let roll = grading.roll(borrowed_input(domain)).unwrap();
+        let roll = grading.roll(borrowed_input(domain));
         let layers = grading.layers(roll.clone()).unwrap();
         let roll = roll.operation_as::<Grade>().unwrap();
         let layers = layers.operation_as::<Grade>().unwrap();

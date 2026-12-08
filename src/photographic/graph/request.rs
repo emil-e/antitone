@@ -136,7 +136,6 @@ impl PhotographRequest {
             #[cfg(test)]
             Self::Fixture(input) => {
                 return super::authoring::original_chain(
-                    &device.limits(),
                     developed,
                     None,
                     input.field.clone(),
@@ -147,32 +146,6 @@ impl PhotographRequest {
             }
         };
         self.display(photograph, looks, target)
-    }
-
-    pub fn validate(&self, limits: &wgpu::Limits) -> Result<(), Error> {
-        match self {
-            Self::Recipe(recipe) => {
-                let program = self.input_transform()?;
-                super::admission::prepare(
-                    limits,
-                    program.input(),
-                    recipe.roll,
-                    &recipe.grade,
-                    program.matrix(),
-                    recipe
-                        .neutral
-                        .binding
-                        .development()
-                        .layout
-                        .active_area
-                        .into(),
-                )
-                .map(|_| ())
-            }
-            Self::Inspection(_, _) => Ok(()),
-            #[cfg(test)]
-            Self::Fixture(input) => input.validate_controls(limits),
-        }
     }
 
     pub(crate) fn input_transform(
@@ -191,7 +164,7 @@ impl PhotographRequest {
             Self::Fixture(input) => {
                 input
                     .source_transform()
-                    .copied()
+                    .cloned()
                     .ok_or(Error::InvalidParameter(
                         "fixture has no input interpretation",
                     ))
@@ -220,7 +193,7 @@ impl PhotographRequest {
             }
             Self::Inspection(_, _) => (None, &[][..]),
             #[cfg(test)]
-            Self::Fixture(input) => (input.source_transform().copied(), input.repairs.as_slice()),
+            Self::Fixture(input) => (input.source_transform().cloned(), input.repairs.as_slice()),
         };
         let (matrix, interpretation) = if let Some(program) = program {
             (program.matrix(), Interpretation::Program(program))
@@ -365,7 +338,6 @@ impl PhotographRequest {
 
     #[cfg(test)]
     pub(crate) fn filtered_fixture(
-        limits: &wgpu::Limits,
         spec: &SourceRequest,
         neutral: Value,
         input: &AuthoredPhotograph,
@@ -381,7 +353,6 @@ impl PhotographRequest {
             return Err(Error::Gpu("physical-view source is stale".into()));
         }
         input.grade().unwrap().require_extent(spec.area)?;
-        input.validate_controls(limits)?;
         let stages = input.definition();
         let grading = input
             .grade()
@@ -407,7 +378,7 @@ impl PhotographRequest {
                 "physical-view source inspection identity differs".into(),
             ));
         }
-        let view = InspectionView::from_parameters(input.parameters())?;
+        let view = InspectionView::from_parameters(input.packed_parameters()?)?;
         composition::inspection_view(neutral, view.parameters()?, frame)
     }
 
@@ -455,11 +426,10 @@ impl PhotographRequest {
                 let codes = resident::codes(source, raster)?;
                 if let Some(program) = input.source_transform() {
                     input.definition().compose(resident::photograph(
-                        limits,
                         codes,
                         source,
                         field,
-                        *program,
+                        program.clone(),
                         input.grade().expect("positive grading").clone(),
                         &input.repairs,
                     )?)?
@@ -469,7 +439,7 @@ impl PhotographRequest {
                         source,
                         field,
                         crate::photographic::stages::interpretation::InspectionView::from_parameters(
-                            input.parameters(),
+                            input.packed_parameters()?,
                         )?,
                     )?
                 }
@@ -525,7 +495,6 @@ impl PhotographRequest {
             }
             #[cfg(test)]
             Self::Fixture(input) if input.is_positive() => {
-                input.validate_controls(limits)?;
                 let grading = input
                     .grade()
                     .unwrap()
@@ -560,7 +529,6 @@ impl PhotographRequest {
             #[cfg(test)]
             Self::Fixture(input) if input.is_positive() => {
                 authoring::PhotographTaps::preview_with_input(
-                    limits,
                     camera_source(developed)?,
                     input.field.clone(),
                     input,
@@ -580,7 +548,7 @@ impl PhotographRequest {
             #[cfg(test)]
             Self::Fixture(input) => {
                 let source = self.source_view(developed, self.correction(corrections)?, spec)?;
-                Self::filtered_fixture(limits, spec, source, input)?
+                Self::filtered_fixture(spec, source, input)?
             }
         };
         self.display(image, looks, target)

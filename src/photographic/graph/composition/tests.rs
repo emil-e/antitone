@@ -27,6 +27,51 @@ mod reuse;
 ))]
 mod routing;
 
+#[test]
+fn unused_film_controls_do_not_gate_a_calculation() {
+    use crate::photographic::stages::{grain::GrainSettings, halation::HalationSettings};
+
+    let grain = GrainSettings {
+        enabled: false,
+        size: 0.,
+        ..Default::default()
+    };
+    assert!(grain.parameters([8, 8]).unwrap().is_none());
+    assert!(
+        GrainSettings {
+            enabled: true,
+            ..grain
+        }
+        .parameters([8, 8])
+        .is_err()
+    );
+
+    let halation = HalationSettings {
+        enabled: false,
+        size: 0.,
+        ..Default::default()
+    };
+    assert!(halation.parameters([8, 8]).unwrap().is_none());
+    assert!(
+        HalationSettings {
+            enabled: true,
+            strength: 0.,
+            ..halation
+        }
+        .parameters([8, 8])
+        .unwrap()
+        .is_none()
+    );
+    assert!(
+        HalationSettings {
+            enabled: true,
+            ..halation
+        }
+        .parameters([8, 8])
+        .is_err()
+    );
+}
+
 #[derive(Clone, Debug, PartialEq, Hash)]
 struct CameraCodes;
 impl evaluation::Source for CameraCodes {
@@ -406,7 +451,7 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
         [0, 0, 3, 1].into(),
     )
     .unwrap();
-    assert!(grading.roll(positive.clone()).is_ok());
+    assert_eq!(grading.roll(positive.clone()).domain(), positive.domain());
     #[cfg(all(
         feature = "gpu",
         feature = "raw",
@@ -505,7 +550,6 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
     let direct = AuthoredPhotograph::from_recipe(&device.limits(), &recipe).unwrap();
     let original = processed_originals(&device.limits(), codes.clone(), None, &recipe).unwrap();
     let original_direct = authoring::PhotographTaps::authored(
-        &device.limits(),
         codes.clone(),
         None,
         &direct,
@@ -549,14 +593,8 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
         (frame, PreviewQuality::Detail),
     )
     .unwrap();
-    let view_direct = authoring::PhotographTaps::preview_with_input(
-        &device.limits(),
-        codes,
-        None,
-        &direct,
-        frame,
-    )
-    .unwrap();
+    let view_direct =
+        authoring::PhotographTaps::preview_with_input(codes, None, &direct, frame).unwrap();
     assert_eq!(view.domain(), view_domain(frame, 8));
     let originals = Grid::axis_aligned([0.; 2], [1.; 2]);
     assert!(

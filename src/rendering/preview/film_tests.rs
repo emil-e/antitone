@@ -168,7 +168,6 @@ fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
         .unwrap();
         let render = |grade, area, frame_size| {
             let pipeline = AuthoredPhotograph::compose(
-                &device.limits(),
                 InputTransform::new(InputSettings::Digital {}, DMat3::IDENTITY).unwrap(),
                 grade,
                 area,

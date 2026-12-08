@@ -69,7 +69,6 @@ fn original_to_processed_definition_requires_no_device_or_source_read() {
     let camera = e::source(samples.clone());
     let photographs = [1., 2.].map(|exposure| {
         crate::photographic::graph::authoring::PhotographTaps::preview_with_input(
-            &limits,
             camera.clone(),
             None,
             &input(&limits, exposure),
@@ -124,7 +123,6 @@ fn native_view_regions_follow_the_graphs_neighbourhood_contracts() {
             });
         }
         let photo = crate::photographic::graph::authoring::PhotographTaps::preview_with_input(
-            &limits,
             source.clone(),
             None,
             &input,
@@ -181,7 +179,6 @@ fn complete_graph_precedes_io_and_uses_its_live_neutral_value_without_another_so
         let scope = context.materializations();
         let reads = Arc::new(AtomicUsize::new(0));
         let photograph = crate::photographic::graph::authoring::PhotographTaps::preview_with_input(
-            &device.limits(),
             e::source(samples(reads.clone())),
             None,
             &input(&device.limits(), 2.),

@@ -87,6 +87,12 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                 assert_eq!(editor.photo_settings().exposure, 0.75, "{}", editor.status)
             });
             if !missing {
+                wait_for(&mut h, |editor| {
+                    matches!(
+                        editor.document.visit.working_view.error,
+                        Some(Error::InvalidCalibration { .. })
+                    )
+                });
                 h.get_by_label_contains("Positive preview unavailable:");
                 assert!(
                     h.query_by_role_and_label(

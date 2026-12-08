@@ -775,7 +775,7 @@ fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_s
     assert!(pixels.iter().any(|p| p[0] < 0.) && pixels.iter().any(|p| p[1] > 1.));
     let source = buffer(&device, &pixels);
     let root = borrowed_input(domain);
-    let roll_image = grading.roll(root.clone()).unwrap();
+    let roll_image = grading.roll(root.clone());
     let full_image = grading.compose(root).unwrap();
     assert!(Grading::captured_bytes(&roll_image) > 0);
     let region: CellRegion = [2, 1, 5, 4].into();

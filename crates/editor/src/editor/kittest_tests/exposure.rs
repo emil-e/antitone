@@ -344,7 +344,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             .unwrap();
     }
     document.project.source_mut(id).unwrap().adjustment_layers = Some(layers);
-    super::super::processing::validate_source(
+    super::super::processing::source_stages(
         None,
         document.project.input.clone(),
         document.project.roll,

@@ -162,13 +162,7 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                         .unwrap();
                 }
                 let raster = crate::photographic::raster::Raster::region(region, size);
-                let photo = PhotographTaps::from_resident_fixture(
-                    &device.limits(),
-                    &source,
-                    &input,
-                    raster,
-                )
-                .unwrap();
+                let photo = PhotographTaps::from_resident_fixture(&source, &input, raster).unwrap();
                 let mut expected = vec![Vec::new(); 4];
                 let mut nearest_effect = 0_f64;
                 let mut correction_effect = 0_f64;
@@ -357,7 +351,7 @@ fn resident_camera_execution_resources() {
                 let (prepared, measured) = crate::evaluation::diagnostics::record(|| {
                     if common {
                         let root = PhotographTaps::from_resident_fixture(
-                            &device.limits(), &source, &input, raster,
+                            &source, &input, raster,
                         ).unwrap().processed;
                         let prepared = crate::rendering::recorded_image::Prepared::from_composition(
                             device, raster, root, renderer.evaluation.clone(),
@@ -481,7 +475,6 @@ fn cropped_resident_codes_keep_full_stride_and_integer_nearest_centre_correction
         .unwrap();
         let input = input.with_flat_field(Some(gpu_field.clone()));
         let photo = PhotographTaps::from_resident_fixture(
-            &device.limits(),
             &source,
             &input,
             crate::photographic::raster::Raster::region(area, size),

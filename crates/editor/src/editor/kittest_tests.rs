@@ -253,15 +253,14 @@ fn app_harness<'scope>(
     }
 }
 
-fn validate_positive(editor: &Editor) -> Result<(), Error> {
+fn prepare_positive(editor: &Editor) -> Result<(), Error> {
     let recipe = editor.positive_recipe(
         editor.input(),
         editor.document.project.roll,
         editor.photo_settings(),
     )?;
     let device = editor.document.visit.working_view.device().unwrap();
-    crate::rendering::preview::PhotographRequest::Recipe(Arc::new(recipe))
-        .validate(&device.limits())
+    super::processing::recipe_stages(&recipe, &device.limits()).map(|_| ())
 }
 
 fn same_detail(

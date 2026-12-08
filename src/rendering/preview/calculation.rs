@@ -250,7 +250,6 @@ impl CameraCalculation {
     ) -> Result<Value, Error> {
         let raster = resident::raster(&self.source, self.texture.size());
         resident::photograph(
-            &self.texture.device_limits,
             self.camera(raster)?,
             &self.source,
             field,
@@ -304,16 +303,15 @@ impl CameraCalculation {
             let stages = input.definition();
             let raster = resident::raster(&self.source, self.texture.size());
             stages.compose(resident::photograph(
-                &self.texture.device_limits,
                 self.camera(raster)?,
                 &self.source,
                 input.field.clone(),
-                *program,
+                program.clone(),
                 input.grade().expect("admitted photograph").clone(),
                 &input.repairs,
             )?)?
         } else {
-            self.inspection(input.parameters(), input.field.clone())?
+            self.inspection(input.packed_parameters()?, input.field.clone())?
         };
         crate::photographic::graph::display_output(
             image,

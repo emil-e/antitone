@@ -7,7 +7,7 @@ pub(super) fn photograph(
     limits: &wgpu::Limits,
 ) -> Result<Arc<crate::image_recipe::ImageRecipe>, Error> {
     let recipe = Arc::new(document.image_recipe(source)?);
-    crate::rendering::preview::PhotographRequest::Recipe(recipe.clone()).validate(limits)?;
+    super::processing::recipe_stages(&recipe, limits)?;
     Ok(recipe)
 }
 
@@ -1562,8 +1562,7 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
 }
 
 #[test]
-fn export_captures_accepted_settings_while_photographic_construction_rejects_unrepresentable_masks()
-{
+fn export_preserves_accepted_settings_including_a_mask_omitted_at_execution() {
     use crate::{
         adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
         geometry::SourcePoint,
@@ -1623,22 +1622,10 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
         .source_mut(id)
         .unwrap()
         .adjustment_layers = Some(layers);
-    let rejection = editor
-        .validated_positive_recipe(
-            editor.input(),
-            editor.document.project.roll,
-            editor.photo_settings(),
-        )
-        .unwrap_err()
-        .to_string();
-    assert!(
-        rejection.contains("mask coordinates exceed the f32 range"),
-        "{rejection}"
-    );
     let captured = editor
         .capture_output_photo(
             editor.document.visit.current_source.unwrap(),
-            "rejected.tif".into(),
+            "tiny-mask.tif".into(),
         )
         .unwrap()
         .recipe
@@ -1654,14 +1641,7 @@ fn export_captures_accepted_settings_while_photographic_construction_rejects_unr
             .grade_snapshot()
             .unwrap()
     );
-    let consumed = crate::rendering::preview::PhotographRequest::Recipe(Arc::new(captured))
-        .validate(&Default::default())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        consumed.contains("mask coordinates exceed the f32 range"),
-        "{consumed}"
-    );
+    super::processing::recipe_stages(&captured, &Default::default()).unwrap();
     assert!(!editor.interaction_blocked());
 }
 
