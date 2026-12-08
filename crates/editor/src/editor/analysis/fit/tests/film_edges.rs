@@ -304,7 +304,11 @@ fn nominal_crop_and_authored_areas_do_not_admit_light_into_either_analysis_popul
         }
     }
     let outcome = state
-        .finish(&services.classifier_drt(), || false)
+        .finish(
+            &services.classifier_drt(),
+            crate::inference::semantic_wb(),
+            || false,
+        )
         .unwrap()
         .unwrap();
     assert_eq!(outcome.frames, 2);
@@ -437,7 +441,11 @@ fn clear_film_outside_measured_film_limits_cannot_supply_dmin() {
         assert!(state.owned[index].rebate.pixels.is_empty());
     }
     let error = state
-        .finish(&services.classifier_drt(), || false)
+        .finish(
+            &services.classifier_drt(),
+            crate::inference::semantic_wb(),
+            || false,
+        )
         .err()
         .unwrap();
     assert!(

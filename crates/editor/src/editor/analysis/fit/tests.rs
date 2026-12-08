@@ -107,6 +107,7 @@ async fn run(
             state
                 .run(
                     renderer.drt(OutputTarget::Srgb).clone(),
+                    crate::inference::semantic_wb(),
                     cancelled,
                     progress,
                 )

@@ -1,6 +1,6 @@
 # Training the dust detector
 
-The [detector](../../crates/dust-detection/src/lib.rs) ranks possible defects in unhealed, scene-linear AP1 transmission before inversion or grading. The editor supplies native rows and the four crop corners in the original raster. It owns [review and approval](../../docs/editor.md#provisional-dust-cleanup); a suggestion is a location, not a repair or a donor.
+The [detector](../../crates/dust-detection/src/lib.rs) ranks possible defects in unhealed, scene-linear AP1 transmission before inversion or grading. [Find dust](../../crates/dust-detection/src/search.rs) supplies native rows and the crop from the developed source, then returns grouped suggestions for the editor's [review and approval](../../docs/editor.md#provisional-dust-cleanup). A suggestion does not choose a donor or commit a repair.
 
 Find dust combines this spot classifier with a separate [strand classifier](#learning-to-recognize-strands). The refit commands below are for spots only.
 
@@ -15,7 +15,7 @@ Find dust combines this spot classifier with a separate [strand classifier](#lea
 Use the same [measurement implementation](measure.rs) for fitting and inference. For a private scan, supply a JSON array of four crop corners in **original developed pixel coordinates**, including the active-area origin, before canvas orientation. The executable uses unity white balance for negative development. Its `features` output holds the original point and ordered feature vector before suppression; `rank` outputs points and scores after suppression with the bundled weights.
 
 ```sh
-cargo build --release --example dust-measure --features raw,dng-sdk,gpu
+cargo build --release -p antitone-dust-detection --example dust-measure --features measure
 target/release/examples/dust-measure features private/scan.ARW private/corners.json > private/frame.json
 python -m pip install -r scripts/find-dust/requirements.txt
 python scripts/find-dust/test_training.py
@@ -64,4 +64,4 @@ More labels or finer spatial features did not automatically improve the ranking.
 - **Replay before changing anything.** Match the baseline's initialization, sampling, synthetic backgrounds, partial masks, stopping rule and calibration. Compare a data-only change first; test architecture on identical data. Synthetic before/after pairs can isolate a response to an insertion but cannot demonstrate recognition of natural marks.
 - **Evaluate the actual review.** Freeze the model and cutoff, then search complete photos with the spot path unchanged. Review registered native detail and context, unaided before reveal, with complete primary lists before comparison-only targets. Report distinct M/L/? and ungraded features, repeats, empty and worst lists, and concentration by photo and roll. Compare both at calibrated cutoffs and at equal *pooled* review workload; the latter is diagnostic, not a per-photo quota. Separate nomination misses, classifier rejections, grouping errors and incomplete heals.
 
-The [ONNX manifest](../../assets/models/inference.sha256) pins the editor's Burn build inputs. Regenerate the strand graphs in a separate directory with [export-onnx.py](export-onnx.py) using PyTorch 2.15.0, ONNX 1.23.2 and onnxsim 0.8.1. The exporter uses the frozen TorchScript graphs in `assets/models/`; it does not use training data. Compare gate/admission decisions and full ordered review lists before replacing the graphs.
+The [ONNX manifest](../../assets/models/inference.sha256) pins the Burn build inputs. Regenerate the strand graphs in a separate directory with [export-onnx.py](export-onnx.py) using PyTorch 2.15.0, ONNX 1.23.2 and onnxsim 0.8.1. The exporter uses the frozen TorchScript graphs in `assets/models/`; it does not use training data. Compare gate/admission decisions and full ordered review lists before replacing the graphs.

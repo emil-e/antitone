@@ -1,6 +1,7 @@
 //! Project the visible review outlines once, so picking follows exactly what is painted.
 use super::*;
 use crate::viewport::CanvasLayout;
+use antitone_dust_detection::search::Outline;
 use egui::{Color32, Painter, Pos2, Stroke};
 
 enum Footprint {
@@ -18,18 +19,18 @@ pub(super) fn project(
     candidates: &[Candidate],
     sensitivity: f64,
     layout: CanvasLayout,
-    radius: f32,
 ) -> Vec<Location> {
     visible_indices(candidates, sensitivity)
         .filter(|&i| candidates[i].checked)
         .map(|index| {
-            let item = &candidates[index];
+            let item = &candidates[index].suggestion;
             let center = screen_source_point(layout, item.point.map(|v| f64::from(v) + 0.5));
-            let shape = if item.outline.is_empty() {
-                Footprint::Circle(radius)
-            } else {
-                Footprint::Contours(
-                    item.outline
+            let shape = match &item.outline {
+                Outline::Circle { source_radius } => {
+                    Footprint::Circle(source_radius * layout.scale)
+                }
+                Outline::Contours(paths) => Footprint::Contours(
+                    paths
                         .iter()
                         .map(|path| {
                             path.iter()
@@ -37,7 +38,7 @@ pub(super) fn project(
                                 .collect()
                         })
                         .collect(),
-                )
+                ),
             };
             Location {
                 index,

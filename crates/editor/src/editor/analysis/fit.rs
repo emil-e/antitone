@@ -256,6 +256,7 @@ impl Fit {
     fn finish(
         self,
         classifier_drt: &drt::Target,
+        semantic_wb: SemanticWb,
         cancelled: impl Fn() -> bool,
     ) -> Result<Option<Outcome>, Error> {
         if cancelled() {
@@ -314,7 +315,7 @@ impl Fit {
                 "analysis_sample_contribution");
         }
         let load_started = std::time::Instant::now();
-        let mut classifier = semantic::Classifier::load();
+        let mut classifier = semantic_wb.load();
         let load_seconds = load_started.elapsed().as_secs_f64();
         let initial = proposal.roll;
         let negative = proposal.negative;
@@ -361,7 +362,7 @@ impl Fit {
         ids: &[usize],
         (negative, post): (crate::processing::NegativeInput, glam::DMat3),
         drt: &drt::Target,
-        classifier: &mut semantic::Classifier,
+        classifier: &mut crate::semantic_wb::Classifier,
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<Option<Vec<bool>>, Error> {
         use crate::geometry::{SourceOrientation, SourcePoint};
@@ -554,6 +555,7 @@ impl Fit {
     pub(super) async fn run(
         self,
         classifier_drt: drt::Target,
+        semantic_wb: SemanticWb,
         cancelled: Cancellation,
         mut progress: impl FnMut(usize, usize),
     ) -> Result<Option<Outcome>, Error> {
@@ -582,7 +584,7 @@ impl Fit {
         progress(total, total);
         let retired = cancelled.clone();
         Ok(background::compute(&cancelled, move || {
-            state.finish(&classifier_drt, || retired.is_cancelled())
+            state.finish(&classifier_drt, semantic_wb, || retired.is_cancelled())
         })
         .await?
         .flatten())

@@ -1,73 +1,19 @@
 use super::*;
 use crate::application::test_support::with_application;
-use std::{path::Path, time::Duration};
+use antitone_dust_detection::{CALIBRATED_SCORE, search::Outline};
+use std::time::Duration;
 
-#[test]
-#[ignore = "requires a scan and its developed-transmission reference JSON"]
-fn native_matches_reference() {
-    let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
-    let reference = std::env::var("ANTITONE_DUST_REFERENCE").unwrap();
-    let crop = std::env::var("ANTITONE_DUST_REFERENCE_CROP")
-        .ok()
-        .map(|s| serde_json::from_str(&s).unwrap());
-    let source = crate::scan::DevelopedSource::open(Path::new(&path), Some([1.; 4])).unwrap();
-    let composition = crate::geometry::Composition::with_crop(
-        source.area(),
-        Default::default(),
-        Default::default(),
-        crop,
-    )
-    .unwrap();
-    let expected: Vec<cells::SourceSuggestion> =
-        serde_json::from_slice(&std::fs::read(reference).unwrap()).unwrap();
-    let found = cells::find(&source, composition, &Cancellation::default()).unwrap();
-    assert_eq!(found.len(), expected.len());
-    for (rank, (got, want)) in found.iter().zip(expected).enumerate() {
-        assert_eq!(got.point, want.point, "rank {rank}");
-        assert!(
-            (got.score - want.score).abs() <= 1e-8,
-            "rank {rank}: {} != {}",
-            got.score,
-            want.score
-        );
-    }
-}
-
-#[test]
-#[ignore = "requires a private RAW, registered window and frozen models"]
-fn combined_groups_cover_spot_only_locations_across_sensitivity() {
-    use crate::editor::ml::strand::StrandModels;
-
-    let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
-    let frame: [u32; 4] =
-        serde_json::from_str(&std::env::var("ANTITONE_TRIAL_WINDOW").unwrap()).unwrap();
-    let source = crate::scan::DevelopedSource::open(Path::new(&path), Some([1.; 4])).unwrap();
-    let composition = crate::geometry::Composition::with_crop(
-        source.area(),
-        Default::default(),
-        Default::default(),
-        Some(crate::crop::Crop::from_region(frame.into())),
-    )
-    .unwrap();
-    let cancel = Cancellation::default();
-    let spots = cells::find(&source, composition, &cancel).unwrap();
-    let combined =
-        findings::find(&StrandModels::default(), &source, composition, &[], &cancel).unwrap();
-    assert!(spots.iter().any(|p| p.score < CALIBRATED_SCORE));
-    for setting in 0..=100 {
-        let minimum = cutoff(f64::from(setting));
-        let covered: std::collections::HashSet<_> = combined
-            .iter()
-            .filter(|g| g.spot_score.is_none_or(|s| s >= minimum))
-            .flat_map(|g| g.members.iter().copied())
-            .collect();
-        for spot in spots.iter().filter(|p| p.score >= minimum) {
-            assert!(
-                covered.contains(&spot.point),
-                "missing {:?} at {setting}",
-                spot.point
-            );
-        }
+fn review_candidate(point: [u32; 2], spot_score: Option<f64>, checked: bool) -> Candidate {
+    Candidate {
+        suggestion: SuggestionGroup {
+            point,
+            spot_score,
+            members: vec![point],
+            mask: None,
+            outline: Outline::Circle { source_radius: 24. },
+        },
+        thumbnail: None,
+        checked,
     }
 }
 
@@ -109,15 +55,7 @@ fn set_review_candidate(review: &Review, point: [u32; 2]) {
     let Phase::Choosing(choice) = &mut *phase else {
         panic!("expected a completed dust search");
     };
-    choice.candidates = vec![Candidate {
-        point,
-        spot_score: Some(CALIBRATED_SCORE),
-        members: vec![point],
-        mask: None,
-        outline: vec![],
-        thumbnail: None,
-        checked: true,
-    }];
+    choice.candidates = vec![review_candidate(point, Some(CALIBRATED_SCORE), true)];
 }
 
 #[test]
@@ -241,15 +179,8 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
 
 #[test]
 fn threshold_includes_the_boundary_and_can_show_none() {
-    let candidates = [CALIBRATED_SCORE, MIN_SCORE].map(|score| Candidate {
-        spot_score: Some(score),
-        members: vec![[1, 1]],
-        mask: None,
-        outline: vec![],
-        checked: true,
-        point: [1, 1],
-        thumbnail: None,
-    });
+    let candidates =
+        [CALIBRATED_SCORE, -0.5].map(|score| review_candidate([1, 1], Some(score), true));
     assert_eq!(visible_indices(&candidates, 0.).count(), 0);
     assert_eq!(visible_indices(&candidates, 50.).count(), 1);
     assert_eq!(visible_indices(&candidates, 100.).count(), 2);
@@ -261,23 +192,15 @@ fn tightening_spot_admission_keeps_strands_and_does_not_retarget_checked_items()
         Some(CALIBRATED_SCORE + 3.),
         Some(CALIBRATED_SCORE),
         None,
-        Some(MIN_SCORE),
+        Some(-0.5),
     ]
     .into_iter()
     .enumerate()
-    .map(|(i, spot_score)| Candidate {
-        point: [i as u32, 0],
-        spot_score,
-        checked: i != 0,
-        members: vec![],
-        mask: None,
-        outline: vec![],
-        thumbnail: None,
-    })
+    .map(|(i, spot_score)| review_candidate([i as u32, 0], spot_score, i != 0))
     .collect::<Vec<_>>();
     let checked = |s| {
         Review::checked(&items, s)
-            .map(|(rank, c)| (rank, c.point[0]))
+            .map(|(rank, c)| (rank, c.suggestion.point[0]))
             .collect::<Vec<_>>()
     };
     assert_eq!(checked(0.), [(2, 2)]);
@@ -303,14 +226,17 @@ fn private_scan_review_approval_and_single_undo() {
             Phase::Choosing(Choosing { candidates: c, .. }) => {
                 assert!(
                     c.iter()
-                        .filter(|c| c.spot_score.is_some_and(|s| s >= CALIBRATED_SCORE))
+                        .filter(|c| c
+                            .suggestion
+                            .spot_score
+                            .is_some_and(|s| s >= CALIBRATED_SCORE))
                         .count()
                         >= 3
                 );
                 c.iter()
                     .enumerate()
                     .take(12)
-                    .map(|(i, c)| (i + 1, c.point, c.mask.clone()))
+                    .map(|(i, c)| (i + 1, c.suggestion.point, c.suggestion.mask.clone()))
                     .collect()
             }
             _ => panic!("{}", app.read(|e| e.status.clone())),

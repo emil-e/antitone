@@ -1,31 +1,55 @@
 //! Segment the display proxy to admit original-site white-balance evidence.
 use crate::Error;
-use crate::editor::ml::semantic::ClassifierModel;
+use burn::tensor::{Device, Tensor, TensorData};
+use std::sync::LazyLock;
+
+#[allow(dead_code, clippy::all)]
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/inference/segformer-b0.rs"));
+}
 
 const INPUT: usize = 512;
 const OUTPUT: usize = 128;
 const CLASSES: usize = 150;
 
-pub(super) struct Classifier(ClassifierModel);
+#[derive(Clone, Copy)]
+pub(crate) struct SemanticWb {
+    device: &'static LazyLock<Device>,
+}
+
+impl SemanticWb {
+    pub(crate) fn new(device: &'static LazyLock<Device>) -> Self {
+        Self { device }
+    }
+
+    pub(crate) fn load(self) -> Classifier {
+        let device = LazyLock::force(self.device);
+        Classifier {
+            device,
+            model: generated::Model::from_embedded(device),
+        }
+    }
+
+    /// Package verification exercises the same classifier without opening a window.
+    pub(crate) fn check_runtime(self) -> Result<(), Error> {
+        let mut classifier = self.load();
+        let preview = image::RgbImage::from_pixel(16, 16, image::Rgb([128; 3]));
+        classifier.keep(&preview, &[[0.5, 0.5]], &mut || false)?;
+        Ok(())
+    }
+}
+
+pub(crate) struct Classifier {
+    device: &'static Device,
+    model: generated::Model,
+}
 
 fn runtime_error(error: impl std::fmt::Display) -> Error {
     Error::Rendering(format!("Analyze semantic WB: {error}"))
 }
 
-/// Package verification exercises the same classifier without opening a window.
-pub fn check_runtime() -> Result<(), Error> {
-    let mut classifier = Classifier::load();
-    let preview = image::RgbImage::from_pixel(16, 16, image::Rgb([128; 3]));
-    classifier.keep(&preview, &[[0.5, 0.5]], &mut || false)?;
-    Ok(())
-}
-
 impl Classifier {
-    pub(super) fn load() -> Self {
-        Self(ClassifierModel::load())
-    }
-
-    pub(super) fn keep(
+    pub(crate) fn keep(
         &mut self,
         preview: &image::RgbImage,
         sites: &[[f64; 2]],
@@ -48,10 +72,19 @@ impl Classifier {
                 data[c * INPUT * INPUT + i] = (f32::from(pixel[c]) - mean[c]) / sd[c];
             }
         }
-        let logits = self
-            .0
-            .logits(data, INPUT, [1, CLASSES, OUTPUT, OUTPUT])
+        let pixels = Tensor::from_data(TensorData::new(data, [1, 3, INPUT, INPUT]), self.device);
+        let output = self.model.forward(pixels);
+        if output.dims() != [1, CLASSES, OUTPUT, OUTPUT] {
+            return Err(runtime_error("Unexpected inference output shape"));
+        }
+        let logits = output
+            .try_into_data()
+            .map_err(runtime_error)?
+            .try_into_vec::<f32>()
             .map_err(runtime_error)?;
+        if logits.iter().any(|value| !value.is_finite()) {
+            return Err(runtime_error("Nonfinite inference output"));
+        }
         if cancelled() {
             return Ok(None);
         }

@@ -6,7 +6,23 @@ rust-version = "1.95"
 publish = false
 license = "MIT"
 
+[features]
+search = ["dep:antitone", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sha2"]
+measure = ["dep:antitone", "antitone/dng-sdk", "antitone/gpu", "antitone/project"]
+
 [dependencies]
+antitone = { path = "../..", default-features = false, features = ["raw"], optional = true }
+burn = { workspace = true, features = ["std", "flex"], optional = true }
+burn-store = { workspace = true, optional = true }
 rayon = "=1.12.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
+
+[build-dependencies]
+burn-onnx = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+
+[[example]]
+name = "dust-measure"
+path = "../../scripts/find-dust/measure.rs"
+required-features = ["measure"]

@@ -1,39 +1,22 @@
 use super::*;
-use antitone_dust_detection::CALIBRATED_SCORE;
+use antitone_dust_detection::search::SuggestionGroup;
 use std::sync::Arc;
 
-mod cells;
-mod findings;
 mod locations;
-mod outline;
 mod patches;
+#[cfg(test)]
+mod tests;
 mod tool_ui;
-type Outline = Vec<Vec<[f64; 2]>>;
-const MIN_SCORE: f64 = cutoff(100.);
-const fn cutoff(sensitivity: f64) -> f64 {
-    if sensitivity <= 50. {
-        CALIBRATED_SCORE + (50. - sensitivity) * 0.04
-    } else {
-        CALIBRATED_SCORE - (sensitivity - 50.) * 0.09
-    }
-}
-// A strand-admitted member keeps its group visible independently of spot sensitivity.
+
 fn visible_indices(candidates: &[Candidate], sensitivity: f64) -> impl Iterator<Item = usize> + '_ {
-    let minimum = cutoff(sensitivity);
     candidates
         .iter()
         .enumerate()
-        .filter_map(move |(i, c)| c.spot_score.is_none_or(|s| s >= minimum).then_some(i))
+        .filter_map(move |(i, c)| c.suggestion.visible_at(sensitivity).then_some(i))
 }
-#[cfg(test)]
-mod tests;
 
 struct Candidate {
-    point: [u32; 2],
-    spot_score: Option<f64>,
-    members: Vec<[u32; 2]>,
-    mask: Option<RepairMask>,
-    outline: Outline,
+    suggestion: SuggestionGroup,
     thumbnail: Option<Result<egui::TextureHandle, String>>,
     checked: bool,
 }
@@ -88,7 +71,7 @@ impl Review {
         }
         let selected: Vec<_> = match &*self.phase.borrow() {
             Phase::Choosing(choice) => Self::checked(&choice.candidates, self.sensitivity)
-                .map(|(rank, c)| (rank, c.point, c.mask.clone()))
+                .map(|(rank, c)| (rank, c.suggestion.point, c.suggestion.mask.clone()))
                 .collect(),
             _ => return,
         };
@@ -145,7 +128,7 @@ impl Review {
                 editor.photo_settings(),
             )
             .map_err(|e| e.to_string())?;
-        let models = editor.strand_models.clone();
+        let search = editor.dust_search.clone();
         let phase = Rc::new(RefCell::new(Phase::Finding));
         let state = phase.clone();
         let task = cx
@@ -162,8 +145,8 @@ impl Review {
                 let work = async {
                     let context = source_context.await?;
                     let developed = context.source.clone();
-                    let points = crate::background::run(move |cancel| {
-                        findings::find(&models, &developed, composition, &masks, &cancel)
+                    let suggestions = crate::background::run(move |cancel| {
+                        search.find(&developed, composition, &masks, || cancel.is_cancelled())
                     })
                     .await
                     .map_err(|_| "Dust detector worker panicked".to_owned())??;
@@ -172,7 +155,7 @@ impl Review {
                         recipe,
                         services,
                     });
-                    Ok::<_, String>((points, patches))
+                    Ok::<_, String>((suggestions, patches))
                 };
                 let response = futures_lite::future::or(
                     async {
@@ -191,32 +174,16 @@ impl Review {
                         }
                         return;
                     };
-                    let result = response.and_then(|(ps, patches)| {
-                        if ps.iter().any(|p| {
-                            let [x, y] = p.point;
-                            p.spot_score.is_some_and(|s| !s.is_finite())
-                                || x < active.x
-                                || y < active.y
-                                || x >= active.right()
-                                || y >= active.bottom()
-                        }) {
-                            return Err("Invalid detector patch".into());
-                        }
-                        Ok(Choosing {
-                            candidates: ps
-                                .into_iter()
-                                .map(|p| Candidate {
-                                    point: p.point,
-                                    spot_score: p.spot_score,
-                                    members: p.members,
-                                    mask: p.mask,
-                                    outline: p.outline,
-                                    thumbnail: None,
-                                    checked: true,
-                                })
-                                .collect(),
-                            patches,
-                        })
+                    let result = response.map(|(suggestions, patches)| Choosing {
+                        candidates: suggestions
+                            .into_iter()
+                            .map(|suggestion| Candidate {
+                                suggestion,
+                                thumbnail: None,
+                                checked: true,
+                            })
+                            .collect(),
+                        patches,
                     });
                     match result {
                         Ok(choice) => {
@@ -297,6 +264,7 @@ impl Review {
                             for (col, &i) in group.iter().enumerate() {
                                 let rank = row * cols + col + 1;
                                 let candidate = &mut candidates[i];
+                                let point = candidate.suggestion.point;
                                 let card = ui.allocate_ui_with_layout(
                                     egui::vec2(side, 0.),
                                     egui::Layout::top_down(egui::Align::Min),
@@ -304,10 +272,10 @@ impl Review {
                                         ui.set_width(side);
                                         let check =
                                             ui.checkbox(&mut candidate.checked, format!("#{rank}"));
-                                        if candidate.members.len() > 1 {
+                                        if candidate.suggestion.members.len() > 1 {
                                             check.on_hover_text(format!(
                                                 "{} locations grouped into one repair suggestion.",
-                                                candidate.members.len()
+                                                candidate.suggestion.members.len()
                                             ));
                                         }
                                         let Some(Ok(texture)) = &candidate.thumbnail else {
@@ -326,13 +294,13 @@ impl Review {
                                                     );
                                                     response.clone().on_hover_text(message);
                                                 } else {
-                                                    needed.push((i, candidate.point));
+                                                    needed.push((i, point));
                                                     ui.put(rect, egui::Spinner::new());
                                                 }
                                             }
                                             if response.clicked() {
-                                                self.inspect = Some(candidate.point);
-                                                self.selected = Some(candidate.point);
+                                                self.inspect = Some(point);
+                                                self.selected = Some(point);
                                             }
                                             return;
                                         };
@@ -342,12 +310,12 @@ impl Review {
                                         ))
                                         .alt_text(format!("Inspect candidate {rank}"));
                                         if ui.add(image.sense(egui::Sense::click())).clicked() {
-                                            self.inspect = Some(candidate.point);
-                                            self.selected = Some(candidate.point);
+                                            self.inspect = Some(point);
+                                            self.selected = Some(point);
                                         }
                                     },
                                 );
-                                if self.selected == Some(candidate.point) {
+                                if self.selected == Some(point) {
                                     ui.painter().rect_stroke(
                                         card.response.rect,
                                         2.,

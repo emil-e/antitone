@@ -1,7 +1,28 @@
-use super::{Outline, RepairMask};
+use super::RepairMask;
+
 const PAD: usize = 24;
-/// Outer perimeters of the mask dilated by a 24-source-pixel disk. Only display uses these paths.
-pub(super) fn around(mask: &RepairMask) -> Outline {
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outline {
+    Circle { source_radius: f32 },
+    Contours(Vec<Vec<[f64; 2]>>),
+}
+
+impl Outline {
+    pub(super) fn from_mask(mask: Option<&RepairMask>) -> Self {
+        let paths = mask.map(around).unwrap_or_default();
+        if paths.is_empty() {
+            Self::Circle {
+                source_radius: PAD as f32,
+            }
+        } else {
+            Self::Contours(paths)
+        }
+    }
+}
+
+/// Outer perimeters of the mask dilated by a source-pixel disk.
+fn around(mask: &RepairMask) -> Vec<Vec<[f64; 2]>> {
     let [ox, oy] = mask.origin();
     let [mw, mh] = mask.size().map(|n| n as usize);
     let border = PAD + 1;

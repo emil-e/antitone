@@ -1,7 +1,7 @@
 use super::document_scope::SamplingInputs;
 use super::*;
-use crate::source::SourceProvider;
 use crate::{background, cancellation::Cancellation, scan_regions::Areas, viewport::CanvasLayout};
+use crate::{semantic_wb::SemanticWb, source::SourceProvider};
 use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,8 +10,6 @@ use crate::roll_analysis::{self, AnalysisSamples, FrameSamples, MAX_SAMPLES_PER_
 
 #[cfg(all(test, target_os = "macos"))]
 mod diagnostics;
-mod semantic;
-pub(super) use semantic::check_runtime;
 #[cfg(test)]
 mod tests;
 
@@ -930,6 +928,7 @@ impl Drop for Operation {
 
 struct FitInput {
     activity: Activity,
+    semantic_wb: SemanticWb,
     correction: super::correction::Resources,
     sources: Option<Arc<dyn SourceProvider>>,
     sampling_inputs: SamplingInputs,
@@ -999,6 +998,7 @@ async fn fit_and_accept(
 ) {
     let FitInput {
         activity,
+        semantic_wb,
         correction,
         sources,
         sampling_inputs,
@@ -1054,9 +1054,12 @@ async fn fit_and_accept(
             return Ok(None);
         };
         state
-            .run(classifier_drt, cancelled.clone(), move |done, total| {
-                produced.progress(done, total)
-            })
+            .run(
+                classifier_drt,
+                semantic_wb,
+                cancelled.clone(),
+                move |done, total| produced.progress(done, total),
+            )
             .await
             .map_err(|error| error.to_string())
             .map(|outcome| outcome.map(Box::new))
@@ -1187,6 +1190,7 @@ impl AnalyzeTool {
         editor.status = "Analyzing roll…".into();
         FitInput {
             activity,
+            semantic_wb: editor.semantic_wb,
             correction: editor.correction(),
             sources: editor.source_provider(),
             sampling_inputs: editor.document.sampling_inputs.clone(),
