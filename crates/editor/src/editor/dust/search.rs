@@ -3,15 +3,15 @@ use super::*;
 
 pub(super) fn prepare<'a>(
     context: &source::Context,
-    services: &'a source::Services,
+    gpu: &'a GpuHandles,
     recipe: &crate::image_recipe::ImageRecipe,
 ) -> Result<crate::dust_repair::image_source::Source<'a>, Error> {
     let developed = &context.source;
     let recipe = recipe.with_acquired_reference(developed, context.reference.as_ref())?;
     crate::dust_repair::image_source::Source::from_recipe(
         context.correction.gpu()?,
-        &services.evaluation,
-        &services.queue,
+        &gpu.evaluation,
+        &gpu.queue,
         developed,
         &recipe,
     )
@@ -22,7 +22,7 @@ pub(super) struct SearchInput {
     pub previous_offset: Option<[i32; 2]>,
     pub recipe: crate::image_recipe::ImageRecipe,
     pub context: source::Context,
-    pub services: Option<source::Services>,
+    pub gpu: Option<GpuHandles>,
     #[cfg(test)]
     pub worker: Option<search_testing::Search>,
 }
@@ -40,12 +40,12 @@ pub(super) async fn stroke(input: SearchInput) -> Result<SearchOutcome, String> 
         if cancelled.is_cancelled() {
             return Ok(SearchOutcome::Cancelled);
         }
-        let services = input
-            .services
+        let gpu = input
+            .gpu
             .as_ref()
             .ok_or("Repair image-query services unavailable")?;
         let mut source =
-            prepare(&input.context, services, &input.recipe).map_err(|error| error.to_string())?;
+            prepare(&input.context, gpu, &input.recipe).map_err(|error| error.to_string())?;
         source
             .find_donor(
                 &input.mask,

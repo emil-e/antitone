@@ -233,11 +233,13 @@ fn editor(provider: Arc<dyn SourceProvider>) -> Editor {
     });
     editor.document.visit.working_view =
         crate::editor::working_view::WorkingView::new(device.clone(), queue.clone());
+    let renderers = crate::editor::display::DisplayFixture::for_device(&device);
+    editor.gpu = Some(crate::editor::GpuHandles {
+        evaluation: renderers.evaluation().clone(),
+        queue: queue.clone(),
+    });
     editor.source_services = Some(Services::fixture_with_provider(
-        provider,
-        &device,
-        &queue,
-        &crate::editor::display::DisplayFixture::for_device(&device),
+        provider, &device, &queue, &renderers,
     ));
     editor
 }

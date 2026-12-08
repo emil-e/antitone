@@ -16,14 +16,12 @@ pub(super) fn repaired_pixels(
     recipe: &ImageRecipe,
     repair: &Repair,
     correction: Option<Arc<GpuFlatField>>,
-    services: &source::Services,
+    gpu: &GpuHandles,
 ) -> Vec<([u32; 2], [f32; 3])> {
-    let context = &services.evaluation;
-    let queue = &services.queue;
     let probe = crate::dust_repair::image_source::Source::from_recipe(
         correction.clone(),
-        context,
-        queue,
+        &gpu.evaluation,
+        &gpu.queue,
         source,
         recipe,
     )
@@ -34,7 +32,7 @@ pub(super) fn repaired_pixels(
     );
 
     // Identity Roll and no layers leave the composed repair in ungraded AP1.
-    let limits = context.device().limits();
+    let limits = gpu.evaluation.device().limits();
     let (input, matrix) = recipe.neutral.processing_transform().unwrap();
     let image = original_image(
         &limits,
@@ -55,7 +53,8 @@ pub(super) fn repaired_pixels(
     let [x, y] = repair.mask.origin();
     let [width, height] = repair.mask.size();
     let bounds = CellRegion::try_from([x, y, width, height]).unwrap();
-    let query = context
+    let query = gpu
+        .evaluation
         .request(
             image.clone(),
             Region {
@@ -66,9 +65,9 @@ pub(super) fn repaired_pixels(
         )
         .unwrap();
     let mut values = vec![[f32::NAN; 3]; width as usize * height as usize];
-    context
+    gpu.evaluation
         .read(
-            queue,
+            &gpu.queue,
             &query,
             || false,
             |block, pixels| {
@@ -105,7 +104,7 @@ pub(in crate::editor) struct Image {
     repair: Repair,
     source: Arc<DevelopedSource>,
     correction: Option<Arc<GpuFlatField>>,
-    services: source::Services,
+    gpu: GpuHandles,
 }
 
 impl std::ops::Deref for Image {
@@ -134,7 +133,7 @@ impl Image {
             &self.recipe,
             &self.repair,
             self.correction.clone(),
-            &self.services,
+            &self.gpu,
         )
     }
 }
@@ -177,7 +176,7 @@ impl Editor {
                     repair: repair.clone(),
                     source: context.source.clone(),
                     correction: context.correction.gpu().unwrap(),
-                    services: self.source_services.clone().expect("image-query services"),
+                    gpu: self.gpu.clone().expect("image-query GPU"),
                 })
             })
             .collect()

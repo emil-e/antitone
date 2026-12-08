@@ -152,23 +152,19 @@ fn reference_swatch(rgb: DVec3) -> egui::Color32 {
 }
 
 pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
-    let Some((region, captured)) = picking::pick_with(&cx, DMIN, |editor| {
-        Ok::<_, String>((
-            editor.capture_source_context()?,
-            measurement::capture_gpu(editor),
-        ))
-    })
-    .await
+    let Some((region, captured)) =
+        picking::pick_with(&cx, DMIN, Editor::capture_source_context).await
     else {
         return;
     };
-    let (source, gpu) = match captured {
-        Ok(input) => input,
+    let source = match captured {
+        Ok(source) => source,
         Err(error) => {
             cx.update(|editor| editor.status = error);
             return;
         }
     };
+    let gpu = cx.read(|editor| editor.gpu.clone());
     let worker_cx = cx.clone();
     let Some(value) = measurement::run(&cx, DMIN.label, async move {
         let context = source.await?;
@@ -196,23 +192,19 @@ pub(in crate::editor) async fn pick_dmin(cx: UiContext<'_, Editor>) {
 }
 
 pub(in crate::editor) async fn pick_dmax(cx: UiContext<'_, Editor>) {
-    let Some((region, captured)) = picking::pick_with(&cx, DMAX, |editor| {
-        Ok::<_, String>((
-            editor.capture_source_context()?,
-            measurement::capture_gpu(editor),
-        ))
-    })
-    .await
+    let Some((region, captured)) =
+        picking::pick_with(&cx, DMAX, Editor::capture_source_context).await
     else {
         return;
     };
-    let (source, gpu) = match captured {
-        Ok(input) => input,
+    let source = match captured {
+        Ok(source) => source,
         Err(error) => {
             cx.update(|editor| editor.status = error);
             return;
         }
     };
+    let gpu = cx.read(|editor| editor.gpu.clone());
     let worker_cx = cx.clone();
     let Some(value) = measurement::run(&cx, DMAX.label, async move {
         let context = source.await?;
@@ -246,7 +238,6 @@ pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
         }
         Ok::<_, String>((
             editor.capture_source_context()?,
-            measurement::capture_gpu(editor),
             white_balance::roll_input(editor)?,
         ))
     })
@@ -254,13 +245,14 @@ pub(in crate::editor) async fn pick_gamma(cx: UiContext<'_, Editor>) {
     else {
         return;
     };
-    let (source, gpu, input) = match captured {
+    let (source, input) = match captured {
         Ok(input) => input,
         Err(error) => {
             cx.update(|editor| editor.status = error);
             return;
         }
     };
+    let gpu = cx.read(|editor| editor.gpu.clone());
     let worker_cx = cx.clone();
     let Some(fit) = measurement::run(&cx, GAMMA.label, async move {
         let context = source.await?;

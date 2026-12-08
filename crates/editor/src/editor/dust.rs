@@ -27,7 +27,7 @@ impl Editor {
         if !self.tool_start_available() || !self.document.project.input.ready() {
             return;
         }
-        match review::Review::start(self, cx) {
+        match review::Review::start(self, cx, self.gpu.clone()) {
             Ok(review) => {
                 if self.activate_tool(tool::Placement::Photo, Box::new(review)) {
                     self.document.source = false;
@@ -163,6 +163,7 @@ struct Interaction {
 }
 
 pub(super) struct DustTool {
+    gpu: Option<GpuHandles>,
     interaction: Rc<Interaction>,
     feedback_task: Option<async_executor::Task<()>>,
     reveal_controls: bool,
@@ -549,7 +550,7 @@ impl Editor {
             self.document.visit.dust.brush_size = initial_brush_size(active);
             self.document.visit.dust.brush_source = Some(source);
         }
-        let tool = DustTool::new();
+        let tool = DustTool::new(self.gpu.clone());
         let preview = Rc::downgrade(&tool.interaction);
         if self.activate_tool(tool::Placement::Photo, Box::new(tool)) {
             self.document.source = false;
@@ -808,8 +809,9 @@ impl tool::Tool for DustTool {
 }
 
 impl DustTool {
-    fn new() -> Self {
+    fn new(gpu: Option<GpuHandles>) -> Self {
         Self {
+            gpu,
             interaction: Rc::new(Interaction {
                 edit: Rc::new(RefCell::new(Edit {
                     show_masks: true,
@@ -1859,7 +1861,7 @@ impl DustTool {
             mask: mask.clone(),
             select: Cell::new(true),
         });
-        let services = editor.source_services.clone();
+        let gpu = self.gpu.clone();
         #[cfg(test)]
         let worker = editor.document.dust.search_worker.clone();
         let active = editor
@@ -1891,7 +1893,7 @@ impl DustTool {
                 previous_offset: previous.as_ref().map(|repair| repair.offset),
                 recipe,
                 context,
-                services,
+                gpu,
                 #[cfg(test)]
                 worker,
             };

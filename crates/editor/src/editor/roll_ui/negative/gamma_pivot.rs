@@ -8,7 +8,7 @@ use crate::{
 use crate::{
     application::UiContext,
     editor::{
-        Editor, measurement,
+        Editor, GpuHandles, measurement,
         ui::{self, ControlResponse},
     },
 };
@@ -239,9 +239,10 @@ impl Editor {
             .gesture
             .take()
             .filter(|gesture| gesture.id == response.id);
+        let gpu = self.gpu.clone();
         let reference = match retained
             .map(|gesture| Ok(gesture.reference))
-            .unwrap_or_else(|| capture_reference(self, initial.0))
+            .unwrap_or_else(|| capture_reference(self, initial.0, gpu.clone()))
         {
             Ok(reference) => reference,
             Err(error) => {
@@ -257,7 +258,6 @@ impl Editor {
                 reference: reference.clone(),
             });
         }
-        let gpu = measurement::capture_gpu(self);
         #[cfg(test)]
         let gate = self.document.gamma_pivot.edit_gate.clone();
         let Some(task) = cx.spawn(move |cx| async move {
@@ -338,10 +338,13 @@ impl Editor {
     }
 }
 
-fn capture_reference(editor: &Editor, input: InputInterpretation) -> Result<ReferenceWork, String> {
+fn capture_reference(
+    editor: &Editor,
+    input: InputInterpretation,
+    gpu: Option<GpuHandles>,
+) -> Result<ReferenceWork, String> {
     let coverage = automatic_reference(editor)?;
     let source = editor.capture_source_context()?;
-    let gpu = measurement::capture_gpu(editor);
     let negative = input.negative_input().expect("calibrated gamma reference");
     Ok(async move {
         let context = source.await?;

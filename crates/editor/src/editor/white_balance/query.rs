@@ -13,7 +13,7 @@ use std::sync::Arc;
 mod tests;
 
 pub(super) fn roll(
-    gpu: super::super::measurement::Gpu<'_>,
+    gpu: &GpuHandles,
     source: &Arc<DevelopedSource>,
     reference: Option<&ReferenceExposure>,
     field: Option<Arc<GpuFlatField>>,
@@ -41,7 +41,7 @@ pub(in crate::editor) fn roll_from_samples(
 }
 
 pub(super) fn layer(
-    gpu: super::super::measurement::Gpu<'_>,
+    gpu: &GpuHandles,
     source: &Arc<DevelopedSource>,
     reference: Option<&ReferenceExposure>,
     field: Option<Arc<GpuFlatField>>,
@@ -88,7 +88,7 @@ pub(super) fn layer(
             layers.push(selected);
             let mut candidate = recipe.clone();
             candidate.grade = AdjustmentLayerSnapshot::new(layers)?;
-            let graded = samples.graded(&gpu.0.device().limits(), &candidate)?;
+            let graded = samples.graded(&gpu.evaluation.device().limits(), &candidate)?;
 
             let response = cones * samples.mean(graded, cancelled)?;
             if !response.is_finite() || response.min_element() <= 0. {

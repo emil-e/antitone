@@ -219,9 +219,8 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
                 editor.photo_settings(),
             )
             .unwrap();
-        let services = editor.source_services.as_ref().unwrap();
         let samples = crate::editor::measurement::query::Samples::new(
-            (&services.evaluation, &services.queue),
+            editor.gpu.as_ref().unwrap(),
             developed,
             editor.correction().gpu().unwrap(),
             coverage,

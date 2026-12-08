@@ -1,5 +1,5 @@
 use super::{
-    Balance, Editor, RollSettings, SourceId, UiContext,
+    Balance, Editor, GpuHandles, RollSettings, SourceId, UiContext,
     adjustment_layers::Target,
     measurement,
     picking::{self, Display},
@@ -78,7 +78,7 @@ impl LayerInput {
         reference: Option<&ReferenceExposure>,
         field: Option<Arc<GpuFlatField>>,
         region: Coverage,
-        gpu: measurement::Gpu<'_>,
+        gpu: &GpuHandles,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Balance, Error> {
         query::layer(gpu, source, reference, field, region, self, cancelled)
@@ -87,23 +87,20 @@ impl LayerInput {
 
 pub(super) async fn pick_roll(cx: UiContext<'_, Editor>) {
     let Some((region, captured)) = picking::pick_with(&cx, ROLL, |editor| {
-        Ok::<_, String>((
-            editor.capture_source_context()?,
-            measurement::capture_gpu(editor),
-            roll_input(editor)?,
-        ))
+        Ok::<_, String>((editor.capture_source_context()?, roll_input(editor)?))
     })
     .await
     else {
         return;
     };
-    let (source, gpu, input) = match captured {
+    let (source, input) = match captured {
         Ok(input) => input,
         Err(error) => {
             cx.update(|editor| editor.status = error);
             return;
         }
     };
+    let gpu = cx.read(|editor| editor.gpu.clone());
     let worker_cx = cx.clone();
     let Some(value) = measurement::run(&cx, ROLL.label, async move {
         let context = source.await?;
@@ -140,7 +137,6 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
     let Some((region, captured)) = picking::pick_with(&cx, LAYER, |editor| {
         Ok::<_, String>((
             editor.capture_source_context()?,
-            measurement::capture_gpu(editor),
             LayerInput::capture(editor)?,
             (
                 editor
@@ -156,13 +152,14 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
     else {
         return;
     };
-    let (source, gpu, input, target) = match captured {
+    let (source, input, target) = match captured {
         Ok(input) => input,
         Err(error) => {
             cx.update(|editor| editor.status = error);
             return;
         }
     };
+    let gpu = cx.read(|editor| editor.gpu.clone());
     let worker_cx = cx.clone();
     let Some(value) = measurement::run(&cx, LAYER.label, async move {
         let context = source.await?;
