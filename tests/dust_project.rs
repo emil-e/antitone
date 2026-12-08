@@ -100,16 +100,12 @@ fn exact_instructions_and_empty_repair_arrays_roundtrip() {
 }
 
 #[test]
-fn malformed_repairs_reject_without_replacing_an_existing_file() {
+fn malformed_repair_sets_reject_during_deserialization() {
     let (project, _) = with_repairs();
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("accepted.antitone");
-    project.save(&path, Save::New).unwrap();
-    let original = std::fs::read(&path).unwrap();
     let malformed = directory.path().join("malformed-repairs.antitone");
     let baseline = serde_json::to_value(&project).unwrap();
     let changes = [
-        ("/schema", json!(5)),
         ("/sources/0/repairs/0/id", json!(0)),
         ("/sources/0/repairs/1/id", json!(1)),
         ("/sources/0/repairs/0/mask/runs", json!([])),
@@ -136,14 +132,10 @@ fn malformed_repairs_reject_without_replacing_an_existing_file() {
         *wire.pointer_mut(pointer).unwrap() = value;
         std::fs::write(&malformed, serde_json::to_vec(&wire).unwrap()).unwrap();
         assert!(Project::load(&malformed).is_err(), "{pointer}");
-        if pointer != "/schema"
-            && let Ok(repairs) = serde_json::from_value(wire["sources"][0]["repairs"].clone())
-        {
-            let mut invalid = project.clone();
-            invalid.sources[0].repairs = repairs;
-            assert!(invalid.save(&path, Save::Replace).is_err(), "{pointer}");
-        }
-        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(
+            serde_json::from_value::<RepairSet>(wire["sources"][0]["repairs"].clone()).is_err(),
+            "standalone repair set accepted {pointer}"
+        );
     }
 }
 
@@ -246,6 +238,32 @@ fn exhausted_allocator_is_retained_but_cannot_wrap_or_reuse_an_id() {
             .is_err()
     );
     assert_eq!(loaded, before);
+}
+
+#[test]
+fn saved_mask_and_donor_compatibility_depends_on_the_acquired_raster() {
+    let (mut project, id) = with_repairs();
+    let active = [0, 0, 864, 576].into();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("dust.antitone");
+    let repairs = &mut project.source_mut(id).unwrap().repairs;
+    repairs.require_area(active).unwrap();
+    repairs.set_offset(RepairId(1), [900, 0]).unwrap();
+
+    project.save(&path, Save::New).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded, project);
+    let repairs = &loaded.source(id).unwrap().repairs;
+    assert!(matches!(
+        repairs.require_area(active),
+        Err(antitone::Error::InvalidParameter("donor outside source"))
+    ));
+    assert!(matches!(
+        repairs.require_area([100, 100, 400, 400].into()),
+        Err(antitone::Error::InvalidParameter(
+            "repair mask is outside the source"
+        ))
+    ));
 }
 
 #[test]

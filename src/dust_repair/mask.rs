@@ -18,16 +18,30 @@ pub fn mask_within_budget(size: [u32; 2], marked: usize) -> bool {
             .is_some_and(|cells| cells <= MAX_MASK_WORK_PIXELS)
 }
 
-/// Pixels to heal, stored as maximal row-major `[start, length]` runs.
-/// Immutable runs are shared by recipes and history; decoding is reserved for
-/// bounded solver/grouping work, not project ownership.
+/// A nonempty, bounded mask of maximal row-major `[start, length]` runs.
+/// Recipes and history share the runs; solver/grouping work expands them on demand.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
+#[cfg_attr(feature = "project", derive(serde::Serialize))]
 pub struct RepairMask {
-    pub(super) origin: [u32; 2],
-    pub(super) size: [u32; 2],
+    origin: [u32; 2],
+    size: [u32; 2],
     runs: Arc<[[u32; 2]]>,
+}
+
+#[cfg(feature = "project")]
+impl<'de> serde::Deserialize<'de> for RepairMask {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct StoredMask {
+            origin: [u32; 2],
+            size: [u32; 2],
+            runs: Vec<[u32; 2]>,
+        }
+
+        let StoredMask { origin, size, runs } = StoredMask::deserialize(deserializer)?;
+        Self::from_runs(origin, size, runs).map_err(serde::de::Error::custom)
+    }
 }
 
 impl std::hash::Hash for RepairMask {
@@ -47,6 +61,7 @@ impl RepairMask {
         }
 
         let mut runs = Vec::new();
+        let mut marked = 0;
         let mut index = 0;
         while index < bits.len() {
             if !bits[index] {
@@ -57,51 +72,63 @@ impl RepairMask {
             while index < bits.len() && bits[index] {
                 index += 1;
             }
-            runs.push([start as u32, (index - start) as u32]);
+            let length = index - start;
+            marked += length;
+            if marked > MAX_MASK_PIXELS {
+                return Err(Self::EMPTY_OR_TOO_LARGE);
+            }
+            runs.push([start as u32, length as u32]);
         }
-
-        let mask = Self {
-            origin,
-            size,
-            runs: runs.into(),
-        };
-        mask.validate()?;
-        Ok(mask)
+        Self::nonempty(origin, size, runs)
     }
+
+    const EMPTY_OR_TOO_LARGE: Error =
+        Error::InvalidParameter("dust repair mask is empty or too large");
 
     fn checked_count(origin: [u32; 2], size: [u32; 2]) -> Result<u32, Error> {
         origin[0]
             .checked_add(size[0])
             .and_then(|_| origin[1].checked_add(size[1]))
             .ok_or(Error::InvalidParameter("repair mask coordinates overflow"))?;
-        size[0]
+        let count = size[0]
             .checked_mul(size[1])
             .filter(|count| *count > 0)
-            .ok_or(Error::InvalidParameter("invalid repair mask dimensions"))
+            .ok_or(Error::InvalidParameter("invalid repair mask dimensions"))?;
+        if !mask_within_budget(size, 0) {
+            return Err(Self::EMPTY_OR_TOO_LARGE);
+        }
+        Ok(count)
     }
 
-    pub(crate) fn validate(&self) -> Result<(), Error> {
-        let count = Self::checked_count(self.origin, self.size)?;
-
+    #[cfg(feature = "project")]
+    fn from_runs(origin: [u32; 2], size: [u32; 2], runs: Vec<[u32; 2]>) -> Result<Self, Error> {
+        let count = Self::checked_count(origin, size)?;
         let mut previous_end = None;
-        let mut marked = 0usize;
-        for &[start, length] in self.runs.iter() {
-            let end = start.checked_add(length).filter(|end| *end <= count);
-            if length == 0 || end.is_none() || previous_end.is_some_and(|end| start <= end) {
-                return Err(Error::InvalidParameter("invalid repair mask runs"));
+        let mut marked = 0;
+        for &[start, length] in &runs {
+            let end = start
+                .checked_add(length)
+                .filter(|end| length > 0 && *end <= count)
+                .filter(|_| previous_end.is_none_or(|end| start > end))
+                .ok_or(Error::InvalidParameter("invalid repair mask runs"))?;
+            marked += length as usize;
+            if marked > MAX_MASK_PIXELS {
+                return Err(Self::EMPTY_OR_TOO_LARGE);
             }
-            marked = marked
-                .checked_add(length as usize)
-                .ok_or(Error::InvalidParameter("repair mask is too large"))?;
-            previous_end = end;
+            previous_end = Some(end);
         }
+        Self::nonempty(origin, size, runs)
+    }
 
-        if marked == 0 || !mask_within_budget(self.size, marked) {
-            return Err(Error::InvalidParameter(
-                "dust repair mask is empty or too large",
-            ));
+    fn nonempty(origin: [u32; 2], size: [u32; 2], runs: Vec<[u32; 2]>) -> Result<Self, Error> {
+        if runs.is_empty() {
+            return Err(Self::EMPTY_OR_TOO_LARGE);
         }
-        Ok(())
+        Ok(Self {
+            origin,
+            size,
+            runs: runs.into(),
+        })
     }
 
     pub fn origin(&self) -> [u32; 2] {
@@ -110,6 +137,17 @@ impl RepairMask {
 
     pub fn size(&self) -> [u32; 2] {
         self.size
+    }
+
+    pub(crate) fn region(&self) -> SourceRegion {
+        let [x, y] = self.origin;
+        let [width, height] = self.size;
+        SourceRegion {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     /// Logical retained payload, conservatively charging shared runs to each owner.
@@ -178,7 +216,7 @@ impl RepairMask {
             return false;
         }
 
-        let index = (y - self.origin[1]) * self.size[0] + x - self.origin[0];
+        let index = (y - self.origin[1]) * self.size[0] + (x - self.origin[0]);
         let run = self.runs.partition_point(|[start, _]| *start <= index);
         run > 0 && index < self.runs[run - 1][0] + self.runs[run - 1][1]
     }

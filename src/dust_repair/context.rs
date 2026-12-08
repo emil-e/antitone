@@ -212,17 +212,19 @@ pub(crate) struct MaskProximity {
 
 impl MaskProximity {
     pub(crate) fn new(mask: &RepairMask) -> Self {
-        let width = mask.size[0] as usize + 8;
-        let height = mask.size[1] as usize + 8;
+        let [mask_width, mask_height] = mask.size();
+        let [mask_x, mask_y] = mask.origin();
+        let width = mask_width as usize + 8;
+        let height = mask_height as usize + 8;
         let mut bits = vec![false; width * height];
         for [x, y] in mask.selected_points() {
-            let local_x = (x - mask.origin[0]) as usize + 4;
-            let local_y = (y - mask.origin[1]) as usize + 4;
+            let local_x = (x - mask_x) as usize + 4;
+            let local_y = (y - mask_y) as usize + 4;
             bits[local_y * width + local_x] = true;
         }
         let bits = dilate(&bits, width, height, 4);
         Self {
-            origin: [mask.origin[0] as i32 - 4, mask.origin[1] as i32 - 4],
+            origin: [mask_x as i32 - 4, mask_y as i32 - 4],
             size: [width, height],
             bits,
         }

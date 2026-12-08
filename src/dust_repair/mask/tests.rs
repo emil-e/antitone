@@ -175,6 +175,30 @@ fn each_logical_owner_is_charged_for_shared_run_payload() {
     assert_eq!(repair_mask.marked_pixels(), 6);
 }
 
+#[test]
+fn mask_queries_use_local_indices_even_near_the_coordinate_limit() {
+    let x = u32::MAX - 2;
+    let mask = RepairMask::new([x, 20], [2, 2], vec![false, true, true, false]).unwrap();
+    assert_eq!(
+        mask.selected_points().collect::<Vec<_>>(),
+        [[x + 1, 20], [x, 21]]
+    );
+    assert!(mask.contains([x, 21]));
+    assert!(!mask.contains([x + 1, 21]));
+}
+
+#[test]
+fn building_masks_applies_both_the_marked_and_work_raster_budgets() {
+    let full = RepairMask::new([0, 0], [256, 256], vec![true; MAX_MASK_PIXELS]).unwrap();
+    assert_eq!(full.marked_pixels(), MAX_MASK_PIXELS);
+    assert!(RepairMask::new([0, 0], [256, 257], vec![true; 256 * 257]).is_err());
+
+    let mut sparse = vec![false; 513 * 512];
+    sparse[0] = true;
+    assert!(RepairMask::new([0, 0], [513, 512], sparse).is_err());
+    assert!(RepairMask::new([0, 0], [1, 1], vec![false]).is_err());
+}
+
 #[cfg(feature = "project")]
 #[test]
 fn shared_runs_keep_the_project_json_contract_and_value_equality() {
@@ -186,7 +210,6 @@ fn shared_runs_keep_the_project_json_contract_and_value_equality() {
     });
     assert_eq!(serde_json::to_value(&repair_mask).unwrap(), expected);
     let restored: RepairMask = serde_json::from_value(expected).unwrap();
-    restored.validate().unwrap();
     assert_eq!(restored, repair_mask);
     assert!(!Arc::ptr_eq(&restored.runs, &repair_mask.runs));
 }
