@@ -233,14 +233,14 @@ fn prepare_source_scheduled(
             crate::development_metadata::Capture::for_source(
                 source,
                 file.path(),
-                crate::source::DevelopmentWhiteBalance::for_input(input),
+                crate::photo_acquisition::development_request(input).mode,
                 &Default::default(),
             ),
         ),
         None => crate::photo_acquisition::CapturedInput::reference(
             path,
             file,
-            wb,
+            crate::photo_acquisition::development_request(input).with_white_balance(wb),
             input,
             Arc::default(),
         ),

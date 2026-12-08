@@ -149,9 +149,11 @@ fn workload(
     let mut document = Document::default();
     for name in ["DSC04378.ARW", "DSC04393.ARW"] {
         monitor.check()?;
-        let (source, raw) =
-            document::open_source(&samples.join(name), document.project.acquisition_wb())
-                .map_err(|e| e.to_string())?;
+        let (source, raw) = document::open_source(
+            &samples.join(name),
+            crate::photo_acquisition::development_request(&document.project.input),
+        )
+        .map_err(|e| e.to_string())?;
         calibration::source_bound(&raw.metadata())?;
         drop(raw);
         document

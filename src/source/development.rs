@@ -1,5 +1,5 @@
 //! Source descriptions for header inspection, developed pixels and acquisition requests.
-use crate::{Error, geometry::SourceRegion, project::UNITY_WB};
+use crate::{Error, geometry::SourceRegion};
 #[cfg(feature = "raw")]
 use crate::{
     raw::{RawFile, Rect},
@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "raw")]
 use std::path::Path;
 
+pub const UNITY_WB: [f64; 4] = [1.; 4];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DevelopmentWhiteBalance {
@@ -17,24 +19,7 @@ pub enum DevelopmentWhiteBalance {
 }
 
 impl DevelopmentWhiteBalance {
-    pub fn for_input(input: impl Into<crate::processing::InputInterpretation>) -> Self {
-        if input.into().is_negative() {
-            Self::Unity
-        } else {
-            Self::AsShot
-        }
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub(crate) fn from_white_balance(gains: Option<[f64; 4]>) -> Self {
-        if gains == Some(UNITY_WB) {
-            Self::Unity
-        } else {
-            Self::AsShot
-        }
-    }
-
-    pub fn white_balance(self) -> Option<[f64; 4]> {
+    pub(crate) fn white_balance(self) -> Option<[f64; 4]> {
         match self {
             Self::Unity => Some(UNITY_WB),
             Self::AsShot => None,
@@ -93,6 +78,12 @@ impl DevelopmentRequest {
     pub fn with_white_balance(mut self, gains: Option<[f64; 4]>) -> Self {
         self.white_balance_override = gains;
         self
+    }
+
+    /// Gains to apply, or None to resolve the camera's as-shot gains.
+    pub fn white_balance(self) -> Option<[f64; 4]> {
+        self.white_balance_override
+            .or_else(|| self.mode.white_balance())
     }
 }
 
@@ -156,10 +147,7 @@ impl Development {
         identity: Option<&super::FileKey>,
         request: DevelopmentRequest,
     ) -> Result<(RawFile, Self), Error> {
-        let mode = request.mode;
-        let requested_wb = request
-            .white_balance_override
-            .or_else(|| mode.white_balance());
+        let requested_wb = request.white_balance();
         let raw = match identity {
             Some(identity) => RawFile::open_with_identity(path, identity.clone(), requested_wb)?,
             None => RawFile::open_with_wb(path, requested_wb)?,
@@ -169,7 +157,7 @@ impl Development {
         let (dimensions, active_area) = raw.source_layout()?;
 
         let development = Self {
-            mode,
+            mode: request.mode,
             layout: SourceLayout {
                 dimensions,
                 active_area: area_fields(active_area),
@@ -237,17 +225,16 @@ mod tests {
             vec![],
             [1, 1, 1],
         );
-        let (as_shot, _) = crate::photo_acquisition::open_source(file.path(), None).unwrap();
-        let (unity, _) = crate::photo_acquisition::open_source(file.path(), Some([1.; 4])).unwrap();
+        let (_, as_shot) =
+            Development::read_header(file.path(), DevelopmentRequest::new(AsShot)).unwrap();
+        let (_, unity) =
+            Development::read_header(file.path(), DevelopmentRequest::new(Unity)).unwrap();
+        assert_eq!(as_shot.white_balance, unity.white_balance);
+        assert_eq!(as_shot.mode, AsShot);
+        assert_eq!(unity.mode, Unity);
         assert_eq!(
-            as_shot.development.white_balance,
-            unity.development.white_balance
-        );
-        assert_eq!(as_shot.development.mode, AsShot);
-        assert_eq!(unity.development.mode, Unity);
-        assert_eq!(
-            crate::source::SourceKey::new(file.path(), &as_shot.development),
-            crate::source::SourceKey::new(file.path(), &unity.development),
+            crate::source::SourceKey::new(file.path(), &as_shot),
+            crate::source::SourceKey::new(file.path(), &unity),
             "identical decoded pixels do not need two cache entries"
         );
     }

@@ -1,15 +1,16 @@
 use super::*;
-use crate::{photo_acquisition as source_metadata, raw::fixture, scan::DevelopedSource};
+use crate::{raw::fixture, scan::DevelopedSource, source::DevelopmentWhiteBalance};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 fn request(path: &std::path::Path) -> Request {
-    let (expected, _) = source_metadata::open_source(path, Some([1.; 4])).unwrap();
+    let development = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
+    let (_, expected) = Development::read_header(path, development).unwrap();
     let file = crate::source::FileKey::new(path);
-    let key = Some(SourceKey::for_load(path, file, &expected.development));
+    let key = Some(SourceKey::for_load(path, file, &expected));
 
     Request {
         path: path.to_owned(),
-        wb: Some([1.; 4]),
+        development,
         key,
     }
 }
@@ -1209,7 +1210,8 @@ fn closing_releases_parked_raw_backing_on_its_owner_after_active_work_returns() 
         Box::new(move |task| {
             if task.request.path == path_a {
                 assert!(backing.is_none(), "the parked step must not be resumed");
-                let (_, mut raw) = source_metadata::open_source(&path_a, task.request.wb).unwrap();
+                let (mut raw, _) =
+                    Development::read_header(&path_a, task.request.development).unwrap();
                 raw.ensure_unpacked().unwrap();
                 backing = Some((raw, NotifyDrop(dropped.clone())));
                 parked.send(std::thread::current().id()).unwrap();
@@ -1260,13 +1262,16 @@ fn sdk_development_holds_native_execution_exclusive_end_to_end() {
     // overlap would halve the running call's team while the peer blocks.
     let a = fixture::bayer_dng();
     let b = fixture::bayer_dng();
-    let (record, raw) = source_metadata::open_source(a.path(), Some([1.; 4])).unwrap();
+    let (raw, _) = Development::read_header(
+        a.path(),
+        DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
+    )
+    .unwrap();
     assert!(
         raw.metadata().uses_sdk(),
         "the fixture must exercise the direct SDK route"
     );
     drop(raw);
-    drop(record);
     let live = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
     let (counted, observed) = (live.clone(), peak.clone());

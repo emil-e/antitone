@@ -4,6 +4,7 @@ use crate::{
     color::Balance,
     dust_repair::{RepairId, RepairMask, RepairOrigin},
     scan::DevelopedSource,
+    source::{DevelopmentRequest, DevelopmentWhiteBalance},
 };
 
 mod admission;
@@ -161,7 +162,7 @@ fn stage_wb_policy_selects_unity_for_negative_and_as_shot_for_digital() {
     for (input, expected) in [
         (
             crate::processing::InputSettings::default(),
-            crate::project::UNITY_WB,
+            crate::source::UNITY_WB,
         ),
         (
             crate::processing::InputSettings::Digital {},
@@ -270,7 +271,7 @@ fn mixed_as_shot_wb_preserves_negative_and_unity_development() {
     assert!(document.project.input.is_negative());
     assert_eq!(document.project.sources.len(), 2);
     assert!(document.project.sources.iter().all(|source| {
-        acquired_source(&document, source.id).white_balance() == crate::project::UNITY_WB
+        acquired_source(&document, source.id).white_balance() == crate::source::UNITY_WB
     }));
 }
 
@@ -329,12 +330,15 @@ fn stage_redevelopment_redevelops_ordered_sources_and_reimport_registers_new_rec
     assert!(document.project.contains_source(readded));
     assert_eq!(
         document.fixture_area(readded),
-        crate::photo_acquisition::open_source(&removed, None)
-            .unwrap()
-            .0
-            .development
-            .layout
-            .active_area
+        crate::photo_acquisition::open_source(
+            &removed,
+            DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot)
+        )
+        .unwrap()
+        .0
+        .development
+        .layout
+        .active_area
     );
 }
 
@@ -415,7 +419,7 @@ fn cold_reopen_acquires_wb_for_the_saved_input() {
     for (index, (input, expected)) in [
         (
             crate::processing::InputSettings::default(),
-            crate::project::UNITY_WB,
+            crate::source::UNITY_WB,
         ),
         (
             crate::processing::InputSettings::Digital {},
@@ -839,7 +843,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
         let second_id = document.find_source(&second).unwrap();
         assert_eq!(
             acquired_source(&document, second_id).white_balance(),
-            crate::project::UNITY_WB
+            crate::source::UNITY_WB
         );
     }
     // Import in a separate batch preserves the existing source development.
@@ -848,7 +852,7 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     assert!(existing.project.input.is_negative());
     assert_eq!(
         acquired_source(&existing, existing.project.sources[0].id).white_balance(),
-        crate::project::UNITY_WB
+        crate::source::UNITY_WB
     );
     existing
         .import(std::slice::from_ref(&other_camera))
@@ -857,12 +861,15 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &existing.project.sources {
         assert_eq!(
             existing.fixture_area(source.id),
-            crate::photo_acquisition::open_source(&source.path, Some(crate::project::UNITY_WB))
-                .unwrap()
-                .0
-                .development
-                .layout
-                .active_area,
+            crate::photo_acquisition::open_source(
+                &source.path,
+                DevelopmentRequest::new(DevelopmentWhiteBalance::Unity)
+            )
+            .unwrap()
+            .0
+            .development
+            .layout
+            .active_area,
             "{}",
             source.path.display()
         );
@@ -883,12 +890,15 @@ fn mixed_import_preserves_negative_and_unity_developments_independently_of_batch
     for source in &readded.project.sources {
         assert_eq!(
             readded.fixture_area(source.id),
-            crate::photo_acquisition::open_source(&source.path, Some(crate::project::UNITY_WB))
-                .unwrap()
-                .0
-                .development
-                .layout
-                .active_area,
+            crate::photo_acquisition::open_source(
+                &source.path,
+                DevelopmentRequest::new(DevelopmentWhiteBalance::Unity)
+            )
+            .unwrap()
+            .0
+            .development
+            .layout
+            .active_area,
             "{}",
             source.path.display()
         );
@@ -985,7 +995,7 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
                     document.fixture_area(source.id),
                     crate::photo_acquisition::open_source(
                         &source.path,
-                        Some(crate::project::UNITY_WB)
+                        DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
                     )
                     .unwrap()
                     .0

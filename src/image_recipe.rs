@@ -77,7 +77,10 @@ impl SourceRecipe {
     /// Check the acquired camera basis against the recipe's registered development and input.
     #[cfg(feature = "raw")]
     pub fn require_source(&self, source: &crate::scan::DevelopedSource) -> Result<(), Error> {
-        source.require_input(&self.input)?;
+        crate::photo_acquisition::require_compatible_white_balance(
+            self.input,
+            source.white_balance(),
+        )?;
         let binding = &self.binding;
         if !binding.matches_file(source.path()) {
             return Err(Error::Raw(
@@ -185,10 +188,11 @@ impl Project {
         pixels: &crate::scan::DevelopedSource,
         reference: Option<crate::exposure_reference::ReferenceExposure>,
     ) -> Result<ImageRecipe, Error> {
-        use crate::source::DevelopmentWhiteBalance;
         let source = self.source(id)?;
-        let development =
-            Development::from_developed(pixels, DevelopmentWhiteBalance::for_input(&self.input))?;
+        let development = Development::from_developed(
+            pixels,
+            crate::photo_acquisition::development_request(&self.input).mode,
+        )?;
         let binding = SourceBinding::from_file(development, pixels.path());
         let orientation = source
             .orientation

@@ -2,7 +2,7 @@
 //! thread; consumers join immutable completion, independently of optional cache
 //! ownership and UI tickets. Started work stays pinned to its owner, and at most
 //! two owners overlap independent sources, yielding to foreground demand.
-use super::{Development, DevelopmentRequest, DevelopmentWhiteBalance, SourceKey, SourceProvider};
+use super::{Development, DevelopmentRequest, SourceKey, SourceProvider};
 use crate::{Error, scan::DevelopedSource};
 use std::{
     collections::HashMap,
@@ -28,7 +28,7 @@ pub enum Priority {
 #[derive(Clone)]
 pub(crate) struct Request {
     pub path: PathBuf,
-    pub wb: Option<[f64; 4]>,
+    pub development: DevelopmentRequest,
     pub key: Option<SourceKey>,
 }
 
@@ -370,8 +370,9 @@ impl SourceLoader {
                     #[cfg(feature = "gpu")]
                     raw.set_demosaicer(demosaicer.clone());
                     raw.set_development_share(task.share.load(Ordering::Relaxed));
-                    let developed = DevelopedSource::from_raw(raw, task.request.wb)
-                        .map_err(|e| e.to_string())?;
+                    let developed =
+                        DevelopedSource::from_raw(raw, task.request.development.white_balance())
+                            .map_err(|e| e.to_string())?;
                     #[cfg(test)]
                     observe(
                         &task.request.path,
@@ -387,15 +388,9 @@ impl SourceLoader {
                     #[cfg(test)]
                     observe(&task.request.path, NativePhase::Open, None)?;
                     let request = &task.request;
-                    let mode = request.key.as_ref().map_or_else(
-                        || DevelopmentWhiteBalance::from_white_balance(request.wb),
-                        |key| key.development().mode,
-                    );
-                    let (mut raw, development) = Development::read_header(
-                        &request.path,
-                        DevelopmentRequest::new(mode).with_white_balance(request.wb),
-                    )
-                    .map_err(|error| format!("{}: {error}", request.path.display()))?;
+                    let (mut raw, development) =
+                        Development::read_header(&request.path, request.development)
+                            .map_err(|error| format!("{}: {error}", request.path.display()))?;
                     // The bridge serializes SDK transactions process-wide, so the
                     // develop phase must not share native execution with anything.
                     task.sdk.store(raw.metadata().uses_sdk(), Ordering::Relaxed);
@@ -539,10 +534,13 @@ impl SourceLoader {
     }
 
     fn submit_key(&self, key: SourceKey, priority: Priority) -> Result<LoadFuture, Error> {
+        let development = key.development();
+        let request = DevelopmentRequest::new(development.mode)
+            .with_white_balance(Some(development.white_balance));
         self.submit_request(
             Request {
                 path: key.path().to_owned(),
-                wb: Some(key.development().white_balance),
+                development: request,
                 key: Some(key),
             },
             priority,

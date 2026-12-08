@@ -14,7 +14,9 @@ mod development;
 #[cfg(feature = "project")]
 pub(crate) use development::validate_white_balance;
 #[cfg(feature = "project")]
-pub use development::{Development, DevelopmentRequest, DevelopmentWhiteBalance, SourceLayout};
+pub use development::{
+    Development, DevelopmentRequest, DevelopmentWhiteBalance, SourceLayout, UNITY_WB,
+};
 #[cfg(all(feature = "raw", feature = "project"))]
 mod key;
 #[cfg(all(feature = "raw", feature = "project"))]

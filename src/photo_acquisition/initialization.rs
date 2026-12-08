@@ -59,7 +59,7 @@ impl Initialization {
             .request(
                 source,
                 origin,
-                crate::source::DevelopmentWhiteBalance::for_input(input),
+                crate::photo_acquisition::development_request(input).mode,
                 metadata,
             )
             .with_reference(reference)

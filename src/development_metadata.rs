@@ -280,14 +280,18 @@ mod tests {
         assert_eq!(film.initial_photo(), Some(first));
 
         let unity = pollster::block_on(film.acquire(&provider)).unwrap();
-        assert_eq!(unity.white_balance, crate::project::UNITY_WB);
+        assert_eq!(unity.white_balance, crate::source::UNITY_WB);
         assert_eq!(film.initial_photo(), Some(first));
     }
 
     #[test]
     fn cold_acquisition_accepts_the_decoder_layout_and_binds_it_to_the_capture() {
         let raw = crate::raw::fixture::bayer_dng();
-        let (resolved, _) = crate::photo_acquisition::open_source(raw.path(), None).unwrap();
+        let (resolved, _) = crate::photo_acquisition::open_source(
+            raw.path(),
+            crate::source::DevelopmentRequest::new(crate::source::DevelopmentWhiteBalance::AsShot),
+        )
+        .unwrap();
         let capture = Capture::for_source(
             &resolved.source,
             raw.path(),

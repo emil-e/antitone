@@ -137,18 +137,6 @@ impl DevelopedSource {
         self.white_balance
     }
 
-    pub(crate) fn require_input(
-        &self,
-        input: &crate::processing::InputInterpretation,
-    ) -> Result<()> {
-        if input.is_negative() && self.white_balance != [1.; 4] {
-            return Err(crate::Error::Raw(
-                "source white balance differs from input interpretation".into(),
-            ));
-        }
-        Ok(())
-    }
-
     pub fn validate_area(&self, area: Rect) -> Result<()> {
         if !self.area.contains_region(area) {
             return Err(Error::InvalidParameter(

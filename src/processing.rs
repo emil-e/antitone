@@ -204,11 +204,6 @@ impl InputInterpretation {
         }
     }
 
-    /// Negative preserves unbalanced camera light; Digital resolves the RAW's as-shot WB.
-    pub fn development_wb(&self) -> Option<[f64; 4]> {
-        self.is_negative().then_some([1.; 4])
-    }
-
     /// A fresh negative interpretation over measured anchors, with the shared response prior.
     pub fn negative(calibration: Calibration) -> Self {
         Self::Film(FilmInterpretation::Negative {
@@ -499,10 +494,6 @@ impl InputSettings {
 
     pub fn gamma_balance(&self) -> Balance {
         self.interpretation().gamma_balance()
-    }
-
-    pub fn development_wb(&self) -> Option<[f64; 4]> {
-        self.interpretation().development_wb()
     }
 
     #[cfg(all(test, any(feature = "raw", feature = "project")))]

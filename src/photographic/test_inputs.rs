@@ -468,7 +468,7 @@ mod tests {
         ));
         let source = project.source(id).unwrap();
         let development = crate::source::Development::synthetic(
-            crate::source::DevelopmentWhiteBalance::for_input(&project.input),
+            crate::photo_acquisition::development_request(&project.input).mode,
             [1.; 4],
             [12, 12, 600, 400],
             DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),

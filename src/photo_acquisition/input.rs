@@ -7,7 +7,7 @@ use crate::source::{
 use crate::{
     Error, development_metadata::Capture, exposure_reference::ReferenceExposure,
     geometry::Orientation, photo_preparation::PreparedSource, processing::InputInterpretation,
-    project::Source, scan::CameraPixels, source::DevelopmentWhiteBalance,
+    project::Source, scan::CameraPixels,
 };
 use std::{
     path::{Path, PathBuf},
@@ -18,8 +18,7 @@ use std::{
 enum Definition {
     Photo(Arc<Photograph>),
     Reference {
-        white_balance: Option<[f64; 4]>,
-
+        development: DevelopmentRequest,
         reference: Arc<OnceLock<ReferenceExposure>>,
     },
 }
@@ -121,7 +120,7 @@ impl CapturedInput {
     pub fn reference(
         path: PathBuf,
         file: FileKey,
-        white_balance: Option<[f64; 4]>,
+        development: DevelopmentRequest,
         input: impl Into<InputInterpretation>,
         reference: Arc<OnceLock<ReferenceExposure>>,
     ) -> Self {
@@ -129,8 +128,7 @@ impl CapturedInput {
             file: SourceFile::new(path, file),
             input: input.into(),
             definition: Definition::Reference {
-                white_balance,
-
+                development,
                 reference,
             },
         }
@@ -138,17 +136,12 @@ impl CapturedInput {
 
     pub fn same_request(&self, other: &Self) -> bool {
         self.file == other.file
-            && DevelopmentWhiteBalance::for_input(self.input)
-                == DevelopmentWhiteBalance::for_input(other.input)
+            && self.input.is_negative() == other.input.is_negative()
             && match (&self.definition, &other.definition) {
                 (Definition::Photo(a), Definition::Photo(b)) => a.development == b.development,
                 (
-                    Definition::Reference {
-                        white_balance: a, ..
-                    },
-                    Definition::Reference {
-                        white_balance: b, ..
-                    },
+                    Definition::Reference { development: a, .. },
+                    Definition::Reference { development: b, .. },
                 ) => a == b,
                 _ => false,
             }
@@ -222,11 +215,8 @@ impl CapturedInput {
                     orientation,
                 ))
             }
-            Definition::Reference { white_balance, .. } => {
-                let development =
-                    DevelopmentRequest::new(DevelopmentWhiteBalance::for_input(self.input))
-                        .with_white_balance(*white_balance);
-                let request = SourceRequest::capture(self.path().to_owned(), development).await?;
+            Definition::Reference { development, .. } => {
+                let request = SourceRequest::capture(self.path().to_owned(), *development).await?;
                 let header = provider.inspect(request).await.map_err(|error| {
                     Error::Project(format!("{}: {error}", self.path().display()))
                 })?;
@@ -461,6 +451,7 @@ pub(crate) async fn load_photo(
 mod tests {
     use super::*;
     use crate::{
+        photo_acquisition::development_request,
         processing::InputSettings,
         source::{SourceFuture, SourceLoader},
     };
@@ -469,6 +460,43 @@ mod tests {
         sync::{Mutex, mpsc},
         time::Duration,
     };
+
+    #[test]
+    fn explicit_development_is_loaded_before_checking_negative_compatibility() {
+        use crate::source::DevelopmentWhiteBalance;
+
+        let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
+        let loader = SourceLoader::new();
+        let negative = InputSettings::default().interpretation();
+        let reference = |development| {
+            CapturedInput::reference(
+                raw.path().to_owned(),
+                FileKey::new(raw.path()),
+                development,
+                negative,
+                Arc::default(),
+            )
+        };
+
+        // The physical request is honored even when it cannot supply a negative.
+        let as_shot = reference(development_request(InputInterpretation::Digital));
+        let (key, _) = block_on(as_shot.inspect(&loader)).unwrap();
+        assert_eq!(key.development().mode, DevelopmentWhiteBalance::AsShot);
+        assert_eq!(key.development().white_balance, [2., 1., 3., 1.]);
+        let developed = block_on(loader.load_source(key, Priority::Foreground)).unwrap();
+        assert_eq!(developed.white_balance(), [2., 1., 3., 1.]);
+        let result = block_on(as_shot.source(&loader, Priority::Foreground));
+        assert!(matches!(result, Err(Error::Raw(message))
+            if message == "source white balance differs from input interpretation"));
+
+        let unity = reference(development_request(negative));
+        let prepared = block_on(unity.source(&loader, Priority::Foreground)).unwrap();
+        assert_eq!(
+            prepared.developed().white_balance(),
+            crate::source::UNITY_WB
+        );
+        loader.close_and_wait().unwrap();
+    }
 
     #[test]
     fn cancelling_actual_camera_capture_waits_for_the_running_worker_and_yields_no_samples() {
@@ -491,7 +519,7 @@ mod tests {
         let input = CapturedInput::reference(
             file.path().to_owned(),
             FileKey::new(file.path()),
-            Some([1.; 4]),
+            development_request(InputSettings::default()),
             InputSettings::default(),
             Arc::default(),
         );

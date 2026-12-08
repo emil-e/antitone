@@ -27,7 +27,7 @@ pub fn prepare_developed(
     preview: PreviewResult,
 ) -> Result<PreparedSource, Error> {
     let input = input.into();
-    source.require_input(&input)?;
+    crate::photo_acquisition::require_compatible_white_balance(input, source.white_balance())?;
     if input.is_negative() {
         return Ok(PreparedSource {
             source: source.clone(),
@@ -96,7 +96,7 @@ pub(crate) fn native(
     let preview = if !input.is_negative() && reference.get().is_none() {
         let development = crate::source::Development::from_developed(
             source,
-            crate::source::DevelopmentWhiteBalance::for_input(input),
+            crate::photo_acquisition::development_request(input).mode,
         )?;
         crate::embedded_preview::read(source.path(), &development)
     } else {

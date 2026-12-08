@@ -15,7 +15,7 @@ pub(super) fn recipe(
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
 
-    let mode = crate::source::DevelopmentWhiteBalance::for_input(&input);
+    let mode = crate::photo_acquisition::development_request(&input).mode;
     let development = crate::source::Development::from_developed(&pixels.source, mode).unwrap();
 
     crate::image_recipe::ImageRecipe {
