@@ -54,7 +54,7 @@ cargo test --locked --offline --features project --test project
 cargo clippy --locked --offline --features project --lib --tests -- -D warnings
 ```
 
-Start in [spatial metadata](../src/spatial_metadata.rs), [preparation](../src/scan_regions/material/framing/mod.rs), [consumer geometry](../src/auto_crop.rs) and [project I/O](../src/project.rs).
+Start in [spatial metadata](../crates/core/src/spatial_metadata.rs), [preparation](../crates/core/src/scan_regions/material/framing/mod.rs), [consumer geometry](../crates/core/src/auto_crop.rs) and [project I/O](../crates/core/src/project.rs).
 
 ## Evidence and remaining acceptance
 

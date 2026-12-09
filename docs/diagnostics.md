@@ -79,7 +79,7 @@ ANTITONE_UNITY_WB_PROJECT=/absolute/roll.antitone ANTITONE_UNITY_WB_AREAS=/absol
   -- --ignored --nocapture
 ```
 
-The areas file is a JSON object mapping source IDs to [sampling areas](../src/scan_regions.rs). The comparison redevelops the roll in both bases, and checks that the analyzed frame means and chroma remain within diagnostic general-look bounds. Equal eligible sample populations are required; differing populations make the comparison inconclusive rather than evidence about WB.
+The areas file is a JSON object mapping source IDs to [sampling areas](../crates/core/src/scan_regions.rs). The comparison redevelops the roll in both bases, and checks that the analyzed frame means and chroma remain within diagnostic general-look bounds. Equal eligible sample populations are required; differing populations make the comparison inconclusive rather than evidence about WB.
 
 ### Retained area evidence and complete native review
 
@@ -116,7 +116,7 @@ ANTITONE_RAW_ROOT=/absolute/read-only-samples ANTITONE_REGION_ROLL=roll-name \
 
 ### Marked crop quality and original-pixel inspection
 
-Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../src/auto_crop/diagnostics/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, the measured `active_area` (`[x,y,width,height]`), optional [`areas`](../src/scan_regions.rs) for scoring a proposal, and marks/windows in **original developed-source coordinates** (not oriented, cropped or preview coordinates):
+Crop quality is a consumer question: report wanted content lost, unwanted border admitted and abstention separately. The read-only [crop diagnostic](../crates/core/src/auto_crop/diagnostics/mod.rs) uses normal `.antitone` projects and the production proposal/margin functions, without running Analyze or accepting edits. Supply a private manifest with project paths relative to the manifest, the measured `active_area` (`[x,y,width,height]`), optional [`areas`](../crates/core/src/scan_regions.rs) for scoring a proposal, and marks/windows in **original developed-source coordinates** (not oriented, cropped or preview coordinates):
 
 ```json
 {"margins_percent":[0,0.5],"cases":[{
@@ -230,13 +230,13 @@ cargo test --locked --offline --release -p antitone --features gpu,raw,project,r
   physical_view_adjustment_layer_resources -- --ignored --nocapture
 ```
 
-The [diagnostic](../src/rendering/preview/view/tests/adjustment_layer_resources.rs) uses an authored RAW, a 1080p detail grid and the production whole-composition underlay with correction off/on, numeric/geometry edits and both targets. It samples same-process footprint/resident/Metal allocation and checkpoints current/building, deferred encoded consumers and retirement. Set `ANTITONE_SCREEN_RAW=1 ANTITONE_RAW_SAMPLES=/absolute/samples` for the supplied native-size source. Concurrent work can affect timings; report them as observations rather than isolated interaction latency.
+The [diagnostic](../crates/core/src/rendering/preview/view/tests/adjustment_layer_resources.rs) uses an authored RAW, a 1080p detail grid and the production whole-composition underlay with correction off/on, numeric/geometry edits and both targets. It samples same-process footprint/resident/Metal allocation and checkpoints current/building, deferred encoded consumers and retirement. Set `ANTITONE_SCREEN_RAW=1 ANTITONE_RAW_SAMPLES=/absolute/samples` for the supplied native-size source. Concurrent work can affect timings; report them as observations rather than isolated interaction latency.
 
-Original-sample processing shares the editor's f32 inversion for integer and continuous inputs. [Continuous-source checks](../src/photographic/gpu_tests/gpu_continuous.rs), [film-response checks](../src/photographic/gpu_tests/gpu_film_response.rs) and [original export checks](../src/gpu_export/tests.rs) exercise the response, including signed light and the finite continuation at zero.
+Original-sample processing shares the editor's f32 inversion for integer and continuous inputs. [Continuous-source checks](../crates/core/src/photographic/gpu_tests/gpu_continuous.rs), [film-response checks](../crates/core/src/photographic/gpu_tests/gpu_film_response.rs) and [original export checks](../crates/core/src/gpu_export/tests.rs) exercise the response, including signed light and the finite continuation at zero.
 
 ## Equivalent ACES execution
 
-The [historical execution comparison](../src/gpu_aces_execution_tests.rs) contains independent fragment and compute shells for the pinned ACES constants but is not registered as a Cargo test. Use the maintained [GPU colour checks](#stable-float32-view-grading) for scene and display agreement.
+The [historical execution comparison](../crates/core/src/gpu_aces_execution_tests.rs) contains independent fragment and compute shells for the pinned ACES constants but is not registered as a Cargo test. Use the maintained [GPU colour checks](#stable-float32-view-grading) for scene and display agreement.
 
 ## Physical-view editor prototype
 
@@ -261,18 +261,18 @@ For a matched 1536² resident-camera comparison, run `cargo test --locked --offl
 
 For scale, the tested Sony/M5 Pro native-width workload (8640-wide originals) measures acquisition around 0.65 s uncorrected / 3.9 s corrected per view-sized replacement, fixed-view Global edits around 2–11 ms depending on display size, and composition checkpoints peaking around 280–950 MiB native resources that retire to ~2 MiB after completion. Re-measure after relevant changes.
 
-[Coverage tests](../src/rendering/preview/view/tests/underlay.rs) compare signed/HDR ramps, textures, valid black and missing support against an independent target-linear bilinear oracle. [Inspection tests](../src/rendering/preview/view/tests/inspection.rs) cover camera-to-AP1/correction, saved-WB normalization and inspection EV in both targets; ordinary inspection must not schedule idle original refinement or acquire a photographic grade.
+[Coverage tests](../crates/core/src/rendering/preview/view/tests/underlay.rs) compare signed/HDR ramps, textures, valid black and missing support against an independent target-linear bilinear oracle. [Inspection tests](../crates/core/src/rendering/preview/view/tests/inspection.rs) cover camera-to-AP1/correction, saved-WB normalization and inspection EV in both targets; ordinary inspection must not schedule idle original refinement or acquire a photographic grade.
 
 ## Stable float32 view grading
 
-The [working-view tests](../src/rendering/preview/view/tests/colour.rs) exercise the actual `DisplayFrame` lifecycle and shared colour operators:
+The [working-view tests](../crates/core/src/rendering/preview/view/tests/colour.rs) exercise the actual `DisplayFrame` lifecycle and shared colour operators:
 
 ```sh
 cargo test --locked --offline -p antitone --features gpu,raw,project,render --lib rendering::preview::view::tests::colour \
   -- --nocapture
 ```
 
-[Model and geometry checks](../src/rendering/preview/view/tests/colour/model.rs) cover Digital coverage, exactly-once exposure, asymmetric crops and rounded proxy dimensions. [Scalar/sampling/lifetime checks](../src/rendering/preview/view/tests/colour/oracles.rs) cover continuous original-coordinate masks, corrected footprints and deferred encoded consumers after owner release. These isolate stage and sampling behavior from the working view's filtering-before-grading approximation.
+[Model and geometry checks](../crates/core/src/rendering/preview/view/tests/colour/model.rs) cover Digital coverage, exactly-once exposure, asymmetric crops and rounded proxy dimensions. [Scalar/sampling/lifetime checks](../crates/core/src/rendering/preview/view/tests/colour/oracles.rs) cover continuous original-coordinate masks, corrected footprints and deferred encoded consumers after owner release. These isolate stage and sampling behavior from the working view's filtering-before-grading approximation.
 
 ## Digital starting brightness
 
@@ -289,7 +289,7 @@ The source list uses the platform path separator (`:` on macOS, `;` on Windows).
 
 ## Photographic arithmetic
 
-Use the [paired-output diagnostic](../tests/photographic_samples.rs) to inspect ordinary f32 photographic processing against the scalar/OCIO model:
+Use the [paired-output diagnostic](../crates/core/tests/photographic_samples.rs) to inspect ordinary f32 photographic processing against the scalar/OCIO model:
 
 ```sh
 ANTITONE_RAW_SAMPLES=/absolute/samples \
@@ -304,7 +304,7 @@ The `colourfulness/` output isolates Saturation, positive/negative Vibrance and 
 
 ## View sampling quality oracles
 
-The [scalar sampling oracles](../src/view_sampling_tests.rs) compare representations with exact original-cell correction/inversion/grades, pinned ACES and linear-target averaging — offline numerical references, not an interactive CPU path:
+The [scalar sampling oracles](../crates/core/src/view_sampling_tests.rs) compare representations with exact original-cell correction/inversion/grades, pinned ACES and linear-target averaging — offline numerical references, not an interactive CPU path:
 
 ```sh
 cargo test --locked --offline --features ocio-reference --lib \
@@ -363,7 +363,7 @@ cargo test --locked --offline --release -p antitone --features gpu,raw,project,r
 
 ### Sony source storage precision
 
-The opt-in [storage study](../src/photographic/gpu_tests/lens_precision.rs) holds development and sample locations fixed while comparing retained f32 camera codes with whole-code rounding and an eight-fractional-bit diagnostic alternative (within the native range these correspond to RGB16 and Q16.8). Synthetic cases blend declared integer neighbours; supplied negatives use diagnostic calibration and borrowed Sony warps, because their adapted lens has no usable profile — those warps test resampling/rounding, not physical lens calibration. Storage errors use the f64 scalar pipeline followed by independent pinned OCIO rendering to sRGB; GPU timing arms are checked against their scalar inputs under the existing numerical gate.
+The opt-in [storage study](../crates/core/src/photographic/gpu_tests/lens_precision.rs) holds development and sample locations fixed while comparing retained f32 camera codes with whole-code rounding and an eight-fractional-bit diagnostic alternative (within the native range these correspond to RGB16 and Q16.8). Synthetic cases blend declared integer neighbours; supplied negatives use diagnostic calibration and borrowed Sony warps, because their adapted lens has no usable profile — those warps test resampling/rounding, not physical lens calibration. Storage errors use the f64 scalar pipeline followed by independent pinned OCIO rendering to sRGB; GPU timing arms are checked against their scalar inputs under the existing numerical gate.
 
 On one M5 Pro / 48-GiB distortion/CA-only run, maximum differences expressed in encoded 8-bit-level equivalents were:
 
@@ -402,7 +402,7 @@ Rendering scripts share `scripts/generate-ocio-reference.sh`, which regenerates 
 
 ## Export
 
-[Export checks](development.md#export-checks) distinguish production GPU/worker workflows, processing comparisons and exact encoder serialization. [Original-processing comparisons](../src/rendering/execution/photographic_tests.rs) check scene/display readback with ordered layers, correction, orientation and straightening against scalar/OCIO calculations. [GPU writer checks](../tests/gpu_export.rs) reopen supplied linear pixels as TIFF/AP0 EXR; [reference export tests](../tests/export.rs) retain scalar file-code/profile/compression and failure checks behind `ocio-reference`. No reference is a production fallback.
+[Export checks](development.md#export-checks) distinguish production GPU/worker workflows, processing comparisons and exact encoder serialization. [Original-processing comparisons](../crates/core/src/rendering/execution/photographic_tests.rs) check scene/display readback with ordered layers, correction, orientation and straightening against scalar/OCIO calculations. [GPU writer checks](../crates/core/tests/gpu_export.rs) reopen supplied linear pixels as TIFF/AP0 EXR; [reference export tests](../crates/core/tests/export.rs) retain scalar file-code/profile/compression and failure checks behind `ocio-reference`. No reference is a production fallback.
 
 The opt-in full-size resource exercise retains production physical detail/underlay while exporting and then regrading that retained source:
 
@@ -419,11 +419,11 @@ Record power source and configured mode with timing observations (`pmset -g batt
 
 ### Shared export precision and pixel-endpoint checks
 
-The [shared engine](../src/gpu_export/area.rs) processes conservative real-source bounds plus a real-cell halo per destination block and reads back destination pixels only; exact crops, rotated crops and repaired edges all use it, with exact whole-frame source-cell masks keeping repair relevance valid under native mapping roundoff. The [worker entry](../src/gpu_export/job.rs) validates the captured source basis and resolves cold repairs independently of viewer warmth.
+The [shared engine](../crates/core/src/gpu_export/area.rs) processes conservative real-source bounds plus a real-cell halo per destination block and reads back destination pixels only; exact crops, rotated crops and repaired edges all use it, with exact whole-frame source-cell masks keeping repair relevance valid under native mapping roundoff. The [worker entry](../crates/core/src/gpu_export/job.rs) validates the captured source basis and resolves cold repairs independently of viewer warmth.
 
-[Independent stage checks](../src/gpu_export/area/stage_oracle_tests.rs) combine canonical repairs, source-point grades, a scene look, scalar f64 footprint weights and CPU/OCIO target rendering. [Scene-processing comparisons](../src/rendering/execution/photographic_tests.rs) use the current working allowance `2e-5 + 2e-4 × |reference|` at linear AP1 readback, before file conversion or quantization. [Writer checks](../tests/gpu_export.rs) instead require exact serialization of supplied signed/HDR samples after AP0 conversion and Half/Full rounding. [Continuous-source worker checks](../src/gpu_export/job/tests/corrected_source.rs) exercise authored Sony fractions/headroom plus residual correction; [lifetime checks](../src/gpu_export/area/look_lifetime_tests.rs) count cold/warm LUT allocations through changing scratch dimensions and owner release.
+[Independent stage checks](../crates/core/src/gpu_export/area/stage_oracle_tests.rs) combine canonical repairs, source-point grades, a scene look, scalar f64 footprint weights and CPU/OCIO target rendering. [Scene-processing comparisons](../crates/core/src/rendering/execution/photographic_tests.rs) use the current working allowance `2e-5 + 2e-4 × |reference|` at linear AP1 readback, before file conversion or quantization. [Writer checks](../crates/core/tests/gpu_export.rs) instead require exact serialization of supplied signed/HDR samples after AP0 conversion and Half/Full rounding. [Continuous-source worker checks](../crates/core/src/gpu_export/job/tests/corrected_source.rs) exercise authored Sony fractions/headroom plus residual correction; [lifetime checks](../crates/core/src/gpu_export/area/look_lifetime_tests.rs) count cold/warm LUT allocations through changing scratch dimensions and owner release.
 
-For TIFF pixel-endpoint measurements, the test-only [ready-to-encode sink](../src/export_timing/pixels.rs) receives complete RGB16 frame codes through production block callbacks without opening a destination or invoking a codec. File-writing/reopening comparisons must use the identical captured recipe and match those codes; report source acquisition, renderer/kernel preparation and codec/I/O separately (prewarm is startup work, not free computation).
+For TIFF pixel-endpoint measurements, the test-only [ready-to-encode sink](../crates/core/src/export_timing/pixels.rs) receives complete RGB16 frame codes through production block callbacks without opening a destination or invoking a codec. File-writing/reopening comparisons must use the identical captured recipe and match those codes; report source acquisition, renderer/kernel preparation and codec/I/O separately (prewarm is startup work, not free computation).
 
 ### TIFF encoding cost
 
@@ -450,7 +450,7 @@ Omit `ANTITONE_NATIVE_GPU_ONLY` to include file encoding; `ANTITONE_NATIVE_FORMA
 
 Every output pixel is reopened through bounded TIFF strips or a nonparallel EXR counting/finite-value sink; decoder limits are not disabled. GPU phase traces include source preparation, bounded area planning, GPU/readback waits and output packing; reference totals include scalar photographic processing, reconstruction and encoding. Reports count evaluated source pixels, submissions, destination readback bytes and stop checks, alongside sampled process footprint/resident memory/Metal allocation and sample age. Compare memory observations separately — **those quantities overlap and must not be added**.
 
-Opt-in `export_stage` aggregates and host `export_detail` rows subdivide the same work (setup, coverage planning, tile access, weighted reduction, encoding, packing, finalization; upload inside command encoding, map/wait/copy/unmap inside tile access). Some rows explain residual work; others subdivide parent intervals — **do not add nested or overlapping costs to the stage total**, and use calibrated pass counters for narrower GPU attribution. Queue-write and mapped-copy times measure host operations, not isolated device transfer bandwidth; completion wait includes queued GPU processing and host/driver scheduling. Field definitions live with the report generators in [export resource tests](../src/gpu_export/resource_tests.rs); read them there rather than duplicating the full schema here.
+Opt-in `export_stage` aggregates and host `export_detail` rows subdivide the same work (setup, coverage planning, tile access, weighted reduction, encoding, packing, finalization; upload inside command encoding, map/wait/copy/unmap inside tile access). Some rows explain residual work; others subdivide parent intervals — **do not add nested or overlapping costs to the stage total**, and use calibrated pass counters for narrower GPU attribution. Queue-write and mapped-copy times measure host operations, not isolated device transfer bandwidth; completion wait includes queued GPU processing and host/driver scheduling. Field definitions live with the report generators in [export resource tests](../crates/core/src/gpu_export/resource_tests.rs); read them there rather than duplicating the full schema here.
 
 If other GPU consumers are not known to be idle, timings are indicative rather than isolated cost evidence. This is a bounded observation on the supplied camera/device, not forced pressure, an aggregate admission guarantee or broad photographic acceptance.
 
@@ -466,7 +466,7 @@ cargo test --locked --offline --features raw,export,ocio-reference --test raw_dn
   -- --ignored --nocapture
 ```
 
-This compiles [the native checker](../tests/raw_dng/tiff_reference.mm), creates all products in an isolated temporary directory, and checks dimensions, RGB16 storage and pinned ICC bytes including malformed/wrong/multi-image/RGB8 rejection.
+This compiles [the native checker](../crates/core/tests/raw_dng/tiff_reference.mm), creates all products in an isolated temporary directory, and checks dimensions, RGB16 storage and pinned ICC bytes including malformed/wrong/multi-image/RGB8 rejection.
 
 ## macOS presentation
 

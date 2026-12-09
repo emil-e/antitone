@@ -4,7 +4,7 @@ use std::{path::PathBuf, sync::Arc};
 pub fn load() -> (Arc<DevelopedSource>, Calibration) {
     let root = std::env::var_os("ANTITONE_RAW_SAMPLES")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples"));
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples")));
     // Calibration and scan samples use the Negative stage's unity-WB development basis.
     let dmax = DevelopedSource::open(&root.join("DSC04378.ARW"), Some([1.; 4])).unwrap();
     let wb = dmax.white_balance();

@@ -11,7 +11,7 @@ search = ["dep:antitone", "dep:burn", "dep:burn-store", "dep:burn-onnx", "dep:sh
 measure = ["dep:antitone", "antitone/dng-sdk", "antitone/gpu", "antitone/project"]
 
 [dependencies]
-antitone = { path = "../..", default-features = false, features = ["raw"], optional = true }
+antitone = { path = "../core", default-features = false, features = ["raw"], optional = true }
 burn = { workspace = true, features = ["std", "flex"], optional = true }
 burn-store = { workspace = true, optional = true }
 rayon = "=1.12.0"

@@ -6,7 +6,7 @@ Commands for building the editor, running it and producing a local package. [Mak
 
 These instructions cover macOS on Apple Silicon and Windows 11 on x64; [current state](../README.md#current-state) has the platform status. Choose your platform's prerequisites, then follow [build and run](#build-and-run).
 
-Both platforms need Git to apply the pinned native-source corrections and use [Rust through rustup](https://rustup.rs/). The checked-in `rust-toolchain.toml` selects Rust 1.99.0, rustfmt, Clippy, rust-analyzer and Rust sources without changing your global default. First use downloads missing components into your usual rustup installation. `Cargo.toml` separately declares an MSRV of 1.95.
+Both platforms need Git to apply the pinned native-source corrections and use [Rust through rustup](https://rustup.rs/). The checked-in `rust-toolchain.toml` selects Rust 1.99.0, rustfmt, Clippy, rust-analyzer and Rust sources without changing your global default. First use downloads missing components into your usual rustup installation. The package manifests separately declare an MSRV of 1.95.
 
 ### macOS
 
@@ -60,7 +60,7 @@ cargo build --locked --release --package antitone-editor --bin antitone
 cargo run --locked --release --package antitone-editor --bin antitone -- /path/to/photo.ARW
 ```
 
-Plain `cargo build --locked` builds the lightweight numerical core. The shipping executable belongs to `antitone-editor`, which always includes the UI and depends on Antitone's core library for RAW acquisition, rendering and export.
+The root `Cargo.toml` defines the workspace. Its default member is [`antitone`](../crates/core/Cargo.toml), so plain `cargo build --locked` builds the lightweight numerical core. The shipping executable belongs to [`antitone-editor`](../crates/editor/Cargo.toml), which depends on the core library for RAW acquisition, rendering and export.
 
 For an existing compatible native build or a separate worktree, see [reusing native builds](native-development.md#reusing-native-builds).
 

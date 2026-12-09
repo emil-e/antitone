@@ -24,7 +24,7 @@
     "ownership": "Executable files contain current parameters only. This provenance records rationale/source evidence and is not part of a runtime calibration parser or model fingerprint."
   },
   "positive_input": {
-    "source_model": "src/looks/frontier/positive.rs",
+    "source_model": "crates/core/src/looks/frontier/positive.rs",
     "basis": "Fixed standard AP1/D60 to floating-point linear Rec.709/sRGB D65, Bradford adaptation. No sRGB transfer encoding or input clipping.",
     "encoding": "Radial mixed-drive compression -> shared reference-negative characteristic -> per-bank diagonal neutral slopes -> grey-centred native codes.",
     "colour_fitting": false,
@@ -32,7 +32,7 @@
     "neutral_artifact_sha256": "934aba72614242c793c95b6f3fe4f1517bee9d27aa3e95c69f9e8286ef177213"
   },
   "stock_input": {
-    "source_model": "src/looks/frontier/negative.rs",
+    "source_model": "crates/core/src/looks/frontier/negative.rs",
     "negative_revision": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc",
     "formation": "Nominal, paper-independent Spektrafilm exposure/development and source dye/base spectra.",
     "readout": "Base-relative spectral scanner OD, centred at nominal scene grey; mean(Dgrey)/Dgrey channel balance retains density strength. Identity cross-channel mixing and per-bank diagonal neutral slopes.",

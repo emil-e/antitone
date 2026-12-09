@@ -34,13 +34,13 @@ RGB light = 1 + (0.08,-0.05,0.03)*u + (-0.04,0.06,0.08)*v
 
 The recipe evaluates that field as exact integer ratios before rounding to sensor codes. All sites remain above black and below white. Accepted support (16,16,352,288) contains the image centre, where illumination is unity in all three channels.
 
-[Correction tests](../../raw_flat_field.rs) derive expected gains and patch values from this field. Their allowances account for authored sensor quantization and estimation, not captured output baselines.
+[Correction tests](../../../crates/core/tests/raw_flat_field.rs) derive expected gains and patch values from this field. Their allowances account for authored sensor quantization and estimation, not captured output baselines.
 
 ## Analyze roll
 
 `roll-0.dng` and `roll-1.dng` are each 524,934 bytes with 512×512 sensors and crop (8,8,496,496). Their neutral picture rectangle is (96,96,320,320): a two-axis signal ramp from 256 to 2048, with the second frame's picture signal multiplied by 3/4. A 32-pixel transition joins each picture to a broad neutral film-base plateau of 3000. The recipe uses integer arithmetic and the same camera basis as the other fixtures.
 
-[Roll tests](../../raw_roll.rs) sample the declared plateau and ramp through production 8×8 capture footprints. Corrected [framework Analyze cases](../../../docs/development.md#roll-analysis) use the correction pair and a temporary second copy of the illuminated negative to meet complete-roll sample minimums. Working-view cases use `roll-0.dng`'s 496×496 active area to exercise native-pixel navigation with a bounded viewport. The neutral ramp supplies known statistics, not photographic tonal-colour fitting or material identity.
+[Roll tests](../../../crates/core/tests/raw_roll.rs) sample the declared plateau and ramp through production 8×8 capture footprints. Corrected [framework Analyze cases](../../../docs/development.md#roll-analysis) use the correction pair and a temporary second copy of the illuminated negative to meet complete-roll sample minimums. Working-view cases use `roll-0.dng`'s 496×496 active area to exercise native-pixel navigation with a bounded viewport. The neutral ramp supplies known statistics, not photographic tonal-colour fitting or material identity.
 
 ## Embedded preview
 

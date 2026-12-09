@@ -6,9 +6,9 @@ Frontier A and B are reproduction alternatives in the **Paper** selector, suppor
 
 ### Negative None
 
-The [positive adapter](../../src/looks/frontier/positive.rs) converts AP1/D60 to floating-point linear Rec.709/sRGB primaries at D65 using a fixed Bradford-adapted matrix. This is a change of coordinates, without the sRGB transfer curve or display-range clipping. It is an artistic input convention, not recovered scanner colourimetry.
+The [positive adapter](../../crates/core/src/looks/frontier/positive.rs) converts AP1/D60 to floating-point linear Rec.709/sRGB primaries at D65 using a fixed Bradford-adapted matrix. This is a change of coordinates, without the sRGB transfer curve or display-range clipping. It is an artistic input convention, not recovered scanner colourimetry.
 
-Radial compression handles negative and near-boundary converted drives before the [shared characteristic](../../src/looks/characteristic.rs). Some ordinary photographic/chart colours enter its shoulder. A single scalar pulls the vector toward its maximum-channel neutral anchor; it preserves RGB direction and ordering before the nonlinear readout. All-nonpositive drives retain the characteristic's black endpoint.
+Radial compression handles negative and near-boundary converted drives before the [shared characteristic](../../crates/core/src/looks/characteristic.rs). Some ordinary photographic/chart colours enter its shoulder. A single scalar pulls the vector toward its maximum-channel neutral anchor; it preserves RGB direction and ordering before the nonlinear readout. All-nonpositive drives retain the characteristic's black endpoint.
 
 ```text
 v = compress(AP1_to_linear_Rec709_D65 × AP1)
@@ -20,7 +20,7 @@ q = grey_codes_bank + codes_per_log × gains_RGB × delta
 
 ### Selected colour stock
 
-The [stock adapter](../../src/looks/frontier/negative.rs) uses the same [nominal exposure and development](../../src/looks/spektrafilm/negative.rs) as colour film/paper processing. Its scanner integrates dye/base transmission against RGB bands, normalizes flux at film base and computes optical density `OD = −log10(relative transmission)`.
+The [stock adapter](../../crates/core/src/looks/frontier/negative.rs) uses the same [nominal exposure and development](../../crates/core/src/looks/spektrafilm/negative.rs) as colour film/paper processing. Its scanner integrates dye/base transmission against RGB bands, normalizes flux at film base and computes optical density `OD = −log10(relative transmission)`.
 
 At scene grey, channel balance is `b = mean(Dgrey) / Dgrey`. The [stock parameters](negative.json) supply one density scale and per-bank diagonal neutral slopes:
 
@@ -35,7 +35,7 @@ There is no cross-channel density-colour matrix. The scanner's spectral channels
 
 ## Neutral calibration and native readout
 
-[Shared readout data](readout.json) own the scene-grey reference, native grey coordinates and relative channel gains. The [readout owner](../../src/looks/frontier/readout.rs) validates them and supplies both adapters' code-range continuation: negative codes clamp to zero; above 1015, `1023 − 64/(q − 1007)` approaches 1023. The A/B grey coordinates return AP1 0.18 directly from the native tables; do not append a separate source-mode +62 translation.
+[Shared readout data](readout.json) own the scene-grey reference, native grey coordinates and relative channel gains. The [readout owner](../../crates/core/src/looks/frontier/readout.rs) validates them and supplies both adapters' code-range continuation: negative codes clamp to zero; above 1015, `1023 − 64/(q − 1007)` approaches 1023. The A/B grey coordinates return AP1 0.18 directly from the native tables; do not append a separate source-mode +62 translation.
 
 The density scale, about 408 code/OD, aligns the generic reference's A neutral exposure curve with Fuji Crystal Archive Type II/None. The positive adapter's separate scale, about 101 code/characteristic unit, follows that tonal reference. Bank-specific neutral slopes reduce tint while softly retaining the calibrated brightness curves. Stock slopes are common across all 16 treatments, not per-stock corrections. Actual stock neutral OD curves are off-axis, so diagonal calibration does not make every exposure perfectly neutral.
 
@@ -65,6 +65,6 @@ The command requires a fresh destination, checks the supported source revision a
 
 ## Preparation and saved projects
 
-The [provider](../../src/looks/frontier.rs) feeds [shared preparation](../../src/looks/authoring.rs), producing a 65³ ACEScct/AP1 creative LUT. Formation and native tables are preparation inputs, not captured runtime stages. The creative cube approximates the complete model, especially near colour boundaries. Its default input range covers approximately −0.054 to +356 linear AP1 per component; lookup clips outside that range without altering upstream data.
+The [provider](../../crates/core/src/looks/frontier.rs) feeds [shared preparation](../../crates/core/src/looks/authoring.rs), producing a 65³ ACEScct/AP1 creative LUT. Formation and native tables are preparation inputs, not captured runtime stages. The creative cube approximates the complete model, especially near colour boundaries. Its default input range covers approximately −0.054 to +356 linear AP1 per component; lookup clips outside that range without altering upstream data.
 
 Projects embed the resolved samples and provenance. Reopening executes those numbers without consulting the catalogue; explicitly selecting a treatment prepares the current model. All providers use the same GPU tetrahedral operation and resource ownership. [Controls](../../tests/fixtures/frontier/README.md) distinguish source-model correspondence, creative-cube execution and saved numeric authority. Production does not link OCIO; offline authoring and reference checks do.

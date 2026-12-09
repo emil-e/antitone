@@ -8,6 +8,6 @@ Native tests compare source stages and composed viewed output. Paper-only observ
 
 `paper-bake.json` records the accepted 65³ paper-only render on neutral, coloured, signed and bright AP1 probes across all media. The [calibration tool](../../../assets/spektrafilm/README.md#regenerate-the-matrices) independently evaluates the bake and records its interpolated carrier and Display P3 Lab. The scalar and GPU tests check conformance to those samples, not closeness to the unbaked model. The GPU test also reports the separate approximation error on authored ramps.
 
-`supra-original.json` captures a 5³ Supra paper-only numeric asset from main commit `f0749f9d80d9c28b98fb0430f4c253c630bbeb11`. The [project tests](../../look_project.rs) use it as an imported LUT, not as an appearance target for current bakes.
+`supra-original.json` captures a 5³ Supra paper-only numeric asset from main commit `f0749f9d80d9c28b98fb0430f4c253c630bbeb11`. The [project tests](../../../crates/core/tests/look_project.rs) use it as an imported LUT, not as an appearance target for current bakes.
 
 No photographs or scanner-device measurements are included. Spektrafilm data derivatives retain the attribution and CC BY-SA terms in [the source-data notice](../../../assets/spektrafilm/LICENSE-data.txt). The [original Academy notice](../../../assets/spektrafilm/NOTICE-Academy-APD.txt) remains retained for the frozen calibration target's ancestry and earlier distributed reference-derived components.

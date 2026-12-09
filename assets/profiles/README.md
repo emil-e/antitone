@@ -2,7 +2,7 @@
 
 Original generated matrix-shaper ICC payloads (v4.3 SDR, v4.4 HDR), constructed with Little CMS through `lcms2 6.2.0` / `lcms2-sys 4.0.7` (bundled source reports `LCMS_VERSION=2190`). No Apple, Adobe or third-party profile payload was copied. Embedded copyright tag permits free use.
 
-`src/profiles.rs` contains the generation definition; production uses `include_bytes!` of validated artifacts rather than regenerating timestamp/profile-ID-dependent bytes. Regeneration is intentional versioned work, not a startup action. ICC generation uses the target chromaticities in `src/rendering.rs`; the native OCIO reference verifies them independently.
+`crates/core/src/profiles.rs` contains the generation definition; production uses `include_bytes!` of validated artifacts rather than regenerating timestamp/profile-ID-dependent bytes. Regeneration is intentional versioned work, not a startup action. ICC generation uses the target chromaticities in `crates/core/src/rendering.rs`; the native OCIO reference verifies them independently.
 
 - **sRGB/D65:** standard sRGB primaries.
 - **Display P3/D65:** primaries `(0.68, 0.32)`, `(0.265, 0.69)`, `(0.15, 0.06)`; white `(0.3127, 0.3290)`.

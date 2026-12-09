@@ -1,0 +1,474 @@
+#![cfg(feature = "project")]
+#[path = "../../../tests/support/recipe.rs"]
+mod recipe_fixture;
+use antitone::{
+    color::Balance,
+    dust_repair::{RepairMask, RepairOrigin},
+    flat_field::{FlatField, FlatFieldSettings},
+    processing::{DEFAULT_GAMMA, InputSettings, Response},
+    project::{Project, Save, Source, SourceId},
+};
+use recipe_fixture::RecipeFixture;
+use std::sync::Arc;
+
+fn project() -> (Project, SourceId) {
+    let mut project = Project {
+        input: InputSettings::Film {
+            interpretation: antitone::processing::FilmInterpretation::Negative {
+                dmin: Some(glam::DVec3::splat(0.8)),
+                dmax: Some(glam::DVec3::splat(0.02)),
+                response: Response::film(),
+                gamma: DEFAULT_GAMMA,
+                gamma_balance: Balance::default(),
+            },
+            noise_reduction: Default::default(),
+            flat_field: None,
+        },
+        ..Default::default()
+    };
+    let id = project
+        .add_source(Source {
+            id: SourceId(0),
+
+            starting_ev: None,
+            path: "negative.ARW".into(),
+
+            orientation: Some(Default::default()),
+            crop: None,
+            repairs: Default::default(),
+            adjustment_layers: Some(antitone::project::AdjustmentLayers::with_default_global()),
+        })
+        .unwrap();
+    (project, id)
+}
+
+#[test]
+fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unchanged() {
+    let (mut project, first) = project();
+    let off = serde_json::to_value(&project).unwrap();
+    let saved_input = &off["input"];
+    assert_eq!(saved_input["kind"], "film");
+    assert_eq!(saved_input["interpretation"]["kind"], "negative");
+    assert!(saved_input.get("noise_reduction").is_none());
+    let reopened_off: Project = serde_json::from_value(off).unwrap();
+    assert_eq!(
+        reopened_off
+            .fixture_recipe(first, [12, 12, 864, 576].into())
+            .unwrap()
+            .noise_reduction(),
+        Some(Default::default())
+    );
+
+    let mut second = project.source(first).unwrap().clone();
+    second.path = "other.ARW".into();
+    let second = project.add_source(second).unwrap();
+    let unfiltered = project
+        .fixture_recipe(first, [12, 12, 864, 576].into())
+        .unwrap();
+    let settings = antitone::processing::FilmNoiseReduction {
+        grain_size: 3.7,
+        luminance: 0.15,
+        chroma: 0.65,
+    };
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut project.input
+    else {
+        unreachable!("negative fixture");
+    };
+    *noise_reduction = settings;
+    assert_eq!(unfiltered.noise_reduction(), Some(Default::default()));
+    let mut encoded = serde_json::to_value(&project).unwrap();
+    let mut reopened: Project = serde_json::from_value(encoded.clone()).unwrap();
+    for source in [first, second] {
+        assert_eq!(
+            reopened
+                .fixture_recipe(source, [12, 12, 864, 576].into())
+                .unwrap()
+                .noise_reduction(),
+            Some(settings)
+        );
+    }
+    assert_eq!(
+        reopened
+            .fixture_recipe(first, [12, 12, 864, 576].into())
+            .unwrap()
+            .neutral,
+        unfiltered.neutral
+    );
+    reopened.input = InputSettings::Digital {};
+    for source in [first, second] {
+        assert!(
+            reopened
+                .fixture_recipe(source, [12, 12, 864, 576].into())
+                .unwrap()
+                .noise_reduction()
+                .is_none()
+        );
+    }
+    let digital = serde_json::to_value(&reopened).unwrap();
+    assert_eq!(digital["input"], serde_json::json!({ "kind": "digital" }));
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("invalid-noise-reduction.antitone");
+    for old_schema in [true, false] {
+        let mut obsolete = encoded.clone();
+        if old_schema {
+            obsolete["schema"] = 48.into();
+        }
+        obsolete["input"]["noise_reduction"] =
+            serde_json::json!({"scale": 4, "luminance": 0.15, "chroma": 0.65});
+        std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
+        assert!(
+            Project::load(&path).is_err(),
+            "obsolete Scale must not be reinterpreted"
+        );
+    }
+    encoded["input"]["noise_reduction"]["grain_size"] = 0.into();
+    std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
+    assert!(Project::load(&path).is_err());
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut project.input
+    else {
+        unreachable!("negative fixture");
+    };
+    noise_reduction.chroma = 1.1;
+    assert!(project.save(&path, Save::Replace).is_err());
+}
+
+#[test]
+fn uncalibrated_intent_can_be_captured_without_claiming_a_positive_is_ready() {
+    let (mut project, id) = project();
+    project.input = InputSettings::default();
+    assert!(!project.input.ready());
+    let recipe = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_eq!(recipe.neutral.input, project.input.interpretation());
+    assert!(recipe.neutral.input.calibration().is_none());
+
+    let captured = recipe.neutral.clone();
+    project.input = InputSettings::Digital {};
+    assert_ne!(
+        captured,
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+            .neutral
+    );
+    assert!(
+        !captured.input.ready(),
+        "later calibration cannot change captured intent"
+    );
+}
+
+#[test]
+fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
+    let (mut project, id) = project();
+    let empty = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    let repair = project
+        .source_mut(id)
+        .unwrap()
+        .repairs
+        .insert(
+            RepairMask::new([120, 100], [1, 1], vec![true]).unwrap(),
+            RepairOrigin::Manual,
+            [64, 0],
+        )
+        .unwrap();
+    let repaired = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_ne!(empty, repaired);
+    assert!(empty.neutral == repaired.neutral);
+    let layers = project
+        .source_mut(id)
+        .unwrap()
+        .adjustment_layers
+        .as_mut()
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.)
+        .unwrap();
+    project.roll.exposure = 0.5;
+    project.orientation.turn_clockwise();
+    let graded = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_ne!(repaired, graded);
+    assert_eq!(repaired.neutral, graded.neutral);
+    assert_eq!(repaired.repairs, graded.repairs);
+    assert_eq!(
+        repaired.grade.layers()[0].photo.exposure,
+        0.,
+        "captured recipe is immutable"
+    );
+    let original_gamma = project.input.clone();
+    if let InputSettings::Film {
+        interpretation: antitone::processing::FilmInterpretation::Negative { gamma, .. },
+        ..
+    } = &mut project.input
+    {
+        *gamma = 0.7;
+    }
+    assert_ne!(
+        graded.neutral,
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+            .neutral
+    );
+    project.input = original_gamma;
+    let mut metadata = serde_json::to_value(&project).unwrap();
+    metadata["sources"][0]["repairs"][0]["id"] = 4.into();
+    metadata["sources"][0]["repairs"][0]["origin"] = "detected".into();
+    let metadata: Project = serde_json::from_value(metadata).unwrap();
+    let captured_metadata = metadata
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_ne!(graded, captured_metadata);
+    assert_eq!(captured_metadata.repairs[0].id.0, 4);
+    assert_eq!(captured_metadata.repairs[0].origin, RepairOrigin::Detected);
+    project
+        .source_mut(id)
+        .unwrap()
+        .repairs
+        .remove(repair)
+        .unwrap();
+    assert!(
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+            .repairs
+            .is_empty()
+    );
+    assert_eq!(repaired.repairs[0].id, repair);
+}
+
+#[test]
+fn recipe_capture_uses_the_requested_photo_and_deleted_photos_leave_only_correction_provenance() {
+    let (mut project, first) = project();
+    let mut second = project.source(first).unwrap().clone();
+    second.path = "other.ARW".into();
+    let layers = second.adjustment_layers.as_mut().unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| layer.photo.exposure = 2.)
+        .unwrap();
+    let second = project.add_source(second).unwrap();
+    let map = Arc::new(
+        FlatField::from_nodes([12, 12, 864, 576], [2, 2], vec![glam::DVec3::ONE; 4]).unwrap(),
+    );
+    let field = FlatFieldSettings::new(project.source(second).unwrap().path.clone(), map);
+    *project.input.flat_field_mut().unwrap() = Some(field.clone());
+    assert!(project.contains_source(first) && project.contains_source(second));
+    let a = project
+        .fixture_recipe(first, [12, 12, 864, 576].into())
+        .unwrap();
+    let b = project
+        .fixture_recipe(second, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_eq!(
+        a.neutral, b.neutral,
+        "supplied camera data does not depend on photo IDs"
+    );
+    assert_ne!(a.grain_seed, b.grain_seed);
+    assert_eq!(a.grade.layers()[0].photo.exposure, 0.);
+    assert_eq!(b.grade.layers()[0].photo.exposure, 2.);
+    project.remove_from_filmstrip(second).unwrap();
+    assert!(
+        project
+            .fixture_recipe(second, [12, 12, 864, 576].into())
+            .is_err()
+    );
+    assert_eq!(project.input.flat_field(), Some(&field));
+    serde_json::to_value(&project).unwrap();
+}
+
+#[test]
+fn halation_is_captured_without_repair_invalidation_or_grain_enablement() {
+    let (mut project, id) = project();
+    let clean = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    project.rendering.halation = antitone::photographic::stages::halation::HalationSettings {
+        enabled: true,
+        size: 0.125,
+        strength: 0.3,
+    };
+    let captured = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_ne!(clean, captured);
+    assert_eq!(clean.neutral, captured.neutral);
+    assert!(!captured.grain.enabled);
+    assert!(
+        captured
+            .halation
+            .parameters(captured.composition.crop().size)
+            .unwrap()
+            .is_some()
+    );
+    project.rendering.halation.strength = 0.4;
+    assert_eq!(
+        captured.halation.strength, 0.3,
+        "captured recipe stays immutable"
+    );
+    assert_ne!(
+        captured,
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+    );
+    project.rendering.halation.enabled = false;
+    assert_ne!(
+        clean,
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+    );
+    assert!(
+        !project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+            .halation
+            .enabled
+    );
+}
+
+#[test]
+fn grain_is_captured_immutably_without_changing_neutral_repair_identity() {
+    let (mut project, id) = project();
+    let clean = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    let film = antitone::photographic::stages::grain::GrainPreset::ThirtyFiveMm.settings();
+    project.rendering.grain = film;
+    let captured = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_eq!(captured.grain, film);
+    assert_ne!(clean, captured);
+    assert_eq!(clean.neutral, captured.neutral);
+    project.rendering.grain.image_sigma *= 1.5;
+    assert_ne!(
+        captured,
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap(),
+        "independently authored image sigma is rendering identity"
+    );
+    project.rendering.grain.image_sigma = film.image_sigma;
+    project.rendering.grain.amount *= 2.;
+    let edited = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_ne!(captured, edited);
+    assert_eq!(captured.grain, film);
+    assert_eq!(captured.grain_seed, id.0);
+    project.rendering.grain.enabled = false;
+    assert!(captured.grain.enabled);
+}
+
+#[test]
+fn emulation_resolves_from_the_captured_crop_not_its_source_bounds_or_orientation() {
+    use antitone::photographic::stages::grain::GrainSettings;
+    let (mut project, id) = project();
+    project.rendering.grain = GrainSettings {
+        enabled: true,
+        size: 0.040,
+        image_sigma: 0.040,
+        ..Default::default()
+    };
+    let full = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    project.source_mut(id).unwrap().crop = Some(antitone::crop::Crop {
+        center: [444., 300.],
+        size: [432, 288],
+        angle: 0.21,
+    });
+    let cropped = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_eq!(
+        full.neutral, cropped.neutral,
+        "crop scale does not alter captured input interpretation"
+    );
+    let check = |recipe: &antitone::image_recipe::ImageRecipe, expected: f64| {
+        let parameters = recipe
+            .grain
+            .parameters(recipe.composition.crop().size)
+            .unwrap()
+            .unwrap();
+        assert!((parameters.image_mtf_sigma - expected).abs() < 1e-12);
+        assert!((parameters.grain_size - expected * 1.375).abs() < 1e-12);
+    };
+    check(&full, 0.2304);
+    check(&cropped, 0.1152);
+    project.orientation.turn_clockwise();
+    check(
+        &project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap(),
+        0.1152,
+    );
+    check(
+        &project
+            .fixture_recipe(id, [12, 12, 864, 588].into())
+            .unwrap(),
+        0.1152,
+    );
+    project.source_mut(id).unwrap().crop = None;
+    check(&cropped, 0.1152); // An in-flight recipe retains its accepted crop.
+}
+
+#[test]
+fn accepted_look_identity_is_numeric_immutable_and_downstream_of_neutral_repairs() {
+    use antitone::looks::{LookAsset, Lut3D};
+    use std::sync::Arc;
+    let (mut project, id) = project();
+    project
+        .source_mut(id)
+        .unwrap()
+        .repairs
+        .insert(
+            RepairMask::new([120, 100], [1, 1], vec![true]).unwrap(),
+            RepairOrigin::Manual,
+            [64, 0],
+        )
+        .unwrap();
+    let none = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    let lut = Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
+    project.rendering.lut = Some(Arc::new(
+        LookAsset::new("First".into(), lut.clone()).unwrap(),
+    ));
+    let looked = project
+        .fixture_recipe(id, [12, 12, 864, 576].into())
+        .unwrap();
+    assert_ne!(none, looked);
+    assert_eq!(none.neutral, looked.neutral);
+    assert_eq!(none.repairs, looked.repairs);
+    assert!(looked.retained_bytes() >= none.retained_bytes() + lut.byte_len());
+    project.rendering.lut = Some(Arc::new(
+        LookAsset::new("Renamed".into(), lut.clone()).unwrap(),
+    ));
+    assert_eq!(
+        looked,
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+    );
+    project.rendering.lut = None;
+    assert_eq!(
+        none,
+        project
+            .fixture_recipe(id, [12, 12, 864, 576].into())
+            .unwrap()
+    );
+    assert_eq!(looked.luts.lut.as_ref().unwrap().id(), lut.id());
+}

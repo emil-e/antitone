@@ -5,7 +5,7 @@ use crate::{
 };
 use std::sync::Arc;
 
-#[path = "../../../src/rendering/preview/readback.rs"]
+#[path = "../../core/src/rendering/preview/readback.rs"]
 mod pixels;
 
 pub(crate) use pixels::image_pixels;
