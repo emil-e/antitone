@@ -257,7 +257,7 @@ impl Chart {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("extended sRGB presentation"),
             source: wgpu::ShaderSource::Wgsl(
-                include_str!("../../../../src/bin/presentation_probe/presentation.wgsl").into(),
+                include_str!("presentation_probe/presentation.wgsl").into(),
             ),
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

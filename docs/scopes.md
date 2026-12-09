@@ -30,6 +30,6 @@ The Scopes disclosure collapses the plot and suspends its work. The header switc
 
 ## Working on this area
 
-[Scopes](../src/scopes.rs) owns target-native measurement and plot conventions; [GPU scopes](../src/gpu_scopes.rs) owns reduction, trace reuse and completion. The [desktop paint adapter](../crates/editor/src/paint/scope.rs) turns GPU signals into repaint requests. The [editor panel](../crates/editor/src/editor/scopes.rs) chooses the visible raster and lays out the plot and controls.
+[Scopes](../crates/core/src/scopes.rs) owns target-native measurement and plot conventions; [GPU scopes](../crates/core/src/gpu_scopes.rs) owns reduction, trace reuse and completion. The [desktop paint adapter](../crates/editor/src/paint/scope.rs) turns GPU signals into repaint requests. The [editor panel](../crates/editor/src/editor/scopes.rs) chooses the visible raster and lays out the plot and controls.
 
-Use [measurement and final-frame geometry tests](../crates/editor/tests/scopes.rs) and [headless reduction tests](../src/gpu_scopes.rs) for their respective boundaries, and [authored scope widget checks](diagnostics.md#responsive-image-scopes) for composed controls.
+Use [measurement and final-frame geometry tests](../crates/editor/tests/scopes.rs) and [headless reduction tests](../crates/core/src/gpu_scopes.rs) for their respective boundaries, and [authored scope widget checks](diagnostics.md#responsive-image-scopes) for composed controls.

@@ -30,7 +30,7 @@ Run `python3 scripts/check-docs.py --base HEAD`. Fix broken links and judge its 
 
 Keep related cases together in the owner’s existing test file, even as the suite grows. Use test names to distinguish regressions rather than making readers open a file for each one. Split out a group when a distinct workflow or substantial shared fixture makes it easier to navigate separately. For a new owner-local Rust suite, start with an inline `#[cfg(test)] mod tests`. Composed editor workflows can stay inside the crate when they need private application fixtures.
 
-Use `tests/` to exercise the crate from the outside. Each top-level `tests/*.rs` normally builds a separate executable. Add related public-API cases to the existing target, using submodules when useful; split targets for a distinct consumer or execution requirement, such as a custom native harness.
+Use each package's `tests/` to exercise it from the outside. Each top-level `tests/*.rs` in a package normally builds a separate executable. The workspace's `tests/` holds shared fixtures and helpers. Add related public-API cases to the existing target, using submodules when useful; split targets for a distinct consumer or execution requirement, such as a custom native harness.
 
 For each case and each assertion, ask: **What plausible defect would this catch, and why would it matter?** Derive expectations from requirements, justified invariants or independent references. Agreement between two production paths can establish consistency without establishing correctness.
 
@@ -66,7 +66,7 @@ Justify numerical expectations independently; test exact supplied-sample seriali
 
 #### Headless preview rendering
 
-The core [preview checks](../src/rendering/preview/view/headless_tests.rs) exercise RAW acquisition, frame submission and pixel readback without desktop dependencies. The [editor thumbnail worker check](../crates/editor/src/thumbnails/tests.rs) builds the normal editor package and exercises resident-camera and graded thumbnails without opening a window. Both need a GPU and native RAW dependencies.
+The core [preview checks](../crates/core/src/rendering/preview/view/headless_tests.rs) exercise RAW acquisition, frame submission and pixel readback without desktop dependencies. The [editor thumbnail worker check](../crates/editor/src/thumbnails/tests.rs) builds the normal editor package and exercises resident-camera and graded thumbnails without opening a window. Both need a GPU and native RAW dependencies.
 
 ```sh
 cargo test --locked -p antitone --no-default-features --features gpu,render,raw,project \
@@ -77,7 +77,7 @@ cargo test --locked -p antitone-editor --lib \
 
 #### Export checks
 
-Check captured recipes, source-specific output, cold acquisition, failure continuation, collision races, atomic publication and preservation of completed files. [Original-processing comparisons](../src/rendering/execution/photographic_tests.rs) check scalar/OCIO correspondence at linear GPU readback, independently of file storage. Their negative fixture measures calibration from the authored native-camera patches; nominal sensor ratios can introduce a near-base mismatch amplified by inversion and grading. [Writer checks](../tests/gpu_export.rs) and [encoder checks](../tests/export.rs) instead verify serialization of supplied samples and colour metadata. [Output](colour-and-output.md#render-and-encode-a-file) owns those contracts; [editor](editor.md#export-photographs) owns the composed interaction.
+Check captured recipes, source-specific output, cold acquisition, failure continuation, collision races, atomic publication and preservation of completed files. [Original-processing comparisons](../crates/core/src/rendering/execution/photographic_tests.rs) check scalar/OCIO correspondence at linear GPU readback, independently of file storage. Their negative fixture measures calibration from the authored native-camera patches; nominal sensor ratios can introduce a near-base mismatch amplified by inversion and grading. [Writer checks](../crates/core/tests/gpu_export.rs) and [encoder checks](../crates/core/tests/export.rs) instead verify serialization of supplied samples and colour metadata. [Output](colour-and-output.md#render-and-encode-a-file) owns those contracts; [editor](editor.md#export-photographs) owns the composed interaction.
 
 #### Roll analysis
 
@@ -109,7 +109,7 @@ Require actual paints/completion and failure on premature closure or timeout. Fu
 
 ### Specialist diagnostics
 
-Ignored tests are opt-in for samples, hardware, windows or substantial resources. [Diagnostics](diagnostics.md) owns workloads and interpretation. Authored resource observations live with [acquisition/execution](../src/rendering/preview/view/tests/resource_observation.rs) and [native output](../src/gpu_export/native_resources.rs); sampled peaks and phase timings have limited coverage. Keep private inputs read-only and generated products ignored.
+Ignored tests are opt-in for samples, hardware, windows or substantial resources. [Diagnostics](diagnostics.md) owns workloads and interpretation. Authored resource observations live with [acquisition/execution](../crates/core/src/rendering/preview/view/tests/resource_observation.rs) and [native output](../crates/core/src/gpu_export/native_resources.rs); sampled peaks and phase timings have limited coverage. Keep private inputs read-only and generated products ignored.
 
 ## Before handoff
 

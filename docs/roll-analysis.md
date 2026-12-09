@@ -51,7 +51,7 @@ If needed, Analyze raises all three Dmin channels by the same small factor so th
 
 ## 4. Set shared photographic WB
 
-With the effective anchors and gamma, Analyze initially estimates WB and exposure from the full eligible picture population. The [photographic graph](../src/photographic/graph/camera_response.rs) uses that provisional grade to build a target-linear sRGB endpoint. Analyze orients and encodes those pixels for semantic segmentation. The segmentation vetoes confident sky, vegetation and earth at original WB sample sites; it does not treat other materials as neutral. Chroma comes from the original camera samples after inversion and that photograph's camera mapping, not from the previews.
+With the effective anchors and gamma, Analyze initially estimates WB and exposure from the full eligible picture population. The [photographic graph](../crates/core/src/photographic/graph/camera_response.rs) uses that provisional grade to build a target-linear sRGB endpoint. Analyze orients and encodes those pixels for semantic segmentation. The segmentation vetoes confident sky, vegetation and earth at original WB sample sites; it does not treat other materials as neutral. Chroma comes from the original camera samples after inversion and that photograph's camera mapping, not from the previews.
 
 Each photo with at least 256 retained sites contributes one negative mean log-chroma vote. The coordinate-wise median of these votes sets the shared Roll WB, limited to the control range. If fewer than half the picture contributors can vote, Analyze keeps the unfiltered grade. If no photo has usable colour measurements in the initial fit, Analyze declines to install a grade.
 
@@ -94,11 +94,11 @@ Faint/off-image or scene-confounded boundaries can defeat area suggestions; hold
 
 ## Working on this area
 
-- [Original camera evidence](../src/scan/analysis/input.rs) and [GPU camera sampling](../src/roll_analysis/gpu/sampling.rs): eligible original pixels.
-- [Anchor span estimator](../src/roll_analysis/anchor_spans.rs) and [roll analysis](../src/roll_analysis.rs): the editor proposal and shared anchor/EV measurements.
-- [Spatial hypotheses](../src/scan_regions.rs), [shared preparation](../crates/editor/src/editor/spatial/preparation.rs) and [document retention](../crates/editor/src/editor/document_scope.rs): reusable source-owned support and original sampling inputs.
+- [Original camera evidence](../crates/core/src/scan/analysis/input.rs) and [GPU camera sampling](../crates/core/src/roll_analysis/gpu/sampling.rs): eligible original pixels.
+- [Anchor span estimator](../crates/core/src/roll_analysis/anchor_spans.rs) and [roll analysis](../crates/core/src/roll_analysis.rs): the editor proposal and shared anchor/EV measurements.
+- [Spatial hypotheses](../crates/core/src/scan_regions.rs), [shared preparation](../crates/editor/src/editor/spatial/preparation.rs) and [document retention](../crates/editor/src/editor/document_scope.rs): reusable source-owned support and original sampling inputs.
 - [Editor Analyze](../crates/editor/src/editor/analysis.rs): tool interaction, review assembly, awaited preparation, cancellation acknowledgement and atomic installation of the grade.
 - [Captured sampling/fitting](../crates/editor/src/editor/analysis/fit.rs): original-site eligibility, GPU measurements and validated numerical proposals.
-- [Scalar seed tests](../tests/roll_analysis.rs), [GI tests](../src/roll_analysis/gi/tests.rs), [spatial GPU sampling tests](../src/roll_analysis/gpu/sampling/spatial/tests.rs) and [editor tests](../crates/editor/src/editor/analysis/tests.rs): synthetic recovery, abstention, original-coordinate eligibility and transaction behavior.
+- [Scalar seed tests](../crates/core/tests/roll_analysis.rs), [GI tests](../crates/core/src/roll_analysis/gi/tests.rs), [spatial GPU sampling tests](../crates/core/src/roll_analysis/gpu/sampling/spatial/tests.rs) and [editor tests](../crates/editor/src/editor/analysis/tests.rs): synthetic recovery, abstention, original-coordinate eligibility and transaction behavior.
 
 Use [development checks](development.md#roll-analysis) for changes and [diagnostics](diagnostics.md#analyze-roll) for real-RAW exercises.

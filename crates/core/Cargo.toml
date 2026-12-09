@@ -1,0 +1,73 @@
+[package]
+name = "antitone"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+readme = "../../README.md"
+
+links = "antitone_core"
+
+[dependencies]
+antitone-evaluation = { path = "../evaluation", optional = true }
+antitone-gpu = { path = "../gpu", optional = true }
+antitone-raw = { path = "../raw", default-features = false }
+antitone-source = { path = "../source", default-features = false }
+log.workspace = true
+glam.workspace = true
+wgpu = { version = "=30.0.1", optional = true, default-features = false, features = ["std", "metal", "dx12", "vulkan", "glsl", "wgsl"] }
+pollster = { version = "=1.0.1", optional = true }
+rayon = { version = "=1.12.0", optional = true }
+naga = { version = "=30.0.1", optional = true, default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
+bytemuck = { version = "=1.25.2", optional = true, features = ["derive"] }
+
+half = { version = "=2.7.1", optional = true }
+lcms2 = { version = "=6.2.0", optional = true, default-features = false, features = ["static"] }
+tiff = { version = "=0.11.3", optional = true }
+exr = { version = "=1.74.2", optional = true }
+tempfile = { workspace = true, optional = true }
+libc = { version = "=0.2.190", optional = true }
+serde = { version = "=1.0.229", optional = true, features = ["derive", "rc"] }
+serde_json = { version = "=1.0.151", optional = true, features = ["float_roundtrip"] }
+blake3 = { workspace = true, optional = true }
+base64 = { version = "=0.22.1", optional = true }
+flate2 = { version = "=1.1.10", optional = true, default-features = false, features = ["rust_backend"] }
+image = { version = "=0.25.10", optional = true, default-features = false, features = ["jpeg", "png"] }
+event-listener = { version = "=5.4.0", optional = true }
+futures-lite = { version = "=2.6.1", optional = true }
+futures-channel = { version = "=0.3.32", optional = true, default-features = false, features = ["std"] }
+futures-util = { version = "=0.3.34", optional = true, default-features = false, features = ["std"] }
+blocking = { version = "=1.6.1", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-metal = { version = "=0.3.2", optional = true, default-features = false, features = ["std", "MTLDevice"] }
+
+[target.'cfg(windows)'.dependencies]
+# Windows diagnostics read the Vulkan HAL's live buffer/texture allocation counters.
+wgpu = { version = "=30.0.1", optional = true, default-features = false, features = ["counters"] }
+ash = { version = "=0.38.0", optional = true, default-features = false }
+windows-sys = { version = "=0.59.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation"] }
+
+[features]
+logging = ["dep:serde_json", "dep:tempfile"]
+project = ["antitone-source/metadata", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:blake3", "dep:base64", "dep:flate2", "dep:libc", "dep:half", "dep:rayon", "glam/serde"]
+raw = ["antitone-source/native", "dep:libc", "dep:blake3", "dep:image", "dep:lcms2"]
+dng-sdk = ["antitone-source/dng-sdk"]
+render = ["dep:lcms2"]
+# Comparison tests opt in to the dev-dependency’s native bridge.
+ocio-reference = ["render", "antitone-ocio-reference/native"]
+export = ["render", "dep:tiff", "dep:exr", "dep:image", "dep:tempfile", "dep:libc", "dep:half"]
+gpu = ["dep:antitone-evaluation", "dep:antitone-gpu", "antitone-source/gpu", "dep:blocking", "dep:event-listener", "dep:naga", "dep:wgpu", "dep:ash", "dep:pollster", "dep:bytemuck", "dep:objc2-metal", "dep:blake3", "dep:futures-channel", "dep:futures-util", "dep:futures-lite", "glam/bytemuck"]
+
+[dev-dependencies]
+serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
+antitone-ocio-reference.workspace = true
+tempfile.workspace = true
+# Device-free shader validation uses the same Naga frontends as rendering.
+naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
+
+[[bin]]
+name = "antitone-gpu-probe"
+path = "src/bin/gpu_probe.rs"
+required-features = ["gpu"]

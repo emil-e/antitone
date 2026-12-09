@@ -36,7 +36,7 @@ The bounded capture raster and original source can have slightly different scale
 
 During the Auto-crop draft the viewed frame is the uncropped oriented source, separate from both accepted composition and proposed framing, so a tilted proposal stays visibly tilted against its physical boundary. Apply or Cancel ends that view; only Apply promotes geometry. Evidence belongs to the source, not to Analyze or Auto-crop — Auto-crop does not run Analyze, approve support or change grading.
 
-[The crop consumer](../src/auto_crop.rs) owns eligibility and the rectangle adapter; [scan regions](../src/scan_regions.rs) own the measurements and their coordinate conversion.
+[The crop consumer](../crates/core/src/auto_crop.rs) owns eligibility and the rectangle adapter; [scan regions](../crates/core/src/scan_regions.rs) own the measurements and their coordinate conversion.
 
 ## Process before averaging
 
@@ -61,6 +61,6 @@ Crop editing has a temporary frame and viewport. Apply accepts the proposed comp
 
 ## Working on this area
 
-[Geometry](../src/geometry.rs) owns shared mappings; [coverage](../src/coverage.rs) owns actual cell intersection; [viewport](../crates/editor/src/viewport.rs) owns image-to-canvas layout. [Frame rasters](../src/frame_raster.rs), [refinement](../src/refinement.rs) and [export](../src/export.rs) consume those definitions rather than inventing parallel coordinate conventions.
+[Geometry](../crates/core/src/geometry.rs) owns shared mappings; [coverage](../crates/core/src/coverage.rs) owns actual cell intersection; [viewport](../crates/editor/src/viewport.rs) owns image-to-canvas layout. [Frame rasters](../crates/core/src/frame_raster.rs), [refinement](../crates/core/src/refinement.rs) and [export](../crates/core/src/export.rs) consume those definitions rather than inventing parallel coordinate conventions.
 
-Use asymmetric images and nonzero active-area origins when testing mappings: square, centred fixtures hide mistakes. [Affine reconstruction](../src/reconstruction/affine_tests.rs), [geometry export](../tests/gpu_export.rs), [viewer](../crates/editor/tests/viewer.rs) and [scope geometry](../crates/editor/tests/scopes.rs) cover the composed paths.
+Use asymmetric images and nonzero active-area origins when testing mappings: square, centred fixtures hide mistakes. [Affine reconstruction](../crates/core/src/reconstruction/affine_tests.rs), [geometry export](../crates/core/tests/gpu_export.rs), [viewer](../crates/editor/tests/viewer.rs) and [scope geometry](../crates/editor/tests/scopes.rs) cover the composed paths.
