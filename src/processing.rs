@@ -3,11 +3,14 @@ use glam::{DMat3, DVec3};
 use crate::Error;
 use crate::color::Balance;
 use crate::flat_field::FlatFieldSettings;
+
+mod film_noise;
 pub(crate) use crate::photographic::stages::interpretation::log_ratio;
 pub use crate::photographic::stages::{
     grading::RollPipeline,
     interpretation::{InputPipeline, Inversion, InvertedPixel},
 };
+pub use film_noise::FilmNoiseReduction;
 
 pub const DEFAULT_GAMMA: f64 = 0.60;
 pub const MIN_GAMMA: f64 = 0.1;
@@ -384,12 +387,9 @@ pub enum InputSettings {
         interpretation: FilmInterpretation,
         #[cfg_attr(
             feature = "project",
-            serde(
-                default,
-                skip_serializing_if = "crate::photographic::stages::denoise::DenoiseSettings::is_default"
-            )
+            serde(default, skip_serializing_if = "FilmNoiseReduction::is_default")
         )]
-        noise_reduction: crate::photographic::stages::denoise::DenoiseSettings,
+        noise_reduction: FilmNoiseReduction,
         #[cfg_attr(
             feature = "project",
             serde(default, skip_serializing_if = "Option::is_none")
@@ -428,7 +428,7 @@ impl InputSettings {
         }
     }
 
-    pub fn noise_reduction(&self) -> Option<crate::photographic::stages::denoise::DenoiseSettings> {
+    pub fn noise_reduction(&self) -> Option<FilmNoiseReduction> {
         match self {
             Self::Film {
                 noise_reduction, ..

@@ -6,8 +6,7 @@ use crate::recipe_fixture::RecipeFixture;
 use crate::rendering::OutputTarget;
 use crate::{
     dust_repair::{RepairMask, RepairOrigin},
-    photographic::stages::denoise::DenoiseSettings,
-    processing::InputSettings,
+    processing::{FilmNoiseReduction, InputSettings},
 };
 
 #[derive(Debug, PartialEq)]
@@ -315,7 +314,7 @@ impl evaluation::Source for Alternating {
 }
 
 #[test]
-fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
+fn negative_detail_denoises_after_reconstruction_and_export_before_it() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let limits = device.limits();
     let (mut project, id) = project(InputSettings::Digital {});
@@ -352,12 +351,13 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
         project.input = input;
 
         let off = recipe(&project);
-        let settings = DenoiseSettings {
-            scale: 1.,
+        let settings = FilmNoiseReduction {
+            grain_size: 1.,
             luminance: 1.,
             chroma: 0.,
         };
-        let frame = FrameRaster::full(off.composition).unwrap();
+        let mut frame = FrameRaster::full(off.composition).unwrap();
+        frame.output = [48, 16];
         let view = |recipe, quality| {
             physical_view(&limits, codes.clone(), None, recipe, (frame, quality)).unwrap()
         };
@@ -366,16 +366,16 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
             noise_reduction, ..
         } = &mut project.input
         else {
-            assert!(off.denoise.is_none());
-            let repaired = original_neutral(codes.clone(), None, &off).unwrap();
-            let denoised = denoise::apply(repaired, settings).unwrap();
-            for result in [export(&off), view(&off, PreviewQuality::Detail)] {
-                assert!(
-                    result
-                        .ancestors()
-                        .all(|node| !node.same_definition(&denoised))
-                );
-            }
+            assert!(off.noise_reduction().is_none());
+            let with_film_settings = ImageRecipe {
+                denoise: Some(settings),
+                ..off.clone()
+            };
+            assert!(export(&off).same_definition(&export(&with_film_settings)));
+            assert!(
+                view(&off, PreviewQuality::Detail)
+                    .same_definition(&view(&with_film_settings, PreviewQuality::Detail))
+            );
             continue;
         };
         *noise_reduction = settings;
@@ -395,14 +395,104 @@ fn only_negative_sharp_view_and_export_denoise_the_repaired_positive() {
         assert!(contrast(&noisy) > 1e-4);
         assert!(contrast(&clean) < 0.5 * contrast(&noisy));
 
+        let reconstructed = reconstruct_for_denoise(repaired, frame).unwrap();
+        let view_denoise = denoise::apply(reconstructed, settings).unwrap();
         let sharp_view = view(&on, PreviewQuality::Detail);
         assert!(
             sharp_view
                 .ancestors()
-                .any(|value| value.same_definition(&denoised))
+                .any(|value| value.same_definition(&view_denoise))
+        );
+        assert!(
+            sharp_view
+                .ancestors()
+                .all(|value| !value.same_definition(&denoised))
         );
         let navigation = view(&on, PreviewQuality::Navigation);
         assert!(navigation.same_definition(&view(&off, PreviewQuality::Detail)));
         assert!(!navigation.same_definition(&sharp_view));
+    }
+}
+
+#[test]
+fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans() {
+    use crate::{evaluation::CellRegion, geometry::FramePoint};
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let (mut project, id) = project(InputSettings::negative(crate::processing::Calibration {
+        dmin: DVec3::splat(0.8),
+        dmax: DVec3::splat(0.1),
+    }));
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut project.input
+    else {
+        unreachable!();
+    };
+    let settings = FilmNoiseReduction {
+        grain_size: 4.,
+        luminance: 0.65,
+        chroma: 0.8,
+    };
+    *noise_reduction = settings;
+    let area = [0, 0, 96, 32];
+    let recipe = project.fixture_recipe(id, area.into()).unwrap();
+    let codes = evaluation::source(Arc::new(Alternating(area.try_into().unwrap())));
+    let at = |offset: f64| {
+        FrameRaster::new(
+            recipe.composition,
+            FramePoint([offset; 2]),
+            FramePoint([32. + offset, 20. + offset]),
+            [32, 20],
+        )
+        .unwrap()
+    };
+    let view = |recipe, frame| {
+        physical_view(
+            &device.limits(),
+            codes.clone(),
+            None,
+            recipe,
+            (frame, PreviewQuality::Detail),
+        )
+        .unwrap()
+    };
+    let repaired = original_neutral(codes.clone(), None, &recipe).unwrap();
+    let reconstructed = reconstruct_for_denoise(repaired.clone(), at(0.)).unwrap();
+    assert_eq!(
+        reconstructed.domain().finite().unwrap(),
+        CellRegion::new([0; 2], [96, 32])
+    );
+    let corrected = denoise::apply(reconstructed, settings).unwrap();
+    let normal = view(&recipe, at(0.));
+    let mut effects = recipe.clone();
+    effects.halation.enabled = true;
+    effects.grain.enabled = true;
+    effects.grain.amount = 0.;
+    let with_effects = view(&effects, at(0.));
+    assert!(!with_effects.same_definition(&normal));
+    assert!(
+        with_effects
+            .ancestors()
+            .any(|v| v.same_definition(&corrected))
+    );
+
+    let panned = reconstruct_for_denoise(repaired, at(1.)).unwrap();
+    assert_eq!(
+        panned.domain().finite().unwrap(),
+        CellRegion::new([-1; 2], [96, 32])
+    );
+    let before = pixels(
+        &renderer,
+        &queue,
+        window(normal, CellRegion::new([1; 2], [30, 18])).unwrap(),
+    );
+    let after = pixels(
+        &renderer,
+        &queue,
+        window(view(&recipe, at(1.)), CellRegion::new([0; 2], [30, 18])).unwrap(),
+    );
+    for (a, b) in before.into_iter().zip(after) {
+        assert!(a.into_iter().zip(b).all(|(a, b)| (a - b).abs() < 5e-7));
     }
 }

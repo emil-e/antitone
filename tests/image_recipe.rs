@@ -65,8 +65,8 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     let unfiltered = project
         .fixture_recipe(first, [12, 12, 864, 576].into())
         .unwrap();
-    let settings = antitone::photographic::stages::denoise::DenoiseSettings {
-        scale: 3.7,
+    let settings = antitone::processing::FilmNoiseReduction {
+        grain_size: 3.7,
         luminance: 0.15,
         chroma: 0.65,
     };
@@ -111,7 +111,20 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid-noise-reduction.antitone");
-    encoded["input"]["noise_reduction"]["scale"] = 0.into();
+    for old_schema in [true, false] {
+        let mut obsolete = encoded.clone();
+        if old_schema {
+            obsolete["schema"] = 48.into();
+        }
+        obsolete["input"]["noise_reduction"] =
+            serde_json::json!({"scale": 4, "luminance": 0.15, "chroma": 0.65});
+        std::fs::write(&path, serde_json::to_vec(&obsolete).unwrap()).unwrap();
+        assert!(
+            Project::load(&path).is_err(),
+            "obsolete Scale must not be reinterpreted"
+        );
+    }
+    encoded["input"]["noise_reduction"]["grain_size"] = 0.into();
     std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
     let InputSettings::Film {

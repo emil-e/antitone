@@ -1,115 +1,153 @@
-//! Noise reduction on the repaired, ungraded positive.
+use crate::{
+    Error,
+    evaluation::{
+        CellRegion, Domain, Operation, Read, RetainedKey, Tiling, Value, WorkUnits, aligned_units,
+        value::{self, Access, Calculation},
+    },
+    processing::FilmNoiseReduction,
+};
+use std::sync::Arc;
 
-use crate::Error;
+mod directional;
+use directional::Signal;
 
-#[cfg(all(feature = "gpu", feature = "project"))]
-mod operation;
-#[cfg(all(feature = "gpu", feature = "project"))]
-pub(crate) use operation::apply;
+const UNIT_SIDE: u32 = 256;
 
-#[cfg(any(test, all(feature = "gpu", feature = "project")))]
-pub(crate) const BANDS: usize = 6;
+pub(crate) fn apply(source: Value, settings: FilmNoiseReduction) -> Result<Value, Error> {
+    if !settings.enabled() {
+        return Ok(source);
+    }
+    settings.validate()?;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "project", serde(deny_unknown_fields))]
-pub struct DenoiseSettings {
-    /// Centre of the targeted range, in original source pixels.
-    pub scale: f64,
-    pub luminance: f64,
-    pub chroma: f64,
+    let domain = source.domain();
+    let mut inputs = vec![source.clone()];
+    let luminance = settings.luminance as f32;
+    let chroma = settings.chroma as f32;
+    for (signal, amount) in [(Signal::Luminance, luminance), (Signal::Chroma, chroma)] {
+        if amount > 0. {
+            inputs.push(directional::correction(
+                &source,
+                signal,
+                settings.grain_size as f32,
+            )?);
+        }
+    }
+    let blend = match (luminance > 0., chroma > 0.) {
+        (true, true) => Blend::Both { luminance, chroma },
+        (true, false) => Blend::Luminance(luminance),
+        (false, true) => Blend::Chroma(chroma),
+        (false, false) => return Ok(source),
+    };
+    Ok(Value::from_operation(
+        domain,
+        inputs,
+        Finish {
+            bounds: domain.finite()?,
+            blend,
+        },
+    ))
 }
 
-impl Default for DenoiseSettings {
-    fn default() -> Self {
-        Self {
-            scale: 4.,
-            luminance: 0.,
-            chroma: 0.,
-        }
-    }
+/// The two estimates are reusable independently of Amount and of each other.
+/// Reading both in one aligned unit avoids materializing a raster between blends.
+struct Finish {
+    bounds: CellRegion,
+    blend: Blend,
 }
 
-impl DenoiseSettings {
-    pub const MIN_SCALE: f64 = 1.;
-    pub const MAX_SCALE: f64 = 32.;
+#[derive(Clone, Copy)]
+enum Blend {
+    Luminance(f32),
+    Chroma(f32),
+    Both { luminance: f32, chroma: f32 },
+}
 
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
-    pub fn enabled(self) -> bool {
-        self.luminance != 0. || self.chroma != 0.
-    }
-
-    /// Scale needs to be usable only when an amount is nonzero.
-    pub fn validate(self) -> Result<(), Error> {
-        if !self.scale.is_finite()
-            || self.enabled() && !(Self::MIN_SCALE..=Self::MAX_SCALE).contains(&self.scale)
-        {
-            return Err(Error::InvalidParameter("invalid denoise scale"));
-        }
-        if ![self.luminance, self.chroma]
-            .into_iter()
-            .all(|amount| (0. ..=1.).contains(&amount))
-        {
-            return Err(Error::InvalidParameter("invalid denoise amount"));
-        }
-        Ok(())
-    }
-
-    #[cfg(any(test, all(feature = "gpu", feature = "project")))]
-    pub(crate) fn weights(self) -> [f32; BANDS] {
-        let center = self.scale.log2();
-        // Toward the broad end, treat finer texture as well as the target band.
-        // Otherwise moving right brings fine speckle back into the sky.
-        let broad = 0.8 * smooth_unit((center - 3.) / 2.);
-        // Overlapping scale weights retain a smooth response through the octave centers.
-        std::array::from_fn(|i| {
-            // The 16-pixel band starts above 8 px so fine scales leave broader texture alone.
-            let radius = if i == 4 && center < 4. { 1. } else { 1.5 };
-            let t = (1. - (center - i as f64).abs() / radius).max(0.);
-            let peak = smooth_unit(t);
-            let finer_mix = broad * smooth_unit(center - i as f64);
-            (peak + (1. - peak) * finer_mix) as f32
-        })
+impl Blend {
+    fn amounts(self) -> [f32; 4] {
+        let (luminance, chroma) = match self {
+            Self::Luminance(a) => (a, 0.),
+            Self::Chroma(a) => (0., a),
+            Self::Both { luminance, chroma } => (luminance, chroma),
+        };
+        [luminance, chroma, 0., 0.]
     }
 }
 
-#[cfg(any(test, all(feature = "gpu", feature = "project")))]
-fn smooth_unit(t: f64) -> f64 {
-    let t = t.clamp(0., 1.);
-    t * t * (3. - 2. * t)
+impl Operation for Finish {
+    fn key(&self) -> Option<RetainedKey> {
+        Some(RetainedKey::new((
+            "Film noise correction",
+            self.bounds,
+            self.blend.amounts().map(f32::to_bits),
+        )))
+    }
+
+    fn access(&self) -> Access {
+        Access::Pointwise
+    }
+
+    fn reads(&self, out: CellRegion) -> Result<Vec<Read>, crate::evaluation::Error> {
+        let count = if matches!(self.blend, Blend::Both { .. }) {
+            3
+        } else {
+            2
+        };
+        Ok((0..count).map(|i| Read::new(i, out)).collect())
+    }
+
+    fn work_units(
+        &self,
+        out: CellRegion,
+        _: Tiling,
+    ) -> Result<WorkUnits, crate::evaluation::Error> {
+        aligned_units(self.bounds, out, [UNIT_SIDE; 2])
+    }
+
+    fn calculation(
+        self: Arc<Self>,
+        inputs: &[Value],
+        domain: Domain,
+        out: CellRegion,
+        _: Tiling,
+    ) -> Result<Option<Calculation>, crate::evaluation::Error> {
+        let code = match self.blend {
+            Blend::Luminance(_) => {
+                "fn pixel(p: vec2i, pos: vec2f, a: vec4f, l: vec4f, u: vec4f) -> vec4f {
+                return vec4f(a.rgb + vec3f(u.x * l.x), a.w);
+            }"
+            }
+            Blend::Chroma(_) => {
+                "fn pixel(p: vec2i, pos: vec2f, a: vec4f, c: vec4f, u: vec4f) -> vec4f {
+                return vec4f(a.rgb + u.y * c.rgb, a.w);
+            }"
+            }
+            Blend::Both { .. } => {
+                "fn pixel(p: vec2i, pos: vec2f, a: vec4f, l: vec4f, c: vec4f, u: vec4f) -> vec4f {
+                return vec4f((a.rgb + vec3f(u.x * l.x)) + u.y * c.rgb, a.w);
+            }"
+            }
+        };
+        let values = inputs
+            .iter()
+            .map(|v| v.request(out).map(Calculation::input))
+            .collect::<Result<Vec<_>, _>>()?;
+        let amounts = self.blend.amounts();
+        Calculation::new(
+            domain,
+            out,
+            values,
+            value::Operation::new(
+                "Film noise correction",
+                amounts.map(f32::to_bits),
+                code,
+                "pixel",
+                Access::Pointwise,
+            )
+            .with_uniform("vec4f", &amounts),
+        )
+        .map(Some)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_scale_moves_emphasis_continuously_in_source_pixels() {
-        let weights = |scale| {
-            DenoiseSettings {
-                scale,
-                ..Default::default()
-            }
-            .weights()
-        };
-        assert!(weights(1.)[0] > weights(1.)[2]);
-        assert!(weights(8.)[3] > weights(8.)[1]);
-        assert!(weights(32.)[0] > weights(16.)[0]);
-        assert_eq!(weights(8.)[4..], [0., 0.]);
-        assert!(weights(DenoiseSettings::MAX_SCALE)[5] > weights(16.)[5]);
-        let middle = weights(2_f64.sqrt());
-        assert_eq!(middle[0], middle[1]);
-        for knot in [2., 4., 8., 16.] {
-            let left = weights(knot - 0.001);
-            let right = weights(knot + 0.001);
-            assert!(
-                left.into_iter()
-                    .zip(right)
-                    .all(|(a, b)| (a - b).abs() < 0.002)
-            );
-        }
-    }
-}
+mod tests;

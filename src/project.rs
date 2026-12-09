@@ -21,7 +21,7 @@ mod json;
 pub use json::Save;
 mod lut;
 
-pub const SCHEMA_VERSION: u32 = 48;
+pub const SCHEMA_VERSION: u32 = 49;
 /// Negative scanning is independent of the camera's as-shot white balance.
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

@@ -231,7 +231,7 @@ pub(crate) fn processed_originals(
 
 #[cfg(feature = "project")]
 fn denoise_positive(repaired: Value, recipe: &ImageRecipe) -> Result<Value, Error> {
-    if let Some(settings) = recipe.denoise {
+    if let Some(settings) = recipe.noise_reduction() {
         denoise::apply(repaired, settings)
     } else {
         Ok(repaired)
@@ -342,11 +342,15 @@ fn physical_view(
     let matrix = original_basis(&codes, recipe)?;
     let unrepaired = recipe_unrepaired(codes, field, recipe, matrix, Mapping::Originals, true)?;
     let repaired = healing::compose(unrepaired, &recipe.repairs)?;
-    let positive = match quality {
-        PreviewQuality::Detail => denoise_positive(repaired, recipe)?,
-        PreviewQuality::Navigation => repaired,
+    let neutral = if let (PreviewQuality::Detail, Some(settings)) =
+        (quality, recipe.noise_reduction())
+        && settings.enabled()
+    {
+        let reconstructed = reconstruct_for_denoise(repaired, frame)?;
+        denoise::apply(reconstructed, settings)?
+    } else {
+        reconstruct_neutral(repaired, frame)?
     };
-    let neutral = reconstruct_neutral(positive, frame)?;
     grade_display_grid(limits, neutral, recipe, frame)
 }
 
@@ -392,13 +396,65 @@ fn sampled_raster(
 
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) fn reconstruct_neutral(neutral: Value, working: FrameRaster) -> Result<Value, Error> {
-    // Repair before filtering. The filtered positive is reusable across grading edits.
-    let mut grid = Grid::from(working);
+    reconstruct_positive(neutral, working, None)
+}
+
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+fn reconstruct_for_denoise(repaired: Value, frame: FrameRaster) -> Result<Value, Error> {
+    use crate::{evaluation::CellRegion, geometry::SourcePoint};
+
+    let pitch = frame.cell_pitch();
+    let source = repaired.domain().finite()?;
+    let [left, right] = [source.x, source.right()].map(f64::from);
+    let [top, bottom] = [source.y, source.bottom()].map(f64::from);
+    let points = [[left, top], [right, top], [left, bottom], [right, bottom]]
+        .map(|point| frame.composition.source_to_frame(SourcePoint(point)).0);
+    let cells =
+        points.map(|p| std::array::from_fn::<_, 2, _>(|i| (p[i] - frame.min.0[i]) / pitch[i]));
+    // Effects read the same source extent regardless of how much halo they need.
+    // An integer-cell pan translates this extent and its window lattice together.
+    let snap_roundoff = |v: f64, axis: usize| {
+        let nearest = v.round();
+        let tolerance = (1e-9 / pitch[axis]).min(1e-5);
+        if (v - nearest).abs() <= tolerance {
+            nearest
+        } else {
+            v
+        }
+    };
+    let low: [f64; 2] = std::array::from_fn(|i| {
+        let edge = cells.iter().map(|p| p[i]).fold(0., f64::min);
+        snap_roundoff(edge, i).floor()
+    });
+    let high: [f64; 2] = std::array::from_fn(|i| {
+        let edge = cells
+            .iter()
+            .map(|p| p[i])
+            .fold(f64::from(frame.output[i]), f64::max);
+        snap_roundoff(edge, i).ceil()
+    });
+    if (0..2).any(|i| low[i] < f64::from(i32::MIN) || high[i] > f64::from(i32::MAX)) {
+        return Err(Error::InvalidParameter(
+            "denoise view exceeds source projection limits",
+        ));
+    }
+    let bounds = CellRegion::new(
+        low.map(|v| v as i32),
+        std::array::from_fn(|i| (high[i] - low[i]) as u32),
+    );
+    bounds.validate()?;
+    reconstruct_positive(repaired, frame, Some(bounds))
+}
+
+#[cfg(all(feature = "render", feature = "raw", feature = "project"))]
+fn reconstruct_positive(
+    neutral: Value,
+    frame: FrameRaster,
+    bounds: Option<crate::evaluation::CellRegion>,
+) -> Result<Value, Error> {
+    let mut grid = Grid::from(frame);
     grid.coverage = 8;
-    Ok(
-        crate::reconstruction::reconstruct_tiled(neutral, Domain { bounds: None, grid })?
-            .for_reuse(),
-    )
+    Ok(crate::reconstruction::reconstruct_tiled(neutral, Domain { bounds, grid })?.for_reuse())
 }
 
 pub(super) fn native_image(camera: Value, interpretation: Interpretation) -> Result<Value, Error> {
