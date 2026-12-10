@@ -44,10 +44,10 @@ fn loading_validates_records_and_cross_record_identity() {
         ("/input/interpretation/gamma", serde_json::json!(0.)),
         (
             "/input/interpretation/dmin",
-            serde_json::json!([0., 0.1, 0.1]),
+            serde_json::json!([null, 0.1, 0.1]),
         ),
         ("/input/interpretation/response/toe", serde_json::json!(4.1)),
-        ("/roll/exposure", serde_json::json!(17.)),
+        ("/roll/exposure", serde_json::json!("many stops")),
         ("/sources/0/path", serde_json::json!("")),
         ("/sources/1/id", serde_json::json!(1)),
     ] {
@@ -70,6 +70,96 @@ fn loading_validates_records_and_cross_record_identity() {
             .to_string()
             .contains("unknown field `active_area`")
     );
+}
+
+#[test]
+fn finite_out_of_range_roll_and_effect_amounts_survive_open_and_save() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("imported.antitone");
+    let saved = directory.path().join("saved.antitone");
+    let mut project = project();
+    project.rendering.halation.enabled = true;
+    let mut wire = serde_json::to_value(project).unwrap();
+    for (ev, warmth, tint, luminance, chroma, strength) in [
+        (17., -2., 3., -0.5, 1.5, 1.25),
+        (-17., 3., -2., 1.5, -0.5, -0.25),
+    ] {
+        wire["roll"]["exposure"] = ev.into();
+        wire["roll"]["wb"] = serde_json::json!({"warmth": warmth, "tint": tint});
+        wire["input"]["noise_reduction"] =
+            serde_json::json!({"grain_size": 1.5, "luminance": luminance, "chroma": chroma});
+        wire["rendering"]["halation"]["strength"] = strength.into();
+        std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+
+        let restored = Project::load(&path).unwrap();
+        restored.save(&saved, Save::Replace).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+        assert_eq!(written, wire);
+    }
+}
+
+#[test]
+fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let mut expected = project();
+    expected.roll.wb.tint = -0.5;
+    expected.sources[0].adjustment_layers = Some(
+        antitone::project::AdjustmentLayers::with_global(
+            antitone::adjustment_layers::AdjustmentLayerSettings {
+                wb: antitone::color::Balance {
+                    warmth: 0.25,
+                    tint: 0.,
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
+    let InputSettings::Film {
+        noise_reduction,
+        interpretation: antitone::processing::FilmInterpretation::Negative { gamma_balance, .. },
+        ..
+    } = &mut expected.input
+    else {
+        unreachable!("film fixture");
+    };
+    noise_reduction.chroma = 0.75;
+    gamma_balance.tint = 0.375;
+    expected.rendering.halation.enabled = true;
+    expected.rendering.halation.strength = 0.;
+
+    let mut wire = serde_json::to_value(&expected).unwrap();
+    for field in [
+        "/roll/exposure",
+        "/roll/wb/warmth",
+        "/input/interpretation/gamma_balance/warmth",
+        "/sources/0/adjustment_layers/0/adjustment/photo/wb/tint",
+        "/input/noise_reduction/luminance",
+        "/rendering/halation/strength",
+    ] {
+        *wire.pointer_mut(field).unwrap() = serde_json::Value::Null;
+    }
+    std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert_eq!(Project::load(&path).unwrap(), expected);
+
+    let mut in_memory = expected.clone();
+    in_memory.roll.exposure = f64::NAN;
+    in_memory.roll.wb.warmth = f64::INFINITY;
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut in_memory.input
+    else {
+        unreachable!("film fixture");
+    };
+    noise_reduction.luminance = f64::NEG_INFINITY;
+    in_memory.rendering.halation.strength = f64::NAN;
+    in_memory.save(&path, Save::Replace).unwrap();
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written, serde_json::to_value(&expected).unwrap());
+    assert_eq!(Project::load(&path).unwrap(), expected);
 }
 
 #[test]
@@ -133,17 +223,19 @@ fn invalid_records_cannot_replace_a_saved_project() {
     for malformed in [
         {
             let mut p = project.clone();
+            p.rendering.grain.enabled = true;
             p.rendering.grain.amount = 0.21;
             p
         },
         {
             let mut p = project.clone();
-            p.rendering.halation.strength = 1.1;
+            p.rendering.halation.enabled = true;
+            p.rendering.halation.size = 0.;
             p
         },
         {
             let mut p = project.clone();
-            p.roll.exposure = f64::NAN;
+            p.rendering.halation.size = f64::NAN;
             p
         },
         {

@@ -72,7 +72,7 @@ fn roll_wb_feature_measures_before_its_existing_balance_and_adjustment_layers() 
         &|| false,
     )
     .unwrap();
-    let neutral = crate::color::roll_wb_matrix(expected).unwrap() * working;
+    let neutral = crate::color::roll_wb_matrix(expected) * working;
     assert!((neutral - DVec3::splat(neutral.y)).abs().max_element() / neutral.y < 2e-6);
     editor
         .edit_adjustment_layers(|layers| {

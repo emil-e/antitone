@@ -5,7 +5,7 @@ use crate::{
     crop::Crop,
     geometry::Orientation,
     photographic::stages::{grain::GrainSettings, halation::HalationSettings},
-    processing::{Calibration, InputSettings, RollSettings, exposure_multiplier},
+    processing::{Calibration, InputSettings, RollSettings},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,6 +17,7 @@ use std::{
 
 mod json;
 pub use json::Save;
+pub(crate) use json::zero_number;
 mod lut;
 
 pub const SCHEMA_VERSION: u32 = 50;
@@ -325,9 +326,6 @@ impl Project {
 
     fn validate_file(&self) -> Result<()> {
         self.input.validate_controls()?;
-        self.calibration()?;
-        self.roll.wb.validate_roll_wb()?;
-        exposure_multiplier(self.roll.exposure)?;
         self.rendering.validate()?;
 
         let mut ids = HashSet::with_capacity(self.sources.len());

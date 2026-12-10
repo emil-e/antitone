@@ -375,7 +375,7 @@ pub struct GradingPipeline {
 impl GradingPipeline {
     pub fn new(roll: RollSettings, grade: AdjustmentLayerSnapshot) -> Result<Self, Error> {
         Ok(Self {
-            roll: crate::processing::RollPipeline::new(roll)?,
+            roll: crate::processing::RollPipeline::new(roll),
             layers: grade.layers,
         })
     }

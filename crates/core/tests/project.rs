@@ -449,14 +449,14 @@ mod halation {
     }
 
     #[test]
-    fn inactive_halation_retains_out_of_range_values_but_active_halation_rejects_them() {
+    fn inactive_halation_retains_out_of_range_sizes_until_active() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("halation.antitone");
-        for (enabled, size, strength) in [(false, 0., -0.1), (false, 0.1, 1.1), (true, 0., 0.)] {
+        for (enabled, strength) in [(false, 1.1), (true, -0.1), (true, 0.)] {
             let mut project = Project::default();
             let settings = HalationSettings {
                 enabled,
-                size,
+                size: 0.,
                 strength,
             };
             project.rendering.halation = settings;
@@ -465,9 +465,7 @@ mod halation {
 
             let mut wire = serde_json::to_value(&project).unwrap();
             wire["rendering"]["halation"]["enabled"] = true.into();
-            if strength == 0. {
-                wire["rendering"]["halation"]["strength"] = 0.25.into();
-            }
+            wire["rendering"]["halation"]["strength"] = 0.25.into();
             std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
             assert!(Project::load(&path).is_err(), "{settings:?}");
         }
@@ -485,7 +483,7 @@ mod halation {
         let path = directory.path().join("invalid-halo.antitone");
         for (key, invalid) in [
             ("extra", serde_json::json!(1)),
-            ("strength", serde_json::Value::Null),
+            ("strength", serde_json::json!("strong")),
         ] {
             let mut bad = value.clone();
             bad["rendering"]["halation"]["enabled"] = false.into();
@@ -1005,7 +1003,7 @@ fn extended_white_balance_roundtrips_only_at_roll_scope() {
     );
 
     let mut invalid = saved;
-    invalid["roll"]["wb"]["warmth"] = (-1.51).into();
+    invalid["roll"]["wb"]["warmth"] = serde_json::json!("warm");
     let path = dir.path().join("invalid-wb.antitone");
     std::fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
@@ -1036,10 +1034,9 @@ fn extended_white_balance_roundtrips_only_at_roll_scope() {
 }
 
 #[test]
-fn malformed_source_records_and_rgb_references_are_rejected() {
+fn malformed_source_records_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let (project, source_id, _) = fixture(dir.path());
-    let path = dir.path().join("invalid.antitone");
     let mut identity = serde_json::to_value(&project).unwrap();
     identity["sources"][0]["fingerprint"] =
         serde_json::json!({"bytes": 1, "blake3": "a".repeat(64)});
@@ -1057,30 +1054,32 @@ fn malformed_source_records_and_rgb_references_are_rejected() {
                 f64::INFINITY)
             .is_err()
     );
-    for rgb in [[f64::NAN, 0.1, 0.1], [0., 0.1, 0.1], [-1e-8, 0.1, 0.1]] {
-        let mut invalid = project.clone();
-        invalid.input = InputSettings::negative(antitone::processing::Calibration {
-            dmin: DVec3::from_array(rgb),
-        });
-        assert!(invalid.save(&path, Save::Replace).is_err());
+}
 
-        let mut encoded = serde_json::to_value(&project).unwrap();
-        encoded["input"]["interpretation"]["dmin"] = serde_json::json!(rgb);
-        std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
-        assert!(Project::load(&path).is_err());
+#[test]
+fn film_base_is_checked_when_used_without_blocking_open_or_save() {
+    use antitone::processing::Calibration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, _, _) = fixture(dir.path());
+    let path = dir.path().join("film-base.antitone");
+    for light in [0., -0.125] {
+        let dmin = DVec3::new(light, 0.125, 0.25);
+        project.input = InputSettings::negative(Calibration { dmin });
+        project.save(&path, Save::Replace).unwrap();
+        let reopened = Project::load(&path).unwrap();
+        assert_eq!(reopened.input.calibration(), Some(Calibration { dmin }));
+        assert!(reopened.calibration().is_err());
     }
-    let mut uncalibrated = project.clone();
-    if let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { dmin, .. },
-        ..
-    } = &mut uncalibrated.input
-    {
-        *dmin = None;
+    for light in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        project.input = InputSettings::negative(Calibration {
+            dmin: DVec3::new(light, 0.125, 0.25),
+        });
+        project.save(&path, Save::Replace).unwrap();
+        let reopened = Project::load(&path).unwrap();
+        assert!(reopened.calibration().unwrap().is_none());
+        assert!(!reopened.input.ready());
     }
-    uncalibrated.save(&path, Save::Replace).unwrap();
-    let reopened = Project::load(&path).unwrap();
-    assert_eq!(reopened, uncalibrated);
-    assert_eq!(reopened.calibration().unwrap(), None);
 }
 
 #[test]

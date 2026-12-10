@@ -77,6 +77,28 @@ fn scale_and_support_use_declared_raster_pitch() {
 }
 
 #[test]
+fn strength_uses_endpoints_without_changing_the_size_contract() {
+    let mut settings = HalationSettings {
+        enabled: true,
+        strength: f64::MAX,
+        ..Default::default()
+    };
+    let full = settings.parameters([200, 300]).unwrap().unwrap();
+    assert_eq!(full.strength, 1.);
+    assert_eq!(full.fractions()[0], 0.5);
+
+    settings.size = 0.;
+    assert!(settings.parameters([200, 300]).is_err());
+    settings.strength = -1.;
+    assert_eq!(settings.parameters([200, 300]).unwrap(), None);
+
+    for strength in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        settings.strength = strength;
+        assert_eq!(settings.parameters([200, 300]).unwrap(), None);
+    }
+}
+
+#[test]
 fn rejects_nonfinite_or_negative_model_parameters() {
     for (sigma, strength) in [
         (0., 0.2),

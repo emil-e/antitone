@@ -109,8 +109,11 @@ mod tests {
         let mut editor = crate::editor::tests::fixture();
         assert!(editor.document.project.sources.is_empty());
         // Inject invalid settings so a texture check would reject the target edit.
-        editor.document.project.rendering.grain.amount = grain::MAX_AMOUNT + 1.;
-        editor.document.project.rendering.halation.strength = halation::MAX_STRENGTH + 1.;
+        let rendering = &mut editor.document.project.rendering;
+        rendering.grain.enabled = true;
+        rendering.grain.amount = grain::MAX_AMOUNT + 1.;
+        rendering.halation.enabled = true;
+        rendering.halation.size = halation::MAX_SIZE + 1.;
         let mut expected = editor.document.project.rendering.clone();
         expected.display_target = OutputTarget::Srgb;
 

@@ -1,5 +1,5 @@
 use super::HalationParameters;
-use crate::Error;
+use crate::{Error, processing::finite_or_zero};
 
 // Appearance fit with Medium image MTF, rounded to control precision; not stock calibration.
 pub const DEFAULT_SIZE: f64 = 0.109;
@@ -16,6 +16,7 @@ pub struct HalationSettings {
     /// Gaussian sigma as a percentage of the accepted crop's shorter side.
     pub size: f64,
     /// Red coefficient k, not the final redistributed fraction k / (1 + k).
+    #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub strength: f64,
 }
 impl Default for HalationSettings {
@@ -34,19 +35,14 @@ impl HalationSettings {
     }
 
     pub fn active(self) -> bool {
-        self.enabled && self.strength != 0.
+        self.enabled && finite_or_zero(self.strength) > 0.
     }
 
-    /// Keep disabled controls finite for persistence, even when no halo uses them.
+    /// A dormant Core Size must still be writable as a JSON number.
     pub fn validate(self) -> Result<(), Error> {
-        if !self.size.is_finite()
-            || !self.strength.is_finite()
-            || self.active()
-                && (!(MIN_SIZE..=MAX_SIZE).contains(&self.size)
-                    || !(0. ..=MAX_STRENGTH).contains(&self.strength))
-        {
+        if !self.size.is_finite() || self.active() && !(MIN_SIZE..=MAX_SIZE).contains(&self.size) {
             return Err(Error::InvalidParameter(
-                "halation size or strength outside supported range",
+                "halation size outside supported range",
             ));
         }
         Ok(())
@@ -65,7 +61,7 @@ impl HalationSettings {
         }
         Ok(Some(HalationParameters {
             sigma: self.size / 100. * f64::from(extent),
-            strength: self.strength,
+            strength: self.strength.min(MAX_STRENGTH),
         }))
     }
 }

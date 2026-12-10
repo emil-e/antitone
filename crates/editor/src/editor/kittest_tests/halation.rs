@@ -23,6 +23,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
     };
     project.rendering.halation = HalationSettings {
         size: 0.,
+        strength: 1.25,
         ..Default::default()
     };
     std::fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
@@ -67,6 +68,14 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
             assert!(rendering.grain.enabled && rendering.halation.enabled);
             assert_eq!(rendering.grain.amount, 0.07);
             assert_eq!(rendering.halation.size, 0.1);
+            assert_eq!(rendering.halation.strength, 1.25);
+            assert!(editor.preview_failure_status().is_none());
+        });
+        enter_numeric(&mut h, "Strength", "0.6");
+        grain::painted(&mut h);
+        h.read(|editor| {
+            assert_eq!(editor.document.project.rendering.halation.strength, 0.6);
+            assert!(editor.preview_failure_status().is_none());
         });
     });
 }

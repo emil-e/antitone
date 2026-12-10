@@ -100,7 +100,12 @@ fn denoise_estimates_are_independent_and_amounts_blend_in_linear_light() {
     });
     assert!(input.same_definition(&apply(input.clone(), Default::default()).unwrap()));
     assert!(input.same_definition(&apply(input.clone(), settings(0., 0., 0.)).unwrap()));
-    assert!(apply(input.clone(), settings(0., 0.5, 0.)).is_err());
+    assert!(input.same_definition(&apply(input.clone(), settings(0., -0.5, -2.)).unwrap()));
+    assert!(apply(input.clone(), settings(0., 1.5, 0.)).is_err());
+    assert!(
+        input
+            .same_definition(&apply(input.clone(), settings(0., f64::NAN, f64::INFINITY)).unwrap())
+    );
     let with = |l, c| apply(input.clone(), settings(2.4, l, c)).unwrap();
     let a = with(1., 0.);
     let b = with(0., 1.);
@@ -113,10 +118,13 @@ fn denoise_estimates_are_independent_and_amounts_blend_in_linear_light() {
         assert!(common.inputs()[0].same_definition(&input));
     }
     let render = |v| read(&context, &queue, v, [41, 31], bounds);
-    let original = render(input);
+    let original = render(input.clone());
     let luma = render(a);
     let chroma = render(b);
     let blended = render(both);
+    assert_eq!(render(with(f64::MAX, -0.5)), luma);
+    assert_eq!(render(with(-0.5, f64::MAX)), chroma);
+    assert_eq!(render(with(f64::NAN, 1.)), chroma);
     for i in 0..original.len() {
         let orig = rgb(original[i]);
         let l = rgb(luma[i]) - orig;

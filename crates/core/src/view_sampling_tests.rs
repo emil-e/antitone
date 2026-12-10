@@ -230,7 +230,7 @@ impl Stages {
         };
         Self {
             input: InputPipeline::new(source.calibration, source.matrix).unwrap(),
-            roll: RollPipeline::new(roll).unwrap(),
+            roll: RollPipeline::new(roll),
             layers: AdjustmentLayerStack::new(grade.layers().to_vec()).unwrap(),
             full: AdjustmentLayerPipeline::new(source.calibration, roll, grade, source.matrix)
                 .unwrap(),

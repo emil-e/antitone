@@ -6,6 +6,19 @@ pub enum Save {
     Replace,
 }
 
+/// Numeric fields that give null the same meaning as zero.
+pub(crate) mod zero_number {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(crate) fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(crate::processing::finite_or_zero(*value))
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+        Ok(Option::<f64>::deserialize(deserializer)?.unwrap_or(0.))
+    }
+}
+
 /// Bound individual decoded strings before serde_json allocates their complete contents.
 /// Source/repair arrays and the complete document remain streaming and uncapped.
 pub(super) fn bounded_strings(input: impl Read) -> impl Read {

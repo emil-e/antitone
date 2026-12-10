@@ -1,3 +1,4 @@
+use super::finite_or_zero;
 use crate::Error;
 
 /// Roll-wide controls for noise reduction on a film negative's repaired positive.
@@ -7,7 +8,9 @@ use crate::Error;
 pub struct FilmNoiseReduction {
     /// Expected grain size in original source pixels; not a filter radius.
     pub grain_size: f64,
+    #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub luminance: f64,
+    #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub chroma: f64,
 }
 
@@ -30,7 +33,12 @@ impl FilmNoiseReduction {
     }
 
     pub fn enabled(self) -> bool {
-        self.luminance != 0. || self.chroma != 0.
+        finite_or_zero(self.luminance) > 0. || finite_or_zero(self.chroma) > 0.
+    }
+
+    #[cfg(feature = "gpu")]
+    pub(crate) fn amounts(self) -> [f32; 2] {
+        [self.luminance, self.chroma].map(|value| finite_or_zero(value).clamp(0., 1.) as f32)
     }
 
     /// Keep a finite Grain Size while inactive; an active estimate needs a usable size.
@@ -40,12 +48,6 @@ impl FilmNoiseReduction {
                 && !(Self::MIN_GRAIN_SIZE..=Self::MAX_GRAIN_SIZE).contains(&self.grain_size)
         {
             return Err(Error::InvalidParameter("invalid film grain size"));
-        }
-        if ![self.luminance, self.chroma]
-            .into_iter()
-            .all(|amount| (0. ..=1.).contains(&amount))
-        {
-            return Err(Error::InvalidParameter("invalid noise reduction amount"));
         }
         Ok(())
     }

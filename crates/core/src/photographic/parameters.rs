@@ -41,8 +41,8 @@ impl ProcessingParameters {
 
     // Working-view and repair entrypoints share this layout; only Roll fields are populated.
     pub(crate) fn photographic(roll: RollSettings) -> Result<Self, Error> {
-        let post = CameraMatrix::new(roll_wb_matrix(roll.wb)?)?;
-        let gain = exposure_multiplier(roll.exposure)?;
+        let post = CameraMatrix::new(roll_wb_matrix(roll.wb))?;
+        let gain = roll.gain();
         Ok(Self {
             post: post.columns,
             log_roll_gain: gain.ln() as f32,
@@ -91,8 +91,8 @@ impl ProcessingParameters {
         validate_camera_matrix(camera_to_ap1)?;
         CameraMatrix::new(camera_to_ap1)?;
         let response = negative.parameters()?;
-        let gain = exposure_multiplier(roll.exposure)?;
-        let matrix = roll_wb_matrix(roll.wb)?;
+        let gain = roll.gain();
+        let matrix = roll_wb_matrix(roll.wb);
         let (toe, shoulder) = response.shape;
         let reference = packed_constants(response.base, 0.)?;
         let gamma = packed_constants(response.gammas, 0.)?;
@@ -130,8 +130,8 @@ impl ProcessingParameters {
     pub fn digital(roll: RollSettings, camera_to_ap1: DMat3) -> Result<Self, Error> {
         validate_camera_matrix(camera_to_ap1)?;
         CameraMatrix::new(camera_to_ap1)?;
-        let gain = exposure_multiplier(roll.exposure)?;
-        let post = CameraMatrix::new(roll_wb_matrix(roll.wb)? * gain)?;
+        let gain = roll.gain();
+        let post = CameraMatrix::new(roll_wb_matrix(roll.wb) * gain)?;
         Ok(Self {
             post: post.columns,
             stage: STAGE_DIGITAL,

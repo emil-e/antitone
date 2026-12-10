@@ -87,6 +87,51 @@ fn export(
 }
 
 #[test]
+fn cold_export_renders_finite_out_of_range_roll_and_effect_amounts() {
+    use crate::{
+        color::Balance,
+        processing::{FilmNoiseReduction, InputSettings},
+    };
+
+    let (mut editor, _) = cold_editor(Default::default());
+    let directory = tempfile::tempdir().unwrap();
+    let project = &mut editor.document.state.project;
+    project.roll.exposure = -17.;
+    project.roll.wb = Balance {
+        warmth: 2.,
+        tint: -2.,
+    };
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut project.input
+    else {
+        unreachable!("film fixture");
+    };
+    *noise_reduction = FilmNoiseReduction {
+        luminance: 1.25,
+        chroma: -0.5,
+        ..Default::default()
+    };
+    project.rendering.halation.enabled = true;
+    project.rendering.halation.strength = 1.25;
+
+    let options = draft(directory.path());
+    with_application(editor, |app| {
+        let summary = export(app, &options);
+        assert!(matches!(
+            summary.outcomes.as_slice(),
+            [Outcome::Exported(first), Outcome::Exported(second)]
+                if first == &directory.path().join("roll-0.exr")
+                    && second == &directory.path().join("roll-1.exr")
+        ));
+        assert!(!summary.stopped);
+        for file in ["roll-0.exr", "roll-1.exr"] {
+            assert_eq!(exr_size(&directory.path().join(file)), [16, 16]);
+        }
+    });
+}
+
+#[test]
 fn unavailable_film_and_paper_blocks_display_but_not_scene_linear_export() {
     let (mut editor, reads) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();

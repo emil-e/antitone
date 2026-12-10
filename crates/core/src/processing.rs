@@ -103,7 +103,21 @@ impl Calibration {
 pub struct RollSettings {
     #[cfg_attr(feature = "project", serde(default))]
     pub wb: Balance,
+    #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub exposure: f64,
+}
+
+impl RollSettings {
+    pub(crate) fn gain(self) -> f64 {
+        finite_or_zero(self.exposure)
+            .clamp(-MAX_EXPOSURE, MAX_EXPOSURE)
+            .exp2()
+    }
+}
+
+/// Zero is neutral for a signed adjustment and off for an effect amount.
+pub(crate) fn finite_or_zero(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0. }
 }
 
 impl std::hash::Hash for RollSettings {
@@ -163,11 +177,22 @@ fn negative_channel_gammas(
 )]
 pub enum FilmInterpretation {
     Negative {
+        #[cfg_attr(feature = "project", serde(serialize_with = "serialize_dmin"))]
         dmin: Option<DVec3>,
         response: Response,
         gamma: f64,
         gamma_balance: Balance,
     },
+}
+
+#[cfg(feature = "project")]
+fn serialize_dmin<S: serde::Serializer>(
+    dmin: &Option<DVec3>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::Serialize;
+
+    dmin.filter(|rgb| rgb.is_finite()).serialize(serializer)
 }
 
 /// Input to source interpretation, independent of scan processing.
@@ -558,7 +583,7 @@ impl Pipeline {
     ) -> Result<Self, Error> {
         Ok(Self {
             input: InputPipeline::new(input, matrix)?,
-            roll: RollPipeline::new(roll)?,
+            roll: RollPipeline::new(roll),
         })
     }
 

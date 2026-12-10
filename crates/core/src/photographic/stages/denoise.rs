@@ -21,8 +21,7 @@ pub(crate) fn apply(source: Value, settings: FilmNoiseReduction) -> Result<Value
 
     let domain = source.domain();
     let mut inputs = vec![source.clone()];
-    let luminance = settings.luminance as f32;
-    let chroma = settings.chroma as f32;
+    let [luminance, chroma] = settings.amounts();
     for (signal, amount) in [(Signal::Luminance, luminance), (Signal::Chroma, chroma)] {
         if amount > 0. {
             inputs.push(directional::correction(
