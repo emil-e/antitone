@@ -38,6 +38,23 @@ fn wheel_adapters_roundtrip_full_coordinate_square_and_do_not_change_processing(
     );
 }
 
+#[test]
+fn wheel_projects_extreme_saved_balance_to_its_editable_edge() {
+    let kind = ColorControl::RollWb;
+    let position = kind.position(Balance {
+        warmth: f64::MAX,
+        tint: -f64::MAX,
+    });
+    assert!(position.length() <= 1. + 1e-12);
+    assert_balance(
+        kind.coordinates(position),
+        Balance {
+            warmth: 1.5,
+            tint: -1.5,
+        },
+    );
+}
+
 /// Test wheel size; the radius, not the size, drives relative motion.
 const TEST_WHEEL: f32 = 76.;
 const TEST_RADIUS: f32 = TEST_WHEEL * 0.5 - 2.;

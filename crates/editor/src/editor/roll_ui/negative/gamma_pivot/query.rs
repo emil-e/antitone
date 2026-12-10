@@ -235,6 +235,7 @@ impl Evidence {
         }
         let after = chromaticity(matrix * self.mean(gpu, to, cancelled)?)?;
         let correction = before - after;
+        let wb = wb.effective_roll();
         Balance {
             warmth: wb.warmth + correction.x,
             tint: wb.tint + correction.y,

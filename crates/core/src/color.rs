@@ -93,7 +93,9 @@ pub fn opponent_coordinates(value: DVec3) -> DVec2 {
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct Balance {
+    #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub warmth: f64,
+    #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub tint: f64,
 }
 
@@ -129,6 +131,16 @@ impl Balance {
             ))
     }
 
+    /// Coordinates used by Roll grading, without rewriting the saved adjustment.
+    pub fn effective_roll(self) -> Self {
+        use crate::processing::finite_or_zero;
+
+        Self {
+            warmth: finite_or_zero(self.warmth).clamp(-ROLL_WB_LIMIT, ROLL_WB_LIMIT),
+            tint: finite_or_zero(self.tint).clamp(-ROLL_WB_LIMIT, ROLL_WB_LIMIT),
+        }
+    }
+
     pub fn offsets(self) -> Result<DVec3, Error> {
         self.validate()?;
         Ok(opponent(self.warmth, self.tint))
@@ -143,8 +155,8 @@ pub fn wb_matrix(balance: Balance) -> Result<DMat3, Error> {
     Ok(validated_wb_matrix(balance.validate()?))
 }
 
-pub fn roll_wb_matrix(balance: Balance) -> Result<DMat3, Error> {
-    Ok(validated_wb_matrix(balance.validate_roll_wb()?))
+pub fn roll_wb_matrix(balance: Balance) -> DMat3 {
+    validated_wb_matrix(balance.effective_roll())
 }
 
 fn validated_wb_matrix(balance: Balance) -> DMat3 {

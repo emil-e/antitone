@@ -168,6 +168,65 @@ fn extended_roll_wb_edit_changes_the_measured_roll_prefix() {
 }
 
 #[test]
+fn gamma_pivot_compensates_from_the_rendered_roll_balance_after_reopen() {
+    use crate::{color::ROLL_WB_LIMIT, project::Save};
+
+    tools::calibrated_harness(|mut h| {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("extended-roll.antitone");
+        stage(&mut h, "Roll");
+        let mut project = h.read(|editor| editor.document.state.project.clone());
+        assert_eq!(project.roll.wb, Balance::default());
+
+        // Measure the required correction on the same negative from a neutral Roll.
+        enter_numeric(&mut h, "Gamma", "0.9");
+        wait_gamma(&mut h);
+        let correction = h.read(|editor| {
+            assert_eq!(editor.input().gamma(), 0.9);
+            editor.document.state.project.roll.wb
+        });
+        let (axis, correction_at_edge) = if correction.warmth.abs() >= correction.tint.abs() {
+            (&mut project.roll.wb.warmth, correction.warmth)
+        } else {
+            (&mut project.roll.wb.tint, correction.tint)
+        };
+        assert!(correction_at_edge.abs() > 0.001 && correction_at_edge.abs() < ROLL_WB_LIMIT);
+        let edge = -correction_at_edge.signum() * ROLL_WB_LIMIT;
+        *axis = edge * 100.;
+        let expected = if correction.warmth.abs() >= correction.tint.abs() {
+            Balance {
+                warmth: edge + correction.warmth,
+                ..correction
+            }
+        } else {
+            Balance {
+                tint: edge + correction.tint,
+                ..correction
+            }
+        };
+        project.save(&path, Save::New).unwrap();
+        open_project(&mut h, path);
+        if h.read(|editor| editor.dialogs.is_open()) {
+            h.get_by_label("Discard changes").click();
+            h.step();
+        }
+        wait_opened_photo(&mut h);
+        stage(&mut h, "Roll");
+        h.read(|editor| assert_eq!(editor.document.state.project.roll.wb, project.roll.wb));
+
+        enter_numeric(&mut h, "Gamma", "0.9");
+        wait_gamma(&mut h);
+        h.read(|editor| {
+            assert!(editor.document.gamma_pivot.enabled());
+            assert_eq!(editor.input().gamma(), 0.9);
+            let accepted = editor.document.state.project.roll.wb;
+            assert!((accepted.warmth - expected.warmth).abs() < 1e-6);
+            assert!((accepted.tint - expected.tint).abs() < 1e-6);
+        });
+    });
+}
+
+#[test]
 fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Roll");

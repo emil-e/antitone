@@ -59,7 +59,9 @@ impl ColorControl {
     }
 
     pub fn position(self, value: Balance) -> DVec2 {
-        self.matrix() * DVec2::new(value.warmth, value.tint) / self.scale()
+        let limit = DVec2::splat(self.limit());
+        let coordinates = DVec2::new(value.warmth, value.tint).clamp(-limit, limit);
+        self.matrix() * coordinates / self.scale()
     }
 
     pub fn coordinates(self, position: DVec2) -> Balance {

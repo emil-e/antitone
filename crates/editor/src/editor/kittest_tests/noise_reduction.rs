@@ -113,6 +113,93 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
     });
 }
 
+#[test]
+fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
+    use crate::{
+        color::Balance,
+        processing::Calibration,
+        project::{Project, Source},
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let mut project = Project {
+        input: InputSettings::negative(Calibration {
+            dmin: glam::DVec3::splat(0.8),
+        }),
+        ..Default::default()
+    };
+    project
+        .add_source(Source::new(fixture("roll-0.dng")))
+        .unwrap();
+    project.roll.exposure = -17.;
+    project.roll.wb = Balance {
+        warmth: 1e40,
+        tint: -2.,
+    };
+    let InputSettings::Film {
+        noise_reduction, ..
+    } = &mut project.input
+    else {
+        unreachable!("film fixture");
+    };
+    noise_reduction.luminance = -0.4;
+    noise_reduction.chroma = 1.2;
+    project.rendering.halation.enabled = true;
+    project.rendering.halation.strength = 1.2;
+    std::fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+
+    editor_harness(|mut h, _| {
+        open_project(&mut h, path);
+        wait_opened_photo(&mut h);
+        h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
+        if h.read(|editor| editor.document.source) {
+            h.get_by_label("View source").click();
+            h.step();
+        }
+        grain::painted(&mut h);
+        stage(&mut h, "Roll");
+        h.read(|editor| {
+            assert_eq!(editor.document.project.roll, project.roll);
+            assert_eq!(
+                editor.document.project.rendering.halation,
+                project.rendering.halation
+            );
+            assert_eq!(
+                editor.input().noise_reduction(),
+                project.input.noise_reduction()
+            );
+            assert!(editor.preview_failure_status().is_none());
+            assert!(!editor.document.dirty());
+        });
+
+        // Collapse the separate gamma balance so Warmth targets Roll white balance.
+        for section in ["Gamma & balance", "Exposure", "Noise Reduction"] {
+            scroll_to_control(&mut h, Role::Button, section);
+            h.get_by_role_and_label(Role::Button, section).click();
+            h.step();
+        }
+        enter_numeric(&mut h, "Exposure", "0.5");
+        enter_numeric(&mut h, "Warmth", "0.2");
+        enter_numeric(&mut h, "Chroma", "30");
+        grain::painted(&mut h);
+        h.read(|editor| {
+            assert_eq!(editor.document.project.roll.exposure, 0.5);
+            assert_eq!(
+                editor.document.project.roll.wb,
+                Balance {
+                    warmth: 0.2,
+                    tint: -2.
+                }
+            );
+            let noise = editor.input().noise_reduction().unwrap();
+            assert_eq!((noise.luminance, noise.chroma), (-0.4, 0.3));
+            assert!(editor.preview_failure_status().is_none());
+            assert!(editor.document.dirty());
+        });
+    });
+}
+
 fn shows_settings(editor: &Editor, source: SourceId, settings: Option<FilmNoiseReduction>) -> bool {
     let Ok(path) = editor.document.source_path(source) else {
         return false;

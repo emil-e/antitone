@@ -132,7 +132,7 @@ fn saved_negative_noise_reduction_is_roll_wide_and_leaves_the_neutral_prefix_unc
     else {
         unreachable!("negative fixture");
     };
-    noise_reduction.chroma = 1.1;
+    noise_reduction.grain_size = f64::NAN;
     assert!(project.save(&path, Save::Replace).is_err());
 }
 

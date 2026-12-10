@@ -728,6 +728,81 @@ fn a_borrowed_source_can_deliver_a_whole_or_partial_region_without_processing() 
 }
 
 #[test]
+fn roll_controls_render_at_endpoints_or_neutral() {
+    use crate::{color::Balance, processing::RollPipeline};
+
+    let (device, queue, renderer) = crate::photographic::test_support::render_context();
+    let region = CellRegion::new([0, 0], [1, 1]);
+    let root = borrowed_input(Domain {
+        bounds: Some(region),
+        grid: Grid {
+            coverage: 1,
+            ..Grid::axis_aligned([0.; 2], [1.; 2])
+        },
+    });
+    let rgb = DVec3::new(0.125, 0.25, 0.5);
+    let source = buffer(&device, &[[0.125, 0.25, 0.5, 1.]]);
+    let render = |roll| {
+        let image = Grading::roll_image(root.clone(), roll).unwrap();
+        record(&device, &queue, &renderer, image, region, &source).0[0]
+    };
+    let scalar = |roll| RollPipeline::new(roll).apply(rgb).unwrap();
+    let unchanged = render(RollSettings::default());
+    assert_eq!(unchanged, [0.125, 0.25, 0.5, 1.]);
+
+    let partial = RollSettings {
+        wb: Balance {
+            warmth: 0.,
+            tint: 0.5,
+        },
+        exposure: 0.,
+    };
+    let expected_pixel = render(partial);
+    assert_ne!(expected_pixel, unchanged, "the usable tint still applies");
+    let expected_scalar = scalar(partial);
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let roll = RollSettings {
+            wb: Balance {
+                warmth: value,
+                ..partial.wb
+            },
+            exposure: value,
+        };
+        assert_eq!(render(roll), expected_pixel);
+        assert_eq!(scalar(roll), expected_scalar);
+    }
+
+    for sign in [-1., 1.] {
+        let endpoint = RollSettings {
+            exposure: sign * 16.,
+            wb: Balance {
+                warmth: sign * 1.5,
+                tint: -sign * 1.5,
+            },
+        };
+        let pixel = render(endpoint);
+        assert!(pixel[..3].iter().all(|v| v.is_finite()));
+        assert_ne!(pixel, unchanged);
+        for roll in [
+            RollSettings {
+                exposure: sign * f64::MAX,
+                ..endpoint
+            },
+            RollSettings {
+                wb: Balance {
+                    warmth: sign * f64::MAX,
+                    tint: -sign * f64::MAX,
+                },
+                ..endpoint
+            },
+        ] {
+            assert_eq!(render(roll), pixel);
+            assert_eq!(scalar(roll), scalar(endpoint));
+        }
+    }
+}
+
+#[test]
 fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_source() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let domain = Domain {

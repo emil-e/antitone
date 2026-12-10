@@ -25,7 +25,7 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
         "Digital must retain its recorded starting exposure"
     );
     let image = crate::scan::ImageSource::new(&scan, &project.input, scan_reference, None).unwrap();
-    let roll = crate::processing::RollPipeline::new(project.roll).unwrap();
+    let roll = crate::processing::RollPipeline::new(project.roll);
     let area = image.area();
     let mut inputs = Vec::new();
     for row in 0..128 {

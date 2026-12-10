@@ -413,10 +413,7 @@ fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destinat
             .all(|(a, b)| a.abs_diff(b) <= 1)
     );
     let original = std::fs::read(&path).unwrap();
-    let invalid_roll = RollSettings {
-        exposure: f64::NAN,
-        ..roll
-    };
+    let invalid_calibration = Calibration { dmin: DVec3::ZERO };
     assert!(
         authored_export::write(
             &renderer,
@@ -427,8 +424,8 @@ fn narrow_lut_renders_crop_and_full_image_and_invalid_settings_preserve_destinat
                 source: &scan,
                 reference_ev: None,
                 field: None,
-                input: InputSettings::negative(calibration),
-                roll: invalid_roll,
+                input: InputSettings::negative(invalid_calibration),
+                roll,
                 repairs: &[],
                 grade,
                 composition,

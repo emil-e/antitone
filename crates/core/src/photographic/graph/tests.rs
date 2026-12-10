@@ -522,7 +522,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
     let region = SourceRegion::from([area.x + 7, area.y + 9, 51, 35]);
     let matrix = super::test_support::matrix();
     let (roll, stack) = super::test_support::settings(crate::geometry::cell_region(area).unwrap());
-    let scalar_roll = RollPipeline::new(roll).unwrap();
+    let scalar_roll = RollPipeline::new(roll);
     let scalar_stack = AdjustmentLayerStack::new(stack.layers().to_vec()).unwrap();
     for settings in [
         InputSettings::Digital {},

@@ -7,6 +7,69 @@ const STALE: &str = "Preview not updated — showing previous image: not enough 
 const UNAVAILABLE: &str = "Preview unavailable: not enough graphics memory";
 
 #[test]
+fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
+    use crate::{
+        processing::Calibration,
+        project::{Project, Save, Source},
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("film-base.antitone");
+    let invalid = Calibration {
+        dmin: DVec3::new(0.8, 0., 0.75),
+    };
+    let mut project = Project {
+        input: InputSettings::negative(invalid),
+        ..Default::default()
+    };
+    project
+        .add_source(Source::new(fixture("roll-0.dng")))
+        .unwrap();
+    project.save(&path, Save::New).unwrap();
+
+    editor_harness(|mut h, _| {
+        open_project(&mut h, path);
+        wait_opened_photo(&mut h);
+        h.read(|editor| {
+            assert!(!editor.dialogs.is_open());
+            assert!(!editor.document.dirty());
+            assert_eq!(editor.input().calibration(), Some(invalid));
+        });
+
+        if h.read(|editor| editor.document.source) {
+            h.get_by_label("View source").click();
+            h.step();
+        }
+        wait_for(&mut h, |editor| {
+            editor.preview_failure_status().is_some_and(|(_, error)| {
+                matches!(error, Error::InvalidCalibration { channel: 1, .. })
+            })
+        });
+
+        h.get_by_label("View source").click();
+        h.step();
+        wait_for(&mut h, |editor| {
+            editor
+                .canvas_frame
+                .displayed
+                .as_ref()
+                .is_some_and(|frame| frame.view().capture().is_inspection())
+        });
+        let measured = DVec3::splat(0.8);
+        h.update(|editor| {
+            super::super::roll_ui::negative::calibration::set_dmin(editor, measured).unwrap()
+        });
+        grain::painted(&mut h);
+        h.read(|editor| {
+            assert_eq!(editor.calibration(), Some(Calibration { dmin: measured }));
+            assert!(editor.document.dirty());
+            assert!(!editor.document.source);
+            assert!(editor.preview_failure_status().is_none());
+        });
+    });
+}
+
+#[test]
 fn deferred_proxy_delivery_paints_before_the_working_view_without_a_failure() {
     let file = crate::dng_fixture::Fixture {
         side: 384,

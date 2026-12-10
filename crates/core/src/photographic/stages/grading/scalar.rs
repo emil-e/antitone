@@ -2,7 +2,7 @@
 
 use super::{MAX_TONAL_EV, contrast, tonal_ranges};
 use crate::color::roll_wb_matrix;
-use crate::processing::{RollSettings, exposure_multiplier};
+use crate::processing::RollSettings;
 use crate::{Error, adjustment_layers::AdjustmentLayerSettings, color::oklab};
 use glam::{DMat3, DVec3};
 use std::ops::RangeInclusive;
@@ -110,12 +110,10 @@ pub struct RollPipeline {
 }
 
 impl RollPipeline {
-    pub fn new(roll: RollSettings) -> Result<Self, Error> {
-        let transform = roll_wb_matrix(roll.wb)? * exposure_multiplier(roll.exposure)?;
-        if !transform.is_finite() {
-            return Err(Error::NumericalOverflow);
+    pub fn new(roll: RollSettings) -> Self {
+        Self {
+            transform: roll_wb_matrix(roll.wb) * roll.gain(),
         }
-        Ok(Self { transform })
     }
 
     pub fn apply(&self, rgb: DVec3) -> Result<DVec3, Error> {
