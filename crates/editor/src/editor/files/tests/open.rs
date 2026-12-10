@@ -154,7 +154,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     std::fs::write(&unsupported, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let invalid_baseline = directory.path().join("invalid-baseline.antitone");
     invalid["schema"] = crate::project::SCHEMA_VERSION.into();
-    invalid["sources"][0]["starting_ev"] = 1000.into();
+    invalid["sources"][0]["starting_ev"] = "not a number".into();
     std::fs::write(&invalid_baseline, serde_json::to_vec(&invalid).unwrap()).unwrap();
     let accepted = editor.document.state.project.clone();
     let visit = editor.visit_lifetime();

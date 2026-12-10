@@ -313,6 +313,78 @@ fn opening_same_source_with_different_normalization_replaces_navigation_pixels_a
 }
 
 #[test]
+fn unusable_recorded_digital_ev_leaves_source_view_and_other_photos_available() {
+    use crate::{
+        exposure_reference::ReferenceExposure,
+        project::{Project, Save, Source},
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("digital.antitone");
+    let mut project = Project {
+        input: InputSettings::Digital {},
+        ..Default::default()
+    };
+    let bad = project
+        .add_source(Source::new(fixture("roll-0.dng")))
+        .unwrap();
+    let good = project
+        .add_source(Source::new(fixture("roll-1.dng")))
+        .unwrap();
+    project.source_mut(bad).unwrap().starting_ev = Some(1000.);
+    project.source_mut(good).unwrap().starting_ev = Some(0.);
+    project.save(&path, Save::New).unwrap();
+
+    editor_harness(|mut h, _| {
+        open_project(&mut h, path);
+        wait_opened_photo(&mut h);
+        wait_for(&mut h, |editor| {
+            editor.preview_failure_status().is_some_and(|(_, error)| {
+                matches!(
+                    error,
+                    Error::InvalidParameter(
+                        "Digital starting exposure is outside the supported range"
+                    )
+                )
+            })
+        });
+        h.read(|editor| {
+            assert_eq!(editor.document.visit.current_source, Some(bad));
+            let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
+            assert_eq!(ready.reference, Some(ReferenceExposure::Recorded(1000.)));
+            assert!(!editor.document.dirty());
+        });
+
+        h.get_by_label("View source").click();
+        h.step();
+        wait_for(&mut h, |editor| {
+            editor
+                .canvas_frame
+                .displayed
+                .as_ref()
+                .is_some_and(|painted| painted.view().capture().is_inspection())
+        });
+        h.get_by_label("roll-1.dng").click();
+        h.step();
+        wait_opened_photo(&mut h);
+        h.read(|editor| assert_eq!(editor.document.visit.current_source, Some(good)));
+        if h.read(|editor| editor.document.source) {
+            h.get_by_label("View source").click();
+            h.step();
+        }
+        workflow::wait_settled(&mut h);
+        h.read(|editor| {
+            assert!(editor.preview_failure_status().is_none());
+            let painted = editor.canvas_frame.displayed.as_ref().unwrap();
+            assert!(!painted.view().capture().is_inspection());
+            assert!(!editor.document.dirty());
+            let saved = crate::editor::tests::project_for_save(&editor.document.capture());
+            assert_eq!(saved.source(bad).unwrap().starting_ev, Some(1000.));
+        });
+    });
+}
+
+#[test]
 fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     use crate::{
         adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings},

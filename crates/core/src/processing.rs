@@ -261,7 +261,9 @@ impl InputInterpretation {
         let gain = if self.is_negative() {
             1.
         } else {
-            exposure_multiplier(reference_ev.unwrap_or(0.))?
+            exposure_multiplier(reference_ev.unwrap_or(0.)).map_err(|_| {
+                Error::InvalidParameter("Digital starting exposure is outside the supported range")
+            })?
         };
         Ok(matrix * gain)
     }
