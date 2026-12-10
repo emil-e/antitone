@@ -520,7 +520,9 @@ fn too_little_picture_after_edge_exclusion_fails_without_relaxing_or_installing_
     .err()
     .unwrap();
     assert!(
-        error.to_string().contains("picture samples for Dmax"),
+        error
+            .to_string()
+            .contains("picture samples for the dense tail"),
         "{error}"
     );
     assert_eq!(request.document.project, before);

@@ -404,7 +404,6 @@ fn disabled_cards_keep_actionable_error_tooltips() {
 fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
     for pick in [
         PickerCase::Dmin,
-        PickerCase::Dmax,
         PickerCase::Gamma,
         PickerCase::RollWb,
         PickerCase::Wb,

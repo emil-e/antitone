@@ -96,7 +96,6 @@ mod tests {
         let batch = SampleBatch::new([&[][..], &points[..2], &points[2..], &[][..]]);
         let negative = NegativeInput::from(Calibration {
             dmin: DVec3::splat(0.2),
-            dmax: DVec3::splat(0.005),
         });
         let scalar = Inversion::new(negative).unwrap();
         let mut visited = Vec::new();
@@ -169,7 +168,6 @@ mod tests {
         let batch = SampleBatch::new([points.as_slice()]);
         let negative = NegativeInput::from(Calibration {
             dmin: DVec3::splat(0.2),
-            dmax: DVec3::splat(0.005),
         });
         for mode in 0..5 {
             assert!(

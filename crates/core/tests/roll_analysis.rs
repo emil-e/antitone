@@ -17,10 +17,7 @@ fn picture(n: usize, lo: f64, hi: f64) -> Vec<DVec3> {
 
 fn current(gamma: f64, response: Response) -> NegativeInput {
     NegativeInput {
-        calibration: Calibration {
-            dmin: BASE,
-            dmax: BASE * 0.02,
-        },
+        calibration: Calibration { dmin: BASE },
         response,
         gamma,
         gamma_balance: Balance::default(),
@@ -50,6 +47,24 @@ fn close(a: DVec3, b: DVec3) {
     assert!((a - b).abs().max_element() < 1e-11, "{a:?} != {b:?}");
 }
 
+fn iso_linear_positive(response: f64) -> f64 {
+    // For gamma=toe=1 and no shoulder, the ISO speed-point transmission
+    // 10^-0.15 yields response 10^0.15 - 1 and maps to 0.18 / 6.942004590872447.
+    response / (10_f64.powf(0.15) - 1.) * (0.18 / 6.942004590872447)
+}
+
+fn response_ramp(count: usize, median: f64) -> Vec<DVec3> {
+    // Vary luminance within each frame so the preceding gamma fit has tonal
+    // evidence, while keeping an analytic median in linear response.
+    (0..count)
+        .map(|i| {
+            let fraction = i as f64 / (count - 1) as f64;
+            let response = median * (0.7 + 0.6 * fraction);
+            BASE / (1. + response)
+        })
+        .collect()
+}
+
 #[test]
 fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
     let scale = DVec3::new(2., 1.25, 1.6);
@@ -67,10 +82,7 @@ fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
         default_current(),
     );
     let scaled_current = NegativeInput {
-        calibration: Calibration {
-            dmin: BASE * scale,
-            dmax: BASE * 0.02 * scale,
-        },
+        calibration: Calibration { dmin: BASE * scale },
         ..default_current()
     };
     let scaled = proposal(
@@ -83,7 +95,6 @@ fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
     );
 
     close(calibration(&scaled).dmin, calibration(&unity).dmin * scale);
-    close(calibration(&scaled).dmax, calibration(&unity).dmax * scale);
     assert!(
         (negative(&scaled).gamma_balance.warmth - negative(&unity).gamma_balance.warmth).abs()
             < 1e-9
@@ -168,7 +179,8 @@ fn usable_film_is_pooled_without_requiring_every_frame_to_supply_base() {
 #[test]
 fn shared_roll_exposure_preserves_dark_and_bright_frame_placement() {
     let film = vec![BASE; 256];
-    let pictures = [0.2, 0.8, 0.5].map(|transmission| vec![BASE * transmission; 512]);
+    let median_responses = [4., 0.25, 1.];
+    let pictures = median_responses.map(|median| response_ramp(512, median));
     let frames: Vec<_> = pictures
         .iter()
         .map(|picture| FrameSamples {
@@ -188,14 +200,12 @@ fn shared_roll_exposure_preserves_dark_and_bright_frame_placement() {
         ),
     );
 
-    // With gamma/toe 1 and no shoulder, positive = (1 / transmission - 1) / 4.
-    // The three constant frames therefore have luminances 1, 1/16 and 1/4.
-    // The middle frame's luminance sets the common gain to place it at 0.18.
-    let gain: f64 = 0.18 / 0.25;
+    // The middle frame median sets the shared gain to place it at 0.18.
+    let gain = 0.18 / iso_linear_positive(1.);
     assert!((p.roll.exposure - gain.log2()).abs() < 1e-11);
     assert_eq!(p.photos, vec![AdjustmentLayerSettings::default(); 3]);
 
-    for ((picture, photo), positive) in pictures.iter().zip(&p.photos).zip([1., 1. / 16., 0.25]) {
+    for ((picture, photo), response) in pictures.iter().zip(&p.photos).zip(median_responses) {
         let layers = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
             antitone::adjustment_layers::AdjustmentLayer::global(*photo),
         ])
@@ -207,9 +217,11 @@ fn shared_roll_exposure_preserves_dark_and_bright_frame_placement() {
             DMat3::IDENTITY,
         )
         .unwrap();
+        let middle = picture.len() / 2;
+        let middle_positive = |index: usize| pipeline.apply(picture[index], [0, 0]).unwrap().rgb;
         close(
-            pipeline.apply(picture[0], [0, 0]).unwrap().rgb,
-            DVec3::splat(positive * gain),
+            (middle_positive(middle - 1) + middle_positive(middle)) * 0.5,
+            DVec3::splat(iso_linear_positive(response) * gain),
         );
     }
 }
@@ -217,7 +229,7 @@ fn shared_roll_exposure_preserves_dark_and_bright_frame_placement() {
 #[test]
 fn frame_luminance_median_handles_skewed_and_even_populations() {
     let film = vec![BASE; 256];
-    for (dark_count, middle_count, median) in [(301, 501, 0.25), (500, 301, 5. / 32.)] {
+    for (dark_count, middle_count, median_response) in [(301, 501, 1.), (500, 301, 0.625)] {
         let picture: Vec<_> = std::iter::repeat_n(BASE * 0.8, dark_count)
             .chain(std::iter::repeat_n(BASE * 0.5, middle_count))
             .chain(std::iter::repeat_n(BASE * 0.2, 199))
@@ -236,10 +248,9 @@ fn frame_luminance_median_handles_skewed_and_even_populations() {
                 },
             ),
         );
-        // These neutral populations invert to 1/16, 1/4 and 1. The odd case's
-        // median is 1/4; the even case averages 1/16 and 1/4 to get 5/32.
-        // The bright fifth raises the mean and p99 without setting either median.
-        let gain: f64 = 0.18 / median;
+        // These populations have responses 1/4, 1 and 4. The even case
+        // averages 1/4 and 1; the bright fifth raises the mean but not either median.
+        let gain = 0.18 / iso_linear_positive(median_response);
         assert!((p.roll.exposure - gain.log2()).abs() < 1e-11);
     }
 }
@@ -247,8 +258,8 @@ fn frame_luminance_median_handles_skewed_and_even_populations() {
 #[test]
 fn roll_key_weights_frames_equally_and_averages_even_medians_in_linear_luminance() {
     let film = vec![BASE; 256];
-    let pictures = [(512, 0.2), (1024, 0.8), (2048, 0.5), (8192, 1. / 3.)]
-        .map(|(count, transmission)| vec![BASE * transmission; count]);
+    let pictures = [(512, 4.), (1024, 0.25), (2048, 1.), (8192, 2.)]
+        .map(|(count, median)| response_ramp(count, median));
     let frames: Vec<_> = pictures
         .iter()
         .map(|picture| FrameSamples {
@@ -267,38 +278,16 @@ fn roll_key_weights_frames_equally_and_averages_even_medians_in_linear_luminance
             },
         ),
     );
-    // Frame medians are 1, 1/16, 1/4 and 1/2, so the roll key is 3/8.
-    // Pooling pixels would let the largest frame set the key to 1/2;
-    // averaging the middle EVs would instead use a geometric luminance mean.
-    let gain: f64 = 0.18 / (3. / 8.);
+    // Frame median responses are 4, 1/4, 1 and 2, making the key response 1.5.
+    // Pooling pixels would give the largest frame more weight; averaging the
+    // middle EVs would instead use a geometric mean.
+    let gain = 0.18 / iso_linear_positive(1.5);
     assert!((p.roll.exposure - gain.log2()).abs() < 1e-11);
     assert_eq!(p.photos, vec![AdjustmentLayerSettings::default(); 4]);
 }
 
 #[test]
-fn dmax_channels_select_separate_lower_quantiles_not_one_joint_pixel() {
-    let film = vec![BASE; 256];
-    let n = 1001;
-    let source: Vec<_> = (0..n)
-        .map(|i| {
-            let t = |j: usize| 0.05 + 0.75 * j as f64 / 1000.;
-            BASE * DVec3::new(t(i), t(1000 - i), t((i + 500) % n))
-        })
-        .collect();
-    let p = proposal(
-        &[FrameSamples {
-            camera_to_ap1: DMat3::IDENTITY,
-            film: &film,
-            picture: &source,
-        }],
-        default_current(),
-    );
-    close(calibration(&p).dmax, BASE * 0.05375);
-    assert!(!source.iter().any(|v| (*v / BASE).max_element() < 0.08));
-}
-
-#[test]
-fn repeated_samples_do_not_increase_a_frames_endpoint_or_curve_influence() {
+fn repeated_samples_do_not_increase_a_frames_curve_or_wb_influence() {
     let film = vec![BASE; 256];
     let a = picture(512, 0.05, 0.3);
     let b: Vec<_> = picture(512, 0.3, 0.85)
@@ -329,7 +318,6 @@ fn repeated_samples_do_not_increase_a_frames_endpoint_or_curve_influence() {
     };
     let original = fit(&b);
     let duplicated = fit(&repeated);
-    close(calibration(&original).dmax, calibration(&duplicated).dmax);
     assert!(
         (negative(&original).gamma_balance.warmth - negative(&duplicated).gamma_balance.warmth)
             .abs()
@@ -409,11 +397,10 @@ fn isolated_hdr_sample_does_not_move_median_exposure_or_clip_working_pixels() {
         )
     };
     let before = fit(&source);
-    // One sample cannot move either endpoint quantile.
+    // One sample cannot move the dense-tail quantile used to seed the fit.
     source[0] = BASE * 0.0001;
     let after = fit(&source);
-    close(calibration(&before).dmin, calibration(&after).dmin);
-    close(calibration(&before).dmax, calibration(&after).dmax);
+    assert_eq!(before.negative, after.negative);
     assert!((after.roll.exposure - before.roll.exposure).abs() < 1e-14);
     assert!((after.photos[0].exposure - before.photos[0].exposure).abs() < 1e-14);
     let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
@@ -549,10 +536,7 @@ fn cooperative_cancellation_at_start_during_fitting_and_before_completion_change
         picture: &source,
     }];
     let current = NegativeInput {
-        calibration: Calibration {
-            dmin: BASE,
-            dmax: BASE * 0.02,
-        },
+        calibration: Calibration { dmin: BASE },
         response: Response::film(),
         gamma: DEFAULT_GAMMA,
         gamma_balance: Balance {

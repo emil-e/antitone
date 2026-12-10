@@ -482,7 +482,6 @@ fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
     .unwrap();
     let calibration = crate::processing::Calibration {
         dmin: DVec3::splat(3000. / 4031.),
-        dmax: DVec3::splat(128. / 4031.),
     };
     let composition =
         Composition::new(scan.area(), Default::default(), Default::default()).unwrap();

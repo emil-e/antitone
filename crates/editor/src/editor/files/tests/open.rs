@@ -50,7 +50,6 @@ fn saved(directory: &Path) -> Document {
     document.import(&paths).unwrap();
     document.project.roll.exposure = 0.375;
     document.project.set_dmin(Some([0.7; 3]));
-    document.project.set_dmax(Some([0.01; 3]));
     document.project.sources.reverse();
     document
         .save(&directory.join("grade.antitone"), Save::New)

@@ -309,7 +309,6 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                 editor.scopes.visible = true;
             } else {
                 editor.set_dmin(Some(DVec3::splat(0.7)));
-                editor.set_dmax(Some(DVec3::splat(0.01)));
             }
             editor.document.source = false;
         });
@@ -481,7 +480,6 @@ fn sony_source_inspection_and_positive_share_automatic_development() {
         h.read(|editor| assert_eq!(editor.document.state.project, accepted));
 
         h.update(|editor| editor.set_dmin(Some(DVec3::splat(0.7))));
-        h.update(|editor| editor.set_dmax(Some(DVec3::splat(0.01))));
 
         let calibrated = h.read(|editor| editor.document.state.project.clone());
         for source in [false, true] {

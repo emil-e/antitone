@@ -63,16 +63,16 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
 }
 
 #[test]
-fn authoring_supported_controls_does_not_require_complete_or_compatible_calibration() {
+fn authoring_supported_controls_does_not_require_valid_film_base() {
     pollster::block_on(async {
         for missing in [true, false] {
             let (mut editor, _, _) = processing::tests::fixture().await;
             if let InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+                interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                 ..
             } = &mut editor.document.project.input
             {
-                *dmax = if missing { None } else { *dmin };
+                *dmin = if missing { None } else { Some(DVec3::ZERO) };
             }
             crate::application::test_support::with_application(editor, |app| {
                 app.enter(|editor, cx| {

@@ -40,14 +40,13 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
     let (mut project, id) = fixture(&scan);
     // The shaded source exceeds nominal white; keep the response off the black plateau.
     let crate::processing::InputSettings::Film {
-        interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+        interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
         ..
     } = &mut project.input
     else {
         panic!("negative fixture");
     };
     *dmin = Some(DVec3::splat(4.));
-    *dmax = Some(DVec3::splat(0.05));
     project.source_mut(id).unwrap().crop = Some(crate::crop::Crop {
         center: [
             f64::from(a.x) + f64::from(a.width) / 2.,

@@ -62,17 +62,25 @@ fn read(
     result
 }
 
+// The ideal-lens K=12.5 model places meter gray 6.942004590872447 times
+// above the ISO 5800 speed point. Express that point in working light.
+const ISO_SPEED_WORKING: f64 = 0.18 / 6.942004590872447;
+
+fn divisor(gamma: f64, toe: f64, shoulder: f64) -> f64 {
+    let exponent = toe * 0.15 * std::f64::consts::LN_10 / (gamma - shoulder * 0.15);
+    exponent.exp_m1().powf(1. / toe) / ISO_SPEED_WORKING
+}
+
 // Construct sensor inputs from declared native positives by algebraically reversing the
 // one-dimensional curve. This fixture has no image assembly, matrix, WB or grading evaluator.
 fn sensor_for(negative: NegativeInput, positive: DVec3) -> DVec3 {
     let calibration = negative.calibration;
     let gammas = negative.channel_gammas().unwrap();
+    let toe = negative.response.toe;
+    let shoulder = negative.response.shoulder;
+    let divisor = divisor(negative.gamma, toe, shoulder);
     DVec3::from_array(std::array::from_fn(|c| {
-        let density = (calibration.dmin[c] / calibration.dmax[c]).ln();
-        let toe = negative.response.toe;
-        let shoulder = negative.response.shoulder;
-        let anchor = toe * density / (gammas[c] - shoulder * density / std::f64::consts::LN_10);
-        let exponent = (positive[c].powf(toe) * anchor.exp_m1()).ln_1p();
+        let exponent = (positive[c] * divisor).powf(toe).ln_1p();
         let attenuation =
             gammas[c] * exponent / (toe + shoulder * exponent / std::f64::consts::LN_10);
         calibration.dmin[c] * (-attenuation).exp()
@@ -142,7 +150,6 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
             for case in 0..120 {
                 let calibration = Calibration {
                     dmin: DVec3::new(0.21, 0.15, 0.13),
-                    dmax: DVec3::new(0.008061, 0.003409, 0.001442),
                 };
                 let interpretation = negative(
                     calibration,
@@ -230,13 +237,9 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
 }
 
 #[test]
-fn very_dense_calibration_keeps_its_anchor_and_zero_light_finite_on_gpu() {
-    let floor = 10_f64.powf(-(0.65 / 0.02 - 1e-5));
+fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() {
     let interpretation = negative(
-        Calibration {
-            dmin: DVec3::ONE,
-            dmax: DVec3::splat(floor),
-        },
+        Calibration { dmin: DVec3::ONE },
         Response {
             toe: 2.5,
             shoulder: 0.02,
@@ -257,15 +260,13 @@ fn very_dense_calibration_keeps_its_anchor_and_zero_light_finite_on_gpu() {
             .await
             .unwrap();
         let kernel = CameraFixture::new(&device).await.unwrap();
-        let anchor_code = (floor as f32) * 65535.;
-        assert_eq!(
-            anchor_code / 65535.,
-            floor as f32,
-            "the authored camera code must reach the packed Dmax, not a nearby tail sample"
-        );
+        let speed_point_code = (10_f32.powf(-0.15)) * 65535.;
         let source = ProcessingSource::new_continuous(
             &device,
-            &[[0.; 4], [anchor_code, anchor_code, anchor_code, 0.]],
+            &[
+                [0.; 4],
+                [speed_point_code, speed_point_code, speed_point_code, 0.],
+            ],
             DMat3::IDENTITY,
             None,
         )
@@ -280,11 +281,10 @@ fn very_dense_calibration_keeps_its_anchor_and_zero_light_finite_on_gpu() {
         )
         .unwrap();
         let samples = read(&device, &queue, &kernel, &source, &grade, 2);
-        assert_eq!(
-            samples[1],
-            [1., 1., 1., 0.],
-            "the dense packed white anchor must be exact and unflagged"
-        );
+        assert_eq!(samples[1][3], 0.);
+        for value in &samples[1][..3] {
+            assert!((f64::from(*value) - ISO_SPEED_WORKING).abs() < 1e-7);
+        }
         let actual = samples[0];
         assert_eq!(actual[3], 0.);
         for value in &actual[..3] {
@@ -303,7 +303,7 @@ fn very_dense_calibration_keeps_its_anchor_and_zero_light_finite_on_gpu() {
 }
 
 #[test]
-fn gpu_shoulder_join_matches_its_independent_rational_and_tangent_branches() {
+fn gpu_strong_shoulder_reaches_the_transmission_tangent_before_its_pole() {
     pollster::block_on(async {
         let adapter = antitone::gpu::instance()
             .request_adapter(&Default::default())
@@ -317,24 +317,22 @@ fn gpu_shoulder_join_matches_its_independent_rational_and_tangent_branches() {
         let toe = 2.5;
         let shoulder = 0.02;
         let h = shoulder / std::f64::consts::LN_10;
-        let join = gamma / (2. * h);
-        let deltas = [-0.2, -0.0001, 0., 0.0001, 0.2];
+        let divisor = divisor(gamma, toe, shoulder);
+        let join_exponent = (65536. * divisor).powf(toe).ln_1p();
+        let join_density = gamma / (toe / join_exponent + h);
+        let join = (-join_density).exp();
+        let at_pole = (-gamma / h).exp();
+        let samples = [join * 1.01, join, join * 0.99, at_pole, at_pole / 2., 0.];
         let interpretation = negative(
-            Calibration {
-                dmin: DVec3::ONE,
-                dmax: DVec3::splat((-join).exp()),
-            },
+            Calibration { dmin: DVec3::ONE },
             Response { toe, shoulder },
             gamma,
             Balance::default(),
         );
-        let pixels: Vec<_> = deltas
-            .iter()
-            .map(|delta| {
-                let code = ((-join - delta).exp() * 65535.) as f32;
-                [code, code, code, 0.]
-            })
-            .collect();
+        let pixels = samples.map(|sample| {
+            let code = (sample * 65535.) as f32;
+            [code, code, code, 0.]
+        });
         let source =
             ProcessingSource::new_continuous(&device, &pixels, DMat3::IDENTITY, None).unwrap();
         let grade = AuthoredPhotograph::new(
@@ -343,34 +341,25 @@ fn gpu_shoulder_join_matches_its_independent_rational_and_tangent_branches() {
             RollSettings::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             DMat3::IDENTITY,
-            [0, 0, deltas.len() as u32, 1].into(),
+            [0, 0, samples.len() as u32, 1].into(),
         )
         .unwrap();
-        for (delta, pixel) in deltas.into_iter().zip(read(
-            &device,
-            &queue,
-            &kernel,
-            &source,
-            &grade,
-            deltas.len(),
-        )) {
-            let density = join + delta;
-            let exponent = if delta <= 0. {
-                toe * density / (gamma - h * density)
+        let join_slope =
+            65536. * gamma / ((gamma - h * join_density).powi(2) * (1. - (-join_exponent).exp()));
+        let pixels = read(&device, &queue, &kernel, &source, &grade, samples.len());
+        for (sample, pixel) in samples.into_iter().zip(pixels) {
+            let expected = if sample <= join {
+                65536. + join_slope * (1. - sample / join)
             } else {
-                toe / h + 4. * toe * delta / gamma
+                let density = -sample.ln();
+                let q = toe * density / (gamma - h * density);
+                q.exp_m1().powf(1. / toe) / divisor
             };
-            // Here both exponents exceed 280, so expm1(q) equals exp(q) to far better
-            // than f32 accuracy. This oracle does not call either production evaluator.
-            let expected = ((exponent - toe / h) / toe).exp();
             assert_eq!(pixel[3], 0.);
             for actual in &pixel[..3] {
-                // The normalized response subtracts exponents near 288. Allow a small
-                // f32 rounding budget there, rather than demanding relative accuracy in the difference.
-                let tolerance = 8. * f64::from(f32::EPSILON) / h;
                 assert!(
-                    (f64::from(*actual) / expected - 1.).abs() < tolerance,
-                    "delta={delta}: {actual} != {expected}"
+                    (f64::from(*actual) / expected - 1.).abs() < 2e-5,
+                    "sample={sample}: {actual} != {expected}"
                 );
             }
         }
@@ -388,13 +377,13 @@ fn analytic_highlight_tail_and_camera_unit_scaling_reach_the_gpu_unchanged() {
             .await
             .unwrap();
         let kernel = CameraFixture::new(&device).await.unwrap();
-        let join = 1. / (1. + 99. * 65536.);
+        let divisor = divisor(1., 1., 0.);
+        let join = 1. / (1. + divisor * 65536.);
         let samples = [1., 0.01, 0.005, join * 1.01, join * 0.99, join * 0.5, 0.];
         for scale in [1e-30, 1e-6, 1., 32.] {
             let interpretation = negative(
                 Calibration {
                     dmin: DVec3::splat(scale),
-                    dmax: DVec3::splat(0.01 * scale),
                 },
                 Response {
                     toe: 1.,
@@ -424,9 +413,9 @@ fn analytic_highlight_tail_and_camera_unit_scaling_reach_the_gpu_unchanged() {
             let actual = read(&device, &queue, &kernel, &source, &grade, samples.len());
             for (sample, pixel) in samples.into_iter().zip(actual) {
                 let expected = if sample <= join {
-                    65536. + (65536. + 1. / 99.) * (1. - sample / join)
+                    65536. + (65536. + 1. / divisor) * (1. - sample / join)
                 } else {
-                    (1. / sample - 1.) / 99.
+                    (1. / sample - 1.) / divisor
                 };
                 assert_eq!(pixel[3], 0.);
                 for value in &pixel[..3] {
@@ -453,19 +442,16 @@ fn finite_gpu_density_survives_an_overflowing_light_ratio() {
             .unwrap();
         let kernel = CameraFixture::new(&device).await.unwrap();
         let base = 1e-37_f64;
-        let white = 0.01 * base;
         let toe = 2.5;
         let gamma = 0.65;
         let shoulder = 0.02;
         let h = shoulder / std::f64::consts::LN_10;
-        let anchor_density = (base / white).ln();
-        let anchor = toe * anchor_density / (gamma - h * anchor_density);
+        let divisor = divisor(gamma, toe, shoulder);
         let samples = [0.25_f64, 1., 64.];
         assert!(samples[2] as f32 / base as f32 == f32::INFINITY);
         let interpretation = negative(
             Calibration {
                 dmin: DVec3::splat(base),
-                dmax: DVec3::splat(white),
             },
             Response { toe, shoulder },
             gamma,
@@ -501,7 +487,7 @@ fn finite_gpu_density_survives_an_overflowing_light_ratio() {
         )) {
             let density = base.ln() - sample.ln();
             let exponent = toe * density / (gamma - h * density);
-            let expected = ((-exponent.exp_m1()) / anchor.exp_m1()).powf(1. / toe);
+            let expected = (-exponent.exp_m1()).powf(1. / toe) / divisor;
             assert!(expected > 1e-6);
             assert_eq!(pixel[3], 0.);
             for value in &pixel[..3] {
@@ -521,7 +507,6 @@ fn gpu_references_need_representable_arithmetic_not_a_decoder_precision_floor() 
         let interpretation = negative(
             Calibration {
                 dmin: DVec3::splat(base),
-                dmax: DVec3::splat(base * 0.01),
             },
             Response::film(),
             0.65,
@@ -549,10 +534,7 @@ fn gpu_references_need_representable_arithmetic_not_a_decoder_precision_floor() 
 #[test]
 fn shoulder_settings_prepare_without_a_source_precision_domain() {
     let interpretation = negative(
-        Calibration {
-            dmin: DVec3::ONE,
-            dmax: DVec3::splat(0.01),
-        },
+        Calibration { dmin: DVec3::ONE },
         Response {
             toe: 2.5,
             shoulder: 0.02,

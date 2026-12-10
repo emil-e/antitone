@@ -37,7 +37,7 @@ fn documented_states_render() {
         capture(&mut harness, "getting-started-filmstrip");
 
         visit(&mut harness, roll.guide_photo);
-        analyze(&mut harness);
+        analyze(&mut harness, roll.finished.is_none());
 
         if roll.finished.is_some() {
             // The scan borders belong in the review, but not in the photographs we grade/export.
@@ -200,7 +200,7 @@ fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: Orientation) {
     harness.read(|e| assert_eq!(e.document.project.orientation, orientation));
 }
 
-fn analyze(harness: &mut Harness<'_, Editor>) {
+fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
     click(harness, "Analyze");
     wait_for_with_timeout(harness, WAIT, |e| {
         e.document.analysis_review().is_some() || !e.interaction_blocked()
@@ -209,6 +209,12 @@ fn analyze(harness: &mut Harness<'_, Editor>) {
     settle_inspection(harness);
     capture(harness, "analyze-review");
 
+    if authored_fixture {
+        // Supply the synthetic roll's declared clear plateaus to the real fitter.
+        harness.update(|editor| {
+            crate::editor::analysis::testing::AuthoredRebate::Roll.install(editor)
+        });
+    }
     harness
         .get_all_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll")
         .find(|node| !node.accesskit_node().is_disabled())

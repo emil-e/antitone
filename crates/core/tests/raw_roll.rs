@@ -32,7 +32,7 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
         }
     }
     fs::write(&clipped, &bytes).unwrap();
-    let sources = [clipped, paths[1].clone()];
+    let sources = [clipped, paths[1].clone(), paths[0].clone()];
     let film = Rect {
         x: 8,
         y: 8,
@@ -75,9 +75,8 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
         )
         .unwrap()
         .unwrap();
-        if index == 0 {
-            assert!(film_samples.pixels.iter().any(|p| p.max_element() >= 1.));
-        }
+        let saturated = film_samples.pixels.iter().any(|p| p.max_element() >= 1.);
+        assert_eq!(saturated, index == 0);
         for (samples, count) in [(&film_samples, 3844), (&picture_samples, 1600)] {
             assert_eq!(samples.attempted, count);
             assert_eq!(samples.pixels.len(), count);
@@ -107,15 +106,21 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
     let negative = NegativeInput {
         calibration: Calibration {
             dmin: DVec3::splat(0.8),
-            dmax: DVec3::splat(0.02),
         },
         response: Response::film(),
         gamma: DEFAULT_GAMMA,
         gamma_balance: Default::default(),
     };
-    let proposal = roll_analysis::estimate(&frames, negative, || false)
-        .unwrap()
-        .unwrap();
+    let contaminated = [frames[0], frames[1]];
+    let clean = [frames[2], frames[1]];
+    let fit = |frames: &[FrameSamples<'_>]| {
+        roll_analysis::estimate(frames, negative, || false)
+            .unwrap()
+            .unwrap()
+    };
+    let proposal = fit(&contaminated);
+    assert_eq!(proposal, fit(&clean));
+
     let calibration = proposal.negative.calibration;
     assert!(
         (calibration.dmin - DVec3::splat(3000. / 4031.))
@@ -123,8 +128,6 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
             .max_element()
             <= 2. / 65535.
     );
-    assert!(calibration.dmax.min_element() > 192. / 4031.);
-    assert!(calibration.dmax.max_element() < 300. / 4031.);
     let NegativeInput {
         gamma, response, ..
     } = proposal.negative;
@@ -136,7 +139,7 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
         assert!(statistics.exposure_samples >= 512);
     }
     assert_eq!(proposal.photos, vec![AdjustmentLayerSettings::default(); 2]);
-    let luminances: Vec<_> = frames
+    let luminances: Vec<_> = contaminated
         .iter()
         .zip(&proposal.photos)
         .map(|(frame, photo)| {
@@ -161,7 +164,7 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
     // a shared Roll exposure does not normalize away that density difference.
     assert!(luminances[1] > luminances[0]);
     assert!(
-        roll_analysis::estimate(&frames, negative, || true)
+        roll_analysis::estimate(&contaminated, negative, || true)
             .unwrap()
             .is_none()
     );

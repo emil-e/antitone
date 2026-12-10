@@ -123,22 +123,26 @@ pub(crate) fn estimate_spatial_with_provider<S: AsRef<SpatialSamples>>(
 fn refine(
     frames: &[FrameSamples<'_>],
     images: &[&SpatialSamples],
-    proposal: Proposal,
+    seed: SeedEstimate,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Option<Proposal>, Error> {
-    refine_from(frames, proposal, model, cancelled, |index, _| {
+    refine_from(frames, seed, model, cancelled, |index, _| {
         Ok(Some(images[index]))
     })
 }
 
 fn refine_from<S: AsRef<SpatialSamples>>(
     frames: &[FrameSamples<'_>],
-    mut proposal: Proposal,
+    seed: SeedEstimate,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
     mut image: impl FnMut(usize, &mut dyn FnMut() -> bool) -> Result<Option<S>, Error>,
 ) -> Result<Option<Proposal>, Error> {
+    let SeedEstimate {
+        mut proposal,
+        density_spans,
+    } = seed;
     let matrices: Vec<_> = frames.iter().map(|f| f.camera_to_ap1).collect();
     let initial = proposal.negative;
     // This threshold gain stays at the seed grade throughout the single GI cycle.
@@ -188,7 +192,8 @@ fn refine_from<S: AsRef<SpatialSamples>>(
                 .collect::<Vec<_>>(),
         );
     }
-    let Some(balance) = gamma::fit_with_model(initial, &matrices, &points, model, cancelled)?
+    let Some(balance) =
+        gamma::fit_with_model(initial, density_spans, &matrices, &points, model, cancelled)?
     else {
         return Ok(None);
     };

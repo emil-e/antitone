@@ -8,7 +8,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
     let mut editor = fixture(scheduler.clone());
     let mut metadata = supplied(&mut editor);
     // Leave film for Dmin, but too little film within either authored picture
-    // window to estimate Dmax, even when their samples are pooled.
+    // window to estimate the dense tail, even when their samples are pooled.
     for source in &mut metadata.groups[0].sources {
         source.film = Some(Region {
             angle: 0.,
@@ -53,7 +53,7 @@ fn film_edge_exclusion_survives_authored_review_and_failure_preserves_the_accept
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         app.read(|editor| {
             assert!(
-                editor.status.contains("too few eligible roll picture samples for Dmax"),
+                editor.status.contains("too few eligible roll picture samples for the dense tail"),
                 "{}", editor.status
             );
             assert!(editor.document.analysis_review().is_none());

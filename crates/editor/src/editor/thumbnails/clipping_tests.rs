@@ -218,7 +218,6 @@ fn scrolled_thumbnail_edges_match_crops_of_the_unclipped_gpu_image() {
                         }
                     } else {
                         editor.set_dmin(None);
-                        editor.set_dmax(None);
                     }
                     editor.set_test_busy(true);
                     editor.preferences.filmstrip_height = height;

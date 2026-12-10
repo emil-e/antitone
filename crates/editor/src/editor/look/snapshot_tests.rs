@@ -83,7 +83,6 @@ fn export_form_captures_only_the_asset_accepted_at_confirmation_and_frozen_outpu
     for accept_before_capture in [false, true] {
         let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.02)));
         editor.document.source = false;
         let accepted = tests::asset(0.2);
         let chosen = tests::asset(0.7);

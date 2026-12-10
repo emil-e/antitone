@@ -15,7 +15,6 @@ fn fixture() -> Project {
         input: InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
                 dmin: Some(DVec3::splat(0.2)),
-                dmax: Some(DVec3::splat(0.001)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
                 gamma_balance: Default::default(),
@@ -169,21 +168,28 @@ fn map_survives_changes_to_source_records() {
 }
 
 #[test]
-fn dense_calibration_remains_usable_with_or_without_correction() {
-    use antitone::processing::{Inversion, Response};
+fn project_correction_does_not_change_the_saved_film_base_or_response() {
+    use antitone::processing::{Calibration, Inversion};
 
     let directory = tempfile::tempdir().unwrap();
-    for (index, (anchor_scale, flat_gain)) in [
-        (2. * std::f64::consts::SQRT_2, 1.),
-        (1., 2. * std::f64::consts::SQRT_2),
-        (2. * std::f64::consts::SQRT_2, 1.1),
-    ]
-    .into_iter()
-    .enumerate()
+    let negative = NegativeInput {
+        calibration: Calibration {
+            dmin: DVec3::splat(2.),
+        },
+        gamma: 0.1,
+        response: Response {
+            toe: 1.,
+            shoulder: 0.02,
+        },
+        gamma_balance: Default::default(),
+    };
+    for (index, flat_gain) in [None, Some(1.1), Some(2. * std::f64::consts::SQRT_2)]
+        .into_iter()
+        .enumerate()
     {
         let mut project = fixture();
         *project.input.flat_field_mut().unwrap() = None;
-        if flat_gain > 1. {
+        if let Some(flat_gain) = flat_gain {
             let map = Arc::new(
                 FlatField::from_nodes([30, 30, 760, 550], [2, 2], vec![DVec3::splat(flat_gain); 4])
                     .unwrap(),
@@ -192,47 +198,29 @@ fn dense_calibration_remains_usable_with_or_without_correction() {
                 Some(FlatFieldSettings::new(project.sources[0].path.clone(), map));
         }
 
-        let floor = anchor_scale * flat_gain / 65535.;
-        if let InputSettings::Film {
-            interpretation:
-                antitone::processing::FilmInterpretation::Negative {
-                    dmin,
-                    dmax,
-                    gamma,
-                    response,
-                    ..
-                },
-            ..
-        } = &mut project.input
-        {
-            *dmin = Some(DVec3::splat(2.));
-            *dmax = Some(DVec3::splat(floor * 1.01));
-            *gamma = 0.1;
-            *response = Response {
-                toe: 1.,
-                shoulder: 0.02,
-            };
-        }
-        let negative = project.input.negative_input().unwrap();
-        let native = negative.calibration;
-        // Dense anchors remain usable without tying the curve domain to correction strength.
-        let expected = Inversion::new(negative)
+        let InputSettings::Film { interpretation, .. } = &mut project.input else {
+            panic!("film fixture");
+        };
+        *interpretation = antitone::processing::FilmInterpretation::Negative {
+            dmin: Some(negative.calibration.dmin),
+            gamma: negative.gamma,
+            response: negative.response,
+            gamma_balance: negative.gamma_balance,
+        };
+
+        let path = directory.path().join(format!("film-base-{index}.antitone"));
+        project.save(&path, Save::New).unwrap();
+        let restored = Project::load(&path).unwrap();
+        assert_eq!(restored, project);
+        let restored_negative = restored.input.negative_input().unwrap();
+        assert_eq!(restored_negative, negative);
+        let dark = Inversion::new(restored_negative)
             .unwrap()
             .apply(DVec3::ZERO)
             .unwrap();
-        assert!(expected.rgb.is_finite() && expected.rgb.min_element() > 1.);
-        Inversion::new(NegativeInput {
-            calibration: native,
-            ..negative
-        })
-        .unwrap();
-        serde_json::to_value(&project).unwrap();
+        assert!(dark.rgb.is_finite() && dark.rgb.min_element() > 1.);
 
-        let path = directory.path().join(format!("floor-{index}.antitone"));
-        project.save(&path, Save::New).unwrap();
-        assert_eq!(Project::load(&path).unwrap(), project);
-
-        if flat_gain == 1. {
+        if flat_gain.is_none() {
             let mut native_source = project.sources[0].clone();
             native_source.path = "native.ARW".into();
             let mut mixed = project.clone();
@@ -240,15 +228,7 @@ fn dense_calibration_remains_usable_with_or_without_correction() {
             serde_json::to_value(&mixed).unwrap();
             assert_eq!(mixed.input, project.input);
             project.sources.clear();
-            *project.input.flat_field_mut().unwrap() = None;
-            serde_json::to_value(&project).unwrap();
-            assert_eq!(
-                Inversion::new(project.input.negative_input().unwrap())
-                    .unwrap()
-                    .apply(DVec3::ZERO)
-                    .unwrap(),
-                expected
-            );
+            assert_eq!(project.input.negative_input(), Some(negative));
         }
     }
 }

@@ -47,7 +47,6 @@ const AREA: SourceRegion = SourceRegion {
 fn calibration() -> Calibration {
     Calibration {
         dmin: DVec3::new(0.8, 0.7, 0.9),
-        dmax: DVec3::new(0.003, 0.002, 0.001),
     }
 }
 

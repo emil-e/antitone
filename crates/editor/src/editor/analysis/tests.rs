@@ -33,7 +33,6 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert_eq!(editor.document.state.project.sources.len(), 2);
         let selected = editor.document.visit.current_source;
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.02)));
         editor.set_gamma(0.7);
         editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
         editor.document.project.orientation.turn_clockwise();
@@ -238,18 +237,14 @@ pub(super) fn outcome(document: &Document) -> Outcome {
         grade: Grade {
             calibration: crate::processing::Calibration {
                 dmin: DVec3::new(0.8, 0.4, 0.2),
-                dmax: DVec3::new(0.04, 0.02, 0.01),
             },
             gamma_balance: Balance {
                 warmth: 0.1,
                 tint: -0.05,
             },
-            roll: crate::processing::RollSettings {
-                exposure: 2.1,
-                wb: Balance {
-                    warmth: -0.2,
-                    tint: 0.1,
-                },
+            roll_wb: Balance {
+                warmth: -0.2,
+                tint: 0.1,
             },
             layers,
         },
@@ -310,7 +305,10 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
         let request = app.read(capture_request);
         let fitted = outcome(&request.document);
         let before_fit = request.document.project.roll;
-        let fitted_roll = fitted.grade.roll;
+        let fitted_roll = crate::processing::RollSettings {
+            wb: fitted.grade.roll_wb,
+            exposure: 0.,
+        };
         assert_ne!(before_fit, fitted_roll);
         let (record, lut) = app.update(|e| install(e, paper_b, 0.7));
         app.enter(|e, cx| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false, cx));
@@ -331,6 +329,7 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
 #[test]
 fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preserving_geometry() {
     let mut editor = state();
+    editor.document.project.roll.exposure = 2.1;
     let mut second = editor.document.state.project.sources[0].clone();
     second.id = SourceId(0);
     second.path = "second.ARW".into();
@@ -397,8 +396,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     );
     assert!(!editor.interaction_blocked() && !editor.analysis_fitting());
     assert_eq!(editor.dmin().unwrap(), DVec3::new(0.8, 0.4, 0.2));
-    assert_eq!(editor.dmax().unwrap(), DVec3::new(0.04, 0.02, 0.01));
-    assert_eq!(editor.document.project.roll.exposure, 2.1);
+    assert_eq!(editor.document.project.roll.exposure, 0.);
     assert_eq!(editor.gamma(), before.input.gamma());
     assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
     assert_eq!(editor.document.project.roll.wb, expected.roll.wb);
@@ -797,19 +795,26 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             .state
             .fixture_area(before.sources[0].id)
             .into();
+        let mut probe = None;
         editor = click_analyze(editor, Duration::from_secs(180), |editor| {
             let review = editor.document.analysis_review().unwrap();
             let areas = &review.approved.entries[0].areas;
             assert!(areas.opening_shared && !areas.opening_edited);
             let coverage =
                 Areas::coverage(areas.picture.expect("first photo picture samples")).unwrap();
-            let Rect {
-                x,
-                y,
-                width,
-                height,
-            } = coverage.bounds(active).unwrap();
-            assert!(x > 1600 && y > 300 && width < 5500 && height < 5200);
+            let reviewed_bounds = coverage.bounds(active).unwrap();
+            let request = Request {
+                document: editor.document.capture(),
+                areas: review.approved.clone(),
+            };
+            let resources = fit::Resources {
+                correction: editor.correction(),
+                hold_correction: None,
+                sources: editor.source_provider().unwrap(),
+                sampling_inputs: editor.document.sampling_inputs.clone(),
+                initialization: editor.document.initialization.clone(),
+            };
+            probe = Some((request, resources, reviewed_bounds));
         });
         assert!(
             editor.status.starts_with("Analyzed 12"),
@@ -826,37 +831,56 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             .into_iter()
             .zip(&before.sources)
         {
-            assert_eq!(
-                after.adjustment_layers.as_ref().unwrap().records()[0]
-                    .adjustment
-                    .photo
-                    .wb,
-                Balance::default()
+            let layers = after.adjustment_layers.as_ref().unwrap().records();
+            assert_eq!(layers.len(), 1);
+            assert!(
+                prior
+                    .adjustment_layers
+                    .as_ref()
+                    .unwrap()
+                    .get(layers[0].id)
+                    .is_none()
             );
-            let layers = after.adjustment_layers.as_mut().unwrap();
-            layers
-                .edit(layers.records()[0].id, |layer| {
-                    layer.photo = prior.adjustment_layers.as_ref().unwrap().records()[0]
-                        .adjustment
-                        .photo
-                })
-                .unwrap();
+            assert_eq!(
+                layers[0].adjustment,
+                crate::adjustment_layers::AdjustmentLayer::global(
+                    AdjustmentLayerSettings::default()
+                )
+            );
+            after.adjustment_layers = prior.adjustment_layers.clone();
             assert_eq!(&after, prior);
         }
-        let dmax = editor.dmax().unwrap();
+        assert_eq!(editor.document.project.roll.exposure, 0.);
+        let (request, resources, reviewed_bounds) = probe.unwrap();
+        let gpu = editor.gpu.as_ref().unwrap();
+        let captured = fit::Fit::acquire(
+            gpu.evaluation.clone(),
+            gpu.queue.clone(),
+            request,
+            resources,
+            &Cancellation::default(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        captured
+            .assert_dense_tail_above(DVec3::new(0.01, 0.003, 0.001))
+            .await;
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = reviewed_bounds;
         assert!(
-            dmax.x > 0.01 && dmax.y > 0.003 && dmax.z > 0.001,
-            "holder tails returned: {dmax:?}"
-        );
-        assert!(
-            editor.document.project.roll.exposure < 3.,
-            "holder-driven placement returned"
+            x > 1600 && y > 300 && width < 5500 && height < 5200,
+            "first frame picture covered unexpected bounds: {reviewed_bounds:?}"
         );
         println!(
-            "Feedback roll: shared opening recovered from later frame, Dmin={:?} Dmax={dmax:?} balance={:?} EV={}",
+            "Feedback roll: shared opening recovered from later frame, Dmin={:?} balance={:?} WB={:?}",
             editor.dmin(),
             editor.gamma_balance(),
-            editor.document.project.roll.exposure
+            editor.document.project.roll.wb
         );
     });
 }

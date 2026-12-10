@@ -242,7 +242,7 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
 }
 
 #[test]
-fn dense_calibration_is_captured_by_editor_and_document_recipes() {
+fn measured_film_base_is_captured_by_editor_and_document_recipes() {
     pollster::block_on(async {
         let (mut editor, device, _) = fixture().await;
         let first = editor.document.visit.current_source.unwrap();
@@ -268,10 +268,9 @@ fn dense_calibration_is_captured_by_editor_and_document_recipes() {
             })
             .unwrap();
         let calibration = Calibration {
-            dmax: DVec3::splat(0.5 / 65535.),
-            ..editor.calibration().unwrap()
+            dmin: editor.dmin().unwrap() * 1.1,
         };
-        editor.set_dmax(Some(calibration.dmax));
+        editor.set_dmin(Some(calibration.dmin));
         crate::editor::tests::photograph(&editor.document.capture(), second, &device.limits())
             .unwrap();
         let source = editor.document.project.source(second).unwrap();
@@ -417,22 +416,18 @@ fn offscreen_extreme_mask_does_not_veto_reference_edits() {
         editor.document.state.project.add_source(other).unwrap();
         let mut expected = editor.document.state.project.clone();
         let dmin = editor.dmin().unwrap() * 1.1;
-        let dmax = editor.dmax().unwrap() * 0.9;
         if let InputSettings::Film {
             interpretation:
                 crate::processing::FilmInterpretation::Negative {
                     dmin: reference_min,
-                    dmax: reference_max,
                     ..
                 },
             ..
         } = &mut expected.input
         {
             *reference_min = Some(dmin);
-            *reference_max = Some(dmax);
         }
         calibration::set_dmin(&mut editor, dmin).unwrap();
-        calibration::set_dmax(&mut editor, dmax).unwrap();
         assert_eq!(editor.document.state.project, expected);
         editor
             .prepared_positive_recipe(
@@ -451,7 +446,6 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
 
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.9)));
-    editor.set_dmax(Some(DVec3::splat(0.01)));
     editor.document.source = false;
     editor.tab = 1;
     let id = editor.document.visit.current_source.unwrap();

@@ -61,7 +61,6 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
             };
             let calibration = Calibration {
                 dmin: DVec3::splat(0.7),
-                dmax: DVec3::splat(0.01),
             };
             for response in [
                 Response {
@@ -76,7 +75,6 @@ fn headroom_survives_gpu_inspection_inversion_and_residual_gains_without_lut_ind
                 let input = InputSettings::Film {
                     interpretation: antitone::processing::FilmInterpretation::Negative {
                         dmin: Some(calibration.dmin),
-                        dmax: Some(calibration.dmax),
                         response,
                         gamma: DEFAULT_GAMMA,
                         gamma_balance: Default::default(),

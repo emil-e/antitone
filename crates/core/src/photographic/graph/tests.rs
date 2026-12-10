@@ -215,7 +215,6 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     });
     let settings = InputSettings::negative(Calibration {
         dmin: DVec3::splat(0.7),
-        dmax: DVec3::splat(0.14),
     });
     let layer = AdjustmentLayer::global(AdjustmentLayerSettings {
         exposure: 0.25,
@@ -299,7 +298,6 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
     let region = SourceRegion::from([11, 17, 3, 2]);
     let mut input = InputSettings::negative(Calibration {
         dmin: DVec3::splat(0.7),
-        dmax: DVec3::splat(0.14),
     });
     if let InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
@@ -312,7 +310,7 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
     let scalar = crate::processing::InputPipeline::new(&input, matrix).unwrap();
     let context = Context::new(&device, CachePolicy { generated_bytes: 0 });
 
-    for raw in [DVec3::ZERO, DVec3::new(0.07, 0.08, 0.09)] {
+    for raw in [DVec3::ZERO, DVec3::new(0.20, 0.22, 0.24)] {
         let codes = (raw * 65535.).as_vec3();
         let camera = source(Arc::new(ConstantCodes {
             domain: Domain {
@@ -530,7 +528,6 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
         InputSettings::Digital {},
         InputSettings::negative(Calibration {
             dmin: DVec3::splat(0.7),
-            dmax: DVec3::splat(0.14),
         }),
     ] {
         let pipeline = Arc::new(

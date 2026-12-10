@@ -5,9 +5,7 @@ use crate::{
     crop::Crop,
     geometry::Orientation,
     photographic::stages::{grain::GrainSettings, halation::HalationSettings},
-    processing::{
-        Calibration, FilmInterpretation, InputSettings, RollSettings, exposure_multiplier,
-    },
+    processing::{Calibration, InputSettings, RollSettings, exposure_multiplier},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -21,8 +19,7 @@ mod json;
 pub use json::Save;
 mod lut;
 
-pub const SCHEMA_VERSION: u32 = 49;
-/// Negative scanning is independent of the camera's as-shot white balance.
+pub const SCHEMA_VERSION: u32 = 50;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
@@ -328,21 +325,7 @@ impl Project {
 
     fn validate_file(&self) -> Result<()> {
         self.input.validate_controls()?;
-        if let InputSettings::Film {
-            interpretation: FilmInterpretation::Negative { dmin, dmax, .. },
-            ..
-        } = self.input
-        {
-            for reference in [dmin, dmax].into_iter().flatten() {
-                require(
-                    reference
-                        .to_array()
-                        .iter()
-                        .all(|value| value.is_finite() && *value > 0.),
-                    "invalid stored reference RGB",
-                )?;
-            }
-        }
+        self.calibration()?;
         self.roll.wb.validate_roll_wb()?;
         exposure_multiplier(self.roll.exposure)?;
         self.rendering.validate()?;

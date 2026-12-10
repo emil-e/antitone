@@ -114,10 +114,8 @@ fn sample(
 fn synthetic(near_base: bool) -> Dataset {
     let size = [512, 128];
     let dmin = DVec3::new(30000.25, 24000.5, 18000.75);
-    let dmax = DVec3::new(240., 192., 144.);
     let calibration = Calibration {
         dmin: dmin / 65535.,
-        dmax: dmax / 65535.,
     };
     let mut codes = Vec::new();
     for y in 0..size[1] {
@@ -331,12 +329,11 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
     } else {
         [gain; 4]
     };
-    // The spatial field has unity gain at its centre, where the fixed reference anchors live.
+    // The spatial field has unity gain at its centre, where the film base is measured.
     // The constant field separately controls scale invariance and corrected-path timing.
     let reference_gain = if dataset.spatial { DVec3::ONE } else { gain };
     let calibration = dataset.calibration.map(|cal| Calibration {
         dmin: cal.dmin * reference_gain,
-        dmax: cal.dmax * reference_gain,
     });
     let gain_at = |index: usize| {
         if !dataset.spatial {

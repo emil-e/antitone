@@ -101,7 +101,6 @@ fn negative(gamma: f64) -> NegativeInput {
     NegativeInput {
         calibration: Calibration {
             dmin: DVec3::splat(0.8),
-            dmax: DVec3::splat(0.2),
         },
         response: Response {
             toe: 1.,
@@ -110,6 +109,14 @@ fn negative(gamma: f64) -> NegativeInput {
         gamma,
         gamma_balance: Balance::default(),
     }
+}
+
+// For unit gamma without toe/shoulder shaping, the raw positive at the ISO speed
+// point is 10^0.15 - 1. Meter gray (0.18) lies 6.942 times above that point.
+fn unit_gamma_positive(camera: DVec3) -> DVec3 {
+    let speed_positive = 10_f64.powf(0.15) - 1.;
+    let working_speed = 0.18 / 6.942004590872447;
+    (DVec3::splat(0.8) / camera - DVec3::ONE) * (working_speed / speed_positive)
 }
 
 #[test]
@@ -124,18 +131,17 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
         })),
         weights: vec![1., 3.],
     };
-    // With gamma=1 and no toe/shoulder: P=(0.8/S-1)/3. This is an
-    // analytic calibration case, not another implementation of the general response.
-    let expected =
-        (DVec3::new(1., 1. / 3., 0.2) + DVec3::new(1. / 9., 5. / 9., 11. / 15.) * 3.) / 4.;
+    let expected = (unit_gamma_positive(DVec3::new(0.2, 0.4, 0.5))
+        + unit_gamma_positive(DVec3::new(0.6, 0.3, 0.25)) * 3.)
+        / 4.;
     let mean = evidence.mean(gpu, negative(1.), &|| false).unwrap();
     assert!(
         (mean - expected).abs().max_element() < 2e-6,
         "{mean:?} != {expected:?}"
     );
     let averaged_input = (DVec3::new(0.2, 0.4, 0.5) + DVec3::new(0.6, 0.3, 0.25) * 3.) / 4.;
-    let wrong = (DVec3::splat(0.8) / averaged_input - DVec3::ONE) / 3.;
-    assert!((mean - wrong).abs().max_element() > 0.1);
+    let wrong = unit_gamma_positive(averaged_input);
+    assert!((mean - wrong).abs().max_element() > 0.2 * expected.max_element());
     let wb = Balance {
         warmth: 0.12,
         tint: -0.08,
@@ -156,7 +162,7 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
     let changed = crate::color::wb_matrix(compensated).unwrap() * next;
     assert!((chromaticity(held).unwrap() - chromaticity(changed).unwrap()).length() < 1e-12);
     assert!(
-        (held.max_element() - changed.max_element()).abs() > 0.01,
+        (held.max_element() - changed.max_element()).abs() > 0.1 * held.max_element(),
         "brightness is not pinned"
     );
     assert_eq!(
@@ -225,7 +231,7 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
     );
     let native = captured.mean(gpu, negative(1.), &|| false).unwrap();
     let supplied = DVec3::new(16000., 20000., 24000.) / 65535.;
-    let expected = (DVec3::splat(0.8) / supplied - DVec3::ONE) / 3.;
+    let expected = unit_gamma_positive(supplied);
     assert!(
         (native - expected).abs().max_element() < 2e-5,
         "capture must use source code units, not normalized-light codes: {native:?} != {expected:?}"
@@ -233,14 +239,14 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
 
     let extremes = Evidence {
         camera: evaluation::source(Arc::new(Pixels {
-            pixels: vec![[0.001, 0.9, 0.4, 0.]],
+            pixels: vec![[0.00025, 0.9, 0.4, 0.]],
         })),
         weights: vec![1.],
     };
     let extreme_mean = extremes.mean(gpu, negative(1.), &|| false).unwrap();
     assert!(extreme_mean.x > 100. && extreme_mean.y < 0.);
 
-    let dense = Evidence::from_samples([([0.00004, 0.00004, 0.00004, 0.], 1.)]);
+    let dense = Evidence::from_samples([([0.00002, 0.00002, 0.00002, 0.], 1.)]);
     let before = dense.mean(gpu, negative(1.), &|| false).unwrap();
     let after = dense.mean(gpu, negative(0.7), &|| false).unwrap();
     assert!(before.max_element() < 65536. && after.min_element() > 65536.);
@@ -302,9 +308,7 @@ fn corrected_nonuniform_source_coverage_matches_individually_transformed_origina
     let mut weight = 0.;
     for (point, area) in coverage.pixels(scan.area()).unwrap() {
         let camera = crate::flat_field::sample_camera_light(&scan, Some(&map), point).unwrap();
-        // The gamma-one calibrated response is the rational function used in the
-        // analytic case above; source reads include the actual demosaiced ramps.
-        sum += ((DVec3::splat(0.8) / camera - DVec3::ONE) / 3.) * area;
+        sum += unit_gamma_positive(camera) * area;
         camera_sum += camera * area;
         weight += area;
     }
@@ -313,7 +317,7 @@ fn corrected_nonuniform_source_coverage_matches_individually_transformed_origina
         (actual - expected).abs().max_element() < 2e-5,
         "{actual:?} != {expected:?}"
     );
-    let wrong = (DVec3::splat(0.8) / (camera_sum / weight) - DVec3::ONE) / 3.;
+    let wrong = unit_gamma_positive(camera_sum / weight);
     assert!(
         (actual - wrong).abs().max_element() > 0.001,
         "fixture must distinguish averaging before inversion"

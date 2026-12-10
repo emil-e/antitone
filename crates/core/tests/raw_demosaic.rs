@@ -261,7 +261,6 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
     let input = InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative {
             dmin: Some(base * 2.),
-            dmax: Some(base * 0.5),
             response: Response {
                 toe: 1.,
                 shoulder: 0.,
@@ -309,6 +308,7 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
     .unwrap();
     let image = exr::prelude::read_first_flat_layer_from_file(path).unwrap();
     let matrix = ap1_to_ap0() * scan.camera_to_ap1();
+    let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
     assert_eq!(image.layer_data.channel_data.list.len(), 3);
     for channel in &image.layer_data.channel_data.list {
         let c = match channel.name.to_string().as_str() {
@@ -327,17 +327,17 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
             .map(|(i, value)| {
                 let x = 16 + (i % 32) as u32;
                 let light = 1. + 0.25 * (TAU * frequency * f64::from(x)).sin();
-                // These supplied anchors and a gamma/toe of one give this simple
-                // analytic positive, independent of the production inversion code.
-                let positive = (2. / light - 1.) / 3.;
+                // With Dmin = 2 * base and gamma/toe of one, the normalized
+                // positive follows the reciprocal of the authored transmission.
+                let positive = (2. / light - 1.) / divisor;
                 let expected = (matrix * DVec3::splat(positive))[c];
                 (f64::from(*value) - expected).powi(2)
             })
             .sum();
         let rms = (squared / values.len() as f64).sqrt();
-        // A 2% positive-light reconstruction budget propagated through the
-        // declared matrix; this catches erased detail or the old blue gain.
-        let allowance = 0.02 * matrix.row(c).abs().element_sum();
+        // Scale the reconstruction budget with the response, so changing
+        // exposure normalization does not loosen detail or blue gain checks.
+        let allowance = 0.06 / divisor * matrix.row(c).abs().element_sum();
         assert!(rms <= allowance, "{c}: {rms} > {allowance}");
     }
 }

@@ -64,7 +64,6 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
 
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.set_dmax(Some(DVec3::splat(0.02)));
     let area = editor.selected_area().unwrap();
     let map = Arc::new(
         FlatField::from_nodes(
@@ -118,7 +117,6 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
 fn authored_dng_finishes_review_without_modifying_the_project() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.set_dmax(Some(DVec3::splat(0.02)));
     with_application(editor, |app| {
         let before = app.read(|e| e.document.state.project.clone());
         let review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
@@ -138,7 +136,6 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
 fn approved_defects_are_independent_repairs_created_in_one_edit() {
     let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.set_dmax(Some(DVec3::splat(0.02)));
     editor.document.source = false;
     let source = editor.document.visit.current_source.unwrap();
     with_application(editor, |app| {
@@ -221,7 +218,6 @@ fn private_scan_review_approval_and_single_undo() {
     let path = std::env::var("ANTITONE_DUST_TEST_RAW").unwrap();
     let mut editor = crate::editor::tests::authored_fixture(&[&path]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.set_dmax(Some(DVec3::splat(0.02)));
     editor.document.source = false;
     with_application(editor, |app| {
         let before = app.read(|e| e.document.state.project.clone());

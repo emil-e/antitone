@@ -541,7 +541,6 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>) -> R) -> R {
         });
         h.update(|e| {
             e.set_dmin(Some(DVec3::splat(0.2)));
-            e.set_dmax(Some(DVec3::splat(0.005)));
             e.document.source = false;
         });
         stage(&mut h, "Photo");

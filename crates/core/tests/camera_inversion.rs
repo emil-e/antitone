@@ -1,3 +1,6 @@
+#[path = "support/negative_response.rs"]
+mod negative_response;
+
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     color::{Balance, wb_matrix},
@@ -8,11 +11,11 @@ use antitone::{
     sampling::{mean, roll_neutral},
 };
 use glam::{DMat3, DVec3};
+use negative_response::scan_for_positive;
 
 fn calibration() -> Calibration {
     Calibration {
         dmin: DVec3::new(0.75, 0.48, 0.22),
-        dmax: DVec3::new(0.003, 0.006, 0.008),
     }
 }
 
@@ -37,7 +40,6 @@ fn input(negative: NegativeInput) -> InputSettings {
     InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative {
             dmin: Some(negative.calibration.dmin),
-            dmax: Some(negative.calibration.dmax),
             response: negative.response,
             gamma: negative.gamma,
             gamma_balance: negative.gamma_balance,
@@ -45,18 +47,6 @@ fn input(negative: NegativeInput) -> InputSettings {
         noise_reduction: Default::default(),
         flat_field: None,
     }
-}
-
-fn forward(cal: Calibration, negative: NegativeInput, positive: DVec3) -> DVec3 {
-    let (toe, shoulder) = negative.response.shape().unwrap();
-    let gammas = negative.channel_gammas().unwrap();
-    DVec3::from_array(std::array::from_fn(|c| {
-        let l = (cal.dmin[c] / cal.dmax[c]).ln();
-        let anchor = toe * l / (gammas[c] - shoulder * l / std::f64::consts::LN_10);
-        let u = (positive[c].powf(toe) * anchor.exp_m1()).ln_1p();
-        let density = gammas[c] * u / (toe + shoulder * u / std::f64::consts::LN_10);
-        cal.dmin[c] * (-density).exp()
-    }))
 }
 
 fn close(a: DVec3, b: DVec3) {
@@ -114,7 +104,6 @@ fn camera_matrix_follows_inversion_and_precedes_photographic_wb() {
     );
     let mixed_calibration = Calibration {
         dmin: matrix() * cal.dmin,
-        dmax: matrix() * cal.dmax,
     };
     let mixed = Inversion::new(negative(
         mixed_calibration,
@@ -144,7 +133,7 @@ fn white_balance_is_a_replacement_residual_after_roll_wb_not_a_second_total_corr
         ..RollSettings::default()
     };
     let cast = wb_matrix(total).unwrap().inverse() * DVec3::splat(0.2);
-    let scan = forward(cal, interpretation, matrix().inverse() * cast);
+    let scan = scan_for_positive(interpretation, matrix().inverse() * cast);
     let before_photo = Pipeline::new(input(interpretation), roll, matrix())
         .unwrap()
         .apply(scan)
@@ -182,7 +171,7 @@ fn signed_working_values_and_zero_camera_light_stay_finite() {
     let cal = calibration();
     let interpretation = negative(cal, Response::film(), Balance::default());
     let roll = RollSettings::default();
-    let camera = forward(cal, interpretation, DVec3::new(0., 0.5, 0.001));
+    let camera = scan_for_positive(interpretation, DVec3::new(0., 0.5, 0.001));
     let pipeline = Pipeline::new(input(interpretation), roll, matrix()).unwrap();
     let positive = pipeline.apply(camera).unwrap();
     assert!(positive.rgb.z < 0.);
@@ -215,7 +204,7 @@ fn roll_neutral_fits_actual_response_to_unequal_camera_white_not_equal_channels(
                 tint: -0.1,
             },
         );
-        let patch = [0.02, 0.05, 0.1, 0.25].map(|e| forward(cal, truth, target * e));
+        let patch = [0.02, 0.05, 0.1, 0.25].map(|e| scan_for_positive(truth, target * e));
         let initial = negative(cal, response, Balance::default());
         let balance = roll_neutral(initial, &patch, matrix()).unwrap();
         assert!((balance.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
@@ -236,7 +225,6 @@ fn roll_neutral_fits_actual_response_to_unequal_camera_white_not_equal_channels(
 fn roll_neutral_recovers_the_same_balance_across_dark_middle_and_light_patches() {
     let cal = Calibration {
         dmin: DVec3::new(0.14, 0.098, 0.094),
-        dmax: DVec3::new(0.017, 0.0052, 0.0029),
     };
     let truth = negative(
         cal,
@@ -251,7 +239,7 @@ fn roll_neutral_recovers_the_same_balance_across_dark_middle_and_light_patches()
     let inverse = Inversion::new(truth).unwrap();
     let points: [_; 90] = std::array::from_fn(|i| {
         let y = 2_f64.powf(-7. + i as f64 / 89. * 6.8);
-        let p = forward(cal, truth, target * y);
+        let p = scan_for_positive(truth, target * y);
         assert!(p.min_element() > 0.);
         assert!(
             (matrix() * inverse.apply(p).unwrap().rgb - DVec3::splat(y))
@@ -275,10 +263,9 @@ fn roll_neutral_recovers_the_same_balance_across_dark_middle_and_light_patches()
 
 #[cfg(feature = "gpu")]
 #[test]
-fn gpu_constants_do_not_require_a_range_proof_for_above_base_continuation() {
+fn gpu_parameter_admission_does_not_require_a_range_proof_for_all_camera_samples() {
     let cal = Calibration {
         dmin: DVec3::splat(0.001),
-        dmax: DVec3::splat(0.001 * (1. - 1.1e-6)),
     };
     let result = antitone::photographic::parameters::ProcessingParameters::positive(
         negative(
@@ -290,7 +277,9 @@ fn gpu_constants_do_not_require_a_range_proof_for_above_base_continuation() {
             Balance::default(),
         ),
         RollSettings::default(),
-        DMat3::from_diagonal(DVec3::splat(3e32)),
+        // Representable matrix coefficients, even though transforming the
+        // brightest possible inversion output would overflow f32.
+        DMat3::from_diagonal(DVec3::splat(3e35)),
     );
     result.unwrap();
 }

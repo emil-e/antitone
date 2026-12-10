@@ -9,7 +9,6 @@ fn calibrated_roll(harness: &mut Harness<'_, Editor>) -> Vec<SourceId> {
     wait_for(harness, |editor| !editor.interaction_blocked());
     harness.update(|editor| {
         editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-        editor.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
     });
     harness.step();
     harness.read(|editor| editor.document.project.source_ids().collect::<Vec<_>>())

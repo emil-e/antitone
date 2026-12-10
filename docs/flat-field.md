@@ -30,7 +30,7 @@ Sony embedded shading/geometric development and DNG SDK opcodes run before measu
 
 ## Correction and measurements
 
-Changing correction changes the camera light measured by the pickers, but does not rewrite accepted Dmin and Dmax. Re-pick the anchors if the new correction changes the light at their reference locations.
+Changing correction changes the camera light measured by the pickers, but preserves Dmin and gamma balance. Re-pick the film base or rerun Analyze if the correction changes the calibration evidence.
 
 ## Save the accepted result
 

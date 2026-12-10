@@ -132,13 +132,10 @@ fn physical_view_original_footprints_match_scalar_correction_and_signed_hdr() {
         let area = scan.area();
         let correction = field(area);
         let scan_field = Some(correction.clone());
-        let mut anchors = calibration();
-        // A narrow density span makes the fixture's dark patches HDR, without clipping.
-        anchors.dmax = anchors.dmin * 0.8;
-        let cal = (anchors).validate().unwrap();
+        // A steeper curve keeps dense patches HDR even after footprint averaging.
         let input = crate::processing::NegativeInput {
-            calibration: cal,
-            gamma: 0.65,
+            calibration: calibration(),
+            gamma: 0.22,
             response: crate::processing::Response::film(),
             gamma_balance: Default::default(),
         };

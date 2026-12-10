@@ -915,7 +915,14 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         harness.read(|editor| {
             assert_eq!(editor.document.state.project, expected_project);
             assert!(editor.preference_store.is_none());
+            assert!(!editor.document.source);
         });
+        harness.step();
+        workflow::wait_settled(&mut harness);
+        scroll_to_control(&mut harness, egui::accesskit::Role::CheckBox, "View source");
+        harness.get_by_label("View source").click();
+        harness.step();
+        workflow::wait_settled(&mut harness);
         let timing = Arc::new(SelectionTiming::new(
             harness.read(|editor| editor.document.visit.current_source),
             Instant::now(),

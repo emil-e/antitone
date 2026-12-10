@@ -255,20 +255,10 @@ impl Fit {
         Ok(Some(negative))
     }
 
-    fn finish(
-        self,
-        classifier_drt: &drt::Target,
-        semantic_wb: SemanticWb,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<Option<Outcome>, Error> {
-        if cancelled() {
-            return Ok(None);
-        }
-        let request = &self.request;
-        let project = &request.document.project;
+    fn frame_samples(&self) -> Result<Vec<FrameSamples<'_>>, Error> {
         let picture_floor =
             picture_sample_floor(self.owned.iter().map(|f| f.picture.pixels.len()))?;
-        let frames: Vec<_> = self
+        Ok(self
             .owned
             .iter()
             .map(|frame| FrameSamples {
@@ -280,7 +270,21 @@ impl Fit {
                     &[]
                 },
             })
-            .collect();
+            .collect())
+    }
+
+    fn finish(
+        self,
+        classifier_drt: &drt::Target,
+        semantic_wb: SemanticWb,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<Outcome>, Error> {
+        if cancelled() {
+            return Ok(None);
+        }
+        let request = &self.request;
+        let project = &request.document.project;
+        let frames = self.frame_samples()?;
         let rebate: Vec<_> = self
             .owned
             .iter()
@@ -303,7 +307,8 @@ impl Fit {
             return Ok(None);
         };
         let mut model = ResponseModel::new(&self.evaluation, &self.queue);
-        let Some(mut proposal) = model.grade_anchors(&frames, effective, &mut || cancelled())?
+        let Some((mut proposal, classifier_ev)) =
+            model.grade_anchors(&frames, effective, &mut || cancelled())?
         else {
             return Ok(None);
         };
@@ -319,17 +324,17 @@ impl Fit {
         let load_started = std::time::Instant::now();
         let mut classifier = semantic_wb.load();
         let load_seconds = load_started.elapsed().as_secs_f64();
-        let initial = proposal.roll;
         let negative = proposal.negative;
+        let classifier_wb = crate::color::wb_matrix(proposal.roll.wb)?;
+        let classifier_gain = classifier_ev.exp2();
         let posts: Vec<_> = self
             .cameras
             .iter()
-            .map(|camera| {
-                Ok(crate::color::wb_matrix(initial.wb)?
-                    * camera.camera_to_ap1
-                    * initial.exposure.exp2())
-            })
-            .collect::<Result<_, Error>>()?;
+            .map(|camera| classifier_wb * camera.camera_to_ap1 * classifier_gain)
+            .collect();
+        if posts.iter().any(|matrix| !matrix.is_finite()) {
+            return Err(Error::NumericalOverflow);
+        }
         let started = std::time::Instant::now();
         if !model.semantic_refit(
             &mut proposal,
@@ -558,36 +563,76 @@ impl Fit {
         classifier_drt: drt::Target,
         semantic_wb: SemanticWb,
         cancelled: Cancellation,
-        mut progress: impl FnMut(usize, usize),
+        progress: impl FnMut(usize, usize),
     ) -> Result<Option<Outcome>, Error> {
-        let total = self.cameras.len();
-        let mut state = self;
-        for index in 0..total {
-            if cancelled.is_cancelled() {
-                return Ok(None);
-            }
-            progress(index, total);
-            let input = state.cameras[index].pixels.clone();
-            let retired = cancelled.clone();
-            let measured = background::compute(&cancelled, move || {
-                let keep = state.sample_input(index, input, || retired.is_cancelled())?;
-                Ok((state, keep))
-            })
-            .await?;
-            let Some((next, keep)) = measured else {
-                return Ok(None);
-            };
-            state = next;
-            if !keep {
-                return Ok(None);
-            }
-        }
-        progress(total, total);
+        let Some(state) = self.sample(&cancelled, progress).await? else {
+            return Ok(None);
+        };
         let retired = cancelled.clone();
         Ok(background::compute(&cancelled, move || {
             state.finish(&classifier_drt, semantic_wb, || retired.is_cancelled())
         })
         .await?
         .flatten())
+    }
+
+    async fn sample(
+        mut self,
+        cancelled: &Cancellation,
+        mut progress: impl FnMut(usize, usize),
+    ) -> Result<Option<Self>, Error> {
+        let total = self.cameras.len();
+        for index in 0..total {
+            if cancelled.is_cancelled() {
+                return Ok(None);
+            }
+            progress(index, total);
+            let input = self.cameras[index].pixels.clone();
+            let retired = cancelled.clone();
+            let measured = background::compute(cancelled, move || {
+                let keep = self.sample_input(index, input, || retired.is_cancelled())?;
+                Ok((self, keep))
+            })
+            .await?;
+            let Some((next, keep)) = measured else {
+                return Ok(None);
+            };
+            self = next;
+            if !keep {
+                return Ok(None);
+            }
+        }
+        progress(total, total);
+        Ok(Some(self))
+    }
+
+    #[cfg(test)]
+    pub(super) async fn assert_dense_tail_above(self, minimum: DVec3) {
+        let sampled = self
+            .sample(&Cancellation::default(), |_, _| {})
+            .await
+            .unwrap()
+            .unwrap();
+        let frames = sampled.frame_samples().unwrap();
+        let pictures: Vec<_> = frames
+            .iter()
+            .map(|frame| frame.picture)
+            .filter(|picture| !picture.is_empty())
+            .collect();
+        // Bound the 0.5th-percentile rank after equal-frame subsampling. Count
+        // *all* dark sites, so the bound is independent of which sites are kept.
+        let equal_count = pictures.iter().map(|picture| picture.len()).min().unwrap();
+        let rank = (equal_count * pictures.len() - 1) / 200;
+        for channel in 0..3 {
+            let dark_sites = pictures
+                .iter()
+                .flat_map(|picture| picture.iter())
+                .filter(|sample| sample[channel] <= minimum[channel])
+                .count();
+            assert!(
+                dark_sites <= rank,
+                "holder tails in channel {channel}: {dark_sites} dark sites, rank {rank}"
+            );
+        }
     }
 }

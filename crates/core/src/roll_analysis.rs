@@ -6,7 +6,7 @@ use crate::{
     color::{AP1_TO_XYZ, Balance, neutral_wb, wb_matrix},
     processing::{
         Calibration, FilmInterpretation, InputInterpretation, Inversion, NegativeInput,
-        RollSettings, exposure_multiplier,
+        RollSettings, exposure_multiplier, log_ratio,
     },
     sampling,
     source::validate_camera_matrix,
@@ -85,6 +85,7 @@ use model::SampleBatch;
 
 pub const MAX_SAMPLES_PER_FRAME: usize = 8192;
 const BALANCE_SAMPLES_PER_FRAME: usize = 2048;
+const MIN_ANCHOR_LOG_SPAN: f64 = 1e-6;
 
 #[cfg(feature = "raw")]
 #[derive(Debug, Default)]
@@ -172,13 +173,21 @@ pub fn estimate(
     current: impl Into<InputInterpretation>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<Option<Proposal>, Error> {
-    estimate_with_model(frames, current, &mut model::ScalarReference, &mut cancelled)
+    Ok(
+        estimate_with_model(frames, current, &mut model::ScalarReference, &mut cancelled)?
+            .map(|seed| seed.proposal),
+    )
 }
 
-fn calibrate(
+struct SeedEstimate {
+    proposal: Proposal,
+    density_spans: DVec3,
+}
+
+fn estimate_references(
     frames: &[FrameSamples<'_>],
     cancelled: &mut impl FnMut() -> bool,
-) -> Result<Option<Calibration>, Error> {
+) -> Result<Option<(Calibration, DVec3)>, Error> {
     if frames.is_empty() {
         return Err(Error::UnusableSample("empty analysis roll"));
     }
@@ -194,7 +203,27 @@ fn calibrate(
         return Ok(None);
     };
     let dmin = sampling::roll_dmin(&film)?;
-    Ok(Some(Calibration { dmin, dmax }.validate()?))
+    Ok(Some((Calibration { dmin }, density_spans(dmin, dmax)?)))
+}
+
+fn density_spans(dmin: DVec3, dense: DVec3) -> Result<DVec3, Error> {
+    let mut spans = DVec3::ZERO;
+    for c in 0..3 {
+        let reason = if !dmin[c].is_finite() || !dense[c].is_finite() {
+            "references must be finite"
+        } else if dense[c] <= 0. || dmin[c] <= dense[c] {
+            "require Dmin RGB > Dmax RGB > 0"
+        } else {
+            let span = log_ratio(dmin[c], dense[c]);
+            if span >= MIN_ANCHOR_LOG_SPAN {
+                spans[c] = span;
+                continue;
+            }
+            "references are too close together"
+        };
+        return Err(Error::InvalidCalibration { channel: c, reason });
+    }
+    Ok(spans)
 }
 
 fn estimate_dmax(
@@ -230,12 +259,12 @@ fn estimate_dmax(
     Ok((!cancelled()).then_some(dmax))
 }
 
-pub(crate) fn estimate_with_model(
+fn estimate_with_model(
     frames: &[FrameSamples<'_>],
     current: impl Into<InputInterpretation>,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
-) -> Result<Option<Proposal>, Error> {
+) -> Result<Option<SeedEstimate>, Error> {
     if cancelled() {
         return Ok(None);
     }
@@ -254,7 +283,7 @@ pub(crate) fn estimate_with_model(
             "roll analysis requires a negative input",
         ));
     };
-    let Some(calibration) = calibrate(frames, cancelled)? else {
+    let Some((calibration, density_spans)) = estimate_references(frames, cancelled)? else {
         return Ok(None);
     };
     let current = NegativeInput {
@@ -302,10 +331,8 @@ pub(crate) fn estimate_with_model(
         })
         .collect();
     let Some(balance) = gamma::fit_with_model(
-        NegativeInput {
-            calibration,
-            ..current
-        },
+        current,
+        density_spans,
         &matrices,
         &selected,
         model,
@@ -315,7 +342,6 @@ pub(crate) fn estimate_with_model(
         return Ok(None);
     };
     let negative = NegativeInput {
-        calibration,
         gamma_balance: balance,
         ..initial
     };
@@ -369,15 +395,33 @@ pub(crate) fn estimate_with_model(
     if cancelled() {
         return Ok(None);
     }
-    Ok(Some(Proposal {
-        negative,
-        roll,
-        photos,
-        frames: statistics,
+    Ok(Some(SeedEstimate {
+        proposal: Proposal {
+            negative,
+            roll,
+            photos,
+            frames: statistics,
+        },
+        density_spans,
     }))
 }
 
 fn meter(
+    picture: &SampleBatch,
+    negative: NegativeInput,
+    matrices: &[DMat3],
+    wb: Balance,
+    model: &mut impl ForwardModel,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Option<(f64, Vec<usize>)>, Error> {
+    let metered = meter_exposure(picture, negative, matrices, wb, model, cancelled)?;
+    if let Some((ev, _)) = &metered {
+        exposure_multiplier(*ev)?;
+    }
+    Ok(metered)
+}
+
+fn meter_exposure(
     picture: &SampleBatch,
     negative: NegativeInput,
     matrices: &[DMat3],
@@ -417,6 +461,5 @@ fn meter(
     }
     let key = quantile(&mut medians, 0.5);
     let ev = 0.18_f64.log2() - key.log2();
-    exposure_multiplier(ev)?;
     Ok(Some((ev, counts)))
 }

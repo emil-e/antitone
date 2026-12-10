@@ -287,7 +287,6 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             } else {
                 Calibration {
                     dmin: DVec3::splat(0.8),
-                    dmax: DVec3::splat(0.02),
                 }
                 .into()
             };

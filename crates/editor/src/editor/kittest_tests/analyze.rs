@@ -211,15 +211,15 @@ fn exercise_analyze(
 ) {
     harness.update(|editor| {
         editor.set_gamma(0.7);
+        editor.document.project.roll.exposure = 0.75;
         let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+            interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
             ..
         } = &mut editor.document.project.input
         else {
             panic!("Analyze fixture must use Negative");
         };
         dmin.get_or_insert(DVec3::new(0.2, 0.15, 0.1));
-        dmax.get_or_insert(DVec3::new(0.008, 0.005, 0.002));
         editor.document.source = false;
         editor.document.project.orientation.turn_clockwise();
         editor.photo_orientation_mut().flip_horizontal = true;
@@ -353,6 +353,7 @@ fn exercise_analyze(
             before.source_ids().collect::<Vec<_>>()
         );
         assert!(editor.document.analysis_review().is_none());
+        assert_eq!(after.roll.exposure, 0.);
         assert_eq!(after.input.gamma(), before.input.gamma());
         assert_eq!(
             Editor::response_of(&after.input),
@@ -448,7 +449,7 @@ fn exercise_analyze(
         assert!(
             editor
                 .status
-                .contains("too few eligible roll picture samples for Dmax"),
+                .contains("too few eligible roll picture samples for the dense tail"),
             "{}",
             editor.status
         )

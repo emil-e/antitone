@@ -68,7 +68,7 @@ ANTITONE_SAMPLES=/absolute/samples cargo test --locked --offline --release \
   -- --ignored --nocapture
 ```
 
-Its named files and area/Dmax assertions apply only to that case; neither route certifies photographic success or a general opening detector.
+The named files and opening bounds apply to this scan set, not to holder detection in general.
 
 A unity-WB project can compare the current Negative analysis against the former first-scan as-shot basis on one complete read-only roll:
 
@@ -194,7 +194,7 @@ ANTITONE_DUST_RAW=/absolute/read-only-photo.ARW \
 
 Set `ANTITONE_DUST_LARGE=1` for a 4780×2508 window at 1:1 zoom, a near-square synthetic crop and alternating 90/116/58-source-pixel brushes. The report prints detail/underlay grids separately from window capture size. Halfway through, successive pans and another stroke exercise layout replacement; the report records whether acquisition was pending. This exercises large-frame retention, larger masks and superseded layouts.
 
-It reports donor acceptance and matching-frame GPU completion, including harness rendering/readback overhead. It uses fixed synthetic Negative anchors and predefined source positions, so choose inputs with room for separate valid repairs; timings do not assess photographic healing quality or native presentation. Application session events separately record stroke release, donor acceptance, working acquisition phases and colour submission/completion.
+It reports donor acceptance and matching-frame GPU completion, including harness rendering/readback overhead. It uses a fixed synthetic film base and predefined source positions, so choose inputs with room for separate valid repairs; timings do not assess photographic healing quality or native presentation. Application session events separately record stroke release, donor acceptance, working acquisition phases and colour submission/completion.
 
 ### Separating input, queue work and presentation
 
@@ -298,7 +298,7 @@ ANTITONE_PHOTO_OUTPUT="$PWD/.cache/photographic-FRESH" \
   --test photographic_samples -- --ignored --nocapture
 ```
 
-The `paired/` output develops the train calibration references and three photographs (`DSC04520`, `DSC04522`, `DSC04524`) in Negative's unity-WB basis, writes paired 512×384 original-pixel TIFF crops in both targets, and varies correction, ordered adjustment layers and colour controls. Reports include RGB16 difference distributions, counts above one 8-bit-code equivalent, nonclipped reference coverage and export time. Inspect the paired files before attributing a difference to precision; the outputs also include GPU-versus-OCIO rendering differences. Crop timings include export setup and encoding, and do not predict full-frame throughput. The [full-size exercise](#export) measures that workload separately.
+The `paired/` output develops the train film-base reference and three photographs (`DSC04520`, `DSC04522`, `DSC04524`) in Negative's unity-WB basis, writes paired 512×384 original-pixel TIFF crops in both targets, and varies correction, ordered adjustment layers and colour controls. Reports include RGB16 difference distributions, counts above one 8-bit-code equivalent, nonclipped reference coverage and export time. Inspect the paired files before attributing a difference to precision; the outputs also include GPU-versus-OCIO rendering differences. Crop timings include export setup and encoding, and do not predict full-frame throughput. The [full-size exercise](#export) measures that workload separately.
 
 The `colourfulness/` output isolates Saturation, positive/negative Vibrance and their combination on a 1024×768 train crop, with Film & paper bypassed and with colour paper enabled. Compare muted and vivid regions, neutral transitions and shadow noise; these are rendered examples rather than a colour-appearance oracle. Filter by `saturation_vibrance_with_film_paper_samples` to generate only that set.
 
@@ -320,7 +320,7 @@ Reported RMS/max errors are approximation diagnostics, not implementation tolera
 
 ## RAW and complete GPU chain
 
-On macOS, the private X-Trans exercise checks import, unity/as-shot WB, Save/Open, both display targets and reopened 192×128 TIFF/EXR exports. Supply a colon-separated list of X-Trans RAFs; Negative uses synthetic anchors to exercise inversion, not assess film calibration:
+On macOS, the private X-Trans exercise checks import, unity/as-shot WB, Save/Open, both display targets and reopened 192×128 TIFF/EXR exports. Supply a colon-separated list of X-Trans RAFs; Negative uses a synthetic film base to exercise inversion, not assess film calibration:
 
 ```sh
 ANTITONE_XTRANS_SAMPLES="/absolute/first.RAF:/absolute/second.RAF" \
@@ -339,7 +339,7 @@ cargo test --locked --offline --features gpu --lib photographic::gpu_tests::gpu_
 cargo test --locked --offline --features raw,gpu,export,project,ocio-reference --test raw_sony_lens
 ```
 
-[Authored RAW checks](development.md#feature-specific-checks) check developed-pixel immutability, measured anchors (`2e-12`) and sampled LibRaw matrix agreement (`2/65535`).
+[Authored RAW checks](development.md#feature-specific-checks) check developed-pixel immutability, measured film base (`2e-12`) and sampled LibRaw matrix agreement (`2/65535`).
 
 For independent upstream OCIO → Metal:
 
@@ -413,7 +413,7 @@ ANTITONE_RAW_SAMPLES=/absolute/samples \
   -- --ignored --nocapture
 ```
 
-It reads the three train/calibration RAW inputs read-only. `ANTITONE_EXPORT_RESOURCE_CASE` selects `native`, `rotated`, `corrected-native` or `corrected-rotated`; `ANTITONE_EXPORT_RESOURCE_FORMAT=tiff` narrows a run to TIFF; `ANTITONE_EXPORT_RESOURCE_LOCALS=2` adds ordered linear and inverted radial locals (the post-export regrade preserves them); `ANTITONE_EXPORT_RESOURCE_BACKEND=gpu` selects the production engine (the default), while adding `ocio-reference` to the features enables `reference` or `compare` (reference followed by production GPU) for matched independent scalar/OCIO-reference measurements with identical source, grade, composition and encoders.
+It reads the train and film-base RAW inputs read-only. `ANTITONE_EXPORT_RESOURCE_CASE` selects `native`, `rotated`, `corrected-native` or `corrected-rotated`; `ANTITONE_EXPORT_RESOURCE_FORMAT=tiff` narrows a run to TIFF; `ANTITONE_EXPORT_RESOURCE_LOCALS=2` adds ordered linear and inverted radial locals (the post-export regrade preserves them); `ANTITONE_EXPORT_RESOURCE_BACKEND=gpu` selects the production engine (the default), while adding `ocio-reference` to the features enables `reference` or `compare` (reference followed by production GPU) for matched independent scalar/OCIO-reference measurements with identical source, grade, composition and encoders.
 
 Record power source and configured mode with timing observations (`pmset -g batt` and `pmset -g custom` on macOS). Battery operation or a different power mode can alter CPU/GPU clock budgets, so comparisons that straddle a power transition are not matched latency evidence; numerical/file equality remains valid. Do not change system power settings, purge caches or interrupt other applications to improve a result without agreement.
 

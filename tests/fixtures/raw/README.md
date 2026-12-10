@@ -14,11 +14,11 @@ The grid has four columns and three rows of 64×64 tiles. Values below are camer
 
 | Row | Column 0 | Column 1 | Column 2 | Column 3 |
 | --- | --- | --- | --- | --- |
-| 0 | (3000,3000,3000), Dmin patch | (128,128,128), Dmax patch | (1000,1000,1000) | (2400,1200,600) |
+| 0 | (3000,3000,3000), Dmin patch | (128,128,128), dense patch | (1000,1000,1000) | (2400,1200,600) |
 | 1 | (1200,2400,600) | (600,1200,2400) | (3200,3200,3200), above base | (600,1000,1800) |
 | 2 | (256,256,256) | (512,512,512) | (1024,1024,1024) | (2048,2048,2048) |
 
-Tile joins use 32-pixel integer-rounded bilinear ramps; centres remain uniform. Smooth joins avoid artificial AHD undershoot from abrupt colour steps. The 16×16 cores at (24,24) and (88,24) leave interpolation support inside the Dmin/Dmax plateaus. Framework picker tests select those cores explicitly: larger 32×32 supports at (16,16) and (80,16) reach the ramp neighbours under SDK bilinear demosaicing, even where LibRaw AHD preserves the plateau. Uniform-core values are expected from `(sensor-black)/(white-black)`, with a two-RGB16-code allowance; they are not outputs recorded from a reference run. The above-base patch and Dmax neighbourhood retain signed/HDR model-4 working values.
+Tile joins use 32-pixel integer-rounded bilinear ramps; centres remain uniform. Smooth joins avoid artificial AHD undershoot from abrupt colour steps. The 16×16 cores at (24,24) and (88,24) leave interpolation support inside the film-base and dense plateaus. Framework picker tests select those cores explicitly: larger 32×32 supports at (16,16) and (80,16) reach the ramp neighbours under SDK bilinear demosaicing, even where LibRaw AHD preserves the plateau. Uniform-core values are expected from `(sensor-black)/(white-black)`, with a two-RGB16-code allowance; they are not outputs recorded from a reference run.
 
 ## Matching correction pair
 

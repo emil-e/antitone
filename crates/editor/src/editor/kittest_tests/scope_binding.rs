@@ -92,7 +92,6 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         wait_opened_photo(&mut harness);
         harness.enter(|editor, cx| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.set_dmax(Some(DVec3::splat(0.02)));
             editor.document.source = false;
             let working = &mut editor.document.visit.working_view;
             working.clear();

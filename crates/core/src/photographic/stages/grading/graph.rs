@@ -10,7 +10,7 @@ fn grading_context(
 ) -> [[u32; 4]; 2] {
     // Match the filtered-view gain packing rather than changing CPU/GPU rounding.
     [
-        [parameters.anchor.w.exp().to_bits(), 0, 0, 0],
+        [parameters.log_roll_gain.exp().to_bits(), 0, 0, 0],
         [coverage, 0, 0, 0],
     ]
 }

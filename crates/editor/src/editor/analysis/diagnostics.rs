@@ -103,13 +103,6 @@ fn render_roll(
             let fraction = at.fract();
             values[at.floor() as usize] * (1. - fraction) + values[at.ceil() as usize] * fraction
         });
-        let global_tail_count: [usize; 3] = std::array::from_fn(|channel| {
-            eligibility
-                .pixels
-                .iter()
-                .filter(|p| p[channel] <= calibration.dmax[channel])
-                .count()
-        });
         frames.push(json!({
             "file": path.file_name().unwrap().to_string_lossy(),
             "local_support": crate::flat_field::reference::suggest_region(source)?.map(array),
@@ -117,7 +110,6 @@ fn render_roll(
             "picture_accepted": eligibility.pixels.len(),
             "preview_picture_ap1_luminance_median": luminances.get(luminances.len()/2),
             "picture_channel_lower_half_percent": lower_tail,
-            "picture_count_at_or_below_roll_dmax": global_tail_count,
             "preview_negative_fraction": working.iter().filter(|p| p.min_element()<0.).count() as f64/working.len() as f64,
             "preview_hdr_fraction": working.iter().filter(|p| p.max_element()>1.).count() as f64/working.len() as f64,
         }));

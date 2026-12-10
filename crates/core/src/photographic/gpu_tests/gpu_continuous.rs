@@ -105,7 +105,6 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
         }
         let calibration = Calibration {
             dmin: DVec3::splat(0.7),
-            dmax: DVec3::splat(0.01),
         };
         let roll = RollSettings::default();
         let photo = AdjustmentLayerSettings {
@@ -256,7 +255,6 @@ fn integer_values_preserve_output_bits_in_native_and_continuous_transport() {
             ProcessingSource::new_continuous(&device, &floats, DMat3::IDENTITY, None).unwrap();
         let calibration = Calibration {
             dmin: DVec3::splat(0.7),
-            dmax: DVec3::splat(0.01),
         };
         let parameters =
             ProcessingParameters::positive(calibration, RollSettings::default(), DMat3::IDENTITY)

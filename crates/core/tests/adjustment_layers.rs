@@ -453,7 +453,6 @@ fn exposure_and_contrast_stages_obey_list_order() {
 fn locals_follow_unchanged_global_pipeline_and_preserve_floor_flags() {
     let calibration = Calibration {
         dmin: DVec3::splat(0.2),
-        dmax: DVec3::splat(0.02),
     };
     let photo = AdjustmentLayerSettings {
         exposure: 1.,
@@ -718,7 +717,6 @@ fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::In
     antitone::processing::InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative {
             dmin: Some(cal.dmin),
-            dmax: Some(cal.dmax),
             response: antitone::processing::Response::film(),
             gamma: antitone::processing::DEFAULT_GAMMA,
             gamma_balance: antitone::color::Balance::default(),

@@ -15,7 +15,6 @@ fn completed_thumbnails_charge_only_the_allocations_they_still_own() {
     let mut project = crate::project::Project {
         input: Calibration {
             dmin: DVec3::splat(0.8),
-            dmax: DVec3::splat(0.02),
         }
         .into(),
         ..Default::default()

@@ -7,7 +7,6 @@ fn document() -> Document {
         .join("tests/fixtures/raw/roll-0.dng");
     document.import(&[path]).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     set_map(&mut document, 1.05);
     document
 }
@@ -65,13 +64,10 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
             .unwrap();
     }
     source.adjustment_layers = Some(layers);
-    // These valid f64 calibration anchors cannot be represented by the photographic shader ABI.
+    // This valid f64 film base cannot be represented by the photographic shader ABI.
     let dmin = 1e-50_f64;
-    let dmax = 1e-51_f64;
     document.project.set_dmin(Some([dmin; 3]));
-    document.project.set_dmax(Some([dmax; 3]));
     assert_eq!(dmin as f32, 0.);
-    assert_eq!(dmax as f32, 0.);
     assert!(
         crate::editor::processing::source_stages_with_matrix(
             Some(&device),

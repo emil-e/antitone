@@ -49,7 +49,6 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
         let gpu_field = Arc::new(GpuFlatField::new(&device, field).unwrap());
         let calibration = (Calibration {
             dmin: DVec3::new(0.28, 0.23, 0.25),
-            dmax: DVec3::new(0.01, 0.005, 0.001),
         })
         .validate()
         .unwrap();

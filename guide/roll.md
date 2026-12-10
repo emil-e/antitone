@@ -25,24 +25,18 @@ light as for the scans. Choose **Choose reference…**, select that RAW, then dr
 area inside the illuminated part of the frame that includes the centre and excludes
 the holder. Click **Apply**.
 
-Set up correction before calibration. Changing it leaves the existing Dmin and Dmax
-values in place; run Analyze or measure both again for the new setup. **Enabled**
-toggles the saved correction; the section reset removes it so you can choose a
-different reference. The project saves the correction itself.
+Set up correction before calibration. Changing it preserves the film base and gamma
+balance; rerun Analyze or pick the film base and gamma balance again for the new setup.
+**Enabled** toggles the saved correction; the section reset removes it so you can
+choose a different reference. The project saves the correction itself.
 
-## Calibration: Dmin and Dmax
+## Calibration: film base
 
-Calibration supplies two density references for inversion:
-
-- **Dmin (film base)** measures a low-density area, usually clear film between or
-  around frames. It anchors black in the positive.
-- **Dmax** measures a dense area of the negative. It anchors white in the positive.
-
-**Analyze** measures both, or set them with **Pick Dmin (film base)** and **Pick Dmax**.
-Click a patch to measure it, or drag a rectangle and click **Apply**. The swatches and
-RGB readouts show the two measurements. When both picks give a usable calibration,
-the viewer switches from the source negative to the positive. **View source** lets
-you inspect the negative again.
+**Dmin (film base)** anchors black in the positive. **Analyze** measures it, or use
+**Pick Dmin (film base)** on clear film between or around frames. Click a patch to
+measure it, or drag a rectangle and click **Apply**. The swatch and RGB readout show
+the measurement. The first usable measurement switches the viewer from the source
+negative to the positive. Use **View source** to inspect the negative again.
 
 ## Gamma & balance
 
@@ -50,11 +44,11 @@ you inspect the negative again.
 - **Balance** (the gamma balance wheel) changes the contrast of the colour channels
   relative to one another. Use it when the cast varies with tone, for example cool
   shadows and warm highlights.
-- **Eyedropper:** after calibration, pick a patch that should be neutral to set
-  Gamma Balance and Roll white balance together. Check other tones afterward; a
-  single patch only tells you about its own tone.
-- **Hold midtone colour** (pin, on by default) adjusts Roll white balance as you edit
-  Gamma or Balance, to hold the current photo's midtone colour. Other tones or frames
+- **Eyedropper:** after measuring film base, pick a dense neutral patch to set **Gamma Balance**.
+  Roll white balance and exposure stay as set. To neutralize a patch, use the separate
+  Roll white balance eyedropper.
+- **Hold midtone colour** (pin, on by default) adjusts Roll white balance when you
+  adjust Gamma or Balance manually, to hold the current photo's midtone colour. Other tones or frames
   may still shift. Unpin to stop compensation without clearing the white balance
   already set.
 
@@ -65,7 +59,7 @@ Inversion uses them to compensate for that compression when estimating scene lig
 rather than adding a film curve to the positive. **Toe** compensates at low exposures
 (shadows in the positive); **Shoulder** compensates at high exposures (highlights).
 Set Toe to 1 and Shoulder to 0 for no toe or shoulder compensation; Gamma still
-sets contrast between the anchors.
+sets contrast.
 
 ## Noise Reduction
 

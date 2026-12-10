@@ -54,11 +54,14 @@ mod tests {
     fn forward_curve_inverts_the_photographic_no_shoulder_response() {
         let curve = reference();
         let base = 0.8;
-        let white = base * (-curve.density(1.) * std::f64::consts::LN_10).exp();
+        // The inverse and forward curves have the same shape. Their scale is set
+        // independently by the split between the simulated knee and ISO meter gray.
+        let speed_signal =
+            curve.knee * (10_f64.powf(0.15 * curve.toe / curve.gamma) - 1.).powf(1. / curve.toe);
+        let gray_signal = speed_signal * 6.942004590872447;
         let inversion = Inversion::new(NegativeInput {
             calibration: Calibration {
                 dmin: DVec3::splat(base),
-                dmax: DVec3::splat(white),
             },
             response: Response {
                 toe: curve.toe,
@@ -72,7 +75,8 @@ mod tests {
             let positive = curve.gray * 2_f64.powf(stops as f64 / 2.);
             let transmission = base * 10_f64.powf(-curve.density(positive));
             let actual = inversion.apply(DVec3::splat(transmission)).unwrap().rgb.x;
-            assert!((actual - positive).abs() < 2e-10 * positive.max(1.));
+            let expected = 0.18 * positive / gray_signal;
+            assert!((actual - expected).abs() < 2e-10 * expected.max(1.));
         }
     }
 

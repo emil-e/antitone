@@ -251,7 +251,7 @@ fn authored_dng_scan_keeps_crop_proxy_centres_and_original_reference_values() {
 }
 
 #[test]
-fn authored_raw_keeps_the_measured_anchors_and_libraw_matrix_agreement() {
+fn authored_raw_uses_measured_dmin_and_keeps_libraw_matrix_agreement() {
     use antitone::processing::{Calibration, Inversion, NegativeInput, Response};
     let scan = DevelopedSource::open(&fixture(), None).unwrap();
     let calibration = Calibration {
@@ -266,20 +266,12 @@ fn authored_raw_keeps_the_measured_anchors_and_libraw_matrix_agreement() {
             },
         )
         .unwrap(),
-        dmax: antitone::sampling::camera::reference(
-            &scan,
-            None,
-            Rect {
-                x: 80,
-                y: 16,
-                width: 32,
-                height: 32,
-            },
-        )
-        .unwrap(),
     }
     .validate()
     .unwrap();
+    let dense =
+        antitone::sampling::camera::reference(&scan, None, [80, 16, 32, 32].into()).unwrap();
+    assert!(dense.cmplt(calibration.dmin * 10_f64.powf(-0.15)).all());
     for gamma in [0.1, 0.65, 1., 3.] {
         let inversion = Inversion::new(NegativeInput {
             calibration,
@@ -297,12 +289,11 @@ fn authored_raw_keeps_the_measured_anchors_and_libraw_matrix_agreement() {
                 .max_element()
                 <= 2e-12
         );
-        assert!(
-            (inversion.apply(calibration.dmax).unwrap().rgb - DVec3::ONE)
-                .abs()
-                .max_element()
-                <= 2e-12
-        );
+        let speed_point = inversion
+            .apply(calibration.dmin * 10_f64.powf(-0.15))
+            .unwrap();
+        let dense = inversion.apply(dense).unwrap();
+        assert!(dense.rgb.is_finite() && dense.rgb.cmpgt(speed_point.rgb).all());
     }
     let mut raw = RawFile::open_uncorrected(&fixture()).unwrap();
     let matrix = raw.metadata().camera_to_srgb();
@@ -392,17 +383,6 @@ fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
             None,
             Rect {
                 x: 16,
-                y: 16,
-                width: 32,
-                height: 32,
-            },
-        )
-        .unwrap(),
-        dmax: antitone::sampling::camera::reference(
-            &scan,
-            None,
-            Rect {
-                x: 80,
                 y: 16,
                 width: 32,
                 height: 32,

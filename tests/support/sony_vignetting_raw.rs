@@ -173,7 +173,6 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     let scan = antitone::scan::DevelopedSource::open(file.path(), Some([1.; 4])).unwrap();
     let base = Calibration {
         dmin: DVec3::splat(0.7),
-        dmax: DVec3::splat(0.01),
     };
     let region = antitone::raw::Rect::from([56, 56, 8, 8]);
     assert!(scan.pixel(60, 60).unwrap().max_element() > 1.);
@@ -201,7 +200,6 @@ fn headroom_measurements_compose_with_residual_flat_field() {
         input: InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
                 dmin: Some(DVec3::splat(0.7)),
-                dmax: Some(DVec3::splat(0.01)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
                 gamma_balance: Default::default(),
@@ -269,11 +267,11 @@ fn headroom_measurements_compose_with_residual_flat_field() {
     assert_eq!(recipe.neutral.correction.as_ref(), Some(&field));
     let mut low_light = reopened;
     if let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { dmax, .. },
+        interpretation: antitone::processing::FilmInterpretation::Negative { dmin, .. },
         ..
     } = &mut low_light.input
     {
-        *dmax = Some(DVec3::splat(1. / 65535.));
+        *dmin = Some(DVec3::splat(1. / 65535.));
     }
     serde_json::to_value(&low_light).unwrap();
 }

@@ -310,7 +310,6 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         let mut document = Document::default();
         document.import(&paths).unwrap();
         document.project.set_dmin(Some([0.28, 0.23, 0.25]));
-        document.project.set_dmax(Some([0.01, 0.005, 0.001]));
         let source = document
             .project
             .source(document.project.sources[2].id)

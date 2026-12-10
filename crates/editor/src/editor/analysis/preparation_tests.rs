@@ -32,7 +32,6 @@ pub(in crate::editor) fn fixture_document() -> (
     let mut document = Document::default();
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     (document, directory, device, queue)
 }
 

@@ -31,7 +31,6 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                 );
                 let calibration = (Calibration {
                     dmin: DVec3::new(0.8, 0.7, 0.9),
-                    dmax: DVec3::new(0.003, 0.002, 0.001),
                 })
                 .validate()
                 .unwrap();

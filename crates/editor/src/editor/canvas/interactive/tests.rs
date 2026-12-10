@@ -123,7 +123,6 @@ fn completed_frames_keep_their_own_processing_until_scope_retirement() {
         .unwrap();
         let cal = Calibration {
             dmin: DVec3::new(0.19, 0.14, 0.12),
-            dmax: DVec3::new(0.008, 0.004, 0.002),
         };
         let original = recipe(&input, composition, cal, Default::default());
         let capture = PhotographRequest::Recipe(Arc::new(original.clone()));

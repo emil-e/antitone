@@ -17,7 +17,6 @@ use crate::{
 use std::sync::Arc;
 
 mod query;
-pub(super) use query::roll_from_samples;
 
 #[cfg(test)]
 mod tests;
@@ -28,7 +27,7 @@ pub(super) const LAYER: Display = Display {
     ..Display::sample("WB neutral")
 };
 
-pub(super) fn roll_input(editor: &Editor) -> Result<crate::image_recipe::ImageRecipe, String> {
+fn roll_input(editor: &Editor) -> Result<crate::image_recipe::ImageRecipe, String> {
     let mut recipe = editor
         .positive_recipe(
             editor.input(),

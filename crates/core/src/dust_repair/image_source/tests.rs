@@ -52,7 +52,6 @@ fn repair_inputs_share_corrected_signed_hdr_and_negative_values_across_blocks_an
         (
             crate::processing::Calibration {
                 dmin: DVec3::splat(0.8),
-                dmax: DVec3::splat(0.02),
             }
             .into(),
             0.,
@@ -176,7 +175,6 @@ fn repair_inputs_keep_masked_values_zero_and_saturate_extreme_required_values() 
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     let mut input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
-        dmax: DVec3::splat(0.14),
     });
     if let InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },
@@ -239,7 +237,6 @@ fn masked_nonfinite_authored_values_are_unused_but_required_values_reject() {
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     let input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
-        dmax: DVec3::splat(0.14),
     });
     let mut source = Source::from_recipe(
         None,

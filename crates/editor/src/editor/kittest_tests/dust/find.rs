@@ -26,9 +26,6 @@ fn private_find_dust_review_and_repaired_canvas() {
             e.set_dmin(Some(DVec3::from_array(std::array::from_fn(|i| {
                 channels[i][channels[i].len() * 98 / 100]
             }))));
-            e.set_dmax(Some(DVec3::from_array(std::array::from_fn(|i| {
-                channels[i][channels[i].len() / 10].max(1e-6)
-            }))));
             e.set_gamma(1.0);
             e.set_test_photo_settings(|photo| {
                 photo.exposure = if std::env::var_os("ANTITONE_TRIAL_WINDOW").is_some() {

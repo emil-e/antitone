@@ -31,7 +31,6 @@ fn estimate_authored(
         NegativeInput {
             calibration: Calibration {
                 dmin: DVec3::splat(0.5),
-                dmax: DVec3::splat(0.03),
             },
             response: crate::processing::Response {
                 toe: 1.,
@@ -93,7 +92,24 @@ fn a_strong_vote_is_not_clamped_until_after_pooling() {
     feature = "render"
 ))]
 #[test]
-fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
+fn semantic_refit_changes_wb_and_keeps_provisional_exposure_without_remetering() {
+    #[derive(Default)]
+    struct SingleRead(bool);
+
+    impl ForwardModel for SingleRead {
+        fn read(
+            &mut self,
+            negative: NegativeInput,
+            points: &[DVec3],
+            cancelled: &mut dyn FnMut() -> bool,
+            consume: &mut dyn FnMut(usize, DVec3) -> Result<(), Error>,
+        ) -> Result<bool, Error> {
+            assert!(!self.0, "semantic WB only needs one pass over the picture");
+            self.0 = true;
+            AuthoredPositives.read(negative, points, cancelled, consume)
+        }
+    }
+
     let first = vec![cast(-0.4, 0.2, 1e-12); 300];
     let second = vec![cast(0.2, -0.2, 0.18); 300];
     let withheld = vec![cast(0.9, 0.7, 0.18); 300];
@@ -124,29 +140,18 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
         .collect();
     let negative = NegativeInput::from(Calibration {
         dmin: DVec3::splat(0.5),
-        dmax: DVec3::splat(0.03),
     });
-    let mut proposal = Proposal {
-        negative,
-        roll: RollSettings::default(),
-        photos: vec![AdjustmentLayerSettings::default(); frames.len()],
-        frames: vec![
-            FrameStatistics {
-                film_samples: 0,
-                picture_samples: 300,
-                balance_eligible: 300,
-                balance_samples: 300,
-                exposure_samples: 0,
-                grayness: None
-            };
-            frames.len()
-        ],
-    };
+    let (mut proposal, _) = grade_anchors(&frames, negative, &mut AuthoredPositives, &mut || false)
+        .unwrap()
+        .unwrap();
+    let initial = proposal.roll;
+    assert!((initial.wb.warmth + 0.2).abs() < 1e-12);
+    let mut model = SingleRead::default();
     assert!(
         semantic_refit(
             &mut proposal,
             &frames,
-            &mut AuthoredPositives,
+            &mut model,
             &mut || false,
             |frame, indices, _| {
                 assert!(frame < 3, "no classification without picture evidence");
@@ -156,18 +161,19 @@ fn semantic_refit_only_grades_the_roll_and_meters_abstaining_photos() {
         )
         .unwrap()
     );
+    assert!(model.0);
     assert!((proposal.roll.wb.warmth - 0.1).abs() < 1e-12);
+    assert_eq!(proposal.roll.exposure, initial.exposure);
     assert!(
         proposal
             .photos
             .iter()
             .all(|p| p.wb == Balance::default() && p.exposure == 0.)
     );
-    assert_eq!(proposal.frames[0].exposure_samples, 300);
-    assert_eq!(proposal.frames[2].balance_samples, 0);
-    assert_eq!(proposal.frames[2].exposure_samples, 300);
-    assert_eq!(proposal.frames[3].exposure_samples, 0);
-    assert_eq!(proposal.frames[4].balance_samples, 0);
+    let balance_counts: Vec<_> = proposal.frames.iter().map(|f| f.balance_samples).collect();
+    let exposure_counts: Vec<_> = proposal.frames.iter().map(|f| f.exposure_samples).collect();
+    assert_eq!(balance_counts, [300, 300, 0, 0, 0]);
+    assert_eq!(exposure_counts, [300, 300, 300, 0, 0]);
 }
 
 #[test]
@@ -200,7 +206,6 @@ fn mixed_camera_mappings_supply_each_photos_colour_vote_and_exposure() {
     let picture = SampleBatch::new(camera.iter().map(|p| p.as_slice()));
     let negative = NegativeInput::from(Calibration {
         dmin: DVec3::splat(0.5),
-        dmax: DVec3::splat(0.03),
     });
     let (wb, counts) = estimate(
         &picture,

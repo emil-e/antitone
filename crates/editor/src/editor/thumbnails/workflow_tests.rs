@@ -36,7 +36,6 @@ fn editor(
         editor.presentation = Ok(Presentation::new(&device).await.unwrap());
         editor.document = editor.document.replacement(document);
         editor.set_dmin(editor.document.state.project.dmin().map(DVec3::from_array));
-        editor.set_dmax(editor.document.state.project.dmax().map(DVec3::from_array));
 
         editor.document.thumbnails = (Thumbnails::with_developments(
             device.clone(),
@@ -120,7 +119,6 @@ fn visible_then_eager_demand_finishes_without_paint_at_zero_optional_limits() {
 fn visible_preview_order_drives_work_and_a_new_pass_reuses_ready_images() {
     let (mut document, _sources) = document(3);
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     let [first, _, third] = document.project.source_ids().collect::<Vec<_>>()[..] else {
         unreachable!();
     };
@@ -190,7 +188,6 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
     let mut document = Document::default();
     document.project.input = Calibration {
         dmin: DVec3::splat(0.8),
-        dmax: DVec3::splat(0.02),
     }
     .into();
     document.import(&[raw.path().to_owned()]).unwrap();
@@ -259,7 +256,6 @@ fn draft_development_is_shared_by_the_thumbnail_recipe_source_request_and_cache_
 fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest_roll() {
     let (mut document, _sources) = document(2);
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     let visible = document.project.source_ids().collect::<Vec<_>>();
     let disk = tempfile::tempdir().unwrap();
     let scheduler = source_loading::SourceLoader::new();

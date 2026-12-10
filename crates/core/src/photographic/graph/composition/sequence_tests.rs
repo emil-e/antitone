@@ -17,7 +17,6 @@ fn native_and_working_identity_use_captured_values_not_uniform_packing() {
     let input = crate::processing::InputInterpretation::Film(
         crate::processing::FilmInterpretation::Negative {
             dmin: Some(DVec3::splat(0.8)),
-            dmax: Some(DVec3::splat(0.02)),
             response: Response::film(),
             gamma: 0.75,
             gamma_balance: Default::default(),
@@ -278,7 +277,6 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     let negative = NegativeInput {
         calibration: Calibration {
             dmin: DVec3::new(0.7, 0.6, 0.5),
-            dmax: DVec3::new(0.1, 0.08, 0.06),
         },
         gamma: 1.,
         gamma_balance: Balance::default(),
@@ -312,11 +310,9 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
 
     // Gamma-one, unshaped inversion reduces to a ratio, and the two exposures give 2 × ¼.
     // This fixture checks operation placement without a second photographic evaluator.
-    let native_response = |sensor: DVec3| {
-        let calibration = negative.calibration;
-        (calibration.dmin / sensor - DVec3::ONE)
-            / (calibration.dmin / calibration.dmax - DVec3::ONE)
-    };
+    let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
+    let native_response =
+        |sensor: DVec3| (negative.calibration.dmin / sensor - DVec3::ONE) / divisor;
     let grade_gain = 0.5;
     let scale = Scale(DVec3::new(0.75, 1.25, 0.9));
     let effects = {

@@ -257,7 +257,7 @@ impl tool::Tool for FlatTool {
                 ui.add(egui::Label::new(ready.path.file_name().unwrap_or_default().to_string_lossy()).truncate()).on_hover_text(ready.path.display().to_string());
             }
             ui.small("Select the illuminated area, excluding the holder and including the image centre.");
-            ui.small("Dmin/Dmax stay unchanged; re-pick them after applying correction.");
+            ui.small("Dmin stays unchanged; re-pick it after applying correction.");
         });
     }
 
@@ -503,7 +503,7 @@ impl Change {
                     self.edit.replace_snapshot(Arc::new(document));
                     editor.commit_document(self.edit).expect("current document edit");
                     editor.document.correction = correction.into();
-                    editor.status = "Project ready. Flat-field changes keep Dmin/Dmax RGB; re-pick calibration for this setup.".into();
+                    editor.status = "Project ready. Flat-field changes keep Dmin RGB; re-pick film base for this setup.".into();
                     editor.start_working_preview(cx);
                 }
                 Err(error) => {

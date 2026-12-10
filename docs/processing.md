@@ -71,26 +71,19 @@ The estimator compares interior luminance quantiles from an as-shot AP1 proxy be
 
 [Lazy source preparation](architecture.md#services-and-workers) resolves the value before publishing a processed positive, including cache hits and cold exports. Edits to crop, WB, exposure or look do not re-meter the capture. Missing usable colour/framing or insufficient nonclipped luminance produces an explicit unavailable result with zero starting EV; manual exposure remains available. [Projects](projects.md#save-accepted-choices-not-working-machinery) retain completed values separately from accepted controls.
 
-## Two anchors define the response
+## Film base and nominal exposure
 
-The names Dmin and Dmax come from film density, but the stored values are **linear camera RGB measurements**, not optical densities:
+**Dmin** is a positive, linear camera-RGB measurement of film base, not an optical density. It sets zero in each channel. Denser samples produce more light in the positive, with headroom above one. The dense-tail statistic used in [Analyze](roll-analysis.md#2-measure-film-base-and-the-dense-tail) informs gamma balance; it does not set the exposure scale.
 
-- **Dmin** represents low-density film, usually film base. It transmits more light and anchors the positive at zero.
-- **Dmax** represents a dense part of the negative. It transmits less light and anchors the positive at one.
+For camera transmission `s`, base `B`, channel gamma `g`, toe `t` and `h = Shoulder / ln(10)`, let `l = ln(B/s)` and `q = t*l/(g-h*l)`. The unscaled response is `sign(q) * abs(expm1(q))^(1/t)`. Toe 1 with no shoulder reduces this to `(B/s)^(1/g) - 1`. New grades and gamma resets start at **0.60**, a shared response prior rather than a measured film slope.
 
-For inversion, Dmin's measured value must be greater than Dmax's in each channel. The RGB anchors need not come from one jointly neutral pixel; their role is to establish each channel's response, not to declare a sampled object white. Successful reference picks are retained, undoable and saveable even when the pair cannot define an inversion. Positive rendering reports that failure; source viewing and reference picking remain available.
+### One shared exposure divisor
 
-Between the anchors, the curve works with relative log attenuation: how much less light a sample transmits than the Dmin reference. Gamma controls the response through that interval; toe and shoulder change its shape. Toe 1 with no shoulder removes that shaping; gamma still sets the curve's contrast between the anchors.
+The model evaluates the unscaled response at **0.15 optical density above base** (`l = 0.15 * ln(10)`), representing the [ISO 5800](https://www.iso.org/standard/11948.html) speed point. With reflected-meter constant 12.5 and an ideal on-axis lens, nominal metered gray receives about **6.94 times** the speed-point exposure. Multiplying the speed-point response by 6.94 and dividing by 0.18 gives the normalization divisor. The default response gives **61.54**. Global gamma, toe and shoulder determine this one divisor for all channels; relative gamma balance only affects the channel curves. This is a nominal starting exposure, not a stock or scanner calibration.
 
-New grades and gamma resets start at **0.60**, a shared practical response prior rather than a measured film gamma: using one common value leaves stock/process contrast differences available. Analyze fits relative channel balance while preserving the selected global gamma. The anchors are not clipping limits: the per-channel response extends to signed outputs beyond film base and above-one highlights from denser samples. Calibration and inversion use camera-light ratios independently of decoder quantization.
+### Finite continuation at zero transmission
 
-### Finite continuation beyond the calibrated range
-
-For each channel, let `B` be Dmin, `W` be Dmax, `s` be transmitted camera light, `g` be gamma, `t` be Toe and `h = Shoulder / ln(10)`. The response uses density `l = ln(B/s)` and exponent `q = t*l/(g-h*l)`, normalized so `B` maps to zero and `W` to one. Signed `expm1(q)` with a `1/t` power gives the toe shape; with Toe 1 and Shoulder 0 this reduces to an anchored power ratio.
-
-Two continuations make the response useful outside calibration. Before the shoulder denominator can vanish, at `l = g/(2*h)`, its exponent continues along the matching tangent `q = 4*t*l/g - t/h`. Value and slope agree at the join. At a positive response of `2^16`, the curve switches to its tangent in transmitted light, reaching a finite value at zero; nonpositive samples use that endpoint. Sixteen stops beyond the white anchor is a practical extrapolation choice, not a sensor-precision estimate or a clip at one. The joins and coefficients depend only on calibration and curve settings.
-
-Coefficients are prepared once. Ordinary GPU pixels retain built-in f32 logs/exponentials; the continuations use branches and basic arithmetic, with no iterative solve or higher-precision GPU path. Scalar/GPU checks cover the anchors, matching slopes, zero light and camera-unit scaling.
+At a normalized response of `2^16`, inversion switches to the tangent in transmitted light, with matching value and slope. This continuation starts before the shoulder denominator can vanish and reaches a finite value at zero; nonpositive samples use that endpoint. The GPU uses prepared coefficients and f32 logs/exponentials for ordinary pixels.
 
 ## Curve balance is not white balance
 
@@ -105,7 +98,7 @@ Photographic WB instead acts on the interpreted positive. Antitone uses Bradford
 | Roll WB | Shared photographic colour balance after inversion |
 | Layer WB | Photographic colour balance at that layer's position after Roll WB |
 
-The **Gamma & balance** eyedropper estimates relative channel gammas from the log attenuation of the area's mean corrected camera light relative to Dmin. It then inverts the individual original samples with that candidate balance and the measured Dmin and Dmax, and fits a replacement Roll WB to make the area's mean neutral in AP1 before Photo grading. Both fits must succeed for the editor to accept one undoable edit. The inferred Dmax in the readout is a diagnostic, not an inversion anchor. One patch constrains its own colour, not neutrality at other densities.
+The **Pick Gamma Balance** eyedropper fits relative channel gammas from the log attenuation of the area's mean corrected camera light relative to Dmin. The patch supplies a density span, not a white reference. The picker changes gamma balance only; use the Roll WB picker separately to neutralize a patch.
 
 Standalone WB picks estimate a replacement at their own scope. The Photo pick measures after preceding layers and fits the selected layer's WB before its tone and saturation controls, accounting for coverage, inversion, strength and exposure. An uncovered patch or correction outside the control range rejects. The Roll pick bypasses layer grading and Roll WB.
 
@@ -213,7 +206,7 @@ GPU source conversion, illumination correction, inversion, camera matrices, repa
 
 Additional precision carries compilation and execution costs on every photograph. It needs evidence of a meaningful difference in real photographic output, rather than disagreement with f64 in a constructed cancellation case. CPU statistics, fitting and repair reconstruction retain f64 arithmetic, consuming shared f32 forward pixels. GPU fitters account for their forward model's residual resolution while retaining conditioning checks. [Photographic diagnostics](diagnostics.md#photographic-arithmetic) produce paired rendered files for that assessment.
 
-Continuous signed contrast and the film-base continuation retain explicit zero-input limits. Interpretation, grading and multiplicative grain bound extreme arithmetic locally, leaving factor-four f32 headroom for subsequent sums and interpolation. Exponentials saturate before overflow; overflowing matrix products retry on normalized operands. Ordinary signed/HDR values retain their range for grading and [output rendering](colour-and-output.md#render-for-a-declared-target), rather than being clipped to display white. Repair magnitude does not veto grading or omit a requested patch. Film anchors must remain distinct after f32 packing, and a representable Dmax sample retains its unit response even with large response constants.
+Continuous signed contrast and the film-base continuation retain explicit zero-input limits. Interpretation, grading and multiplicative grain bound extreme arithmetic locally, leaving factor-four f32 headroom for subsequent sums and interpolation. Exponentials saturate before overflow; overflowing matrix products retry on normalized operands. Ordinary signed/HDR values retain their range for grading and [output rendering](colour-and-output.md#render-for-a-declared-target), rather than being clipped to display white. Repair magnitude does not veto grading or omit a requested patch. Film base must remain positive and normal after f32 packing so camera-light ratios stay defined.
 
 ### Physical-view processing is an approximation
 
@@ -225,7 +218,7 @@ Filtering before nonlinear grading does **not** commute with original-sample gra
 
 ## Important boundaries
 
-Negative inversion requires finite references satisfying `Dmin > Dmax > 0` per camera channel. Both stages use each source's captured development and camera matrix; Digital has no calibration.
+Negative inversion requires finite, positive Dmin in every camera channel. Both stages use each source's captured development and camera matrix; Digital has no calibration.
 
 ## Working on this area
 

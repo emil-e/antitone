@@ -416,7 +416,6 @@ impl Editor {
         let input = InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
                 dmin: None,
-                dmax: None,
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
                 gamma_balance: Balance::default(),
@@ -495,29 +494,6 @@ impl Editor {
     }
 
     #[cfg(test)]
-    fn dmax(&self) -> Option<DVec3> {
-        match self.document.project.input {
-            InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
-                ..
-            } => dmax,
-            InputSettings::Digital {} => None,
-        }
-    }
-
-    #[cfg(test)]
-    fn set_dmax(&mut self, value: Option<DVec3>) {
-        if let InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
-            ..
-        } = self.negative_mut()
-        {
-            *dmax = value;
-        }
-        self.document.state.project.input = self.document.project.input.clone();
-    }
-
-    #[cfg(test)]
     fn gamma_balance(&self) -> Balance {
         match self.document.project.input {
             InputSettings::Film {
@@ -578,7 +554,6 @@ impl Editor {
             self.document.project.input = InputSettings::Film {
                 interpretation: crate::processing::FilmInterpretation::Negative {
                     dmin: None,
-                    dmax: None,
                     response: crate::processing::Response::film(),
                     gamma: crate::processing::DEFAULT_GAMMA,
                     gamma_balance: Balance::default(),

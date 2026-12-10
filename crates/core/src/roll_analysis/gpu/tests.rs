@@ -9,7 +9,6 @@ fn negative() -> NegativeInput {
     NegativeInput {
         calibration: Calibration {
             dmin: DVec3::new(0.14, 0.098, 0.094),
-            dmax: DVec3::new(0.017, 0.0052, 0.0029),
         },
         gamma: 0.6,
         gamma_balance: Balance::default(),
@@ -152,10 +151,7 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
             })
             .collect();
         let current = NegativeInput {
-            calibration: Calibration {
-                dmin: base,
-                dmax: base * 0.02,
-            },
+            calibration: Calibration { dmin: base },
             gamma: 0.6,
             response: Response::film(),
             gamma_balance: Balance {
@@ -167,7 +163,8 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
         let mut model = ResponseModel::new(&context, &queue);
         let actual = estimate_with_model(&frames, current, &mut model, &mut || false)
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .proposal;
         assert_eq!(actual.negative.calibration, reference.negative.calibration);
         assert_eq!(actual.frames, reference.frames);
         let actual_balance = actual.negative.gamma_balance;

@@ -85,7 +85,6 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
     let field = Arc::new(GpuFlatField::new(&device, correction.clone()).unwrap());
     let base = Calibration {
         dmin: DVec3::splat(1.05),
-        dmax: DVec3::splat(0.25),
     };
     let settings = InputSettings::from((base).validate().unwrap());
     let roll = RollSettings {

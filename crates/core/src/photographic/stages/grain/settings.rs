@@ -482,7 +482,6 @@ mod tests {
         let negative = InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
                 dmin: None,
-                dmax: None,
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
                 gamma_balance: Balance::default(),

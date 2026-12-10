@@ -135,7 +135,6 @@ fn undo_and_reopen_restore_calibration_while_every_camera_can_acquire() {
             let mut edit = editor.edit_project("Calibration fixture").unwrap();
             edit.update(|project| {
                 project.set_dmin(Some([0.8; 3]));
-                project.set_dmax(Some([0.02; 3]));
                 if let InputSettings::Film {
                     interpretation:
                         crate::processing::FilmInterpretation::Negative {

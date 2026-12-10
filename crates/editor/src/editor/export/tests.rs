@@ -172,7 +172,6 @@ fn fixture() -> Editor {
             )
         });
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.02)));
         let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
         *editor.photo_crop_mut() = Some(Crop {
             center: [
@@ -721,7 +720,6 @@ fn document_retirement_cancels_export_while_the_physical_call_keeps_its_inputs()
 fn a_shared_write_preparation_failure_stops_tiff_before_acquiring_later_photos() {
     let mut editor = authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     editor.set_dmin(Some(glam::DVec3::splat(0.8)));
-    editor.set_dmax(Some(glam::DVec3::splat(0.02)));
 
     let directory = tempfile::tempdir().unwrap();
     let mut settings = Draft::new(
@@ -773,7 +771,6 @@ fn a_shared_write_preparation_failure_stops_tiff_before_acquiring_later_photos()
 fn scene_export_publishes_an_exr_without_canvas_demand() {
     let mut editor = authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(Some(glam::DVec3::splat(0.8)));
-    editor.set_dmax(Some(glam::DVec3::splat(0.02)));
     let directory = tempfile::tempdir().unwrap();
     let mut settings = Draft::new(
         crate::rendering::OutputTarget::Srgb,

@@ -1,14 +1,17 @@
+#[path = "support/negative_response.rs"]
+mod negative_response;
+
 use antitone::{
     color::Balance,
     processing::{Calibration, DEFAULT_GAMMA, Inversion, NegativeInput, Response},
     sampling::{mean, roll_neutral},
 };
 use glam::DVec3;
+use negative_response::{GRAY_TO_SPEED_EXPOSURE, scan_for_positive};
 
 fn calibration() -> Calibration {
     Calibration {
         dmin: DVec3::new(0.75, 0.48, 0.22),
-        dmax: DVec3::new(0.003, 0.006, 0.008),
     }
 }
 
@@ -30,18 +33,6 @@ fn close(a: DVec3, b: DVec3) {
     }
 }
 
-fn forward(cal: Calibration, negative: NegativeInput, exposure: DVec3) -> DVec3 {
-    let (toe, k) = negative.response.shape().unwrap();
-    let g = negative.channel_gammas().unwrap();
-    DVec3::from_array(std::array::from_fn(|c| {
-        let l = (cal.dmin[c] / cal.dmax[c]).ln();
-        let a = toe * l / (g[c] - k * l / std::f64::consts::LN_10);
-        let u = (exposure[c].signum() * exposure[c].abs().powf(toe) * a.exp_m1()).ln_1p();
-        let density = g[c] * u / (toe + k * u / std::f64::consts::LN_10);
-        cal.dmin[c] * (-density).exp()
-    }))
-}
-
 #[test]
 fn response_defaults_are_explicit() {
     assert_eq!(
@@ -55,7 +46,7 @@ fn response_defaults_are_explicit() {
 }
 
 #[test]
-fn film_anchors_and_ordinary_forward_inverse_are_preserved() {
+fn dmin_and_iso_speed_point_hold_across_film_response_shapes() {
     let cal = calibration();
     for toe in [1., 1.125, 2.5, 3.875, 4.] {
         for shoulder in [0., 0.005, 0.02] {
@@ -67,17 +58,21 @@ fn film_anchors_and_ordinary_forward_inverse_are_preserved() {
             );
             let inv = Inversion::new(neg).unwrap();
             assert_eq!(inv.apply(cal.dmin).unwrap().rgb, DVec3::ZERO);
-            assert_eq!(inv.apply(cal.dmax).unwrap().rgb, DVec3::ONE);
+            let speed_point = cal.dmin * 10_f64.powf(-0.15);
+            close(
+                inv.apply(speed_point).unwrap().rgb,
+                DVec3::splat(0.18 / GRAY_TO_SPEED_EXPOSURE),
+            );
             for e in [0.002, 0.02, 0.2, 1., 2.] {
                 let e = DVec3::splat(e);
-                close(inv.apply(forward(cal, neg, e)).unwrap().rgb, e);
+                close(inv.apply(scan_for_positive(neg, e)).unwrap().rgb, e);
             }
             let mut previous = DVec3::ZERO;
             for i in 0..=256 {
-                let scan = cal.dmin * (cal.dmax / (16. * cal.dmin)).powf(i as f64 / 256.);
+                let scan = cal.dmin * (-6. * i as f64 / 256.).exp();
                 let v = inv.apply(scan).unwrap().rgb;
                 assert!(v.is_finite() && v.cmpge(previous).all());
-                let recovered = forward(cal, neg, v);
+                let recovered = scan_for_positive(neg, v);
                 for c in 0..3 {
                     let density = (cal.dmin[c] / scan[c]).log10();
                     let recovered_density = (cal.dmin[c] / recovered[c]).log10();
@@ -121,7 +116,7 @@ fn signed_continuation_has_no_pedestal_or_above_base_clamp() {
                     }
                 );
             }
-            close(forward(cal, neg, v.rgb), scan);
+            close(scan_for_positive(neg, v.rgb), scan);
         }
     }
 }
@@ -164,7 +159,6 @@ fn invalid_shapes_and_nonfinite_samples_have_no_photographic_interpretation() {
 fn inversion_is_independent_of_camera_units_and_source_quantization() {
     let calibration = Calibration {
         dmin: DVec3::new(0.8, 0.4, 0.2),
-        dmax: DVec3::new(0.002, 0.003, 0.004),
     };
     let response = Response {
         toe: 2.5,
@@ -175,15 +169,14 @@ fn inversion_is_independent_of_camera_units_and_source_quantization() {
     for scale in [1e-8, 0.25, 1., 65535., 1e8] {
         let scaled = Calibration {
             dmin: calibration.dmin * scale,
-            dmax: calibration.dmax * scale,
         };
         let inversion =
             Inversion::new(negative(scaled, response, 0.6, Balance::default())).unwrap();
         for sample in [
             calibration.dmin * 1.1,
             calibration.dmin,
-            calibration.dmax,
-            calibration.dmax * 0.1,
+            calibration.dmin * 0.05,
+            calibration.dmin * 0.005,
             DVec3::splat(1e-12),
             DVec3::ZERO,
         ] {
@@ -197,11 +190,10 @@ fn inversion_is_independent_of_camera_units_and_source_quantization() {
 
 #[test]
 fn zero_light_has_a_finite_tangent_continuation_not_a_source_code_floor() {
-    // For toe=gamma=1 and no shoulder, the anchored inverse is (1/s - 1)/99.
-    let calibration = Calibration {
-        dmin: DVec3::ONE,
-        dmax: DVec3::splat(0.01),
-    };
+    // For toe=gamma=1 and no shoulder, the response is (1/s - 1) divided by
+    // its speed-point value scaled by the gray-to-speed exposure ratio.
+    let divisor = (10_f64.powf(0.15) - 1.) * GRAY_TO_SPEED_EXPOSURE / 0.18;
+    let calibration = Calibration { dmin: DVec3::ONE };
     let inversion = Inversion::new(negative(
         calibration,
         Response {
@@ -213,8 +205,8 @@ fn zero_light_has_a_finite_tangent_continuation_not_a_source_code_floor() {
     ))
     .unwrap();
     let white = 65536.;
-    let join = 1. / (1. + 99. * white);
-    let slope = white + 1. / 99.;
+    let join = 1. / (1. + divisor * white);
+    let slope = white + 1. / divisor;
     for fraction in [1., 0.75, 0.5, 0.25, 0.] {
         close(
             inversion.apply(DVec3::splat(join * fraction)).unwrap().rgb,
@@ -229,36 +221,36 @@ fn zero_light_has_a_finite_tangent_continuation_not_a_source_code_floor() {
 }
 
 #[test]
-fn shoulder_continues_with_matching_slope_before_the_old_pole() {
-    let gamma = 0.1;
-    let shoulder = 0.02;
-    let h = shoulder / std::f64::consts::LN_10;
-    let density = gamma / (2. * h);
-    let join = (-density).exp();
-    let calibration = Calibration {
-        dmin: DVec3::ONE,
-        dmax: DVec3::splat(join),
-    };
-    let inversion = Inversion::new(negative(
-        calibration,
-        Response { toe: 2.5, shoulder },
-        gamma,
+fn strongest_shoulder_joins_the_transmission_tangent_before_the_rational_pole() {
+    let cal = Calibration { dmin: DVec3::ONE };
+    let neg = negative(
+        cal,
+        Response {
+            toe: 2.5,
+            shoulder: 0.02,
+        },
+        0.1,
         Balance::default(),
-    ))
-    .unwrap();
-    close(inversion.apply(calibration.dmax).unwrap().rgb, DVec3::ONE);
-    let epsilon = join * 1e-6;
-    let left = inversion.apply(DVec3::splat(join - epsilon)).unwrap().rgb.x;
-    let right = inversion.apply(DVec3::splat(join + epsilon)).unwrap().rgb.x;
-    assert!(((left - 1.) / (1. - right) - 1.).abs() < 1e-4);
-    let mut previous = 0.;
-    for i in 0..=1000 {
-        let sample = (-(i as f64) * 0.1).exp();
-        let value = inversion.apply(DVec3::splat(sample)).unwrap().rgb.x;
-        assert!(value.is_finite() && value >= previous);
-        previous = value;
-    }
-    assert!(inversion.apply(DVec3::ZERO).unwrap().rgb.x >= previous);
+    );
+    let inversion = Inversion::new(neg).unwrap();
+    let join_light = 65536.;
+    let join = scan_for_positive(neg, DVec3::splat(join_light));
+    let pole = (-neg.gamma * std::f64::consts::LN_10 / neg.response.shoulder).exp();
+    assert!(join.min_element() > pole);
+
+    close(inversion.apply(join).unwrap().rgb, DVec3::splat(join_light));
+    let epsilon = 1e-6;
+    let left = inversion.apply(join * (1. - epsilon)).unwrap().rgb.x;
+    let right = inversion.apply(join * (1. + epsilon)).unwrap().rgb.x;
+    let left_slope = (left - join_light) / epsilon;
+    assert!(left_slope > 0.);
+    assert!((left_slope / ((join_light - right) / epsilon) - 1.).abs() < 1e-4);
+    close(
+        inversion.apply(join * 0.5).unwrap().rgb,
+        (inversion.apply(join).unwrap().rgb + inversion.apply(DVec3::ZERO).unwrap().rgb) * 0.5,
+    );
+    let at_pole = inversion.apply(DVec3::splat(pole)).unwrap().rgb;
+    assert!(at_pole.is_finite() && at_pole.cmpgt(DVec3::splat(left)).all());
 }
 
 #[test]
@@ -281,7 +273,7 @@ fn neutral_fit_uses_actual_response_and_keeps_unrelated_settings() {
             },
         );
         let patch: Vec<_> = [0.02, 0.05, 0.1, 0.25]
-            .map(|e| forward(cal, truth, DVec3::splat(e)))
+            .map(|e| scan_for_positive(truth, DVec3::splat(e)))
             .into();
         let initial = negative(cal, response, DEFAULT_GAMMA, Balance::default());
         let balance = roll_neutral(initial, &patch, glam::DMat3::IDENTITY).unwrap();

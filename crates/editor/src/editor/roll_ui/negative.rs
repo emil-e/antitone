@@ -31,7 +31,6 @@ impl Editor {
             gamma,
             gamma_balance: balance,
             dmin,
-            dmax,
             ..
         }) = input
         else {
@@ -44,7 +43,7 @@ impl Editor {
             .unwrap_or((gamma, balance));
         let editable = !self.interaction_blocked();
         let can_pick = self.photo_pick_available();
-        let calibrated = dmin.is_some() && dmax.is_some();
+        let calibrated = dmin.is_some();
         let inversion_changed = gamma != DEFAULT_GAMMA || balance != Balance::default();
         let (_, reset) = ui::section_with_secondary_tool(
             ui,
@@ -63,9 +62,9 @@ impl Editor {
                 reset: Some(inversion_changed && editable),
                 tool: Some(ui::SectionTool {
                     help: if calibrated {
-                        "Set gamma balance and Roll WB from one neutral patch."
+                        "Set gamma balance from a neutral patch denser than film base."
                     } else {
-                        "Measure Dmin and Dmax first."
+                        "Measure Dmin first."
                     },
                     ..ui::balance_pick_tool(can_pick && calibrated, calibration::GAMMA_PICK_LABEL)
                 }),

@@ -76,12 +76,11 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
     let scan_field = Some(field);
     let calibration = Calibration {
         dmin: DVec3::splat(0.2),
-        dmax: DVec3::splat(0.16),
     };
     let repair = Repair {
         id: RepairId(1),
         origin: RepairOrigin::Manual,
-        // Independently include the authored Dmax and above-base patch centres.
+        // Independently include the authored dense and above-base patch centres.
         mask: RepairMask::new(
             [94, 30],
             [68, 68],
@@ -95,7 +94,11 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
         .unwrap(),
         offset: [-45, 25],
     };
-    let mut recipe = super::recipe(&scan, calibration.into());
+    let negative = crate::processing::NegativeInput {
+        gamma: 0.30,
+        ..calibration.into()
+    };
+    let mut recipe = super::recipe(&scan, negative.into());
     recipe.neutral.correction = scan_field.clone();
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let pixels = |recipe| {
@@ -129,7 +132,7 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
             .zip(changed.iter())
             .any(|((_, a), (_, b))| (0..3).any(|c| (a[c] - b[c]).abs() > 1e-4))
     );
-    let pipeline = InputPipeline::new(calibration, scan.camera_to_ap1()).unwrap();
+    let pipeline = InputPipeline::new(negative, scan.camera_to_ap1()).unwrap();
     let expected = crate::dust_repair::evaluate(&repair, scan.area(), |p| {
         Ok(pipeline
             .apply(crate::flat_field::sample_camera_light(
@@ -190,7 +193,6 @@ fn failed_graph_region_does_not_poison_an_independent_repair_demand() {
         &scan,
         Calibration {
             dmin: DVec3::splat(0.8),
-            dmax: DVec3::splat(0.02),
         }
         .into(),
     );

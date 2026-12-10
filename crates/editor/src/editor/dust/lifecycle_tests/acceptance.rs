@@ -590,7 +590,6 @@ fn accepted_graph_work_survives_ending_dust_or_replacing_it_with_crop() {
 pub(super) fn coherent_editor() -> Editor {
     let mut e = super::super::super::tests::authored_fixture(&["patches.dng"]);
     e.set_dmin(Some(DVec3::splat(0.8)));
-    e.set_dmax(Some(DVec3::splat(0.02)));
     e.document.source = false;
     e
 }
@@ -783,7 +782,6 @@ fn one_completed_stroke_round_trips_without_a_provisional_entry() {
 fn navigation_discards_the_unfinished_stroke_and_returning_can_start_a_new_one() {
     let mut e = super::super::super::tests::authored_fixture(&["patches.dng", "roll-0.dng"]);
     e.set_dmin(Some(DVec3::splat(0.8)));
-    e.set_dmax(Some(DVec3::splat(0.02)));
     e.document.source = false;
     e.tab = 1;
     with_search(e, |app, gate| {

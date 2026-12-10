@@ -1,24 +1,24 @@
-//! Channel balance from the same roll calibration that anchors inversion.
+//! Fit channel gamma balance from the measured film base and dense picture tails.
 use super::*;
-use crate::{color::opponent_coordinates, processing::log_ratio};
+use crate::color::opponent_coordinates;
 
-pub fn balance_from_anchors(calibration: Calibration) -> Option<Balance> {
-    let spans = DVec3::from_array(std::array::from_fn(|c| {
-        log_ratio(calibration.dmin[c], calibration.dmax[c])
-    }));
-    if !spans.is_finite() || spans.min_element() <= 1e-6 {
-        return None;
+/// Fit balance from native-camera transmissions. Invalid spans are errors;
+/// a valid pair can still abstain when its balance cannot be used.
+pub fn balance_from_anchors(dmin: DVec3, dense: DVec3) -> Result<Option<Balance>, Error> {
+    let spans = density_spans(dmin, dense)?;
+    if spans.min_element() <= MIN_ANCHOR_LOG_SPAN {
+        return Ok(None);
     }
     let coordinates = opponent_coordinates(spans.ln());
-    Balance {
+    Ok(Balance {
         warmth: coordinates.x,
         tint: coordinates.y,
     }
     .validate()
-    .ok()
+    .ok())
 }
 
-/// Measure the roll anchors before fitting a grade from the interpreted picture.
+/// Fit channel gammas using measured dense tails without retaining those tails.
 pub fn estimate_anchors(
     frames: &[FrameSamples<'_>],
     input: InputInterpretation,
@@ -39,19 +39,14 @@ pub fn estimate_anchors(
             "roll analysis requires a negative input",
         ));
     };
-    let Some(dmax) = estimate_dmax(frames, cancelled)? else {
+    let Some(dense) = estimate_dmax(frames, cancelled)? else {
         return Ok(None);
     };
-    let calibration = Calibration {
-        dmin: film_base,
-        dmax,
-    }
-    .validate()?;
     let negative = NegativeInput {
-        calibration,
+        calibration: Calibration { dmin: film_base },
         response,
         gamma,
-        gamma_balance: balance_from_anchors(calibration).unwrap_or(balance),
+        gamma_balance: balance_from_anchors(film_base, dense)?.unwrap_or(balance),
     };
     negative.channel_gammas()?;
     Ok(Some(negative))
@@ -62,7 +57,7 @@ pub(crate) fn grade_anchors(
     negative: NegativeInput,
     model: &mut impl ForwardModel,
     cancelled: &mut impl FnMut() -> bool,
-) -> Result<Option<Proposal>, Error> {
+) -> Result<Option<(Proposal, f64)>, Error> {
     if cancelled() {
         return Ok(None);
     }
@@ -76,11 +71,16 @@ pub(crate) fn grade_anchors(
     else {
         return Ok(None);
     };
-    let Some((exposure, exposure_counts)) =
-        meter(&picture, negative, &matrices, wb, model, cancelled)?
+    let Some((classifier_ev, exposure_counts)) =
+        meter_exposure(&picture, negative, &matrices, wb, model, cancelled)?
     else {
         return Ok(None);
     };
+    let classifier_gain = classifier_ev.exp2();
+    if !classifier_gain.is_finite() || classifier_gain <= 0. {
+        return Err(Error::NumericalOverflow);
+    }
+
     let statistics = frames
         .iter()
         .zip(balance_counts.into_iter().zip(exposure_counts))
@@ -95,11 +95,14 @@ pub(crate) fn grade_anchors(
             },
         )
         .collect();
-    Ok((!cancelled()).then(|| Proposal {
-        negative,
-        roll: RollSettings { wb, exposure },
-        photos: vec![AdjustmentLayerSettings::default(); frames.len()],
-        frames: statistics,
+    Ok((!cancelled()).then(|| {
+        let proposal = Proposal {
+            negative,
+            roll: RollSettings { wb, exposure: 0. },
+            photos: vec![AdjustmentLayerSettings::default(); frames.len()],
+            frames: statistics,
+        };
+        (proposal, classifier_ev)
     }))
 }
 

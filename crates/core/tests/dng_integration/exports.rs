@@ -41,7 +41,6 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     let scan = DevelopedSource::open(file.path(), None).unwrap();
     let calibration = Calibration {
         dmin: DVec3::splat(0.75),
-        dmax: DVec3::splat(0.01),
     };
     let mut project = Project {
         input: InputSettings::negative(calibration),

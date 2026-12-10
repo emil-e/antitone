@@ -20,7 +20,6 @@ fn photo() -> (Arc<DevelopedSource>, Project, SourceId, FrameRaster) {
     let mut project = Project {
         input: Calibration {
             dmin: DVec3::splat(0.75),
-            dmax: DVec3::splat(0.03),
         }
         .into(),
         ..Default::default()
@@ -225,7 +224,6 @@ fn changed_gamma_and_inspection_keep_the_same_budgeted_native_input_but_distinct
     ));
     let calibration = Calibration {
         dmin: DVec3::splat(0.75),
-        dmax: DVec3::splat(0.03),
     };
     project.input = NegativeInput {
         gamma: 0.72,

@@ -5,7 +5,6 @@ use crate::platform::menu::Action;
 fn authored_editor() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.set_dmax(Some(DVec3::splat(0.02)));
     editor.document.source = false;
     editor.tab = 1;
     let source = editor.document.visit.current_source.unwrap();

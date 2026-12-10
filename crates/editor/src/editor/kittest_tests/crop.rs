@@ -504,7 +504,6 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
                 );
                 if !digital {
                     editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-                    editor.set_dmax(Some(DVec3::splat(128. / 4031.)));
                     editor.set_gamma(0.75);
                 }
                 editor.document.source = false;

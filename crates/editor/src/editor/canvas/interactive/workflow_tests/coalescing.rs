@@ -5,7 +5,6 @@ mod layout;
 fn capture(base: &Demand, gamma_delta: f64, warmth: f64) -> Demand {
     let calibration = Calibration {
         dmin: DVec3::splat(0.8),
-        dmax: DVec3::splat(0.2),
     };
     let settings = crate::processing::NegativeInput {
         gamma: 0.6 + gamma_delta,

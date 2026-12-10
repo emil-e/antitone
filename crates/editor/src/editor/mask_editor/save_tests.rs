@@ -19,7 +19,6 @@ fn relative_editor() -> (Editor, tempfile::TempDir, PathBuf) {
     editor.load_input(
         crate::processing::Calibration {
             dmin: DVec3::splat(0.2),
-            dmax: DVec3::splat(0.005),
         }
         .into(),
     );

@@ -107,7 +107,6 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         });
         h.update(|e| {
             e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-            e.set_dmax(Some(DVec3::splat(128. / 4031.)));
             e.document.source = false;
         });
         h.enter(|e, cx| e.select_roll_photo(14, egui::Modifiers::NONE, cx));

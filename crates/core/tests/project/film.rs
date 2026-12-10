@@ -14,7 +14,6 @@ fn project() -> Project {
                     0.13359162596075455,
                     0.11715123642832656,
                 )),
-                dmax: Some(DVec3::new(0.008061, 0.003409, 0.001442)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
                 gamma_balance: Balance::default(),

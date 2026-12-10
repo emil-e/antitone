@@ -21,7 +21,6 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
     let mut editor = fixture();
     editor.document.install(Document::default());
     editor.set_dmin(None);
-    editor.set_dmax(None);
     let (device, queue) = pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -260,7 +259,6 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
         app.enter(|e, cx| {
             assert!(e.document.visit.canvas.ready.is_some(), "{}", e.status);
             e.set_dmin(Some(glam::DVec3::splat(0.6)));
-            e.set_dmax(Some(glam::DVec3::splat(0.005)));
             e.document.source = false;
 
             let mut candidate = e.document.capture();

@@ -7,7 +7,6 @@ use crate::editor::history::Direction;
 pub(super) fn open(h: &mut Harness<'_, Editor>, kind: PickerCase) {
     let (tab, label) = match kind {
         PickerCase::Dmin => ("Roll", "Pick Dmin (film base)"),
-        PickerCase::Dmax => ("Roll", "Pick Dmax"),
         PickerCase::Gamma => ("Roll", calibration::GAMMA_PICK_LABEL),
         PickerCase::RollWb => ("Roll", "Pick neutral for white balance"),
         PickerCase::Wb => ("Photo", "Pick neutral for white balance"),
@@ -21,7 +20,7 @@ pub(super) fn open(h: &mut Harness<'_, Editor>, kind: PickerCase) {
 }
 
 #[test]
-fn incompatible_reference_fails_only_the_positive_view_and_can_be_repicked() {
+fn positive_remains_available_after_repicking_film_base() {
     fn pick_at(h: &mut Harness<'_, Editor>, point: egui::Pos2) {
         if !h.read(|editor| editor.document.source) {
             h.get_by_label("View source").click();
@@ -68,37 +67,29 @@ fn incompatible_reference_fails_only_the_positive_view_and_can_be_repicked() {
             pick_at(&mut h, egui::pos2(96., 32.));
             h.read(|editor| assert!(editor.canvas_inspection()));
             h.get_by_label("View source").click();
-            h.run_steps(3);
+            h.step();
+            workflow::wait_settled(&mut h);
             h.read(|editor| {
                 assert_ne!(editor.input(), before);
-                assert!(editor.input().calibration().unwrap().validate().is_err());
-                assert!(editor.document.visit.canvas.ready.is_some());
+                let dmin = editor.calibration().unwrap().dmin;
+                assert!((dmin - DVec3::splat(128. / 4031.)).abs().max_element() <= 2. / 65535.);
                 assert!(!editor.document.source && !editor.workspace_input.is_blocked());
                 assert_eq!(
                     editor.history_label(Direction::Undo),
                     Some("Calibration pick")
                 );
             });
-            wait_for(&mut h, |editor| {
-                matches!(
-                    editor.document.visit.working_view.error,
-                    Some(Error::InvalidCalibration { .. })
-                )
-            });
-            let error = h
-                .get_by_label_contains("Positive preview unavailable:")
-                .rect();
-            let canvas = h.read(|editor| editor.active_canvas().last_layout.unwrap().0.canvas);
-            assert!(canvas.contains_rect(error));
-            assert!(error.bottom() < h.get_by_label("View source").rect().top());
-            save_capture(
-                &h.render().unwrap(),
-                &format!("calibration-incompatible-{suffix}"),
+            assert!(
+                h.query_by_label_contains("Positive preview unavailable:")
+                    .is_none()
             );
             pick_at(&mut h, egui::pos2(32., 32.));
+            h.get_by_label("View source").click();
+            h.step();
             workflow::wait_settled(&mut h);
             h.read(|editor| {
-                assert!(editor.input().calibration().unwrap().validate().is_ok());
+                let expected = before.calibration().unwrap().dmin;
+                assert!((editor.dmin().unwrap() - expected).abs().max_element() <= 2. / 65535.);
                 assert!(!editor.document.source && !editor.workspace_input.is_blocked());
             });
             assert!(
@@ -107,7 +98,7 @@ fn incompatible_reference_fails_only_the_positive_view_and_can_be_repicked() {
             );
             save_capture(
                 &h.render().unwrap(),
-                &format!("calibration-recovered-{suffix}"),
+                &format!("calibration-repicked-{suffix}"),
             );
         }
     });
@@ -123,7 +114,6 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
             set_layout(&mut h, size, width);
             for kind in [
                 PickerCase::Dmin,
-                PickerCase::Dmax,
                 PickerCase::Gamma,
                 PickerCase::RollWb,
                 PickerCase::Wb,
@@ -175,7 +165,6 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                         "measurement-{}-{suffix}",
                         match kind {
                             PickerCase::Dmin => "dmin",
-                            PickerCase::Dmax => "dmax",
                             PickerCase::Gamma => "gamma",
                             PickerCase::RollWb => "roll-wb",
                             PickerCase::Wb => "layer-wb",

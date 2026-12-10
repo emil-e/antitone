@@ -42,7 +42,6 @@ fn setup() -> (crate::fixture_path::FixturePath, Editor) {
     let mut editor = crate::editor::tests::authored_fixture(&[file.path().to_str().unwrap()]);
     editor.document.project.input = Calibration {
         dmin: glam::DVec3::splat(0.8),
-        dmax: glam::DVec3::splat(0.1),
     }
     .into();
 
@@ -112,7 +111,6 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
     let mut editor =
         crate::editor::tests::authored_fixture(&["patches.dng", "illuminated-patches.dng"]);
     editor.set_dmin(Some(glam::DVec3::splat(3000. / 4031.)));
-    editor.set_dmax(Some(glam::DVec3::splat(128. / 4031.)));
     editor.set_gamma(0.75);
     with_application(editor, |app| {
         let expected = |app: &App<'_>, gamma| {

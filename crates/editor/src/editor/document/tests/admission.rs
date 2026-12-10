@@ -92,7 +92,6 @@ fn calibrated(directory: &Path) -> Document {
     let mut document = fixture(directory);
     document.project.roll = RollSettings::default();
     document.project.set_dmin(Some([0.2, 0.15, 0.1]));
-    document.project.set_dmax(Some([0.008, 0.005, 0.002]));
     document.project.sources[0].adjustment_layers = Some(layers());
     document
 }
@@ -111,7 +110,6 @@ fn photographic_construction_is_read_only_and_requires_calibration_only_for_posi
         }
         let mut uncalibrated = document.clone();
         uncalibrated.project.set_dmin(None);
-        uncalibrated.project.set_dmax(None);
         serde_json::to_value(&uncalibrated.project).unwrap();
         assert!(
             crate::editor::tests::photograph(&uncalibrated, id, &device.limits()).is_err(),
@@ -243,7 +241,6 @@ fn authored_raw_metadata_open_and_duplicate_import_preserve_linear_radial_record
         .import_with_progress(std::slice::from_ref(&raw), &Default::default(), |_, _| {})
         .unwrap();
     document.project.set_dmin(Some([0.2, 0.15, 0.1]));
-    document.project.set_dmax(Some([0.008, 0.005, 0.002]));
     document.project.sources[0].adjustment_layers = Some(layers());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("masks.json");

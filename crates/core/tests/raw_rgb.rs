@@ -308,7 +308,6 @@ fn prebalanced_source_save_open_and_cold_development_retain_the_photographic_bas
         (
             InputSettings::negative(Calibration {
                 dmin: DVec3::splat(0.7),
-                dmax: DVec3::splat(0.01),
             }),
             [1.; 4],
         ),

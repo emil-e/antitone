@@ -202,7 +202,6 @@ mod tests {
         let input = crate::processing::InputInterpretation::Film(
             crate::processing::FilmInterpretation::Negative {
                 dmin: Some(glam::DVec3::splat(0.8)),
-                dmax: Some(glam::DVec3::splat(0.02)),
                 response: crate::processing::Response::film(),
                 gamma: 0.75,
                 gamma_balance: Default::default(),

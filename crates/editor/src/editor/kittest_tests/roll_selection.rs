@@ -54,7 +54,6 @@ fn roll_selection_removal_empty_reopen_and_reimport_preserve_accepted_state() {
         let project_path = directory.path().join("roll.antitone.json");
         harness.update(|e| {
             e.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-            e.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
             let layers = e
                 .document
                 .state
@@ -315,7 +314,6 @@ fn removal_keyboard_and_context_menu_respect_text_popups_and_drafts() {
         harness.step();
         harness.update(|e| {
             e.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-            e.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
         });
         stage(&mut harness, "Photo");
         let role = egui::accesskit::Role::SpinButton;
@@ -515,7 +513,6 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         .unwrap();
         h.update(|e| {
             e.set_dmin(Some(DVec3::splat(0.8)));
-            e.set_dmax(Some(DVec3::splat(0.02)));
             *e.photo_crop_mut() = Some(crop);
         });
         h.step();

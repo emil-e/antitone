@@ -340,7 +340,6 @@ fn physical_support_completes_without_backend_or_another_paint() {
 fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.set_dmax(Some(DVec3::splat(0.2)));
     editor.document.project.roll.exposure = 0.5;
     let services = editor.source_services.as_ref().unwrap().clone();
     services.evaluation.set_retention_limit(128 << 20);
@@ -858,7 +857,6 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
         let mut editor =
             crate::editor::tests::authored_fixture(&[authored.path().to_str().unwrap()]);
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.2)));
         let id = editor.document.visit.current_source.unwrap();
         for x in [90, 500] {
             editor
@@ -981,7 +979,6 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
         let mut editor =
             crate::editor::tests::authored_fixture(&[authored.path().to_str().unwrap()]);
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.2)));
         let id = editor.document.visit.current_source.unwrap();
         if repaired {
             editor

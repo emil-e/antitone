@@ -57,7 +57,7 @@ fn require_exposure(frames: &[roll_analysis::FrameStatistics]) -> Result<(), Err
     Ok(())
 }
 
-// Choose the largest set that can resolve Dmax at equal per-photo weight. A small
+// Choose the largest set that can resolve the dense tail at equal per-photo weight. A small
 // window may contribute alongside peers, but cannot collapse the roll's tail budget.
 fn picture_sample_floor(counts: impl IntoIterator<Item = usize>) -> Result<usize, Error> {
     let mut counts: Vec<_> = counts.into_iter().filter(|&n| n > 0).collect();
@@ -68,7 +68,7 @@ fn picture_sample_floor(counts: impl IntoIterator<Item = usize>) -> Result<usize
         .rfind(|&(i, count)| count >= MIN_PICTURE_SAMPLES.div_ceil(i + 1))
         .map(|(_, count)| count)
         .ok_or(Error::UnusableSample(
-            "too few eligible roll picture samples for Dmax",
+            "too few eligible roll picture samples for the dense tail",
         ))
 }
 
@@ -116,7 +116,7 @@ fn array(r: Rect) -> [u32; 4] {
 struct Grade {
     calibration: crate::processing::Calibration,
     gamma_balance: crate::color::Balance,
-    roll: crate::processing::RollSettings,
+    roll_wb: crate::color::Balance,
     layers: Vec<(SourceId, crate::project::AdjustmentLayers)>,
 }
 
@@ -150,7 +150,7 @@ impl Grade {
         Ok(Self {
             calibration: proposal.negative.calibration,
             gamma_balance: proposal.negative.gamma_balance,
-            roll: proposal.roll,
+            roll_wb: proposal.roll.wb,
             layers,
         })
     }
@@ -169,14 +169,16 @@ impl Grade {
                 ))?;
         let crate::processing::FilmInterpretation::Negative {
             dmin,
-            dmax,
             gamma_balance,
             ..
         } = interpretation;
         *dmin = Some(self.calibration.dmin);
-        *dmax = Some(self.calibration.dmax);
         *gamma_balance = self.gamma_balance;
-        project.roll = self.roll;
+        // Analyze meters provisional positives for classification; accepted exposure starts at zero.
+        project.roll = crate::processing::RollSettings {
+            exposure: 0.,
+            wb: self.roll_wb,
+        };
         for (id, layers) in &self.layers {
             project.source_mut(*id)?.adjustment_layers = Some(layers.clone());
         }

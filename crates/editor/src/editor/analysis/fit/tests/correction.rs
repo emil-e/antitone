@@ -68,7 +68,6 @@ fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
     let support = SamplingEligibility::new(camera.pixels.area(), &areas, None).unwrap();
     let negative = NegativeInput::from(crate::processing::Calibration {
         dmin: glam::DVec3::splat(1.005 * 3000. / 4031.),
-        dmax: glam::DVec3::splat(128. / 4031.),
     });
     let scale = |map| {
         shadows::frame_scale(&camera, map, &support, negative, &|| false)

@@ -5,8 +5,6 @@ use glam::DVec3;
 pub(crate) trait ProjectFixture {
     fn dmin(&self) -> Option<[f64; 3]>;
     fn set_dmin(&mut self, value: Option<[f64; 3]>);
-    fn dmax(&self) -> Option<[f64; 3]>;
-    fn set_dmax(&mut self, value: Option<[f64; 3]>);
     fn set_gamma(&mut self, value: f64);
     fn set_response(&mut self, value: crate::processing::Response);
 }
@@ -32,26 +30,6 @@ impl ProjectFixture for Project {
         } = negative_mut(self)
         {
             *dmin = value.map(DVec3::from_array);
-        }
-    }
-
-    fn dmax(&self) -> Option<[f64; 3]> {
-        match self.input {
-            crate::processing::InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
-                ..
-            } => dmax.map(|v| v.to_array()),
-            crate::processing::InputSettings::Digital {} => None,
-        }
-    }
-
-    fn set_dmax(&mut self, value: Option<[f64; 3]>) {
-        if let crate::processing::InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative { dmax, .. },
-            ..
-        } = negative_mut(self)
-        {
-            *dmax = value.map(DVec3::from_array);
         }
     }
 
@@ -83,7 +61,6 @@ fn negative_mut(project: &mut Project) -> &mut crate::processing::InputSettings 
     project.input = crate::processing::InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative {
             dmin: None,
-            dmax: None,
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
             gamma_balance: crate::color::Balance::default(),
