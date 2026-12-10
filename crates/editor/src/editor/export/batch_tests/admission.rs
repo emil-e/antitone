@@ -308,6 +308,33 @@ fn selected_cold_export_ignores_unselected_render_failure_and_all_scope_reports_
     }
 }
 
+#[test]
+fn cold_digital_export_reports_a_bad_recorded_baseline_and_continues() {
+    let (mut editor, _) = cold_editor(Default::default());
+    let directory = tempfile::tempdir().unwrap();
+    let project = &mut editor.document.state.project;
+    project.input = crate::processing::InputSettings::Digital {};
+    project.sources[0].starting_ev = Some(1000.);
+    project.sources[1].starting_ev = Some(0.);
+
+    let bad = directory.path().join("roll-0.exr");
+    std::fs::write(&bad, b"existing output").unwrap();
+    let mut options = draft(directory.path());
+    options.collision = Collision::Replace;
+    with_application(editor, |app| {
+        let summary = export(app, &options);
+        assert!(matches!(
+            summary.outcomes.as_slice(),
+            [Outcome::Failed { path, error }, Outcome::Exported(good)]
+                if path == &bad && error.contains("Digital starting exposure")
+                    && good == &directory.path().join("roll-1.exr")
+        ));
+        assert!(!summary.stopped);
+        assert_eq!(std::fs::read(&bad).unwrap(), b"existing output");
+        assert_eq!(exr_size(&directory.path().join("roll-1.exr")), [16, 16]);
+    });
+}
+
 fn look(size: u32) -> Arc<crate::looks::LookAsset> {
     Arc::new(
         crate::looks::LookAsset::new(

@@ -72,7 +72,7 @@ pub struct Source {
     pub path: PathBuf,
 
     /// A resolved Digital brightness baseline. Zero is distinct from an unresolved baseline.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "starting_ev_is_missing")]
     pub starting_ev: Option<f64>,
 
     pub repairs: crate::dust_repair::RepairSet,
@@ -83,6 +83,10 @@ pub struct Source {
     pub orientation: Option<Orientation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<Crop>,
+}
+
+fn starting_ev_is_missing(ev: &Option<f64>) -> bool {
+    !ev.is_some_and(f64::is_finite)
 }
 
 impl Source {
@@ -101,9 +105,6 @@ impl Source {
     fn validate(&self) -> Result<()> {
         require(!self.path.as_os_str().is_empty(), "empty source path")?;
 
-        if let Some(ev) = self.starting_ev {
-            exposure_multiplier(ev)?;
-        }
         if let Some(crop) = self.crop {
             crop.validate()?;
         }
