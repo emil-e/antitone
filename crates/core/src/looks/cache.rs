@@ -111,7 +111,7 @@ impl Cache {
             lut.id().to_string() == stored.content_id,
             "cached LUT content identity mismatch",
         )?;
-        let look = LookAsset::new(selection.name(), lut)?;
+        let look = LookAsset::new(selection.name(), lut);
 
         // Optional recency metadata; failure does not invalidate verified samples.
         if let Ok(file) = fs::OpenOptions::new().write(true).open(&path) {
@@ -236,7 +236,7 @@ mod tests {
         let selection = Selection::Monochrome(monochrome::Paper::default().into());
         let key = Cache::key(selection, 3).unwrap();
         let lut = std::sync::Arc::new(super::super::tests::identity(3));
-        let cached = LookAsset::new("Earlier catalogue name".into(), lut).unwrap();
+        let cached = LookAsset::new("Earlier catalogue name".into(), lut);
         cache.store(key, &cached).unwrap();
 
         let warm = cache

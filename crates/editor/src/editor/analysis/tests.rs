@@ -292,13 +292,10 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
     let paper_b = monochrome::Paper::from_id("foma_fomabrom_variant_glossy_filter_2").unwrap();
     let install = |editor: &mut Editor, paper: monochrome::Paper, value| {
         let selection = material::Selection::Monochrome(paper.into());
-        let asset = Arc::new(
-            LookAsset::new(
-                selection.name(),
-                Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
-            )
-            .unwrap(),
-        );
+        let asset = Arc::new(LookAsset::new(
+            selection.name(),
+            Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
+        ));
         let mut edit = editor.edit_document("Film & paper").unwrap();
         edit.update(|document| {
             document

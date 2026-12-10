@@ -9,13 +9,10 @@ use crate::{
 use std::{sync::Mutex, time::Duration};
 
 pub(super) fn asset(value: f32) -> Arc<LookAsset> {
-    Arc::new(
-        LookAsset::new(
-            format!("Constant {value}"),
-            Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
-        )
-        .unwrap(),
-    )
+    Arc::new(LookAsset::new(
+        format!("Constant {value}"),
+        Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[value; 3]; 8]).unwrap()),
+    ))
 }
 
 pub(super) fn editor() -> (Editor, source_loading::SourceLoader) {
@@ -92,7 +89,7 @@ fn awaited_choices_keep_a_unique_session_list_and_one_undoable_accepted_selectio
     let (e, scheduler) = editor();
     let first = asset(0.2);
     let second = asset(0.7);
-    let renamed = Arc::new(LookAsset::new("Renamed first".into(), first.lut().clone()).unwrap());
+    let renamed = Arc::new(LookAsset::new("Renamed first".into(), first.lut().clone()));
     with_application(e, |app| {
         for chosen in [&first, &second, &renamed] {
             app.enter(|e, cx| e.select_look(Source::Loaded(chosen.clone()), cx));
@@ -232,13 +229,10 @@ fn device_preflight_rejects_an_unsupported_asset_without_remembering_or_recordin
     e.document.state.project.rendering.lut = Some(accepted.clone());
     e.remember_imported_look();
     let before = e.document.state.project.clone();
-    let unsupported = Arc::new(
-        LookAsset::new(
-            "Too large for this device".into(),
-            Arc::new(crate::looks::Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
-        )
-        .unwrap(),
-    );
+    let unsupported = Arc::new(LookAsset::new(
+        "Too large for this device".into(),
+        Arc::new(crate::looks::Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
+    ));
     with_application(e, |app| {
         app.enter(|e, cx| e.select_look(Source::Loaded(unsupported), cx));
         app.run_until(Duration::from_secs(15), |e| {
@@ -581,21 +575,18 @@ fn opening_retains_an_imported_lut_that_exceeds_device_limits() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("candidate.antitone");
     let make = |size| {
-        Arc::new(
-            LookAsset::new(
-                "Device admission".into(),
-                Arc::new(
-                    Lut3D::new(
-                        size,
-                        [0.; 3],
-                        [1.; 3],
-                        vec![[0.4; 3]; (size as usize).pow(3)],
-                    )
-                    .unwrap(),
-                ),
-            )
-            .unwrap(),
-        )
+        Arc::new(LookAsset::new(
+            "Device admission".into(),
+            Arc::new(
+                Lut3D::new(
+                    size,
+                    [0.; 3],
+                    [1.; 3],
+                    vec![[0.4; 3]; (size as usize).pow(3)],
+                )
+                .unwrap(),
+            ),
+        ))
     };
     crate::photographic::stages::look::Lut::new(&device, make(3).lut()).unwrap();
     let mut project = crate::project::Project::default();
@@ -776,13 +767,10 @@ fn identity_asset() -> Arc<LookAsset> {
             }
         }
     }
-    Arc::new(
-        LookAsset::new(
-            "Embedded test look".into(),
-            Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
-        )
-        .unwrap(),
-    )
+    Arc::new(LookAsset::new(
+        "Embedded test look".into(),
+        Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
+    ))
 }
 
 #[test]
@@ -790,25 +778,29 @@ fn loaded_menu_names_are_unique_without_relabelling_the_accepted_assets() {
     let first = identity_asset();
     let mut nodes = first.lut().nodes().to_vec();
     nodes[0][0] += 0.01;
-    let second = Arc::new(
-        LookAsset::new(
-            first.name().into(),
-            Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
-        )
-        .unwrap(),
-    );
+    let second = Arc::new(LookAsset::new(
+        first.name().into(),
+        Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
+    ));
     assert_eq!(
         loaded_lut_labels(&[first.clone(), second.clone()]),
         ["Embedded test look", "Embedded test look (2)"]
     );
     assert_eq!(first.name(), "Embedded test look");
     assert_eq!(second.name(), "Embedded test look");
-    let reserved = Arc::new(LookAsset::new("None".into(), first.lut().clone()).unwrap());
-    let collision = Arc::new(LookAsset::new("None (2)".into(), second.lut().clone()).unwrap());
+    let reserved = Arc::new(LookAsset::new("None".into(), first.lut().clone()));
+    let collision = Arc::new(LookAsset::new("None (2)".into(), second.lut().clone()));
     assert_eq!(
         loaded_lut_labels(&[reserved.clone(), collision, reserved]),
         ["None (2)", "None (2) (2)", "None (3)"]
     );
+    let blank = Arc::new(LookAsset::new(" ".into(), first.lut().clone()));
+    let named = Arc::new(LookAsset::new("Unnamed LUT".into(), second.lut().clone()));
+    assert_eq!(
+        loaded_lut_labels(&[blank.clone(), named]),
+        ["Unnamed LUT", "Unnamed LUT (2)"]
+    );
+    assert_eq!(blank.name(), " ");
 }
 
 #[test]

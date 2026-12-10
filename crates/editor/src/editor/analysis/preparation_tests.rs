@@ -98,13 +98,10 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
         },
     ))
     .unwrap();
-    document.project.rendering.lut = Some(Arc::new(
-        LookAsset::new(
-            "Valid look beyond this device's capacity".into(),
-            Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
-        )
-        .unwrap(),
-    ));
+    document.project.rendering.lut = Some(Arc::new(LookAsset::new(
+        "Valid look beyond this device's capacity".into(),
+        Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
+    )));
     serde_json::to_value(&document.project).unwrap();
     assert!(
         crate::photographic::stages::look::Lut::require_limits(

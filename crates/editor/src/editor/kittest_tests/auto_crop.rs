@@ -708,16 +708,14 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
 fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe() {
     setup(|mut h, _directory| {
         h.update(|editor| {
-            editor.document.state.project.rendering.lut = Some(Arc::new(
-                crate::looks::LookAsset::new(
+            editor.document.state.project.rendering.lut =
+                Some(Arc::new(crate::looks::LookAsset::new(
                     "Preview look".into(),
                     Arc::new(
                         crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8])
                             .unwrap(),
                     ),
-                )
-                .unwrap(),
-            ))
+                )))
         });
         h.step();
         save_existing_project(&mut h);

@@ -416,13 +416,10 @@ mod tests {
             image_sigma: 0.04,
             ..Default::default()
         };
-        project.rendering.lut = Some(Arc::new(
-            crate::looks::LookAsset::new(
-                "Captured".into(),
-                Arc::new(crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8]).unwrap()),
-            )
-            .unwrap(),
-        ));
+        project.rendering.lut = Some(Arc::new(crate::looks::LookAsset::new(
+            "Captured".into(),
+            Arc::new(crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4; 3]; 8]).unwrap()),
+        )));
         let source = project.source(id).unwrap();
         let development = crate::source::Development::synthetic(
             crate::photo_acquisition::development_request(&project.input).mode,

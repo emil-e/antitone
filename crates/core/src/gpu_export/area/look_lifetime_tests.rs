@@ -40,29 +40,26 @@ fn cold_job_retains_one_look_across_source_sizes_and_releases_it_on_success_or_s
             Default::default(),
         )])
         .unwrap();
-    let look = Arc::new(
-        crate::looks::LookAsset::new(
-            "Lifetime fixture".into(),
-            Arc::new(
-                crate::looks::Lut3D::new(
-                    2,
-                    [-2.; 3],
-                    [2.; 3],
-                    (0..8)
-                        .map(|i| {
-                            [
-                                -2. + 4. * (i % 2) as f32,
-                                -2. + 4. * ((i / 2) % 2) as f32,
-                                -2. + 4. * (i / 4) as f32,
-                            ]
-                        })
-                        .collect(),
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap(),
-    );
+    let look = Arc::new(crate::looks::LookAsset::new(
+        "Lifetime fixture".into(),
+        Arc::new(
+            crate::looks::Lut3D::new(
+                2,
+                [-2.; 3],
+                [2.; 3],
+                (0..8)
+                    .map(|i| {
+                        [
+                            -2. + 4. * (i % 2) as f32,
+                            -2. + 4. * ((i / 2) % 2) as f32,
+                            -2. + 4. * (i / 4) as f32,
+                        ]
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        ),
+    ));
     let request = |look: Option<Arc<crate::looks::LookAsset>>| Request {
         calculation: None,
         source: &scan,

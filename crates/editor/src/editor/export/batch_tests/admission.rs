@@ -336,21 +336,18 @@ fn cold_digital_export_reports_a_bad_recorded_baseline_and_continues() {
 }
 
 fn look(size: u32) -> Arc<crate::looks::LookAsset> {
-    Arc::new(
-        crate::looks::LookAsset::new(
-            "Capacity witness".into(),
-            Arc::new(
-                crate::looks::Lut3D::new(
-                    size,
-                    [0.; 3],
-                    [1.; 3],
-                    vec![[0.5; 3]; (size as usize).pow(3)],
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap(),
-    )
+    Arc::new(crate::looks::LookAsset::new(
+        "Capacity witness".into(),
+        Arc::new(
+            crate::looks::Lut3D::new(
+                size,
+                [0.; 3],
+                [1.; 3],
+                vec![[0.5; 3]; (size as usize).pow(3)],
+            )
+            .unwrap(),
+        ),
+    ))
 }
 
 #[test]

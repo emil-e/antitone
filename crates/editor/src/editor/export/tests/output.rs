@@ -317,29 +317,26 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
                 [-32, 0],
             )
             .unwrap();
-        let look = Arc::new(
-            crate::looks::LookAsset::new(
-                "Worker capture".into(),
-                Arc::new(
-                    crate::looks::Lut3D::new(
-                        2,
-                        [-2.; 3],
-                        [2.; 3],
-                        (0..8)
-                            .map(|i| {
-                                [
-                                    -1.98 + 4. * (i % 2) as f32,
-                                    -1.98 + 4. * ((i / 2) % 2) as f32,
-                                    -1.98 + 4. * (i / 4) as f32,
-                                ]
-                            })
-                            .collect(),
-                    )
-                    .unwrap(),
-                ),
-            )
-            .unwrap(),
-        );
+        let look = Arc::new(crate::looks::LookAsset::new(
+            "Worker capture".into(),
+            Arc::new(
+                crate::looks::Lut3D::new(
+                    2,
+                    [-2.; 3],
+                    [2.; 3],
+                    (0..8)
+                        .map(|i| {
+                            [
+                                -1.98 + 4. * (i % 2) as f32,
+                                -1.98 + 4. * ((i / 2) % 2) as f32,
+                                -1.98 + 4. * (i / 4) as f32,
+                            ]
+                        })
+                        .collect(),
+                )
+                .unwrap(),
+            ),
+        ));
         editor.document.state.project.rendering.lut = Some(look.clone());
         let directory = tempfile::tempdir().unwrap();
         let mut reference: Option<Vec<u16>> = None;

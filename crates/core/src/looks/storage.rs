@@ -257,7 +257,7 @@ impl<'de> Deserialize<'de> for StandaloneLook {
                 stored.content_id == lut.id().to_string(),
                 "embedded LUT content identity mismatch",
             )?;
-            StandaloneLook::new(LookAsset::new(stored.name, lut)?, stored.origin)
+            StandaloneLook::new(LookAsset::new(stored.name, lut), stored.origin)
         };
         load().map_err(serde::de::Error::custom)
     }
@@ -272,8 +272,7 @@ mod tests {
             LookAsset::new(
                 "Saved look".into(),
                 Arc::new(super::super::tests::identity(3)),
-            )
-            .unwrap(),
+            ),
             Provenance::Photochemical {
                 negative: Some("no_longer_installed".into()),
                 paper: "historic_medium".into(),
@@ -358,8 +357,7 @@ mod tests {
             LookAsset::new(
                 "Buffered samples".into(),
                 Arc::new(Lut3D::new(size, [-0.5; 3], [1.; 3], nodes).unwrap()),
-            )
-            .unwrap(),
+            ),
             Provenance::Imported,
         )
         .unwrap();

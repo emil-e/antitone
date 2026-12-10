@@ -14,7 +14,7 @@ pub fn bake(
     evaluate_encoded_ap1: &(impl Fn(DVec3) -> Result<DVec3, Error> + Sync),
 ) -> Result<LookAsset, Error> {
     let lut = super::sampling::bake(size, cancel, evaluate_encoded_ap1)?;
-    LookAsset::new(name, lut)
+    Ok(LookAsset::new(name, lut))
 }
 
 pub const DEFAULT_GRID: u32 = 65;
@@ -62,7 +62,7 @@ mod tests {
                     < 1e-7
             );
         }
-        let imported = LookAsset::new("Same numbers".into(), asset.lut().clone()).unwrap();
+        let imported = LookAsset::new("Same numbers".into(), asset.lut().clone());
         assert_eq!(imported.id(), id);
         assert_eq!(imported.lut().nodes(), asset.lut().nodes());
     }

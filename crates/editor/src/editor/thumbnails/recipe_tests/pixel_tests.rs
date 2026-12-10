@@ -195,29 +195,26 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         FileKey::new(&document.source_path(id).unwrap()),
         Arc::new(Proxy::from_cached([size[0], size[1]], pixels.clone(), DMat3::IDENTITY).unwrap()),
     );
-    let look = Arc::new(
-        LookAsset::new(
-            "Proxy look".into(),
-            Arc::new(
-                Lut3D::new(
-                    2,
-                    [-0.5; 3],
-                    [1.1; 3],
-                    (0..8)
-                        .map(|i| {
-                            [
-                                0.03 + 0.85 * (i % 2) as f32,
-                                0.02 + 0.9 * ((i / 2) % 2) as f32,
-                                0.04 + 0.8 * (i / 4) as f32,
-                            ]
-                        })
-                        .collect(),
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap(),
-    );
+    let look = Arc::new(LookAsset::new(
+        "Proxy look".into(),
+        Arc::new(
+            Lut3D::new(
+                2,
+                [-0.5; 3],
+                [1.1; 3],
+                (0..8)
+                    .map(|i| {
+                        [
+                            0.03 + 0.85 * (i % 2) as f32,
+                            0.02 + 0.9 * ((i / 2) % 2) as f32,
+                            0.04 + 0.8 * (i / 4) as f32,
+                        ]
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        ),
+    ));
     let mut changed_gamma = document.project.input.clone();
     let crate::processing::InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },

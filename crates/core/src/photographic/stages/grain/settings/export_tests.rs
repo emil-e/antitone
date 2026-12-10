@@ -72,15 +72,12 @@ fn exported_files_include_seeded_film_before_tiff_look_and_keep_it_in_both_scene
         .unwrap();
         path
     };
-    let look = Arc::new(
-        crate::looks::LookAsset::new(
-            "constant stage-order witness".into(),
-            Arc::new(
-                crate::looks::Lut3D::new(2, [-16.; 3], [16.; 3], vec![[0.4, 0.2, 0.3]; 8]).unwrap(),
-            ),
-        )
-        .unwrap(),
-    );
+    let look = Arc::new(crate::looks::LookAsset::new(
+        "constant stage-order witness".into(),
+        Arc::new(
+            crate::looks::Lut3D::new(2, [-16.; 3], [16.; 3], vec![[0.4, 0.2, 0.3]; 8]).unwrap(),
+        ),
+    ));
     let clean_tiff = write_file(
         "clean-look.tif",
         GrainSettings::default(),

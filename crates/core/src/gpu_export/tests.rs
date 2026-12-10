@@ -143,29 +143,26 @@ fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely(
     }
     assert_eq!(std::fs::read(&keep).unwrap(), b"existing destination");
 
-    let look = Arc::new(
-        crate::looks::LookAsset::new(
-            "EXR bypass witness".into(),
-            Arc::new(
-                crate::looks::Lut3D::new(
-                    2,
-                    [-2.; 3],
-                    [2.; 3],
-                    (0..8)
-                        .map(|i| {
-                            [
-                                -1.8 + 4. * (i % 2) as f32,
-                                -1.8 + 4. * ((i / 2) % 2) as f32,
-                                -1.8 + 4. * (i / 4) as f32,
-                            ]
-                        })
-                        .collect(),
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap(),
-    );
+    let look = Arc::new(crate::looks::LookAsset::new(
+        "EXR bypass witness".into(),
+        Arc::new(
+            crate::looks::Lut3D::new(
+                2,
+                [-2.; 3],
+                [2.; 3],
+                (0..8)
+                    .map(|i| {
+                        [
+                            -1.8 + 4. * (i % 2) as f32,
+                            -1.8 + 4. * ((i / 2) % 2) as f32,
+                            -1.8 + 4. * (i / 4) as f32,
+                        ]
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        ),
+    ));
     // Neither pixels nor EXR metadata may inherit TIFF's look. Compare decoded fields:
     // the encoder's HashMap attribute order can change without changing their contents.
     for (name, precision) in [("half", ExrPrecision::Half), ("full", ExrPrecision::Full)] {

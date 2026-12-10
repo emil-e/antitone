@@ -164,11 +164,12 @@ pub(crate) fn valid_material_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-pub(crate) fn validate_name(name: &str) -> Result<(), Error> {
-    require(
-        !name.trim().is_empty() && name.len() <= 512 && !name.chars().any(char::is_control),
-        "invalid look name",
-    )
+pub(crate) fn display_name_or<'a>(name: &'a str, fallback: &'a str) -> &'a str {
+    if name.len() > 512 || name.trim().is_empty() || name.chars().any(char::is_control) {
+        fallback
+    } else {
+        name
+    }
 }
 
 /// A display name and the numeric LUT used by rendering.
@@ -179,9 +180,8 @@ pub struct LookAsset {
 }
 
 impl LookAsset {
-    pub fn new(name: String, lut: Arc<Lut3D>) -> Result<Self, Error> {
-        validate_name(&name)?;
-        Ok(Self { name, lut })
+    pub fn new(name: String, lut: Arc<Lut3D>) -> Self {
+        Self { name, lut }
     }
 
     /// Explicit asset payload, conservatively charging shared numbers without deduplication.
@@ -194,6 +194,10 @@ impl LookAsset {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn display_name(&self) -> &str {
+        display_name_or(&self.name, "Unnamed LUT")
     }
 
     pub fn lut(&self) -> &Arc<Lut3D> {
@@ -294,10 +298,10 @@ impl LookAsset {
         }
         let size = size.ok_or_else(|| failure("missing LUT_3D_SIZE"))?;
         let lut = Lut3D::new(size, min.unwrap_or([0.; 3]), max.unwrap_or([1.; 3]), nodes)?;
-        Self::new(
+        Ok(Self::new(
             title.unwrap_or_else(|| fallback_name.to_owned()),
             Arc::new(lut),
-        )
+        ))
     }
 }
 fn parse_title(value: &str) -> Result<String, Error> {
@@ -457,6 +461,10 @@ mod tests {
         let text = "TITLE \"My # Look\" # comment\nLUT_3D_SIZE 2\nDOMAIN_MIN -0.5 -0.5 -0.5\nDOMAIN_MAX 1 1 1\n-0.5 -0.5 -0.5\n1 -0.5 -0.5\n-0.5 1 -0.5\n1 1 -0.5\n-0.5 -0.5 1\n1 -0.5 1\n-0.5 1 1\n1 1 1\n";
         let asset = LookAsset::import_cube(text, "fallback").unwrap();
         assert_eq!(asset.name(), "My # Look");
+        let blank_title = text.replace("My # Look", "");
+        let untitled = LookAsset::import_cube(&blank_title, "fallback").unwrap();
+        assert_eq!(untitled.name(), "");
+        assert_eq!(untitled.id(), asset.id());
         assert_eq!(
             parse_title("\"A # B\" # comment \"quoted\"").unwrap(),
             "A # B"
@@ -483,8 +491,8 @@ mod tests {
         let b = Lut3D::new(2, a.min, a.max, data).unwrap();
         assert_ne!(a.id(), b.id());
         assert_ne!(a.id(), identity(3).id());
-        let asset = LookAsset::new("one".into(), Arc::new(a.clone())).unwrap();
-        let other = LookAsset::new("two".into(), Arc::new(a)).unwrap();
+        let asset = LookAsset::new("one".into(), Arc::new(a.clone()));
+        let other = LookAsset::new("two".into(), Arc::new(a));
         assert_eq!(asset.id(), other.id());
         assert_ne!(asset, other);
     }

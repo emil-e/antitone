@@ -207,7 +207,7 @@ impl Look {
         Selection::from_model(&self.model).ok_or_else(|| {
             super::failure(format!(
                 "Film & paper is not in this version’s catalogue: {}",
-                self.name
+                self.display_name()
             ))
         })
     }

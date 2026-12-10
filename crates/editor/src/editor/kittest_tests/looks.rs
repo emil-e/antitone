@@ -7,15 +7,10 @@ use crate::platform::menu::Action;
 mod photochemical;
 
 pub(super) fn constant_asset(value: f32) -> Arc<crate::looks::LookAsset> {
-    Arc::new(
-        crate::looks::LookAsset::new(
-            format!("Constant {value}"),
-            Arc::new(
-                crate::looks::Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[value; 3]; 8]).unwrap(),
-            ),
-        )
-        .unwrap(),
-    )
+    Arc::new(crate::looks::LookAsset::new(
+        format!("Constant {value}"),
+        Arc::new(crate::looks::Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[value; 3]; 8]).unwrap()),
+    ))
 }
 
 fn tiff_codes(path: &std::path::Path) -> Vec<u16> {
@@ -932,6 +927,71 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
         });
     });
 }
+#[test]
+fn untitled_colour_treatments_open_active_and_remain_selectable() {
+    use crate::looks::material::Selection;
+    use crate::project::{Project, Save, Source};
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("untitled-treatments.antitone");
+    let mut project = Project {
+        input: crate::processing::InputSettings::Digital {},
+        ..Default::default()
+    };
+    project
+        .add_source(Source::new(fixture("roll-0.dng")))
+        .unwrap();
+    let lut = constant_asset(0.5);
+    project.rendering.lut = Some(lut.clone());
+    let paper = crate::looks::monochrome::Paper::default();
+    let selection = Selection::Monochrome(paper.into());
+    project.rendering.look = Some(selection.record());
+    let mut wire = serde_json::to_value(project).unwrap();
+    wire["rendering"]["lut"]["name"] = "".into();
+    wire["rendering"]["look"]["name"] = " ".into();
+    std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
+
+    editor_harness(|mut h, _| {
+        open_project(&mut h, path);
+        wait_opened_photo(&mut h);
+        paint_until(&mut h, positive_ready);
+        h.read(|editor| {
+            assert!(!editor.dialogs.is_open());
+            assert!(!editor.document.dirty());
+            let active = editor.document.project.luts();
+            assert_eq!(active.lut.unwrap().id(), lut.id());
+            assert_eq!(active.film_and_paper.unwrap().name(), selection.name());
+        });
+        stage(&mut h, "Rendering");
+        choose(&mut h, "None");
+        paint_until(&mut h, positive_ready);
+        h.read(|editor| assert!(editor.document.project.luts().lut.is_none()));
+        choose(&mut h, "Unnamed LUT");
+        paint_until(&mut h, positive_ready);
+        h.read(|editor| {
+            let selected = editor.document.project.luts().lut.unwrap();
+            assert_eq!(selected.id(), lut.id());
+            assert_eq!(selected.name(), "");
+        });
+
+        h.get_by_label("Film & paper").scroll_to_me();
+        settle_controls(&mut h);
+        h.get_by_label("Film & paper").click();
+        h.step();
+        assert!(
+            h.query_by_label("Adjusted · Unnamed Film & paper")
+                .is_some()
+        );
+
+        let saved = directory.path().join("saved.antitone");
+        h.enter(|editor, cx| editor.save_project(saved.clone(), Save::New, None, cx));
+        wait_for(&mut h, |editor| !editor.interaction_blocked());
+        let restored = Project::load(&saved).unwrap();
+        assert_eq!(restored.rendering.lut.unwrap().name(), "");
+        assert_eq!(restored.rendering.look.unwrap().name, " ");
+    });
+}
+
 #[test]
 fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapshot() {
     fixture_editor(|mut harness, _| {

@@ -447,13 +447,10 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
                 ]
             })
             .collect();
-        let look = Arc::new(
-            crate::looks::LookAsset::new(
-                "Persisted Dust look".into(),
-                Arc::new(crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
-            )
-            .unwrap(),
-        );
+        let look = Arc::new(crate::looks::LookAsset::new(
+            "Persisted Dust look".into(),
+            Arc::new(crate::looks::Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
+        ));
         h.update(|editor| {
             // Keep the f64/f32 consistency check well-conditioned at film base;
             // the save/reopen comparison below remains bit-exact.

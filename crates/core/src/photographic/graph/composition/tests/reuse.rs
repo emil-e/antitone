@@ -58,7 +58,7 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
         crate::evaluation_gpu::read_rgba32f(&device, &queue, first.as_buffer().unwrap());
 
     let lut = Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
-    project.rendering.lut = Some(Arc::new(LookAsset::new("Look".into(), lut).unwrap()));
+    project.rendering.lut = Some(Arc::new(LookAsset::new("Look".into(), lut)));
     let looked_recipe = Arc::new(super::fixture_recipe(&project, id));
     let request = PhotographRequest::Recipe(looked_recipe.clone());
     assert!(PhotographRequest::Recipe(plain_recipe.clone()) != request);

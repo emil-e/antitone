@@ -124,7 +124,7 @@ impl Editor {
             .rendering
             .look
             .as_ref()
-            .map_or("None", |record| record.name.as_str())
+            .map_or("None", crate::project::Look::display_name)
             .to_owned();
         let changed = self.document.project.rendering.look.is_some();
         let unavailable = self

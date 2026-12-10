@@ -39,7 +39,7 @@ impl Editor {
                     .loaded
                     .iter()
                     .position(|entry| entry.id() == asset.id())
-                    .map_or_else(|| asset.name().to_owned(), |i| labels[i].clone())
+                    .map_or_else(|| asset.display_name().to_owned(), |i| labels[i].clone())
             },
         );
         let changed = accepted.is_some();
@@ -118,10 +118,11 @@ pub(super) fn loaded_lut_labels(assets: &[Arc<LookAsset>]) -> Vec<String> {
     assets
         .iter()
         .map(|asset| {
-            let mut name = asset.name().to_owned();
+            let base = asset.display_name();
+            let mut name = base.to_owned();
             let mut suffix = 2;
             while !used.insert(name.clone()) {
-                name = format!("{} ({suffix})", asset.name());
+                name = format!("{base} ({suffix})");
                 suffix += 1;
             }
             name

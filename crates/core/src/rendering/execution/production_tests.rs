@@ -150,29 +150,26 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
         .unwrap(),
     );
     input.repairs = vec![repair.clone()];
-    let look = Arc::new(
-        crate::looks::LookAsset::new(
-            "production layered look".into(),
-            Arc::new(
-                crate::looks::Lut3D::new(
-                    2,
-                    [-2.; 3],
-                    [2.; 3],
-                    (0..8)
-                        .map(|i| {
-                            [
-                                -1.9 + 4. * (i % 2) as f32,
-                                -1.95 + 3.8 * ((i / 2) % 2) as f32,
-                                -1.97 + 4. * (i / 4) as f32,
-                            ]
-                        })
-                        .collect(),
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap(),
-    );
+    let look = Arc::new(crate::looks::LookAsset::new(
+        "production layered look".into(),
+        Arc::new(
+            crate::looks::Lut3D::new(
+                2,
+                [-2.; 3],
+                [2.; 3],
+                (0..8)
+                    .map(|i| {
+                        [
+                            -1.9 + 4. * (i % 2) as f32,
+                            -1.95 + 3.8 * ((i / 2) % 2) as f32,
+                            -1.97 + 4. * (i / 4) as f32,
+                        ]
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        ),
+    ));
     input = input.with_luts(Some(look.clone()));
     let stages = input.definition();
     let repairs = vec![repair];

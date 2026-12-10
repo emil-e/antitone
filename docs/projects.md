@@ -22,7 +22,7 @@ The `rendering` record stores the display target, coupled grain/image-MTF, indep
 
 ## Save colour treatment choices
 
-The optional imported `lut` and generated `look` execute in that order. An imported LUT retains its name, grid size, domain and RGB float32 samples (little-endian, zlib-compressed and base64-encoded). A moved or deleted `.cube` cannot affect the saved LUT.
+The optional imported `lut` and generated `look` execute in that order. An imported LUT retains its name, grid size, domain and RGB float32 samples (little-endian, zlib-compressed and base64-encoded). A moved or deleted `.cube` cannot affect the saved LUT. Both records preserve their labels as stored; the editor substitutes **Unnamed LUT** or **Unnamed Film & paper** for labels unsuitable for display.
 
 The `look` record (Film & paper in the editor) saves a fallback name and an explicit model. Photochemical stores a paper and optional negative; without a negative it prints directly from the positive. Frontier stores a scanner variant and optional colour negative; without one it uses Frontier's positive-input path. Open prepares the current catalogue treatment off the UI thread, reusing a compatible bake when available. Model updates can change the appearance without changing the saved selection. An unavailable treatment stays in the project; the editor warns and previews without it. Display export requires choosing an available treatment or resetting the section. Scene-linear export bypasses both colour treatments.
 
