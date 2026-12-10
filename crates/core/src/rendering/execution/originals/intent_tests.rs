@@ -40,29 +40,26 @@ fn scan() -> Arc<DevelopedSource> {
 }
 
 fn look() -> Arc<LookAsset> {
-    Arc::new(
-        LookAsset::new(
-            "output reference fixture".into(),
-            Arc::new(
-                Lut3D::new(
-                    2,
-                    [-2.; 3],
-                    [2.; 3],
-                    (0..8)
-                        .map(|i| {
-                            [
-                                -1.9 + 4. * (i % 2) as f32,
-                                -1.95 + 3.8 * ((i / 2) % 2) as f32,
-                                -1.97 + 4. * (i / 4) as f32,
-                            ]
-                        })
-                        .collect(),
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap(),
-    )
+    Arc::new(LookAsset::new(
+        "output reference fixture".into(),
+        Arc::new(
+            Lut3D::new(
+                2,
+                [-2.; 3],
+                [2.; 3],
+                (0..8)
+                    .map(|i| {
+                        [
+                            -1.9 + 4. * (i % 2) as f32,
+                            -1.95 + 3.8 * ((i / 2) % 2) as f32,
+                            -1.97 + 4. * (i / 4) as f32,
+                        ]
+                    })
+                    .collect(),
+            )
+            .unwrap(),
+        ),
+    ))
 }
 
 fn request(

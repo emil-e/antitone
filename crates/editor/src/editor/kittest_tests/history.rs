@@ -708,13 +708,10 @@ fn native_history_restores_accepted_creative_looks_and_shares_the_numeric_lut() 
                 }
             }
         }
-        let chosen = Arc::new(
-            LookAsset::new(
-                "History look".into(),
-                Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
-            )
-            .unwrap(),
-        );
+        let chosen = Arc::new(LookAsset::new(
+            "History look".into(),
+            Arc::new(Lut3D::new(2, [0.; 3], [1.; 3], nodes).unwrap()),
+        ));
         let original = h.read(|editor| editor.document.state.project.clone());
         h.enter(|editor, cx| editor.select_look(look::Source::Loaded(chosen.clone()), cx));
         wait_for(&mut h, |e| e.document.lut.pending.is_none());

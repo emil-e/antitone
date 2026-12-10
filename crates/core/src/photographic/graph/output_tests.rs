@@ -188,13 +188,10 @@ fn asset() -> Arc<LookAsset> {
             }
         }
     }
-    Arc::new(
-        LookAsset::new(
-            "Tetrahedral hinges".into(),
-            Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], nodes).unwrap()),
-        )
-        .unwrap(),
-    )
+    Arc::new(LookAsset::new(
+        "Tetrahedral hinges".into(),
+        Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], nodes).unwrap()),
+    ))
 }
 
 fn read_texture(
@@ -622,13 +619,10 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
         }
     }
     let base = source(Arc::new(Pixel(domain)));
-    let different = Arc::new(
-        LookAsset::new(
-            "Different numeric look".into(),
-            Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], vec![[0.3; 3]; 8]).unwrap()),
-        )
-        .unwrap(),
-    );
+    let different = Arc::new(LookAsset::new(
+        "Different numeric look".into(),
+        Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], vec![[0.3; 3]; 8]).unwrap()),
+    ));
     let context = renderer.evaluation();
     context.set_retention_limit(0);
     let scope = context.materializations();
@@ -653,8 +647,7 @@ fn named_look_values_keep_logical_identity_and_reuse_cached_pixels() {
                 .unwrap();
         let selected = chain(&look);
         let display = renderer.drt.get(OutputTarget::Srgb);
-        let renamed =
-            Arc::new(LookAsset::new("Different label".into(), look.lut().clone()).unwrap());
+        let renamed = Arc::new(LookAsset::new("Different label".into(), look.lut().clone()));
         let looked = renderer.looks.apply(input.clone(), &selected).unwrap();
         let independent = other.looks.apply(input.clone(), &chain(&renamed)).unwrap();
         let resources = look::applied_luts(&looked);
@@ -855,13 +848,10 @@ fn two_lut_operations_apply_in_declared_order_with_independent_bypass_and_shared
                 }
             }
         }
-        Arc::new(
-            LookAsset::new(
-                if swap { "Swap" } else { "Half red" }.into(),
-                Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], nodes).unwrap()),
-            )
-            .unwrap(),
-        )
+        Arc::new(LookAsset::new(
+            if swap { "Swap" } else { "Half red" }.into(),
+            Arc::new(Lut3D::new(2, [-0.5; 3], [1.; 3], nodes).unwrap()),
+        ))
     };
     let swap = make(true);
     let half = make(false);

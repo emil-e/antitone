@@ -188,13 +188,10 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
                 }
             }
         }
-        let imported = Arc::new(
-            crate::looks::LookAsset::new(
-                "Authored identity".into(),
-                Arc::new(crate::looks::Lut3D::new(2, [-0.5; 3], [1.1; 3], nodes).unwrap()),
-            )
-            .unwrap(),
-        );
+        let imported = Arc::new(crate::looks::LookAsset::new(
+            "Authored identity".into(),
+            Arc::new(crate::looks::Lut3D::new(2, [-0.5; 3], [1.1; 3], nodes).unwrap()),
+        ));
         h.enter(|e, _| {
             let mut edit = e.edit_project("Authored grade and LUT").unwrap();
             edit.update(|project| {

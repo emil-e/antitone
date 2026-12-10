@@ -39,13 +39,13 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Arc<LookAsset>>, D::Error> {
     let decode = |stored: ImportedLut| {
-        let lut = decode_lut(
+        decode_lut(
             stored.size,
             stored.domain_min,
             stored.domain_max,
             &stored.samples,
-        )?;
-        LookAsset::new(stored.name, lut).map(Arc::new)
+        )
+        .map(|lut| Arc::new(LookAsset::new(stored.name, lut)))
     };
     Option::<ImportedLut>::deserialize(deserializer)?
         .map(decode)

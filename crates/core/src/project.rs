@@ -139,8 +139,11 @@ pub enum LookModel {
 }
 
 impl Look {
+    pub fn display_name(&self) -> &str {
+        crate::looks::display_name_or(&self.name, "Unnamed Film & paper")
+    }
+
     fn validate(&self) -> Result<()> {
-        crate::looks::validate_name(&self.name)?;
         let (negative, medium) = match &self.model {
             LookModel::Photochemical { negative, paper } => (negative, paper),
             LookModel::Frontier { negative, variant } => (negative, variant),

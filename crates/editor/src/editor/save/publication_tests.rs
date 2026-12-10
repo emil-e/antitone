@@ -204,13 +204,10 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
         },
     ))
     .unwrap();
-    let asset = Arc::new(
-        LookAsset::new(
-            "Stored samples".into(),
-            Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
-        )
-        .unwrap(),
-    );
+    let asset = Arc::new(LookAsset::new(
+        "Stored samples".into(),
+        Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
+    ));
     assert!(125 * 16 > device.limits().max_storage_buffer_binding_size);
     assert!(
         crate::photographic::stages::look::Lut::new(&device, asset.lut()).is_err(),
@@ -330,13 +327,10 @@ fn metadata_save_and_open_preserve_missing_or_corrupt_photos_and_look_data_witho
         } else {
             std::fs::remove_file(raw.path()).unwrap();
         }
-        state.project.rendering.lut = Some(Arc::new(
-            LookAsset::new(
-                "Captured look".into(),
-                Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
-            )
-            .unwrap(),
-        ));
+        state.project.rendering.lut = Some(Arc::new(LookAsset::new(
+            "Captured look".into(),
+            Arc::new(Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
+        )));
         let expected = state.project.clone();
         let mut editor = crate::editor::tests::fixture();
         editor.document = state.into();

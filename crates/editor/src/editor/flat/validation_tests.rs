@@ -42,13 +42,10 @@ fn limited_device() -> (wgpu::Device, crate::gpu::submission::Queue) {
 fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_constants() {
     let (device, queue) = limited_device();
     let mut document = document();
-    let asset = Arc::new(
-        crate::looks::LookAsset::new(
-            "Unrelated LUT".into(),
-            Arc::new(crate::looks::Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
-        )
-        .unwrap(),
-    );
+    let asset = Arc::new(crate::looks::LookAsset::new(
+        "Unrelated LUT".into(),
+        Arc::new(crate::looks::Lut3D::new(5, [0.; 3], [1.; 3], vec![[0.5; 3]; 125]).unwrap()),
+    ));
     assert!(
         crate::photographic::stages::look::Lut::require_limits(&device.limits(), asset.lut())
             .is_err()

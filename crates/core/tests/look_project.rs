@@ -15,13 +15,10 @@ use serde_json::json;
 use std::sync::Arc;
 
 fn imported() -> Arc<LookAsset> {
-    Arc::new(
-        LookAsset::new(
-            "Embedded treatment".into(),
-            Arc::new(Lut3D::new(3, [-0.5; 3], [1.; 3], vec![[0.4; 3]; 27]).unwrap()),
-        )
-        .unwrap(),
-    )
+    Arc::new(LookAsset::new(
+        "Embedded treatment".into(),
+        Arc::new(Lut3D::new(3, [-0.5; 3], [1.; 3], vec![[0.4; 3]; 27]).unwrap()),
+    ))
 }
 
 #[test]
@@ -74,6 +71,48 @@ fn rendering_choices_and_imported_samples_survive_save_as_without_the_cube() {
     restored.save(&moved, Save::New).unwrap();
     std::fs::remove_file(original).unwrap();
     assert_eq!(Project::load(&moved).unwrap(), project);
+}
+
+#[test]
+fn saved_colour_treatments_preserve_unusable_labels_and_their_processing_data() {
+    let directory = tempfile::tempdir().unwrap();
+    let original = directory.path().join("original.antitone");
+    let saved = directory.path().join("saved.antitone");
+    let asset = imported();
+    let selection = Selection::Frontier(frontier::Selection {
+        negative: None,
+        variant: Variant::A,
+    });
+    let mut project = Project::default();
+    project.rendering.lut = Some(asset.clone());
+    project.rendering.look = Some(selection.record());
+    let mut wire = serde_json::to_value(&project).unwrap();
+
+    for label in [
+        String::new(),
+        " \u{2003}".into(),
+        "line\nbreak".into(),
+        "x".repeat(513),
+    ] {
+        wire["rendering"]["lut"]["name"] = json!(label);
+        wire["rendering"]["look"]["name"] = json!(label);
+        std::fs::write(&original, serde_json::to_vec(&wire).unwrap()).unwrap();
+
+        let restored = Project::load(&original).unwrap();
+        let lut = restored.rendering.lut.as_ref().unwrap();
+        assert_eq!(lut.id(), asset.id());
+        assert_eq!(lut.name(), label);
+        assert_eq!(lut.display_name(), "Unnamed LUT");
+        let look = restored.rendering.look.as_ref().unwrap();
+        assert_eq!(look.resolve().unwrap(), selection);
+        assert_eq!(look.name, label);
+        assert_eq!(look.display_name(), "Unnamed Film & paper");
+
+        restored.save(&saved, Save::Replace).unwrap();
+        let saved_wire: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+        assert_eq!(saved_wire["rendering"], wire["rendering"]);
+    }
 }
 
 #[test]
@@ -199,6 +238,7 @@ fn malformed_imports_and_obsolete_fields_are_rejected() {
         ("samples", json!("not valid base64")),
     ] {
         let mut bad = value.clone();
+        bad["rendering"]["lut"]["name"] = json!("");
         bad["rendering"]["lut"][field] = invalid;
         assert!(serde_json::from_value::<Project>(bad).is_err(), "{field}");
     }

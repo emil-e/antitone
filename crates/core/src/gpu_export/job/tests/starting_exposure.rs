@@ -182,9 +182,10 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                 use crate::looks::{LookAsset, Lut3D};
 
                 let lut = Lut3D::new(2, [0.; 3], [1.; 3], vec![[0.; 3]; 8]).unwrap();
-                project.rendering.lut = Some(Arc::new(
-                    LookAsset::new("EXR bypass control".into(), Arc::new(lut)).unwrap(),
-                ));
+                project.rendering.lut = Some(Arc::new(LookAsset::new(
+                    "EXR bypass control".into(),
+                    Arc::new(lut),
+                )));
             }
             let before = project.clone();
             let output = directory.path().join(match format {
