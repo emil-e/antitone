@@ -6,7 +6,7 @@ fn authored_editor() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
     editor.document.source = false;
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.visit.current_source.unwrap();
     let path = editor.document.source_path(source).unwrap();
     editor.document.path = Some(path.with_extension("antitone"));
@@ -223,7 +223,7 @@ fn export_confirmation_captures_search_results_only_if_already_accepted_and_free
                         .unwrap()
                         .validate()
                         .unwrap(),
-                    recipe.roll,
+                    recipe.baseline,
                     recipe.grade.clone(),
                     scan.camera_to_ap1(),
                 )

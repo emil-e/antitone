@@ -128,7 +128,13 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
         );
         h.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.document.project.roll.exposure = 0.25;
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.25;
             let ids = editor.document.project.source_ids().collect::<Vec<_>>();
             for (id, size) in ids.into_iter().zip([[16, 12], [20, 16]]) {
                 editor.document.project.source_mut(id).unwrap().crop = Some(Crop {
@@ -202,7 +208,7 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
     assert_eq!(tiff_dimensions(&returned[1]), (20, 16));
     let saved = crate::project::Project::load(&project).unwrap();
     assert_eq!(saved.sources.len(), 2);
-    assert_eq!(saved.roll.exposure, 0.25);
+    assert_eq!(saved.input.film_baseline().exposure, 0.25);
 
     let second = directory.path().join("second");
     let input = request(&second, &project, true, &paths[1..]);
@@ -212,7 +218,7 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
         h.read(|editor| {
             assert_eq!(editor.document.project.sources.len(), 2);
             assert_eq!(editor.document.active_index(), Some(1));
-            assert_eq!(editor.document.project.roll.exposure, 0.25);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.25);
             assert_eq!(editor.document.project, saved);
         });
         // Browsing changes neither the requested source nor the return scope.
@@ -246,7 +252,15 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
             assert_eq!(editor.document.project, saved);
         });
         assert!(h.query_by_label("Send to Lightroom").is_none());
-        h.update(|editor| editor.document.project.roll.exposure = 0.75);
+        h.update(|editor| {
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.75
+        });
         h.enter(|editor, cx| {
             editor.save_project(project.clone(), crate::project::Save::Replace, None, cx)
         });
@@ -260,7 +274,8 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
     assert_eq!(
         crate::project::Project::load(&project)
             .unwrap()
-            .roll
+            .input
+            .film_baseline()
             .exposure,
         0.75
     );

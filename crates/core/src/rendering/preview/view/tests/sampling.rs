@@ -15,7 +15,7 @@ fn input(device: &wgpu::Device, frame: FrameRaster, pipeline: Assembly) -> Autho
     AuthoredPhotograph::new(
         &device.limits(),
         InputSettings::Digital {},
-        RollSettings::default(),
+        FilmBaseline::default(),
         AdjustmentLayerSnapshot::new(vec![]).unwrap(),
         DMat3::IDENTITY,
         frame.composition.area(),

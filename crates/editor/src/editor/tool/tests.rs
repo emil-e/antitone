@@ -102,7 +102,10 @@ fn empty_hosted_drawer_leaves_the_inspector_cursor_in_place() {
     egui::__run_test_ui(|ui| {
         ui::inspector_spacing(ui);
         let before = ui.next_widget_position();
-        editor.hosted_drawer(ui, &UiContext::render_only(), true);
+        editor.hosted_drawer(ui, &UiContext::render_only(), true, 8.);
+        assert_eq!(ui.next_widget_position(), before);
+        editor.end_tool();
+        editor.hosted_drawer(ui, &UiContext::render_only(), true, 8.);
         assert_eq!(ui.next_widget_position(), before);
     });
 }
@@ -132,7 +135,7 @@ fn tool_composes_its_drawer_and_handles_enabled_header_actions() {
                                 ..Default::default()
                             },
                             |ui| {
-                                editor.hosted_drawer(ui, cx, enabled);
+                                editor.hosted_drawer(ui, cx, enabled, 8.);
                             },
                         );
                         output.textures_delta.clear();
@@ -429,7 +432,7 @@ fn history_keeps_document_and_photo_tools_installed_without_synthetic_actions() 
         let mut editor = crate::editor::tests::fixture();
         let before = editor.document.state.project.clone();
         let mut edit = editor.edit_project("Exposure").unwrap();
-        edit.update(|project| project.roll.exposure = 0.75);
+        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
         editor.commit_project(edit).unwrap();
         let after = editor.document.state.project.clone();
         let dropped = Rc::new(Cell::new(0));

@@ -56,7 +56,7 @@ struct Grade {
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 enum GradeDefinition {
-    Roll(crate::processing::RollSettings, u32),
+    Baseline(crate::processing::FilmBaseline, u32),
     Layers {
         layers: crate::adjustment_layers::AdjustmentLayerSnapshot,
         area: crate::geometry::SourceRegion,
@@ -69,7 +69,7 @@ impl Grade {
     fn coordinates(&self) -> Option<crate::photographic::camera::SourceGeometry> {
         match self.definition {
             GradeDefinition::Layers { coordinates, .. } => coordinates,
-            GradeDefinition::Roll(..) => None,
+            GradeDefinition::Baseline(..) => None,
         }
     }
 }
@@ -184,30 +184,34 @@ impl Grading {
         self
     }
 
-    pub fn roll_image(input: Value, roll: crate::processing::RollSettings) -> Result<Value, Error> {
-        let coverage = input.domain().grid.coverage;
-        let parameters = crate::photographic::parameters::ProcessingParameters::photographic(roll)?;
-        Ok(Self::roll_at(input, roll, coverage, &parameters))
-    }
-
-    pub fn roll(&self, input: Value) -> Value {
-        Self::roll_at(input, self.roll, self.coverage, &self.parameters)
-    }
-
-    fn roll_at(
+    pub fn baseline_image(
         input: Value,
-        roll: crate::processing::RollSettings,
+        baseline: crate::processing::FilmBaseline,
+    ) -> Result<Value, Error> {
+        let coverage = input.domain().grid.coverage;
+        let parameters =
+            crate::photographic::parameters::ProcessingParameters::photographic(baseline)?;
+        Ok(Self::baseline_at(input, baseline, coverage, &parameters))
+    }
+
+    pub fn baseline(&self, input: Value) -> Value {
+        Self::baseline_at(input, self.baseline, self.coverage, &self.parameters)
+    }
+
+    fn baseline_at(
+        input: Value,
+        baseline: crate::processing::FilmBaseline,
         coverage: u32,
         parameters: &crate::photographic::parameters::ProcessingParameters,
     ) -> Value {
-        let function = Function::new(Grading::shader(), "evaluation_roll")
+        let function = Function::new(Grading::shader(), "evaluation_baseline")
             .with_uniform(2, parameters)
             .with_uniform(8, &grading_context(parameters, coverage));
         Value::from_operation(
             input.domain(),
             Some(input),
             Grade {
-                definition: GradeDefinition::Roll(roll, coverage),
+                definition: GradeDefinition::Baseline(baseline, coverage),
                 function,
             },
         )
@@ -234,7 +238,7 @@ impl Grading {
     }
 
     pub fn compose(&self, input: Value) -> Result<Value, Error> {
-        self.layers(self.roll(input))
+        self.layers(self.baseline(input))
     }
 }
 
@@ -263,13 +267,14 @@ mod tests {
             area,
         )
         .unwrap();
-        let roll = grading.roll(borrowed_input(domain));
-        let layers = grading.layers(roll.clone()).unwrap();
-        let roll = roll.operation_as::<Grade>().unwrap();
+        let baseline = grading.baseline(borrowed_input(domain));
+        let layers = grading.layers(baseline.clone()).unwrap();
+        let baseline = baseline.operation_as::<Grade>().unwrap();
         let layers = layers.operation_as::<Grade>().unwrap();
-        assert!(!roll.function.bindings.is_empty());
+        assert!(!baseline.function.bindings.is_empty());
         assert!(
-            roll.function
+            baseline
+                .function
                 .bindings
                 .iter()
                 .all(|(_, binding)| matches!(binding, FunctionBinding::Uniform(_)))

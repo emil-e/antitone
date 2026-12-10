@@ -44,7 +44,7 @@ fn grading_does_not_invalidate_original_inputs_but_development_changes_do() {
     let input = crate::editor::tests::camera_input(&document, id);
     let mut inputs = SamplingInputs::default();
     inputs.insert(id, document.source_key(id).unwrap(), input.clone());
-    document.project.roll.exposure = 2.;
+    document.project.input.film_baseline_mut().unwrap().exposure = 2.;
     assert!(Arc::ptr_eq(
         &inputs.get(id, &document.source_key(id).unwrap()).unwrap(),
         &input

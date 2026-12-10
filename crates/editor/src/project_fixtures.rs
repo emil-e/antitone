@@ -67,6 +67,8 @@ fn negative_mut(project: &mut Project) -> &mut crate::processing::InputSettings 
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     };
     &mut project.input
 }

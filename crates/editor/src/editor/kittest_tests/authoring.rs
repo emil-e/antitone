@@ -4,15 +4,15 @@ use super::*;
 #[test]
 fn manual_roll_values_stay_in_range_when_typed_past_the_limits() {
     use crate::{
-        color::ROLL_WB_LIMIT,
+        color::FILM_WB_LIMIT,
         processing::{MAX_EXPOSURE, MAX_GAMMA},
     };
 
     editor_harness(|mut h, _| {
         enter_numeric(&mut h, "Gamma", "99");
         let button = egui::accesskit::Role::Button;
-        scroll_to_control(&mut h, button, "Gamma & balance");
-        h.get_by_role_and_label(button, "Gamma & balance").click();
+        scroll_to_control(&mut h, button, "Calibration");
+        h.get_by_role_and_label(button, "Calibration").click();
         h.step();
 
         scroll_to_control(&mut h, button, "Exposure");
@@ -23,8 +23,14 @@ fn manual_roll_values_stay_in_range_when_typed_past_the_limits() {
         enter_numeric(&mut h, "Warmth", "99");
         h.read(|editor| {
             assert_eq!(editor.input().gamma(), MAX_GAMMA);
-            assert_eq!(editor.document.project.roll.exposure, -MAX_EXPOSURE);
-            assert_eq!(editor.document.project.roll.wb.warmth, ROLL_WB_LIMIT);
+            assert_eq!(
+                editor.document.project.input.film_baseline().exposure,
+                -MAX_EXPOSURE
+            );
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb.warmth,
+                FILM_WB_LIMIT
+            );
         });
     });
 }
@@ -49,7 +55,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
                 }
                 editor.document.source = missing;
             });
-            stage(&mut h, "Roll");
+            stage(&mut h, "Conversion");
             if h.query_by_role_and_label(egui::accesskit::Role::SpinButton, "Exposure")
                 .is_none()
             {
@@ -66,7 +72,8 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             wait_for(&mut h, |e| !e.document.gamma_pivot.calculating());
             h.read(|editor| {
                 assert_eq!(
-                    editor.document.project.roll.exposure, roll_exposure,
+                    editor.document.project.input.film_baseline().exposure,
+                    roll_exposure,
                     "{}",
                     editor.status
                 );
@@ -126,7 +133,10 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             }
             workflow::wait_settled(&mut h);
             h.read(|editor| {
-                assert_eq!(editor.document.project.roll.exposure, roll_exposure);
+                assert_eq!(
+                    editor.document.project.input.film_baseline().exposure,
+                    roll_exposure
+                );
                 assert_eq!(editor.input().gamma(), 0.9);
                 assert!(!editor.document.source);
             });

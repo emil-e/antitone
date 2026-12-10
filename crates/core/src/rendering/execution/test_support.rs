@@ -11,7 +11,7 @@ use crate::{
         graph::authoring::Assembly,
         stages::{grading::Grading, interpretation::InputTransform},
     },
-    processing::{InputSettings, RollSettings},
+    processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
     scan::DevelopedSource,
 };
@@ -39,7 +39,7 @@ pub(crate) struct OriginalControls<'a> {
     pub reference_ev: Option<f64>,
     pub field: Option<Arc<GpuFlatField>>,
     pub input: InputSettings,
-    pub roll: RollSettings,
+    pub baseline: FilmBaseline,
     pub grade: AdjustmentLayerSnapshot,
     pub repairs: &'a [crate::dust_repair::Repair],
     pub composition: Composition,
@@ -62,7 +62,12 @@ impl OriginalControls<'_> {
             crate::photographic::camera::camera_source(self.source)?,
             self.field,
             InputTransform::for_source(self.source, self.input, self.reference_ev)?,
-            Grading::new(&device.limits(), self.roll, self.grade, self.source.area())?,
+            Grading::new(
+                &device.limits(),
+                self.baseline,
+                self.grade,
+                self.source.area(),
+            )?,
             self.repairs.to_vec(),
             &self.stages,
         )?;

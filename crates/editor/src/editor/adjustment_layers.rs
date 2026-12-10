@@ -1,4 +1,5 @@
 use super::*;
+use crate::editor::editing::ControlScope;
 use crate::project::{AdjustmentLayerId, AdjustmentLayers};
 use std::cell::Cell;
 
@@ -148,7 +149,7 @@ impl Editor {
     }
 
     pub(super) fn reveal_adjustment_layers(&mut self) {
-        self.tab = 1;
+        self.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         self.document.visit.adjustment_layers.reveal = true;
     }
 
@@ -202,7 +203,7 @@ impl Editor {
         let Target::Layer(layer) = self.adjustment_layer_target() else {
             return;
         };
-        let Some(mut edit) = self.begin_control(response, true) else {
+        let Some(mut edit) = self.begin_control(response, ControlScope::Photo) else {
             return;
         };
         if response.changed {

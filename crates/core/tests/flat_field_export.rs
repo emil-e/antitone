@@ -9,7 +9,7 @@ use antitone::{
     color::ap1_to_ap0,
     export::{self, ExrPrecision, ImageSize, Overwrite},
     flat_field::reference as reference_field,
-    processing::{Calibration, InputSettings, Pipeline, RollSettings},
+    processing::{Calibration, FilmBaseline, InputSettings, Pipeline},
     profiles,
     raw::Rect,
     rendering::OutputTarget,
@@ -46,9 +46,9 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
     )
     .unwrap();
     let calibration = Calibration { dmin }.validate().unwrap();
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 2.,
-        ..RollSettings::default()
+        ..FilmBaseline::default()
     };
     let input = InputSettings::negative(calibration);
     let pipeline = Pipeline::new(input, roll, scan.camera_to_ap1()).unwrap();

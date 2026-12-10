@@ -204,19 +204,19 @@ impl Orientation {
     }
 }
 
-/// Active-source mapping in Roll-then-Photo order. Coordinates are not clamped.
+/// Active-source mapping in scan-then-photo order. Coordinates are not clamped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SourceOrientation {
     area: SourceRegion,
-    roll: Orientation,
+    scan: Orientation,
     photo: Orientation,
 }
 
 impl SourceOrientation {
-    pub fn new(area: SourceRegion, roll: Orientation, photo: Orientation) -> Result<Self, Error> {
+    pub fn new(area: SourceRegion, scan: Orientation, photo: Orientation) -> Result<Self, Error> {
         Ok(Self {
             area: area.validate()?,
-            roll,
+            scan,
             photo,
         })
     }
@@ -230,17 +230,17 @@ impl SourceOrientation {
     }
 
     fn size_for(self, size: [u32; 2]) -> [u32; 2] {
-        self.photo.turns.size(self.roll.turns.size(size))
+        self.photo.turns.size(self.scan.turns.size(size))
     }
 
     fn apply(self, local: [f64; 2], size: [u32; 2]) -> [f64; 2] {
-        let rolled = self.roll.apply(local, size);
-        self.photo.apply(rolled, self.roll.turns.size(size))
+        let scanned = self.scan.apply(local, size);
+        self.photo.apply(scanned, self.scan.turns.size(size))
     }
 
     fn unapply(self, point: [f64; 2], size: [u32; 2]) -> [f64; 2] {
-        let rolled = self.photo.unapply(point, self.roll.turns.size(size));
-        self.roll.unapply(rolled, size)
+        let scanned = self.photo.unapply(point, self.scan.turns.size(size));
+        self.scan.unapply(scanned, size)
     }
 
     pub fn source_to_oriented(self, point: SourcePoint) -> OrientedPoint {
@@ -268,17 +268,17 @@ pub struct Composition {
 }
 
 impl Composition {
-    pub fn new(area: SourceRegion, roll: Orientation, photo: Orientation) -> Result<Self, Error> {
-        Self::with_crop(area, roll, photo, None)
+    pub fn new(area: SourceRegion, scan: Orientation, photo: Orientation) -> Result<Self, Error> {
+        Self::with_crop(area, scan, photo, None)
     }
 
     pub fn with_crop(
         area: SourceRegion,
-        roll: Orientation,
+        scan: Orientation,
         photo: Orientation,
         crop: Option<Crop>,
     ) -> Result<Self, Error> {
-        let orientation = SourceOrientation::new(area, roll, photo)?;
+        let orientation = SourceOrientation::new(area, scan, photo)?;
         let crop = crop.unwrap_or(Crop::from_region(area));
         crop.region(area)?;
         Ok(Self { orientation, crop })
@@ -321,9 +321,9 @@ impl Composition {
 
     /// Reflection changes the sign of a displayed image-under-frame straighten action.
     pub fn handedness(self) -> f64 {
-        let roll = self.orientation.roll;
+        let scan = self.orientation.scan;
         let photo = self.orientation.photo;
-        if roll.flip_horizontal ^ roll.flip_vertical ^ photo.flip_horizontal ^ photo.flip_vertical {
+        if scan.flip_horizontal ^ scan.flip_vertical ^ photo.flip_horizontal ^ photo.flip_vertical {
             -1.
         } else {
             1.

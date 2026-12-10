@@ -187,7 +187,7 @@ fn prebalanced_camera_light_reaches_scene_linear_gpu_output() {
                 reference_ev: None,
                 field: None,
                 input: InputSettings::Digital {},
-                roll: Default::default(),
+                baseline: Default::default(),
                 grade: antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 repairs: &[],
                 composition,

@@ -177,7 +177,7 @@ fn physical_view_underlay_chart_fills_only_missing_detail_with_one_coherent_targ
             gamma: 0.75,
             gamma_balance: Balance::default(),
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let mut full = frame(&scan);
         full.output = [16, 16];
         let detail_frame = FrameRaster::new(
@@ -456,7 +456,7 @@ fn physical_view_underlay_constant_signed_hdr_charts_have_no_tone_or_colour_seam
             gamma: 0.75,
             gamma_balance: Balance::default(),
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let mut full = frame(&scan);
         full.output = [64, 64];
         let regional = FrameRaster::new(
@@ -524,7 +524,7 @@ fn physical_view_underlay_in_flight_callbacks_do_not_retain_support_or_renderer_
         let gate = queue.clone();
         let scan = scan();
         let cal = calibration();
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let mut full = frame(&scan);
         full.output = [64, 64];
         let regional = FrameRaster::new(
@@ -611,7 +611,7 @@ fn physical_view_underlay_texture_composition_does_not_inherit_storage_buffer_si
         let kernels = ViewKernels::new(&device).await.unwrap();
         let scan = scan();
         let cal = calibration();
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let mut full = frame(&scan);
         full.output = [1024, 512];
         assert!(

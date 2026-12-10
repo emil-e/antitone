@@ -68,7 +68,7 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         record,
     });
     editor.document.source = false;
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let mut layers = AdjustmentLayers::default();
     for (name, adjustment) in [
         ("Linear", local(0.7)),
@@ -132,11 +132,7 @@ fn local(exposure: f64) -> AdjustmentLayer {
 
 fn positive(editor: &Editor) -> ImageRecipe {
     editor
-        .positive_recipe(
-            &editor.document.project.input,
-            editor.document.project.roll,
-            editor.photo_settings(),
-        )
+        .positive_recipe(&editor.document.project.input, editor.photo_settings())
         .unwrap()
 }
 
@@ -229,7 +225,13 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
             }
         }
         assert_ne!(reordered.clone(), graded.clone());
-        editor.document.project.roll.wb = crate::color::Balance {
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .wb = crate::color::Balance {
             warmth: 0.017,
             tint: -0.013,
         };
@@ -275,12 +277,7 @@ fn measured_film_base_is_captured_by_editor_and_document_recipes() {
             .unwrap();
         let source = editor.document.project.source(second).unwrap();
         let actual = editor
-            .positive_recipe_for_source(
-                editor.input(),
-                editor.document.project.roll,
-                source,
-                AdjustmentLayerSettings::default(),
-            )
+            .positive_recipe_for_source(editor.input(), source, AdjustmentLayerSettings::default())
             .unwrap();
         let document_recipe = editor.document.capture().image_recipe(second).unwrap();
         assert_eq!(actual.neutral, document_recipe.neutral);
@@ -355,11 +352,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
             .state
             .record_development(id, digital_development);
         let digital = editor
-            .positive_recipe(
-                InputSettings::Digital {},
-                editor.document.project.roll,
-                editor.photo_settings(),
-            )
+            .positive_recipe(InputSettings::Digital {}, editor.photo_settings())
             .unwrap();
         assert!(digital.neutral.correction.is_none());
 
@@ -367,11 +360,7 @@ fn correction_leaves_inversion_parameters_and_captured_layer_stacks_unchanged() 
         editor.document.correction = None.into();
         assert_eq!(positive(&editor), first);
         let captured = editor
-            .positive_recipe(
-                accepted_input,
-                editor.document.project.roll,
-                editor.photo_settings(),
-            )
+            .positive_recipe(accepted_input, editor.photo_settings())
             .unwrap();
         assert_eq!(captured.neutral.correction, Some(field));
         editor
@@ -430,11 +419,7 @@ fn offscreen_extreme_mask_does_not_veto_reference_edits() {
         calibration::set_dmin(&mut editor, dmin).unwrap();
         assert_eq!(editor.document.state.project, expected);
         editor
-            .prepared_positive_recipe(
-                editor.input(),
-                editor.document.project.roll,
-                editor.photo_settings(),
-            )
+            .prepared_positive_recipe(editor.input(), editor.photo_settings())
             .unwrap();
     });
 }
@@ -447,7 +432,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
     let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.9)));
     editor.document.source = false;
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let id = editor.document.visit.current_source.unwrap();
     editor
         .document
@@ -588,11 +573,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             let layout = editor.document.visit.canvas.last_layout.unwrap().0;
             let frame = layout.physical_frame_raster(1.);
             let recipe = editor
-                .positive_recipe(
-                    editor.input(),
-                    editor.document.project.roll,
-                    editor.photo_settings(),
-                )
+                .positive_recipe(editor.input(), editor.photo_settings())
                 .unwrap();
             let target = editor.document.target();
             let source = editor.source_context().unwrap();
@@ -638,11 +619,7 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             let latest = editor.document.visit.canvas.original.request().unwrap();
             let latest_recipe = track_recipe(&latest);
             let expected = editor
-                .positive_recipe(
-                    editor.input(),
-                    editor.document.project.roll,
-                    editor.photo_settings(),
-                )
+                .positive_recipe(editor.input(), editor.photo_settings())
                 .unwrap();
             assert_eq!(*latest_recipe.upgrade().unwrap(), expected);
             requested.push(latest_recipe.clone());
@@ -716,12 +693,7 @@ fn capturing_other_photos_does_not_retain_unreferenced_recipes() {
             let source = editor.document.project.source(id).unwrap();
             let input = Arc::new(
                 editor
-                    .positive_recipe_for_source(
-                        calibration,
-                        editor.document.project.roll,
-                        source,
-                        editor.photo_settings(),
-                    )
+                    .positive_recipe_for_source(calibration, source, editor.photo_settings())
                     .unwrap(),
             );
             tracked.push(Arc::downgrade(&input));
@@ -777,11 +749,7 @@ fn document_replacement_leaves_a_held_painted_frame_usable() {
         editor.document.visit.current_source = id;
         assert!(
             editor
-                .positive_recipe(
-                    editor.input(),
-                    editor.document.project.roll,
-                    editor.photo_settings()
-                )
+                .positive_recipe(editor.input(), editor.photo_settings())
                 .is_ok()
         );
     });

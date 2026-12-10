@@ -121,7 +121,7 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
                     capture_reference(editor, project.input.interpretation(), Some(gpu.clone()))
                         .unwrap(),
                     project.input.negative_input().unwrap(),
-                    project.roll.wb,
+                    project.input.film_baseline().wb,
                     gpu,
                 )
             });
@@ -155,7 +155,10 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
         });
         app.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.75);
-            assert_eq!(editor.document.project.roll.wb, Balance::default());
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb,
+                Balance::default()
+            );
         });
         let wrong_photo = expected(app, 0.9);
         assert!(
@@ -170,7 +173,10 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
         settle(app);
         release(app);
         app.read(|editor| {
-            assert_eq!(editor.document.project.roll.wb, expected_first);
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb,
+                expected_first
+            );
             assert!(editor.document.gamma_pivot.gesture.is_none());
         });
 
@@ -180,7 +186,10 @@ fn a_gesture_keeps_its_photo_but_the_next_uses_the_new_selection() {
         settle(app);
         app.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.8);
-            assert_eq!(editor.document.project.roll.wb, expected_second);
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb,
+                expected_second
+            );
             assert!(editor.document.gamma_pivot.gesture.is_none());
         });
     });
@@ -224,7 +233,7 @@ fn an_unchanged_new_gesture_and_pin_toggle_leave_the_submitted_edit_intact() {
     with_application(editor, |app| {
         let gate = measurement::testing::Gate::default();
         app.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
-        let before = app.read(|editor| editor.document.project.roll.wb);
+        let before = app.read(|editor| editor.document.project.input.film_baseline().wb);
         propose(app, 0.9, true);
         let solve = gate.next(app);
         release(app);
@@ -247,7 +256,7 @@ fn an_unchanged_new_gesture_and_pin_toggle_leave_the_submitted_edit_intact() {
         settle(app);
         app.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.9);
-            assert_ne!(editor.document.project.roll.wb, before);
+            assert_ne!(editor.document.project.input.film_baseline().wb, before);
             assert!(!editor.document.gamma_pivot.enabled());
         });
     });
@@ -287,12 +296,12 @@ fn gamma_calculation_does_not_reserve_tool_admission() {
 fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
     let (_file, editor) = setup();
     with_application(editor, |app| {
-        let wb = app.read(|editor| editor.document.project.roll.wb);
+        let wb = app.read(|editor| editor.document.project.input.film_baseline().wb);
         app.update(Editor::toggle_gamma_pivot);
         propose(app, 0.7, false);
         app.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.7);
-            assert_eq!(editor.document.project.roll.wb, wb);
+            assert_eq!(editor.document.project.input.film_baseline().wb, wb);
             assert!(!editor.document.gamma_pivot.calculating());
         });
         app.update(Editor::toggle_gamma_pivot);
@@ -302,10 +311,13 @@ fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
         propose(app, 0.9, true);
         settle(app);
         app.read(|editor| {
-            assert_ne!(editor.document.project_snapshot().roll.wb, wb);
+            assert_ne!(
+                editor.document.project_snapshot().input.film_baseline().wb,
+                wb
+            );
             assert_eq!(
-                editor.document.project.roll.wb,
-                editor.document.project_snapshot().roll.wb
+                editor.document.project.input.film_baseline().wb,
+                editor.document.project_snapshot().input.film_baseline().wb
             );
             assert!(
                 !editor.editing(),
@@ -321,7 +333,7 @@ fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
         });
         // A deliberate WB starts a new held colour, not a return to capture-time WB.
         app.update(|editor| {
-            editor.roll_grade_control(
+            editor.film_baseline_control(
                 ControlResponse::action(egui::Id::new("manual-roll-wb"), true),
                 |roll| {
                     roll.wb = Balance {
@@ -331,13 +343,13 @@ fn bypass_is_uncompensated_and_a_locked_gesture_returns_exactly_to_its_start() {
                 },
             );
         });
-        let manual = app.read(|editor| editor.document.project.roll.wb);
+        let manual = app.read(|editor| editor.document.project.input.film_baseline().wb);
         propose(app, 0.8, true);
         settle(app);
         propose(app, 0.7, true);
         settle(app);
         release(app);
-        app.read(|editor| assert_eq!(editor.document.project.roll.wb, manual));
+        app.read(|editor| assert_eq!(editor.document.project.input.film_baseline().wb, manual));
     });
 }
 
@@ -544,7 +556,8 @@ fn gamma_publication_preserves_independent_calibration_and_response_edits() {
             app.read(|editor| {
                 let mut expected = changed.as_ref().clone();
                 expected.set_gamma(0.8);
-                expected.roll.wb = editor.document.project.roll.wb;
+                expected.input.film_baseline_mut().unwrap().wb =
+                    editor.document.project.input.film_baseline().wb;
                 assert_eq!(*editor.document.project, expected, "{field}");
             });
         });

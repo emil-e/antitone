@@ -283,7 +283,14 @@ fn changing_thumbnail_demand_preserves_compatible_cards_and_refreshes_the_latest
             assert!(!editor.document.thumbnails.work.pending());
 
             // A different control produces another key and supersedes the waiting recipe.
-            editor.document.state.project.roll.exposure = 0.5;
+            editor
+                .document
+                .state
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.5;
             editor.schedule_thumbnail(access, changed_again, false);
             editor.schedule_thumbnail(access, first_deadline, false);
             assert!(!editor.document.thumbnails.work.pending());

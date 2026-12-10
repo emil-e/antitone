@@ -7,11 +7,10 @@ use egui::{Response, Ui};
 /// Inspector rows are tighter than general application controls; the inspector is
 /// scanned continuously while grading, so density there is worth more than everywhere else.
 pub(in crate::editor) const INSPECTOR_ROW_HEIGHT: f32 = 24.;
-pub(in crate::editor) const INSPECTOR_HEADER_HEIGHT: f32 = 24.;
+const INSPECTOR_TAB_HEIGHT: f32 = 36.;
 pub(in crate::editor) const INSPECTOR_ITEM_GAP: f32 = 4.;
 pub(in crate::editor) const INSPECTOR_SECTION_GAP: f32 = 5.;
 pub(in crate::editor) const INSPECTOR_BODY_GAP: f32 = 3.;
-pub(super) const STAGE_RULE_INSET: f32 = 1.;
 pub(in crate::editor) const PARAMETER_SLIDER_HEIGHT: f32 = 20.;
 pub(in crate::editor) const PARAMETER_NUMERIC_WIDTH: f32 = 58.;
 /// Shared name column, including parameter rows alongside companion controls.
@@ -129,12 +128,7 @@ pub(in crate::editor) fn labelled_inspector_dropdown<R>(
 }
 
 /// Inspector reset sits on the row it resets, so it shares that row's height.
-pub(in crate::editor) fn reset_button_at(
-    ui: &mut Ui,
-    enabled: bool,
-    name: &str,
-    size: f32,
-) -> Response {
+fn reset_button_at(ui: &mut Ui, enabled: bool, name: &str, size: f32) -> Response {
     let name = format!("Reset {name}");
     icons::button_at(ui, Icon::Reset, enabled, &name, &name, size)
 }
@@ -157,98 +151,102 @@ pub fn collect_expansion(ctx: &egui::Context) -> std::collections::BTreeMap<Stri
         .0
 }
 
-pub fn stage_tabs(ui: &mut Ui, selected: &mut usize) {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(in crate::editor) enum InspectorTab {
+    #[default]
+    Conversion,
+    Photo,
+    Rendering,
+}
+
+pub(in crate::editor) fn inspector_tabs(ui: &mut Ui, selected: &mut InspectorTab) {
     // One allocation avoids fractional button widths growing the sidebar and changing Fit.
     let (bar, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), INSPECTOR_HEADER_HEIGHT),
+        egui::vec2(ui.available_width(), INSPECTOR_TAB_HEIGHT),
         egui::Sense::hover(),
     );
     let tabs = [
         (
-            "Roll",
-            "Input interpretation, calibration and shared photographic grade.",
+            InspectorTab::Conversion,
+            Icon::Conversion,
+            "Conversion",
+            "Interpret the input and set the film baseline.",
         ),
         (
+            InspectorTab::Photo,
+            Icon::Photo,
             "Photo",
-            "Composition and photographic grade for this image.",
+            "Grade this photograph with adjustment layers.",
         ),
         (
+            InspectorTab::Rendering,
+            Icon::Rendering,
             "Rendering",
-            "Film texture, colour treatments and preview target.",
+            "Set film texture, colour treatments and the display target.",
         ),
     ];
-    let size = egui::TextStyle::Button.resolve(ui.style()).size;
-    let texts: Vec<_> = tabs
-        .iter()
-        .map(|(label, _)| {
-            egui::WidgetText::from(
-                super::instrument_label(label, size).extra_letter_spacing(size * 0.02),
-            )
-            .into_galley(
-                ui,
-                Some(egui::TextWrapMode::Extend),
-                f32::INFINITY,
-                egui::TextStyle::Button,
-            )
-        })
-        .collect();
-    let breathing_room =
-        (bar.width() - 24. - texts.iter().map(|text| text.size().x).sum::<f32>()) / 3.;
-    let current = *selected;
-    let seam = bar.bottom() - STAGE_RULE_INSET;
-    ui.painter().hline(
-        bar.x_range(),
-        seam,
-        ui.visuals().widgets.noninteractive.bg_stroke,
-    );
+    let gap = 12.;
+    let width = (bar.width() - gap * (tabs.len() - 1) as f32) / tabs.len() as f32;
+    let seam = bar.bottom() - 1.;
     let mut left = bar.left();
-    for (index, ((label, help), text)) in tabs.into_iter().zip(texts).enumerate() {
-        let rect = egui::Rect::from_min_size(
+    let cells = tabs.map(|(tab, icon, label, help)| {
+        let rect = egui::Rect::from_min_max(
             egui::pos2(left, bar.top()),
-            egui::vec2(text.size().x + breathing_room, bar.height()),
+            egui::pos2(left + width, bar.bottom()),
         );
-        left = rect.right() + 12.;
-        if index != 0 {
-            Icon::ChevronRight.paint(
-                ui,
-                egui::Rect::from_center_size(
-                    rect.left_center() - egui::vec2(6., 0.),
-                    egui::vec2(10., 10.),
-                ),
-                ui.visuals().widgets.noninteractive.fg_stroke,
-            );
-        }
+        left += width + gap;
         let response = ui.interact(
             rect,
-            ui.make_persistent_id(("inspector-tab", index)),
+            ui.make_persistent_id(("inspector-tab", tab)),
             egui::Sense::click(),
         );
-        if response.clicked() {
-            *selected = index;
+        if response.clicked() && *selected != tab {
+            *selected = tab;
+            if !response.has_focus() {
+                super::surrender_keyboard_focus(ui.ctx());
+            }
         }
-        let active = current == index;
+        (tab, icon, label, help, response)
+    });
+
+    let neutral = ui.visuals().widgets.noninteractive;
+    let accent = ui.visuals().selection.stroke.color;
+    ui.painter().hline(bar.x_range(), seam, neutral.bg_stroke);
+    for (index, (tab, icon, label, help, response)) in cells.into_iter().enumerate() {
+        let active = *selected == tab;
+        let rect = response.rect;
         let visuals = ui.style().interact(&response);
-        if response.has_focus()
-            || (!active && (response.hovered() || response.is_pointer_button_down_on()))
-        {
-            ui.painter().rect(
-                rect,
-                4.,
-                visuals.weak_bg_fill,
-                visuals.bg_stroke,
+        if index != 0 {
+            Icon::ChevronRight.paint_at_size(
+                ui,
+                egui::pos2(rect.left() - gap * 0.5, rect.center().y),
+                10.,
+                neutral.fg_stroke,
+            );
+        }
+        if !active && (response.hovered() || response.is_pointer_button_down_on()) {
+            ui.painter()
+                .rect_filled(rect.shrink(2.), 3., visuals.weak_bg_fill);
+        }
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(2.),
+                3.,
+                visuals.fg_stroke,
                 egui::StrokeKind::Inside,
             );
         }
+        if active {
+            ui.painter()
+                .hline(rect.x_range(), seam, egui::Stroke::new(1.5, accent));
+        }
+
         let color = if active {
-            ui.visuals().selection.stroke.color
+            accent
         } else {
             visuals.fg_stroke.color
         };
-        ui.painter().galley_with_override_text_color(
-            rect.center() - text.size() * 0.5,
-            text,
-            color,
-        );
+        icon.paint_at_size(ui, rect.center(), 20., egui::Stroke::new(1.65, color));
         response.widget_info(|| {
             egui::WidgetInfo::selected(
                 egui::WidgetType::SelectableLabel,
@@ -260,15 +258,17 @@ pub fn stage_tabs(ui: &mut Ui, selected: &mut usize) {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(egui::accesskit::Role::Tab);
             node.set_selected(active);
+            node.set_description(help);
         });
-        if active {
-            ui.painter().hline(
-                rect.x_range(),
-                seam,
-                egui::Stroke::new(1.5, ui.visuals().selection.stroke.color),
-            );
+        let tooltip = |ui: &mut Ui| {
+            ui.strong(label);
+            ui.label(help);
+        };
+        if response.has_focus() {
+            egui::Tooltip::for_widget(&response).show(tooltip);
+        } else {
+            response.on_hover_ui(tooltip);
         }
-        response.on_hover_text(help);
     }
 }
 
@@ -425,6 +425,12 @@ pub struct SectionTool<'a> {
     pub help: &'a str,
 }
 
+impl SectionTool<'_> {
+    fn show(self, ui: &mut Ui, height: f32) -> Response {
+        icons::button_at(ui, self.icon, self.enabled, self.name, self.help, height)
+    }
+}
+
 pub struct SectionHeader<'a> {
     pub summary: &'a str,
     pub changed: bool,
@@ -487,8 +493,8 @@ pub(in crate::editor) fn section_with_lead<R>(
     )
 }
 
-/// Inspector section with two related subject-level tools.
-pub fn section_with_secondary_tool<R>(
+/// Inspector section with two related tools in its header.
+pub(in crate::editor) fn section_with_secondary_tool<R>(
     ui: &mut Ui,
     id: &str,
     title: &str,
@@ -716,12 +722,12 @@ fn section_impl<R>(
             } else {
                 CONTROL_HEIGHT
             };
-            let tools = usize::from(reset_enabled.is_some())
+            let actions = usize::from(reset_enabled.is_some())
                 + usize::from(tool.is_some())
                 + usize::from(secondary.is_some());
-            let reset_width = tools as f32 * (row_height + ui.spacing().item_spacing.x);
+            let action_width = actions as f32 * (row_height + ui.spacing().item_spacing.x);
             let width = if inspector {
-                ui.available_width() - reset_width
+                ui.available_width() - action_width
             } else {
                 (text.size().x + 28.).min(ui.available_width())
             }
@@ -747,18 +753,10 @@ fn section_impl<R>(
                 (tool, &mut action.tool),
                 (secondary, &mut action.secondary_tool),
             ] {
-                let Some(tool) = tool else {
-                    continue;
-                };
-                *clicked |= icons::button_at(
-                    ui,
-                    tool.icon,
-                    tool.enabled && inspector,
-                    tool.name,
-                    tool.help,
-                    row_height,
-                )
-                .clicked();
+                if let Some(mut tool) = tool {
+                    tool.enabled &= inspector;
+                    *clicked = tool.show(ui, row_height).clicked();
+                }
             }
             response
         };

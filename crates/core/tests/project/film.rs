@@ -20,8 +20,72 @@ fn project() -> Project {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
         ..Project::default()
+    }
+}
+
+#[test]
+fn film_baseline_and_scan_orientation_are_not_accepted_for_digital() {
+    let mut film = project();
+    film.input.film_baseline_mut().unwrap().exposure = 0.75;
+    film.input.film_baseline_mut().unwrap().wb.tint = -0.3;
+    film.input.scan_orientation_mut().unwrap().turn_clockwise();
+
+    let wire = serde_json::to_value(&film).unwrap();
+    assert_eq!(wire["input"]["baseline"]["exposure"], 0.75);
+    assert_eq!(wire["input"]["scan_orientation"]["turns"], "one");
+    assert!(wire.get("roll").is_none());
+    assert!(wire.get("orientation").is_none());
+    assert_eq!(
+        serde_json::from_value::<Project>(wire.clone()).unwrap(),
+        film
+    );
+
+    let mut digital = Project {
+        input: InputSettings::Digital {},
+        ..Project::default()
+    };
+    assert!(digital.input.film_baseline_mut().is_none());
+    assert!(digital.input.scan_orientation_mut().is_none());
+    let digital = serde_json::to_value(&digital).unwrap();
+    assert_eq!(digital["input"], serde_json::json!({"kind": "digital"}));
+    for field in ["baseline", "scan_orientation"] {
+        let mut malformed = digital.clone();
+        malformed["input"][field] = wire["input"][field].clone();
+        assert!(
+            serde_json::from_value::<Project>(malformed).is_err(),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn either_film_baseline_control_or_scan_orientation_alone_counts_as_authored() {
+    fn exposure(input: &mut InputSettings) {
+        input.film_baseline_mut().unwrap().exposure = 0.25;
+    }
+    fn white_balance(input: &mut InputSettings) {
+        input.film_baseline_mut().unwrap().wb.tint = -0.25;
+    }
+    fn orientation(input: &mut InputSettings) {
+        input
+            .scan_orientation_mut()
+            .unwrap()
+            .turn_counterclockwise();
+    }
+
+    for author in [
+        exposure as fn(&mut InputSettings),
+        white_balance,
+        orientation,
+    ] {
+        let mut input = InputSettings::default();
+        assert!(!input.has_stage_settings());
+        author(&mut input);
+        assert!(input.has_stage_settings());
     }
 }
 

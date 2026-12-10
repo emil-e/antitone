@@ -101,13 +101,16 @@ fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
             before.source_ids().collect::<Vec<_>>()
         );
         assert!(editor.document.analysis_review().is_none());
-        assert_eq!(accepted.orientation, before.orientation);
+        assert_eq!(
+            accepted.input.scan_orientation(),
+            before.input.scan_orientation()
+        );
         assert_eq!(accepted.input.flat_field(), before.input.flat_field());
         eprintln!(
             "{name}: {} photos; Dmin {:?}; Roll EV {}",
             count,
             accepted.dmin(),
-            accepted.roll.exposure
+            accepted.input.film_baseline().exposure
         );
         let temp = tempfile::tempdir_in(
             PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(".cache"),

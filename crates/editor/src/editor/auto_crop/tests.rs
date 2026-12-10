@@ -157,7 +157,7 @@ fn browse(editor: &mut Editor, index: usize, cx: &UiContext<'_, Editor>) {
 fn batch_crop_closes_local_editing_and_preserves_masks_on_apply_and_cancel() {
     for apply in [false, true] {
         let (mut e, _directory) = fixture();
-        e.tab = 1;
+        e.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         e.document.source = false;
         let id = e.document.visit.current_source.unwrap();
         let mut layers = crate::project::AdjustmentLayers::default();
@@ -564,7 +564,7 @@ fn cancel_restores_entry_view_and_never_installs_preview_crops() {
     assert_ne!(preview(&e, before.sources[0].id), e.photo_crop());
     let composition = Composition::with_crop(
         e.document.visit.canvas.ready.as_ref().unwrap().area,
-        e.document.project.orientation,
+        e.document.project.input.scan_orientation(),
         e.photo_orientation(),
         e.photo_crop(),
     )

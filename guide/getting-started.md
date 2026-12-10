@@ -15,16 +15,17 @@ stores your edits; the RAW files stay separate and unchanged.
 
 ## 2. Check the scan setup
 
-In **Roll**, select **Film negative**. Use the turn and flip buttons to orient the scans.
+In **Conversion** (the film-frame tab), select **Film negative**. Expand **Scan geometry**
+and use its turn and flip buttons to orient the scans.
 If you photographed a bare-light reference to correct uneven lighting, set up
-[Flat-field correction](roll.md#flat-field-correction) before calibrating.
+[Flat-field correction](conversion.md#flat-field-correction) before calibrating.
 
 ![An upright source negative and the filmstrip before calibration](../assets/docs/getting-started-filmstrip.png)
 
 ## 3. Analyze the roll
 
-Click **Analyze** on the Roll tool shelf. Browse the filmstrip in the review and check
-that each **Picture** outline follows the image inside the film border. Correct any
+In **Calibration**, click **Analyze roll…**. Browse the filmstrip in the review and
+check that each **Picture** outline follows the image inside the film border. Correct any
 missing or misplaced outlines, then click **Analyze roll** to develop the positives.
 
 **Run Analyze before grading by hand.** Confirming it replaces any existing
@@ -35,7 +36,7 @@ corrections.
 
 Select a frame in the filmstrip and open **Photo**. Try **Exposure** on that frame,
 or use [Crop & straighten](grading.md#crop-and-straighten) if you want to trim the border.
-If the whole roll needs the same exposure or white balance correction, make it in **Roll**
+If the whole roll needs the same exposure or white balance correction, make it in **Conversion**
 instead. Save the project when you're happy with the grade.
 
 ![The Photo panel with a cropped and graded valley frame](../assets/docs/grading-photo.png)

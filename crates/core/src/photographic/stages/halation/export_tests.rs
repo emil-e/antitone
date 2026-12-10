@@ -140,7 +140,7 @@ fn reopened_tiff_and_ap0_exr_include_independent_halation_after_the_full_grade()
                     reference_ev: None,
                     field: None,
                     input: InputSettings::Digital {},
-                    roll: Default::default(),
+                    baseline: Default::default(),
                     grade: grade.clone(),
                     repairs: &[],
                     composition,

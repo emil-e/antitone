@@ -254,11 +254,7 @@ fn app_harness<'scope>(
 }
 
 fn prepare_positive(editor: &Editor) -> Result<(), Error> {
-    let recipe = editor.positive_recipe(
-        editor.input(),
-        editor.document.project.roll,
-        editor.photo_settings(),
-    )?;
+    let recipe = editor.positive_recipe(editor.input(), editor.photo_settings())?;
     let device = editor.document.visit.working_view.device().unwrap();
     super::processing::recipe_stages(&recipe, &device.limits()).map(|_| ())
 }
@@ -907,8 +903,8 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
         let measured = harness.read(|editor| editor.dmin().unwrap());
         assert!((measured - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);
         assert_eq!(
-            harness.read(|editor| editor.document.project.roll),
-            project.roll
+            harness.read(|editor| editor.document.project.input.film_baseline()),
+            project.input.film_baseline()
         );
         let mut expected_project = project;
         expected_project.set_dmin(Some(measured.to_array()));
@@ -1023,6 +1019,20 @@ fn stage(harness: &mut Harness<'_, Editor>, name: &str) {
             .is_selected(),
         Some(true)
     );
+}
+
+fn show_scan_geometry(harness: &mut Harness<'_, Editor>) {
+    use egui::accesskit::Role;
+    if harness
+        .query_by_role_and_label(Role::Button, "Turn scans left")
+        .is_none()
+    {
+        scroll_to_control(harness, Role::Button, "Scan geometry");
+        harness
+            .get_by_role_and_label(Role::Button, "Scan geometry")
+            .click();
+        harness.step();
+    }
 }
 
 fn select_target(harness: &mut Harness<'_, Editor>, target: OutputTarget) {
@@ -1295,24 +1305,48 @@ fn stage_actions_remain_reachable_in_the_normal_and_narrow_workspace() {
                 .get_mut(&egui::ViewportId::ROOT)
                 .unwrap()
                 .native_pixels_per_point = Some(scale);
+            harness.update(|editor| editor.scopes.visible = true);
             set_layout(&mut harness, size, width);
             let inspector =
                 egui::Rect::from_min_max(egui::pos2(size.x - width, 0.), size.to_pos2());
             for (name, action) in [
-                ("Photo", "Crop & straighten"),
+                ("Photo", "Add global"),
                 ("Rendering", "Target"),
-                ("Roll", "Analyze"),
+                ("Conversion", "Analyze roll…"),
             ] {
                 stage(&mut harness, name);
+                scroll_to_control(&mut harness, Role::Button, action);
                 let tab = harness.get_by_role_and_label(Role::Tab, name);
                 let button = harness.get_by_role_and_label(Role::Button, action).rect();
                 assert!(inspector.contains_rect(tab.rect()) && inspector.contains_rect(button));
                 assert!(button.is_positive() && button.top() >= tab.rect().bottom());
-                if name == "Roll" {
-                    let crop = harness
-                        .get_by_role_and_label(Role::Button, "Auto-crop roll")
-                        .rect();
-                    assert!(!button.intersects(crop));
+                let toolbar = harness
+                    .get_by_role_and_label(Role::Button, "Crop & straighten")
+                    .rect();
+                assert!(toolbar.right() < inspector.left());
+                assert!(toolbar.bottom() <= tab.rect().top());
+                if name == "Conversion" {
+                    let label = "Pick Dmin (film base)";
+                    scroll_to_control(&mut harness, Role::Button, label);
+                    assert!(
+                        inspector.contains_rect(
+                            harness.get_by_role_and_label(Role::Button, label).rect()
+                        )
+                    );
+                    assert!(
+                        harness
+                            .query_by_role_and_label(Role::Button, "Auto-crop roll")
+                            .is_none()
+                    );
+                    let photo_tab = harness.get_by_role_and_label(Role::Tab, "Photo").rect();
+                    harness.event(egui::Event::PointerMoved(
+                        photo_tab.left_center() + egui::vec2(8., 0.),
+                    ));
+                    harness.step();
+                    save_capture(
+                        &harness.render().unwrap(),
+                        &format!("conversion-workspace-{}x", scale),
+                    );
                 }
             }
         }

@@ -51,7 +51,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
     let calibration = Calibration {
         dmin: DVec3::splat(0.8),
     };
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     let grade = AdjustmentLayerSnapshot::new(vec![
         crate::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
             exposure: 0.5,
@@ -144,7 +144,7 @@ fn production_repairs_grades_look_and_area_match_independent_scalar_ocio_in_line
                 reference_ev: None,
                 field: None,
                 input: calibration.into(),
-                roll,
+                baseline: roll,
                 grade: grade.clone(),
                 repairs: std::slice::from_ref(&repair),
                 composition,

@@ -66,7 +66,7 @@ fn cost_and_retirement(with_underlay: bool) {
             output,
         )
         .unwrap();
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let native = || crate::sys::allocated_resource_bytes(&device);
         eprintln!(
             "physical_view_gpu start output={output:?} corrected={corrected} underlay={with_underlay} correction=synthetic_2x2 native_bytes={:?}",

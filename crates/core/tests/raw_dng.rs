@@ -390,7 +390,7 @@ fn authored_export_image() -> (antitone::export::ImageSize, Vec<DVec3>) {
         )
         .unwrap(),
     };
-    let roll = antitone::processing::RollSettings::default();
+    let roll = antitone::processing::FilmBaseline::default();
     let input = InputSettings::negative(calibration);
     let pipeline = Pipeline::new(input, roll, scan.camera_to_ap1()).unwrap();
     let mut working = Vec::new();

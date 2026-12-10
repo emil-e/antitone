@@ -148,7 +148,7 @@ fn pending_search_survives_compatible_history_and_publishes_into_the_restored_gr
         let before = app.read(|e| e.document.state.project.clone());
         let interaction = app.enter(|e, cx| {
             let mut edit = e.edit_project("Exposure").unwrap();
-            edit.update(|project| project.roll.exposure = 0.75);
+            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
             e.commit_project(edit).unwrap();
             e.begin_dust_cleanup();
             queue(e, [80, 80], cx);
@@ -169,7 +169,10 @@ fn pending_search_survives_compatible_history_and_publishes_into_the_restored_gr
         call.complete(Ok(SearchOutcome::Candidate([20, 0])));
         settled(app);
         app.read(|e| {
-            assert_eq!(e.document.project.roll.exposure, before.roll.exposure);
+            assert_eq!(
+                e.document.project.input.film_baseline().exposure,
+                before.input.film_baseline().exposure
+            );
             assert_eq!(
                 e.dust_repairs(e.document.visit.current_source.unwrap())
                     .unwrap()

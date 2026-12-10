@@ -405,7 +405,7 @@ fn filmstrip_departure_retires_each_picker_without_accepting_a_measurement() {
     for pick in [
         PickerCase::Dmin,
         PickerCase::Gamma,
-        PickerCase::RollWb,
+        PickerCase::FilmWb,
         PickerCase::Wb,
     ] {
         let editor = crate::editor::tests::fixture();

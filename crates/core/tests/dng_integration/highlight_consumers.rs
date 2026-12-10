@@ -53,7 +53,7 @@ fn repaired_source_supplies_measurements_proxies_and_scene_linear_export() {
             reference_ev: None,
             field: None,
             input: InputSettings::Digital {},
-            roll: Default::default(),
+            baseline: Default::default(),
             grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             repairs: &[],
             composition: Composition::new(scan.area(), Default::default(), Default::default())

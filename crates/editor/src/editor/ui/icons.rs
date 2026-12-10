@@ -1,5 +1,5 @@
 use super::CONTROL_HEIGHT;
-use egui::{Rect, Response, Stroke, Ui, Vec2};
+use egui::{Pos2, Rect, Response, Stroke, Ui, Vec2};
 
 /// Project-authored outline artwork, drawn in logical points without a font or asset dependency.
 #[derive(Clone, Copy)]
@@ -29,6 +29,9 @@ pub(in crate::editor) enum Icon {
     Crop,
     BatchCrop,
     FilmFrame,
+    Conversion,
+    Photo,
+    Rendering,
     Sensor,
     Analyze,
     LinearGradient,
@@ -51,8 +54,17 @@ pub(in crate::editor) enum Icon {
 
 impl Icon {
     pub(in crate::editor) fn paint(self, ui: &Ui, rect: Rect, stroke: Stroke) {
-        let scale = (rect.width().min(rect.height()) / 16.).min(1.);
-        let origin = rect.center() - Vec2::splat(8. * scale);
+        self.paint_at_size(
+            ui,
+            rect.center(),
+            rect.width().min(rect.height()).min(16.),
+            stroke,
+        );
+    }
+
+    pub(in crate::editor) fn paint_at_size(self, ui: &Ui, center: Pos2, size: f32, stroke: Stroke) {
+        let scale = size / 16.;
+        let origin = center - Vec2::splat(size * 0.5);
         let point = |x, y| origin + egui::vec2(x, y) * scale;
         let line = |points: &[[f32; 2]]| {
             ui.painter().add(egui::Shape::line(
@@ -323,6 +335,45 @@ impl Icon {
                 line(&[[1., 8.], [4.5, 8.]]);
                 line(&[[11.5, 8.], [15., 8.]]);
             }
+            Self::Conversion => {
+                line(&[[1., 1.5], [15., 1.5], [15., 14.5], [1., 14.5], [1., 1.5]]);
+                line(&[[1., 5.], [15., 5.]]);
+                line(&[[1., 11.], [15., 11.]]);
+                ui.painter().rect_filled(
+                    Rect::from_min_max(point(1.5, 5.), point(8., 11.)),
+                    0.,
+                    stroke.color,
+                );
+                for x in [3.5, 8., 12.5] {
+                    line(&[[x - 0.65, 3.3], [x + 0.65, 3.3]]);
+                    line(&[[x - 0.65, 12.7], [x + 0.65, 12.7]]);
+                }
+            }
+            Self::Photo => {
+                line(&[
+                    [1.5, 2.5],
+                    [14.5, 2.5],
+                    [14.5, 13.5],
+                    [1.5, 13.5],
+                    [1.5, 2.5],
+                ]);
+                line(&[[3.5, 11.5], [6.5, 8.], [8.4, 10.], [11., 7.5], [13., 11.]]);
+                ui.painter()
+                    .circle_filled(point(5., 5.7), scale, stroke.color);
+            }
+            Self::Rendering => {
+                line(&[[6.5, 14.], [1.5, 7.], [4.5, 4.], [7., 8.]]);
+                line(&[[7.3, 14.5], [4.5, 2.8], [9., 1.2], [10., 4.]]);
+                line(&[
+                    [7.3, 14.5],
+                    [10.5, 1.2],
+                    [15., 2.6],
+                    [12., 15.],
+                    [7.3, 14.5],
+                ]);
+                line(&[[9.7, 4.6], [14.2, 6.]]);
+                line(&[[8.9, 8.1], [13.3, 9.5]]);
+            }
             Self::Sensor => {
                 line(&[[3., 3.], [13., 3.], [13., 13.], [3., 13.], [3., 3.]]);
                 for pin in [6., 10.] {
@@ -345,7 +396,7 @@ impl Icon {
                 } else {
                     Self::GlobalAdjustmentLayer
                 };
-                base.paint(ui, rect.translate(egui::vec2(-2., -2.)), stroke);
+                base.paint_at_size(ui, center - egui::vec2(2., 2.), size, stroke);
                 line(&[[10., 13.], [16., 13.]]);
                 line(&[[13., 10.], [13., 16.]]);
             }
@@ -540,6 +591,47 @@ pub(in crate::editor) fn button_at(
                 Stroke::new(1.5, ui.style().interact(&response).fg_stroke.color),
             );
             response.on_hover_text(tooltip)
+        })
+        .inner
+    })
+    .inner
+}
+
+/// A single, quietly framed target with the same leading icon alignment as a square button.
+pub(super) fn labelled_button_at(
+    ui: &mut Ui,
+    icon: Icon,
+    enabled: bool,
+    name: &str,
+    label: &str,
+    help: &str,
+    height: f32,
+) -> Response {
+    ui.push_id(name, |ui| {
+        ui.add_enabled_ui(enabled, |ui| {
+            let icon_size = height.min(16.);
+            ui.spacing_mut().button_padding.x = (height - icon_size) * 0.5;
+            let icon_id = ui.make_persistent_id("icon");
+            let button =
+                egui::Button::new((egui::Atom::custom(icon_id, Vec2::splat(icon_size)), label))
+                    .frame_when_inactive(false)
+                    .truncate()
+                    .min_size(egui::vec2(0., height))
+                    .atom_ui(ui);
+            if let Some(rect) = button.rect(icon_id) {
+                icon.paint(
+                    ui,
+                    rect,
+                    Stroke::new(1.5, ui.style().interact(&button.response).fg_stroke.color),
+                );
+            }
+            let response = button.response;
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
+            });
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(help));
+            response.on_hover_text(help).on_disabled_hover_text(help)
         })
         .inner
     })

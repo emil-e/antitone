@@ -17,7 +17,6 @@ pub(super) fn painted(harness: &mut Harness<'_, Editor>) {
                     let expected = editor
                         .view_recipe(
                             editor.document.project.input.clone(),
-                            editor.document.project.roll,
                             editor.photo_settings(),
                         )
                         .unwrap();

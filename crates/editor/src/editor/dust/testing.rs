@@ -68,11 +68,7 @@ impl Editor {
         let Some(source) = self.document.visit.current_source else {
             return "Repairs pending";
         };
-        let Ok(capture) = self.positive_recipe(
-            self.input(),
-            self.document.project_snapshot().roll,
-            self.photo_settings(),
-        ) else {
+        let Ok(capture) = self.positive_recipe(self.input(), self.photo_settings()) else {
             return "Repairs pending";
         };
         let mut pending = self.dust_pending_masks(source).next().is_some();

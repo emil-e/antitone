@@ -164,12 +164,12 @@ pub(crate) fn original_neutral(
     feature = "project",
     feature = "render"
 ))]
-pub fn measured_roll(
+pub fn measured_baseline(
     codes: Value,
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    Grading::roll_image(original_unrepaired(codes, field, recipe)?, recipe.roll)
+    Grading::baseline_image(original_unrepaired(codes, field, recipe)?, recipe.baseline)
 }
 
 #[cfg(all(
@@ -184,7 +184,7 @@ pub fn measured_grade(
     field: Option<Arc<GpuFlatField>>,
     recipe: &ImageRecipe,
 ) -> Result<Value, Error> {
-    let roll = measured_roll(codes, field, recipe)?;
+    let roll = measured_baseline(codes, field, recipe)?;
     recipe_grading(limits, recipe, Mapping::Originals)?.layers(roll)
 }
 
@@ -311,7 +311,7 @@ pub(super) fn recipe_grading(
         .layout
         .active_area
         .into();
-    let mut grading = Grading::new(limits, recipe.roll, recipe.grade.clone(), area)?;
+    let mut grading = Grading::new(limits, recipe.baseline, recipe.grade.clone(), area)?;
     if let Mapping::Resident(geometry) = mapping {
         grading.require_geometry(geometry)?;
         if let Some(geometry) = geometry.filter(|geometry| geometry.is_pair())

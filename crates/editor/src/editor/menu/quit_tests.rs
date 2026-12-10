@@ -186,7 +186,13 @@ fn system_quit_waits_for_save_success_and_cannot_approve_a_failed_or_stale_save(
             std::fs::remove_file(&path).unwrap();
             std::fs::create_dir(&path).unwrap();
         }
-        editor.document.project.roll.exposure = 0.25;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 0.25;
 
         let before = editor.document.state.project.clone();
         crate::application::test_support::with_application(editor, |app| {

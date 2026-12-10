@@ -7,7 +7,7 @@ An image can be developed in one orientation, cropped in another, shown at a thi
 | Space | What it describes |
 | --- | --- |
 | **Source** | Original developed-image pixels, before user orientation or framing |
-| **Oriented source** | The active source after exact Roll and Photo turns/flips |
+| **Oriented source** | The active source after exact scan and photo turns/flips |
 | **Frame** | The finished photograph after orientation, crop and straightening |
 | **Raster** | A sampled representation of a declared region at a chosen resolution |
 | **Canvas** | Logical UI positions, related to the image by viewport layout |
@@ -18,7 +18,7 @@ Coordinates use a top-left origin, x right and y down. Integer positions describ
 
 ## Orientation and straightening are different
 
-Shared Roll orientation comes first, followed by each Photo's orientation. Each applies clockwise quarter-turns, then flips along the resulting axes. They are exact pixel permutations that transform the finished composition while preserving selected source content. Straightening instead rotates the image beneath the crop frame: the crop retains its source-coordinate centre and basis, and its corners must remain inside real source coverage — constraints may shrink the frame rather than invent blank corners.
+The shared Film scan orientation comes first, followed by each photo's orientation. Digital uses only photo orientation. Each applies clockwise quarter-turns, then flips along the resulting axes. They are exact pixel permutations that transform the finished composition while preserving selected source content. Straightening instead rotates the image beneath the crop frame: the crop retains its source-coordinate centre and basis, and its corners must remain inside real source coverage — constraints may shrink the frame rather than invent blank corners.
 
 The original source stays in place for development, illumination correction and calibration. Turning the photograph does not turn a flat-field pattern within the source.
 

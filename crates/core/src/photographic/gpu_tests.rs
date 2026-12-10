@@ -9,7 +9,7 @@ use crate::photographic::parameters::matrix_columns;
 use crate::photographic::stages::grading::Grading;
 use crate::photographic::stages::interpretation::InputTransform;
 use crate::photographic::test_inputs::AuthoredPhotograph;
-use crate::processing::{InputSettings, RollSettings};
+use crate::processing::{FilmBaseline, InputSettings};
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot},
     color::Balance,
@@ -333,7 +333,7 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
             .unwrap();
         let kernel = CameraFixture::new(&device).await.unwrap();
         let area = SourceRegion::from([0, 0, 2, 1]);
-        let roll = RollSettings {
+        let roll = FilmBaseline {
             exposure: 0.5,
             ..Default::default()
         };

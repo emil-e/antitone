@@ -108,7 +108,7 @@ fn working_pixel(harness: &Harness<'_, Editor>) -> DVec3 {
             document.source_path(id).unwrap(),
             document.project.acquisition_wb(),
             document.project.input.clone(),
-            document.project.roll,
+            document.project.input.film_baseline(),
             document.project.source(id).unwrap().grade_snapshot(),
         )
     });
@@ -151,75 +151,72 @@ fn reset_shared_balance_component(harness: &mut Harness<'_, Editor>, label: &str
 }
 
 #[test]
-fn individual_roll_white_balance_resets_work_in_both_input_stages() {
-    for digital in [false, true] {
-        tools::calibrated_harness(|mut harness| {
-            if digital {
-                harness.enter(|editor, cx| {
-                    editor.request_input(crate::processing::InputSettings::Digital {}, cx);
-                    if editor.document.input_change.is_some() {
-                        editor.dialogs.answer_for_test("Switch stage");
-                    }
-                });
-                wait_opened_photo(&mut harness);
-            }
-            harness.update(|editor| {
-                editor.document.project.roll.wb = Balance {
-                    warmth: 0.2,
-                    tint: -0.15,
-                };
-            });
-            let input = harness.read(|editor| editor.document.project.input.clone());
-            set_layout(&mut harness, egui::vec2(800., 600.), 270.);
-            stage(&mut harness, "Roll");
-            harness.get_by_label("White balance wheel").scroll_to_me();
-            harness.try_run_realtime().unwrap();
-
-            let wheel = harness.get_by_label("White balance wheel").rect();
-            let tracks = ["Warmth", "Tint"].map(|label| {
-                use egui::accesskit::Role;
-                let number = harness
-                    .get_all_by_role_and_label(Role::SpinButton, label)
-                    .map(|node| node.rect())
-                    .find(|rect| wheel.y_range().contains(rect.center().y))
-                    .expect("balance value beside wheel");
-                let track = harness
-                    .get_all_by_role_and_label(Role::Slider, label)
-                    .map(|node| node.rect())
-                    .find(|rect| rect.y_range().contains(number.center().y))
-                    .expect("balance track on the same row as its value");
-                assert!(track.right() <= number.left() && number.right() <= wheel.left());
-                track
-            });
-            assert_eq!(tracks[0].x_range(), tracks[1].x_range());
-            if !digital {
-                use egui::accesskit::Role;
-                let gamma_track = harness.get_by_role_and_label(Role::Slider, "Gamma").rect();
-                let gamma_value = harness
-                    .get_by_role_and_label(Role::SpinButton, "Gamma")
-                    .rect();
-                assert_eq!(tracks[0].left(), gamma_track.left());
-                assert!((wheel.right() - gamma_value.right()).abs() <= 1.);
-            }
-
-            reset_shared_balance_component(&mut harness, "Warmth", 0.2);
-            harness.read(|editor| {
-                assert_eq!(
-                    editor.document.project.roll.wb,
-                    Balance {
-                        warmth: 0.,
-                        tint: -0.15
-                    }
-                );
-                assert_eq!(editor.document.project.input, input);
-            });
-            reset_shared_balance_component(&mut harness, "Tint", -0.15);
-            harness.read(|editor| {
-                assert_eq!(editor.document.project.roll.wb, Balance::default());
-                assert_eq!(editor.document.project.input, input);
-            });
+fn individual_film_white_balance_resets_do_not_change_interpretation() {
+    tools::calibrated_harness(|mut harness| {
+        harness.update(|editor| {
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .wb = Balance {
+                warmth: 0.2,
+                tint: -0.15,
+            };
         });
-    }
+        let input = harness.read(|editor| editor.document.project.input.clone());
+        set_layout(&mut harness, egui::vec2(800., 600.), 270.);
+        stage(&mut harness, "Conversion");
+        harness.get_by_label("White balance wheel").scroll_to_me();
+        harness.try_run_realtime().unwrap();
+
+        let wheel = harness.get_by_label("White balance wheel").rect();
+        let tracks = ["Warmth", "Tint"].map(|label| {
+            use egui::accesskit::Role;
+            let number = harness
+                .get_all_by_role_and_label(Role::SpinButton, label)
+                .map(|node| node.rect())
+                .find(|rect| wheel.y_range().contains(rect.center().y))
+                .expect("balance value beside wheel");
+            let track = harness
+                .get_all_by_role_and_label(Role::Slider, label)
+                .map(|node| node.rect())
+                .find(|rect| rect.y_range().contains(number.center().y))
+                .expect("balance track on the same row as its value");
+            assert!(track.right() <= number.left() && number.right() <= wheel.left());
+            track
+        });
+        assert_eq!(tracks[0].x_range(), tracks[1].x_range());
+
+        use egui::accesskit::Role;
+        let gamma_track = harness.get_by_role_and_label(Role::Slider, "Gamma").rect();
+        let gamma_value = harness
+            .get_by_role_and_label(Role::SpinButton, "Gamma")
+            .rect();
+        assert_eq!(tracks[0].left(), gamma_track.left());
+        assert!((wheel.right() - gamma_value.right()).abs() <= 1.);
+
+        reset_shared_balance_component(&mut harness, "Warmth", 0.2);
+        harness.read(|editor| {
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb,
+                Balance {
+                    warmth: 0.,
+                    tint: -0.15
+                }
+            );
+            assert_eq!(editor.input().interpretation(), input.interpretation());
+        });
+        reset_shared_balance_component(&mut harness, "Tint", -0.15);
+        harness.read(|editor| {
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb,
+                Balance::default()
+            );
+            assert_eq!(editor.input().interpretation(), input.interpretation());
+        });
+    });
 }
 
 #[test]
@@ -239,8 +236,8 @@ fn interpretation_numeric_edits_accept_extreme_valid_processing_and_reject_inval
             };
             prepare_positive(editor).unwrap();
         });
-        stage(&mut harness, "Roll");
-        // Exercise the control domain without imposing an independent Roll WB limit.
+        stage(&mut harness, "Conversion");
+        // Exercise the control domain without imposing an independent Film WB limit.
         harness.update(Editor::toggle_gamma_pivot);
         let before = harness.read(|editor| editor.document.project.clone());
         enter_numeric(&mut harness, "Gamma", "0.1");
@@ -321,7 +318,7 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         stage(&mut harness, "Photo");
         enter_numeric(&mut harness, "Exposure", "7.123456789012345");
         harness.read(|editor| assert_eq!(editor.photo_settings().exposure, 7.123456789012345));
-        stage(&mut harness, "Roll");
+        stage(&mut harness, "Conversion");
         harness
             .get_by_role_and_label(egui::accesskit::Role::Button, "Toe & shoulder")
             .scroll_to_me();
@@ -584,9 +581,9 @@ fn switching_inspector_tabs_releases_the_outgoing_numeric_field() {
         stage(&mut harness, "Photo");
         assert!(!harness.ctx.text_edit_focused());
         harness.get_by_label("Layers");
-        assert!(harness.query_by_label("Gamma & balance").is_none());
+        assert!(harness.query_by_label("Calibration").is_none());
 
-        stage(&mut harness, "Roll");
+        stage(&mut harness, "Conversion");
         enter_numeric(&mut harness, "Gamma", "0.91");
         harness.read(|editor| assert_eq!(editor.input().gamma(), 0.91));
     });
@@ -622,8 +619,13 @@ fn switching_to_digital_from_a_focused_film_control_can_be_cancelled_or_confirme
             harness.read(|editor| assert_eq!(editor.input().is_negative(), stays_negative));
         }
         assert!(!harness.ctx.text_edit_focused());
-        assert!(harness.query_by_label("Gamma & balance").is_none());
-        harness.get_by_label("White balance");
+        for film_control in ["Scan geometry", "Calibration", "White balance", "Exposure"] {
+            assert!(
+                harness.query_by_label(film_control).is_none(),
+                "{film_control}"
+            );
+        }
+        harness.get_by_role_and_label(Role::Button, "Crop & straighten");
     });
 }
 
@@ -636,7 +638,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
     let path = directory.path().join("unavailable.dng");
     std::fs::copy(raw.path(), &path).unwrap();
     editor_harness(|mut harness, _| {
-        stage(&mut harness, "Roll");
+        stage(&mut harness, "Conversion");
         assert_eq!(
             harness
                 .get_by_role_and_label(Role::RadioButton, "Film negative")
@@ -665,7 +667,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
         assert!(harness.query_by_label("Calibration").is_none());
         assert!(
             harness
-                .query_by_role_and_label(Role::Button, "Analyze")
+                .query_by_role_and_label(Role::Button, "Analyze roll…")
                 .is_none()
         );
         assert!(
@@ -673,7 +675,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
                 .query_by_role_and_label(Role::Button, "Auto-crop roll")
                 .is_none()
         );
-        harness.get_by_role_and_label(Role::Button, "White balance");
+        assert!(harness.query_by_label("White balance").is_none());
 
         harness.enter(|editor, cx| editor.add_raws(vec![path.clone()], cx));
         wait_opened_photo(&mut harness);
@@ -696,7 +698,7 @@ fn stage_widgets_accept_unavailable_nonunity_photos_without_an_eligibility_gate(
             )
         });
         std::fs::remove_file(&path).unwrap();
-        stage(&mut harness, "Roll");
+        stage(&mut harness, "Conversion");
         assert!(
             !harness
                 .get_by_role_and_label(Role::RadioButton, "Film negative")

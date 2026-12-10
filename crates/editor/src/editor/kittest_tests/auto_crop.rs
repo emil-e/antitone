@@ -22,7 +22,12 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
             e.set_gamma(0.75);
             e.set_test_photo_settings(|photo| photo.exposure = 0.5);
             e.document.source = false;
-            e.document.project.orientation.turn_clockwise();
+            e.document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .turn_clockwise();
             e.photo_orientation_mut().flip_horizontal = true;
 
             // UI controls consume declared hypotheses; actual discovery/acquisition is
@@ -48,6 +53,7 @@ fn setup<R>(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir) -> R) -> R
         });
         wait_for(&mut h, |e| !e.interaction_blocked());
         h.read(|editor| assert!(!editor.document.dirty(), "{}", editor.status));
+        show_scan_geometry(&mut h);
         test(h, directory)
     })
 }
@@ -229,7 +235,7 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
             h.step();
             save_existing_project(&mut h);
             let before = h.read(|editor| editor.document.state.project.clone());
-            stage(&mut h, "Roll");
+            stage(&mut h, "Conversion");
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
             h.read(|editor| {
@@ -404,6 +410,21 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
                 .get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")
                 .rect();
             click_action(&mut h, "Crop & straighten");
+            use egui::accesskit::Role;
+            scroll_to_control(&mut h, Role::CheckBox, "Thirds guides");
+            let drawer_spacing = |h: &Harness<'_, Editor>| {
+                let guides = h
+                    .get_by_role_and_label(Role::CheckBox, "Thirds guides")
+                    .rect();
+                let tabs = h.get_by_role_and_label(Role::Tab, "Photo").rect();
+                tabs.top() - guides.bottom()
+            };
+            let spacing = drawer_spacing(&h);
+            assert!(spacing >= 0.);
+            for tab in ["Rendering", "Conversion", "Photo"] {
+                stage(&mut h, tab);
+                assert!((drawer_spacing(&h) - spacing).abs() < 0.5);
+            }
             workflow::enter_numeric(&mut h, "Angle", "2.3");
             click_action(&mut h, "Auto-crop");
             let proposed = margin::expected_crop(&h, source, 0.5);
@@ -437,6 +458,72 @@ fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
             h.read(|editor| assert_eq!(editor.document.state.project, expected));
         });
     }
+}
+
+#[test]
+fn closing_the_drawer_returns_the_tabs_to_normal_scope_spacing() {
+    use egui::accesskit::Role;
+
+    setup(|mut h, _| {
+        set_layout(&mut h, egui::vec2(800., 600.), 270.);
+        stage(&mut h, "Photo");
+        h.update(|editor| editor.scopes.visible = false);
+        h.step();
+        let scopes = h.get_by_label("Scopes").rect();
+        let idle_tab = h.get_by_role_and_label(Role::Tab, "Photo").rect();
+        let assert_tight_gap = |tab: egui::Rect| {
+            let gap = tab.top() - scopes.bottom();
+            // Allow the scope frame and ordinary inspector padding, not a drawer gap.
+            assert!((0.0..=12.0).contains(&gap), "idle scope-to-tab gap: {gap}");
+        };
+        assert_tight_gap(idle_tab);
+
+        click_action(&mut h, "Crop & straighten");
+        let drawer = h.get_by_role_and_label(Role::Button, "Auto-crop").rect();
+        let active_tab = h.get_by_role_and_label(Role::Tab, "Photo").rect();
+        assert!(drawer.top() > idle_tab.top() && drawer.bottom() < active_tab.top());
+        click_action(&mut h, "Cancel");
+        h.read(|editor| assert!(!editor.cropping()));
+        assert_tight_gap(h.get_by_role_and_label(Role::Tab, "Photo").rect());
+        assert_eq!(h.get_by_label("Scopes").rect(), scopes);
+    });
+}
+
+#[test]
+fn scopes_stay_fixed_while_the_drawer_and_tabs_scroll_together() {
+    use egui::accesskit::Role;
+
+    setup(|mut h, _| {
+        set_layout(&mut h, egui::vec2(800., 600.), 270.);
+        stage(&mut h, "Photo");
+        click_action(&mut h, "Crop & straighten");
+        let before = h.read(|editor| editor.document.crop_edit().unwrap().draft);
+        let scopes = h.get_by_label("Scopes").rect();
+        let launch = h.get_by_role_and_label(Role::Button, "Auto-crop").rect();
+        let tab = h.get_by_role_and_label(Role::Tab, "Photo").rect();
+        assert!(scopes.bottom() < launch.top() && launch.bottom() < tab.top());
+
+        h.event(egui::Event::PointerMoved(launch.center()));
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., -40.),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+        });
+        h.try_run_realtime().unwrap();
+        let launch_after = h.get_by_role_and_label(Role::Button, "Auto-crop").rect();
+        let tab_after = h.get_by_role_and_label(Role::Tab, "Photo").rect();
+        assert_eq!(h.get_by_label("Scopes").rect(), scopes);
+        assert!(
+            tab_after.top() < tab.top(),
+            "scrolling over the drawer moves the tabs"
+        );
+        assert!(((launch_after.top() - launch.top()) - (tab_after.top() - tab.top())).abs() < 0.5);
+
+        stage(&mut h, "Rendering");
+        h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft, before));
+        assert_lifecycle(&h, egui::vec2(800., 600.));
+    });
 }
 
 #[test]
@@ -522,22 +609,22 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
 }
 
 #[test]
-fn roll_shelf_keeps_orientation_and_tools_fixed_and_preserves_photo_exceptions() {
+fn conversion_groups_scan_geometry_without_moving_the_photo_toolbar() {
     for (name, size, width) in [
         ("normal", egui::vec2(1100., 800.), 315.),
         ("narrow", egui::vec2(800., 600.), 270.),
     ] {
         setup(|mut h, _directory| {
             set_layout(&mut h, size, width);
-            stage(&mut h, "Roll");
+            stage(&mut h, "Conversion");
             let before = h.read(|editor| editor.document.state.project.clone());
+            scroll_to_control(&mut h, egui::accesskit::Role::Button, "Auto-crop roll");
             for label in [
-                "Turn left",
-                "Turn right",
-                "Flip horizontal",
-                "Flip vertical",
+                "Turn scans left",
+                "Turn scans right",
+                "Flip scans horizontally",
+                "Flip scans vertically",
                 "Reset scan orientation",
-                "Analyze",
                 "Auto-crop roll",
             ] {
                 let rect = h
@@ -551,26 +638,57 @@ fn roll_shelf_keeps_orientation_and_tools_fixed_and_preserves_photo_exceptions()
                     "{label}: {rect:?}"
                 );
             }
+            let first = h
+                .get_by_role_and_label(egui::accesskit::Role::Button, "Turn scans left")
+                .rect();
+            let batch = h
+                .get_by_role_and_label(egui::accesskit::Role::Button, "Auto-crop roll")
+                .rect();
+            let analyze = h
+                .get_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll…")
+                .rect();
+            assert!((first.left() - batch.left()).abs() < 0.5);
+            assert!((batch.left() - analyze.left()).abs() < 0.5);
+            assert!((first.height() - batch.height()).abs() < 0.5);
+            assert!(first.bottom() <= batch.top() && batch.width() > first.width());
+
             let shelf = h
                 .get_by_role_and_label(egui::accesskit::Role::Button, "Turn left")
                 .rect();
             click_action(&mut h, "Reset scan orientation");
-            click_action(&mut h, "Turn left");
-            click_action(&mut h, "Flip horizontal");
+            click_action(&mut h, "Turn scans left");
+            click_action(&mut h, "Flip scans horizontally");
             let mut expected = before;
-            expected.orientation = Orientation::default();
-            expected.orientation.turn_counterclockwise();
-            expected.orientation.flip_horizontal = true;
+            *expected.input.scan_orientation_mut().unwrap() = Orientation::default();
+            expected
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .turn_counterclockwise();
+            expected
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .flip_horizontal = true;
             h.read(|editor| assert_eq!(editor.document.state.project, expected));
-            h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
-                .scroll_to_me();
-            h.try_run_realtime().unwrap();
-            assert_eq!(
-                h.get_by_role_and_label(egui::accesskit::Role::Button, "Turn left")
-                    .rect(),
-                shelf
+            click_action(&mut h, "Scan geometry");
+            assert!(
+                h.query_by_role_and_label(egui::accesskit::Role::Button, "Auto-crop roll")
+                    .is_none()
             );
-            save_capture(&h.render().unwrap(), &format!("simple-roll-shelf-{name}"));
+            for tab in ["Photo", "Rendering", "Conversion"] {
+                stage(&mut h, tab);
+                assert_eq!(
+                    h.get_by_role_and_label(egui::accesskit::Role::Button, "Turn left")
+                        .rect(),
+                    shelf
+                );
+            }
+            click_action(&mut h, "Scan geometry");
+            save_capture(
+                &h.render().unwrap(),
+                &format!("conversion-scan-geometry-{name}"),
+            );
         });
     }
 }
@@ -624,7 +742,7 @@ fn missing_film_does_not_remove_roll_proposals_or_trim_their_applied_nominal_fra
                 expected
             });
             let before = h.read(|editor| editor.document.state.project.clone());
-            stage(&mut h, "Roll");
+            stage(&mut h, "Conversion");
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
             assert!(!h.get_by_label("Apply").accesskit_node().is_disabled());
@@ -672,7 +790,7 @@ fn whole_roll_entry_ignores_selection_and_keeps_abstentions_unchanged() {
                     && !editor.document.roll_selection.contains(ids[2])
             )
         });
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
         h.read(|editor| {
@@ -728,14 +846,14 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
                 == 3
         };
         wait_for(&mut h, cards_ready);
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
         let record = before.source(source).unwrap();
         let projection = h.read(|editor| {
             Composition::with_crop(
                 editor.document.state.fixture_area(record.id).into(),
-                before.orientation,
+                before.input.scan_orientation(),
                 record.orientation.unwrap_or_default(),
                 editor.auto_crop_preview(source).unwrap(),
             )
@@ -746,7 +864,7 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
             projection,
             Composition::with_crop(
                 area.into(),
-                before.orientation,
+                before.input.scan_orientation(),
                 record.orientation.unwrap(),
                 record.crop
             )
@@ -783,7 +901,7 @@ fn selected_look_cards_show_draft_framing_without_changing_the_accepted_recipe()
 #[test]
 fn enter_applies_auto_crop_from_fullscreen_without_exiting_presentation() {
     setup(|mut h, _directory| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());
@@ -819,7 +937,7 @@ fn fullscreen_keeps_auto_crop_review_editable_and_escape_preserves_the_draft() {
         stage(&mut h, "Photo");
         let old = prior_crop(&mut h);
         let before = h.read(|editor| editor.document.state.project.clone());
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
         workflow::enter_numeric(&mut h, "Margin", "2");

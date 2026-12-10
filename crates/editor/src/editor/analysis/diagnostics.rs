@@ -56,7 +56,7 @@ fn render_roll(
         let correction = project.input.flat_field().map(|field| field.map.as_ref());
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             project.input.with_calibration((calibration).validate()?),
-            project.roll,
+            project.input.film_baseline(),
             record.grade_snapshot(),
             source.camera_to_ap1(),
         )?;

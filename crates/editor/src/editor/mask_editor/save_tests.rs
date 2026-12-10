@@ -23,7 +23,7 @@ fn relative_editor() -> (Editor, tempfile::TempDir, PathBuf) {
         .into(),
     );
     editor.document.source = false;
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.document.path = Some(old.join("grade.antitone"));
     let source = editor.document.visit.current_source.unwrap();
     editor.document.project.source_mut(source).unwrap().path = "scans/frame.dng".into();

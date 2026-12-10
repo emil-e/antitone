@@ -55,7 +55,6 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     let again = request(&document).load(&scheduler, &|| false).unwrap();
     assert!(Arc::ptr_eq(&source, &again.context.source));
     assert_eq!(requests.load(Ordering::SeqCst), 1);
-    document.project.roll.exposure = 1.;
     document
         .project
         .source_mut(first_id)
@@ -71,7 +70,6 @@ fn digital_acquisition_resolves_before_ready_reuses_cached_source_and_leaves_oth
     );
     let edited = request(&document).load(&scheduler, &|| false).unwrap();
     assert_eq!(edited.context.reference.as_ref(), Some(&reference));
-    assert_eq!(document.project.roll.exposure, 1.);
     assert_eq!(
         document
             .project
@@ -164,9 +162,13 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
             .unwrap()
     });
     editor.initialize_viewer(&device, &queue);
-    editor.document.project.roll.exposure = 16.;
-    editor.document.state.project.roll = editor.document.project.roll;
-    let mut locals = crate::project::AdjustmentLayers::default();
+    let mut locals = crate::project::AdjustmentLayers::with_global(
+        crate::adjustment_layers::AdjustmentLayerSettings {
+            exposure: 16.,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     for exposure in [16., 16., 16., 16., 16., 4.] {
         locals
             .add(
@@ -213,7 +215,7 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     crate::editor::processing::source_stages(
         Some(&device),
         InputSettings::Digital {},
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         &offscreen,
         editor.document.state.fixture_area(offscreen.id),
     )
@@ -221,7 +223,6 @@ fn offscreen_known_reference_is_captured_without_rejecting_extreme_grades_or_rea
     let normalized = editor
         .positive_recipe_for_source(
             InputSettings::Digital {},
-            editor.document.project_snapshot().roll,
             &offscreen,
             editor.photo_settings(),
         )
@@ -263,9 +264,8 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
                 spread: 0.,
             }))
             .unwrap();
-        document.project.roll.exposure = 16.;
         let mut layers = AdjustmentLayers::default();
-        for exposure in [16., 16., 16., 16., 16., 16., last_layer] {
+        for exposure in [16., 16., 16., 16., 16., 16., 16., last_layer] {
             layers
                 .add(
                     "Range control".into(),
@@ -285,7 +285,7 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
         let zero_start = crate::editor::processing::source_stages(
             None,
             InputSettings::Digital {},
-            document.project.roll,
+            document.project.input.film_baseline(),
             record,
             document.state.fixture_area(record.id),
         );
@@ -303,7 +303,10 @@ fn save_and_open_preserve_restored_normalization_without_admitting_rendering() {
             opened.record_development(id, development);
             crate::editor::tests::photograph(&opened, id, &Default::default())
                 .expect("attenuation must remain available to rendering admission");
-            assert_eq!(opened.project.roll, document.project.roll);
+            assert_eq!(
+                opened.project.input.film_baseline(),
+                document.project.input.film_baseline()
+            );
             assert_eq!(opened.project.sources, document.project.sources);
             assert!(!opened.dirty());
         } else {

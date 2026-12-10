@@ -95,7 +95,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
     let oracle_input = InputSettings::negative(calibration);
     let oracle = AdjustmentLayerPipeline::new(
         oracle_input,
-        loaded.roll,
+        loaded.input.film_baseline(),
         grade.clone(),
         scan.camera_to_ap1(),
     )
@@ -130,7 +130,7 @@ fn cold_sdk_project_exports_reopen_as_scalar_corresponding_tiff_and_ap0_exr() {
                 reference_ev: None,
                 field: None,
                 input: InputSettings::negative(calibration),
-                roll: loaded.roll,
+                baseline: loaded.input.film_baseline(),
                 grade: grade.clone(),
                 repairs: &[],
                 composition,

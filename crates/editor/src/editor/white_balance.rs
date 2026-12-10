@@ -1,5 +1,5 @@
 use super::{
-    Balance, Editor, GpuHandles, RollSettings, SourceId, UiContext,
+    Balance, Editor, GpuHandles, SourceId, UiContext,
     adjustment_layers::Target,
     measurement,
     picking::{self, Display},
@@ -21,21 +21,17 @@ mod query;
 #[cfg(test)]
 mod tests;
 
-pub(super) const ROLL: Display = Display::sample("Roll WB neutral");
+pub(super) const FILM_BASELINE: Display = Display::sample("Film WB neutral");
 pub(super) const LAYER: Display = Display {
     lock_layer_selection: true,
     ..Display::sample("WB neutral")
 };
 
-fn roll_input(editor: &Editor) -> Result<crate::image_recipe::ImageRecipe, String> {
+fn film_wb_input(editor: &Editor) -> Result<crate::image_recipe::ImageRecipe, String> {
     let mut recipe = editor
-        .positive_recipe(
-            editor.input(),
-            editor.document.project_snapshot().roll,
-            editor.photo_settings(),
-        )
+        .positive_recipe(editor.input(), editor.photo_settings())
         .map_err(|error| error.to_string())?;
-    recipe.roll.wb = Balance::default();
+    recipe.baseline.wb = Balance::default();
     Ok(recipe)
 }
 
@@ -53,12 +49,7 @@ impl LayerInput {
         let project = editor.document.project_snapshot();
         let source = project.source(photo).map_err(|error| error.to_string())?;
         let recipe = editor
-            .positive_recipe_for_source(
-                editor.input(),
-                project.roll,
-                source,
-                editor.photo_settings(),
-            )
+            .positive_recipe_for_source(editor.input(), source, editor.photo_settings())
             .map_err(|error| error.to_string())?;
         let Target::Layer(id) = editor.adjustment_layer_target() else {
             return Err("Select an adjustment layer for WB".into());
@@ -84,9 +75,9 @@ impl LayerInput {
     }
 }
 
-pub(super) async fn pick_roll(cx: UiContext<'_, Editor>) {
-    let Some((region, captured)) = picking::pick_with(&cx, ROLL, |editor| {
-        Ok::<_, String>((editor.capture_source_context()?, roll_input(editor)?))
+pub(super) async fn pick_film_baseline(cx: UiContext<'_, Editor>) {
+    let Some((region, captured)) = picking::pick_with(&cx, FILM_BASELINE, |editor| {
+        Ok::<_, String>((editor.capture_source_context()?, film_wb_input(editor)?))
     })
     .await
     else {
@@ -101,7 +92,7 @@ pub(super) async fn pick_roll(cx: UiContext<'_, Editor>) {
     };
     let gpu = cx.read(|editor| editor.gpu.clone());
     let worker_cx = cx.clone();
-    let Some(value) = measurement::run(&cx, ROLL.label, async move {
+    let Some(value) = measurement::run(&cx, FILM_BASELINE.label, async move {
         let context = source.await?;
         let field = context
             .correction
@@ -109,7 +100,7 @@ pub(super) async fn pick_roll(cx: UiContext<'_, Editor>) {
             .map_err(|error| error.to_string())?;
         measurement::query(&worker_cx, move |cancelled| {
             let gpu = measurement::query_gpu(gpu.as_ref())?;
-            query::roll(
+            query::baseline(
                 gpu,
                 &context.source,
                 context.reference.as_ref(),
@@ -126,7 +117,7 @@ pub(super) async fn pick_roll(cx: UiContext<'_, Editor>) {
         return;
     };
     cx.update(|editor| {
-        if let Err(error) = set_roll(editor, value) {
+        if let Err(error) = set_film_white_balance(editor, value) {
             editor.status = error;
         }
     });
@@ -190,22 +181,25 @@ pub(super) async fn pick_layer(cx: UiContext<'_, Editor>) {
     });
 }
 
-pub(super) fn set_roll(editor: &mut Editor, value: Balance) -> Result<(), String> {
+pub(super) fn set_film_white_balance(editor: &mut Editor, value: Balance) -> Result<(), String> {
     let mut draft = editor
         .edit_project("Calibration pick")
         .map_err(|error| error.to_string())?;
-    let candidate = RollSettings {
-        wb: value,
-        ..editor.document.project.roll
-    };
     value
-        .validate_roll_wb()
+        .validate_film_wb()
         .map_err(|error| format!("Pick rejected: {error}"))?;
-    draft.update(|project| project.roll = candidate);
+    draft.update(|project| {
+        let baseline = project
+            .input
+            .film_baseline_mut()
+            .ok_or("Film white balance requires Film input")?;
+        baseline.wb = value;
+        Ok::<_, String>(())
+    })?;
     editor
         .commit_project(draft)
         .map_err(|error| error.to_string())?;
-    editor.status = "RollWb neutral correction applied".into();
+    editor.status = "Film white balance applied".into();
     Ok(())
 }
 

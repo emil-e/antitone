@@ -11,7 +11,7 @@ use antitone::color::Balance;
 use antitone::geometry::SourcePoint;
 use antitone::geometry::SourceRegion;
 use antitone::processing::Calibration;
-use antitone::processing::RollSettings;
+use antitone::processing::FilmBaseline;
 use antitone::rendering::OutputTarget;
 use antitone::rendering::preview::CameraCalculation;
 use glam::{DMat3, DVec3};
@@ -122,7 +122,7 @@ fn local_stage_cost_at_live_preview_and_refinement_tile_sizes() {
         let calibration = Calibration {
             dmin: DVec3::new(0.19, 0.14, 0.12),
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let global = AdjustmentLayerSettings::default();
         for &size in sizes {
             let n = size[0] * size[1];

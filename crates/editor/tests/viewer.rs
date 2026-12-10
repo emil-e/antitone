@@ -17,7 +17,7 @@ use antitone::{
     photographic::camera::SourceGeometry,
     photographic::parameters::ProcessingParameters,
     photographic::stages::flat_field::GpuFlatField,
-    processing::{Calibration, DEFAULT_GAMMA, InputSettings, Pipeline, Response, RollSettings},
+    processing::{Calibration, DEFAULT_GAMMA, FilmBaseline, InputSettings, Pipeline, Response},
     rendering::OutputTarget,
     rendering::preview::{CameraCalculation, DisplayTexture},
 };
@@ -99,10 +99,12 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
                 },
                 noise_reduction: Default::default(),
                 flat_field: None,
+                baseline: Default::default(),
+                scan_orientation: Default::default(),
             };
-            let roll = RollSettings {
+            let roll = FilmBaseline {
                 exposure: -2.,
-                ..RollSettings::default()
+                ..FilmBaseline::default()
             };
             let pipeline = Pipeline::new(&input, roll, matrix).unwrap();
             cases.push((
@@ -234,10 +236,12 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         };
-        let roll = RollSettings {
+        let roll = FilmBaseline {
             exposure: -2.,
-            ..RollSettings::default()
+            ..FilmBaseline::default()
         };
         let photo = AdjustmentLayerSettings {
             wb: Balance {
@@ -280,6 +284,8 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
                 },
                 noise_reduction: Default::default(),
                 flat_field: None,
+                baseline: Default::default(),
+                scan_orientation: Default::default(),
             };
             let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(photo),

@@ -6,9 +6,9 @@ use crate::editor::history::Direction;
 
 pub(super) fn open(h: &mut Harness<'_, Editor>, kind: PickerCase) {
     let (tab, label) = match kind {
-        PickerCase::Dmin => ("Roll", "Pick Dmin (film base)"),
-        PickerCase::Gamma => ("Roll", calibration::GAMMA_PICK_LABEL),
-        PickerCase::RollWb => ("Roll", "Pick neutral for white balance"),
+        PickerCase::Dmin => ("Conversion", "Pick Dmin (film base)"),
+        PickerCase::Gamma => ("Conversion", calibration::GAMMA_PICK_LABEL),
+        PickerCase::FilmWb => ("Conversion", "Pick neutral for white balance"),
         PickerCase::Wb => ("Photo", "Pick neutral for white balance"),
     };
     stage(h, tab);
@@ -115,12 +115,12 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
             for kind in [
                 PickerCase::Dmin,
                 PickerCase::Gamma,
-                PickerCase::RollWb,
+                PickerCase::FilmWb,
                 PickerCase::Wb,
             ] {
                 let source_preference = matches!(
                     kind,
-                    PickerCase::Gamma | PickerCase::RollWb | PickerCase::Wb
+                    PickerCase::Gamma | PickerCase::FilmWb | PickerCase::Wb
                 );
                 h.update(|editor| editor.document.source = source_preference);
                 h.step();
@@ -166,7 +166,7 @@ fn measurement_modes_own_apply_readiness_and_leave_normal_view_preferences_intac
                         match kind {
                             PickerCase::Dmin => "dmin",
                             PickerCase::Gamma => "gamma",
-                            PickerCase::RollWb => "roll-wb",
+                            PickerCase::FilmWb => "roll-wb",
                             PickerCase::Wb => "layer-wb",
                         }
                     ),

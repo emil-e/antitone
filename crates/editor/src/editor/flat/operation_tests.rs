@@ -232,13 +232,13 @@ fn correction_acquisition_rejects_an_existing_edit_without_retiring_it_or_its_re
             assert!(e.history_label(history::Direction::Undo).is_none());
             assert!(!e.dialogs.is_open());
         });
-        edit.update(|project| project.roll.exposure = 0.25);
+        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.25);
         app.update(|e| e.commit_project(edit).unwrap());
         apply(app);
         wait(app);
         app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
-            assert_eq!(e.document.project.roll.exposure, 0.25);
+            assert_eq!(e.document.project.input.film_baseline().exposure, 0.25);
             assert_eq!(
                 e.history_label(history::Direction::Undo),
                 Some("Correction")

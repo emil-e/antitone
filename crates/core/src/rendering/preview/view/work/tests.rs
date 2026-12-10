@@ -585,7 +585,7 @@ fn downstream_grade_look_and_target_edits_use_ready_repaired_support() {
         )
         .unwrap(),
     );
-    project.roll.exposure = 0.5;
+    project.input.film_baseline_mut().unwrap().exposure = 0.5;
     let graded = project
         .image_recipe_for_native(id, &developed, None)
         .unwrap();

@@ -96,8 +96,8 @@ fn cold_export_renders_finite_out_of_range_roll_and_effect_amounts() {
     let (mut editor, _) = cold_editor(Default::default());
     let directory = tempfile::tempdir().unwrap();
     let project = &mut editor.document.state.project;
-    project.roll.exposure = -17.;
-    project.roll.wb = Balance {
+    project.input.film_baseline_mut().unwrap().exposure = -17.;
+    project.input.film_baseline_mut().unwrap().wb = Balance {
         warmth: 2.,
         tint: -2.,
     };
@@ -194,8 +194,8 @@ fn cold_export_binds_captured_framing_and_flat_field_after_acquisition() {
     let crop = [200, 200, 24, 16];
     let project = &mut editor.document.state.project;
     let input = project.input.interpretation();
-    let roll = project.roll;
-    let roll_orientation = project.orientation;
+    let roll = project.input.film_baseline();
+    let roll_orientation = project.input.scan_orientation();
     let source = project.source_mut(id).unwrap();
     source.crop = Some(crate::crop::Crop::from_region(crop.into()));
     let orientation = source.orientation.get_or_insert_default();

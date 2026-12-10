@@ -13,7 +13,7 @@ use crate::{
 fn repaired(
     scan: &DevelopedSource,
 ) -> (Vec<Replacement>, Arc<crate::dust_repair::EvaluatedRepair>) {
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     let scalar =
         crate::processing::Pipeline::new(calibration(), roll, scan.camera_to_ap1()).unwrap();
     let support =
@@ -187,7 +187,7 @@ fn render_repaired(
     renderer: &Arc<crate::render_fixture::RenderFixture>,
     base: Arc<PreparedRaster>,
     replacements: &[Replacement],
-    (roll, photo): (RollSettings, AdjustmentLayerSettings),
+    (roll, photo): (FilmBaseline, AdjustmentLayerSettings),
     target: OutputTarget,
     previous: Option<&Arc<DisplayFrame>>,
 ) -> Arc<DisplayFrame> {
@@ -383,7 +383,7 @@ fn sparse_repair_projection_retains_signed_hdr_and_ignores_replaced_values() {
             gamma: 0.65,
             gamma_balance: Balance::default(),
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let mut input: AuthoredPhotograph = Arc::new(
             AuthoredPhotograph::new(
                 &device.limits(),
@@ -433,7 +433,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
         let (patches, evaluated) = repaired(&scan);
         let scalar = crate::processing::Pipeline::new(
             calibration(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             scan.camera_to_ap1(),
         )
         .unwrap();
@@ -477,7 +477,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
                 &renderer,
                 source.clone(),
                 &patches,
-                (RollSettings::default(), AdjustmentLayerSettings::default()),
+                (FilmBaseline::default(), AdjustmentLayerSettings::default()),
                 OutputTarget::Srgb,
                 None,
             );
@@ -530,7 +530,7 @@ fn neutral_repairs_filter_before_grading_preserve_known_pixels_and_reuse_gpu_con
             }
             assert!(touched > 0);
             assert_eq!(read(&device, &queue, source.pixels()), baseline);
-            let roll = RollSettings {
+            let roll = FilmBaseline {
                 exposure: 0.7,
                 wb: Balance {
                     warmth: 0.07,
@@ -801,7 +801,7 @@ fn original_reference_repairs_are_pre_grade_and_leave_other_rendered_pixels_bit_
         let (device, queue, renderer, _) = context().await;
         let scan = scan();
         let (patches, evaluated) = repaired(&scan);
-        let roll = RollSettings {
+        let roll = FilmBaseline {
             exposure: 0.8,
             wb: Balance {
                 warmth: 0.06,

@@ -129,10 +129,16 @@ fn correction_provenance_does_not_register_or_retain_photos() {
 fn reference_rejection_and_cancel_preserve_document_and_working_context() {
     let mut editor = Editor::state();
     editor.document.source = false;
-    editor.document.project.roll.exposure = 2.123456789;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 2.123456789;
     editor.set_dmin(Some(DVec3::splat(0.2)));
     let original = editor.document.state.project.clone();
-    let roll = editor.document.project.roll;
+    let roll = editor.document.project.input.film_baseline();
     with_application(editor, |app| {
         app.enter(|e, cx| e.begin_flat_edit("light.ARW".into(), None, cx));
         assert!(
@@ -164,7 +170,7 @@ fn reference_rejection_and_cancel_preserve_document_and_working_context() {
             e.begin_flat_edit("other.ARW".into(), None, cx);
             assert!(e.interaction_blocked());
             e.end_tool();
-            assert_eq!(e.document.project.roll, roll);
+            assert_eq!(e.document.project.input.film_baseline(), roll);
             assert_eq!(e.document.state.project, original);
             assert!(!e.document.source);
         });
@@ -232,8 +238,20 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     super::super::tests::add_ready_fixture(&mut editor);
     editor.set_dmin(Some(DVec3::splat(0.2)));
     editor.document.source = false;
-    editor.document.project.orientation.turn_clockwise();
-    editor.document.project.orientation.flip_horizontal = true;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
     editor.photo_orientation_mut().turn_counterclockwise();
     editor.photo_orientation_mut().flip_vertical = true;
     *editor.photo_crop_mut() = Some(Crop {
@@ -244,7 +262,7 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     editor.document.visit.canvas.viewport.zoom = Some(1.375);
     let composition = Composition::with_crop(
         editor.document.visit.canvas.ready.as_ref().unwrap().area,
-        editor.document.project.orientation,
+        editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
         editor.photo_crop(),
     )
@@ -348,7 +366,10 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
                     .unwrap()
                     .crop
             );
-            assert_eq!(e.document.project.orientation, original.orientation);
+            assert_eq!(
+                e.document.project.input.scan_orientation(),
+                original.input.scan_orientation()
+            );
             assert_eq!(e.document.visit.canvas.viewport, viewport);
             assert!(!e.document.source && e.document.flat_edit().is_none());
             assert_eq!(e.normal_canvas_composition(area).unwrap(), composition);

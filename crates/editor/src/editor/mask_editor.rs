@@ -383,7 +383,7 @@ impl Editor {
             return;
         }
         self.document.source = false;
-        if self.tab != 1 {
+        if self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
             self.reveal_adjustment_layers();
         }
         let edit = Rc::new(RefCell::new(MaskEdit {
@@ -444,7 +444,7 @@ impl Editor {
     }
 
     pub(super) fn mask_preview_source(&self) -> Option<Source> {
-        if self.tab != 1 {
+        if self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
             return None;
         }
         let active = self.mask_edit()?;
@@ -467,14 +467,13 @@ impl Editor {
     pub(super) fn view_recipe(
         &self,
         input: impl Into<InputSettings>,
-        roll: RollSettings,
         photo: AdjustmentLayerSettings,
     ) -> Result<crate::image_recipe::ImageRecipe, Error> {
         let input = input.into();
         if let Some(source) = self.mask_preview_source() {
-            self.positive_recipe_for_source(input, roll, &source, photo)
+            self.positive_recipe_for_source(input, &source, photo)
         } else {
-            self.positive_recipe(input, roll, photo)
+            self.positive_recipe(input, photo)
         }
     }
 
@@ -483,7 +482,7 @@ impl Editor {
         let active = self.mask_edit().expect("active mask tool");
         let composition = Composition::with_crop(
             self.selected_area().expect("source area"),
-            self.document.project.orientation,
+            self.document.project.input.scan_orientation(),
             self.photo_orientation(),
             self.photo_crop(),
         )
@@ -506,7 +505,7 @@ impl Editor {
 
     #[cfg(test)]
     pub(super) fn paint_mask(&self, ui: &egui::Ui, layout: CanvasLayout) {
-        if self.document.source || self.tab != 1 {
+        if self.document.source || self.inspector_tab != crate::editor::ui::InspectorTab::Photo {
             return;
         }
         if let Some(edit) = self.mask_edit() {

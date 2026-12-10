@@ -406,7 +406,7 @@ fn angle_control_reframing_keeps_magnification_and_screen_pivot() {
     let crop = before.composition.crop().straightened(AREA, 0.23).unwrap();
     let next = Composition::with_crop(
         AREA,
-        h.editor.document.project.orientation,
+        h.editor.document.project.input.scan_orientation(),
         h.editor.photo_orientation(),
         Some(crop),
     )
@@ -789,7 +789,12 @@ impl Harness {
             .sources
             .first()
             .map(|source| source.id);
-        editor.document.project.orientation = roll;
+        *editor
+            .document
+            .project
+            .input
+            .scan_orientation_mut()
+            .unwrap() = roll;
         *editor.photo_orientation_mut() = Orientation {
             turns,
             flip_horizontal: true,
@@ -845,7 +850,7 @@ impl Harness {
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
                     let composition = Composition::with_crop(
                         AREA,
-                        self.editor.document.project.orientation,
+                        self.editor.document.project.input.scan_orientation(),
                         self.editor.photo_orientation(),
                         Some(self.editor.document.crop_edit().unwrap().draft),
                     )

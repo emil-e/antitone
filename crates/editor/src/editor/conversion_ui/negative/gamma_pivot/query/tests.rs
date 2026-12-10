@@ -200,8 +200,8 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
         expanded.validate().is_err(),
         "test must cross the old limit"
     );
-    let held = crate::color::roll_wb_matrix(former_limit) * mean;
-    let changed = crate::color::roll_wb_matrix(expanded) * next;
+    let held = crate::color::film_wb_matrix(former_limit) * mean;
+    let changed = crate::color::film_wb_matrix(expanded) * next;
     assert!((chromaticity(held).unwrap() - chromaticity(changed).unwrap()).length() < 1e-12);
 
     let limit = Balance {
@@ -218,7 +218,7 @@ fn frozen_samples_are_individually_inverted_and_arbitrary_colour_is_preserved() 
             &|| false
         ),
         Err(Error::UnusableSample(
-            "gamma pivot compensation exceeds the Roll WB range"
+            "gamma pivot compensation exceeds the Film WB range"
         ))
     ));
 

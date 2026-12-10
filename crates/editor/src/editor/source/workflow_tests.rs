@@ -549,7 +549,12 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                 expected.apply_acquired_facts(&mut captured);
                 e.save_project(path.clone(), crate::project::Save::New, None, cx);
                 assert!(e.document.write.pending());
-                e.document.project.roll.exposure = 0.5;
+                e.document
+                    .project
+                    .input
+                    .film_baseline_mut()
+                    .unwrap()
+                    .exposure = 0.5;
                 if complete_first {
                     e.source_result(Ok(Box::new(ready.clone())));
                     assert!(e.document.visit.canvas.ready.is_some() && e.interaction_blocked());
@@ -566,7 +571,7 @@ fn save_preserves_pending_visit_and_later_edits_in_both_completion_orders() {
                 assert!(view.upgrade().is_some());
                 assert!(e.document.visit.canvas.ready.is_some());
                 assert!(e.document.dirty());
-                assert_eq!(e.document.project.roll.exposure, 0.5);
+                assert_eq!(e.document.project.input.film_baseline().exposure, 0.5);
                 assert_eq!(e.document.path.as_deref(), Some(path.as_path()));
             });
             assert_eq!(crate::project::Project::load(&path).unwrap(), captured);

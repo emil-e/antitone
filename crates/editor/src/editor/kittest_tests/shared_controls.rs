@@ -5,7 +5,7 @@ fn control_state(h: &mut Harness<'_, Editor>, tool_active: bool) {
     use egui::accesskit::Role;
     for (tab, controls) in [
         (
-            "Roll",
+            "Conversion",
             vec![
                 (Role::SpinButton, "Gamma"),
                 (Role::Unknown, "White balance wheel"),
@@ -26,8 +26,8 @@ fn control_state(h: &mut Harness<'_, Editor>, tool_active: bool) {
         ),
     ] {
         stage(h, tab);
-        if tab == "Roll" {
-            let orientation = h.read(|editor| editor.document.project.orientation);
+        if tab == "Conversion" {
+            let orientation = h.read(|editor| editor.document.project.input.scan_orientation());
             assert!(
                 !orientation.is_identity(),
                 "fixture must make Reset meaningful"
@@ -45,7 +45,7 @@ fn control_state(h: &mut Harness<'_, Editor>, tool_active: bool) {
                 assert_eq!(
                     command.accesskit_node().is_disabled(),
                     tool_active,
-                    "Roll shelf: {label}"
+                    "Orientation command: {label}"
                 );
                 if tool_active {
                     command.click();
@@ -250,9 +250,19 @@ fn digital_texture_controls_remain_live_during_photo_tools_and_survive_retiremen
 #[test]
 fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_implicitly() {
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
-        click(&mut h, "Turn left");
-        h.read(|editor| assert!(!editor.document.project.orientation.is_identity()));
+        stage(&mut h, "Conversion");
+        show_scan_geometry(&mut h);
+        click(&mut h, "Turn scans left");
+        h.read(|editor| {
+            assert!(
+                !editor
+                    .document
+                    .project
+                    .input
+                    .scan_orientation()
+                    .is_identity()
+            )
+        });
         stage(&mut h, "Photo");
         click(&mut h, "Add linear");
         let image = h.read(|editor| editor.canvas_frame.layout.unwrap().0.image);
@@ -267,7 +277,7 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             "Crop & straighten",
             "Dust repair",
             "Auto-crop roll",
-            "Analyze",
+            "Analyze roll…",
             "Pick Dmin (film base)",
             calibration::GAMMA_PICK_LABEL,
             "Pick neutral for white balance",
@@ -293,10 +303,10 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
                     h.step();
                 }
                 "Auto-crop roll"
-                | "Analyze"
+                | "Analyze roll…"
                 | "Pick Dmin (film base)"
                 | calibration::GAMMA_PICK_LABEL => {
-                    stage(&mut h, "Roll");
+                    stage(&mut h, "Conversion");
                     click(&mut h, tool);
                 }
                 _ => click(&mut h, tool),
@@ -304,8 +314,15 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
             wait_for(&mut h, |editor| !editor.interaction_blocked());
             h.read(|editor| assert!(editor.has_hosted_tool(), "{tool}: {}", editor.status));
             control_state(&mut h, true);
-            stage(&mut h, "Roll");
-            for replacement in ["Analyze", "Auto-crop roll"] {
+            stage(&mut h, "Conversion");
+            for replacement in [
+                if tool == "Analyze roll…" {
+                    "Close review"
+                } else {
+                    "Analyze roll…"
+                },
+                "Auto-crop roll",
+            ] {
                 assert!(
                     !h.get_by_role_and_label(egui::accesskit::Role::Button, replacement)
                         .accesskit_node()
@@ -387,9 +404,18 @@ fn tools_allow_shared_grading_and_replace_mask_artwork_without_resuming_it_impli
         }
         click(&mut h, "Done");
         control_state(&mut h, false);
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         click(&mut h, "Reset scan orientation");
-        h.read(|editor| assert!(editor.document.project.orientation.is_identity()));
+        h.read(|editor| {
+            assert!(
+                editor
+                    .document
+                    .project
+                    .input
+                    .scan_orientation()
+                    .is_identity()
+            )
+        });
         stage(&mut h, "Photo");
         workflow::enter_numeric(&mut h, "Exposure", "0.625");
         h.read(|editor| assert_eq!(editor.photo_settings().exposure, 0.625));

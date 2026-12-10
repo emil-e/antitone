@@ -7,7 +7,7 @@ const HEADER_HEIGHT: f32 = 32.;
 
 pub(in crate::editor) fn app_header(
     ui: &mut Ui,
-    identity: impl FnOnce(&mut Ui),
+    tools: impl FnOnce(&mut Ui),
     actions: impl FnOnce(&mut Ui),
 ) {
     egui::Panel::top("header")
@@ -18,7 +18,10 @@ pub(in crate::editor) fn app_header(
                 wordmark(ui);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     actions(ui);
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), identity);
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.separator();
+                        tools(ui);
+                    });
                 });
             });
         });

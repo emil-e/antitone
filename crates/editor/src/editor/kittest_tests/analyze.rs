@@ -3,19 +3,39 @@ use super::*;
 mod ownership;
 
 pub(super) fn click_analyze(harness: &mut Harness<'_, Editor>) {
+    let role = egui::accesskit::Role::Button;
+    scroll_to_control(harness, role, "Analyze roll…");
+    harness.get_by_role_and_label(role, "Analyze roll…").click();
     harness.step();
-    harness
-        .get_by_role_and_label(egui::accesskit::Role::Button, "Analyze")
-        .scroll_to_me();
-    harness.step();
-    let button = harness.get_by_role_and_label(egui::accesskit::Role::Button, "Analyze");
-    assert!(!button.accesskit_node().is_disabled());
-    assert!(
-        harness.ctx.content_rect().contains_rect(button.rect()),
-        "Analyze shelf button must be in view before clicking"
-    );
-    button.click();
-    harness.step();
+}
+
+#[test]
+fn analyze_launcher_folds_with_manual_calibration() {
+    tools::calibrated_harness(|mut h| {
+        let role = egui::accesskit::Role::Button;
+        set_layout(&mut h, egui::vec2(800., 600.), 270.);
+        stage(&mut h, "Conversion");
+        scroll_to_control(&mut h, role, "Analyze roll…");
+
+        let calibration = h.get_by_role_and_label(role, "Calibration").rect();
+        let launch = h.get_by_role_and_label(role, "Analyze roll…").rect();
+        let dmin = h
+            .get_by_role_and_label(role, "Pick Dmin (film base)")
+            .rect();
+        assert!(calibration.bottom() <= launch.top() && launch.bottom() <= dmin.top());
+
+        scroll_to_control(&mut h, role, "Calibration");
+        h.get_by_role_and_label(role, "Calibration").click();
+        h.step();
+        for label in ["Analyze roll…", "Pick Dmin (film base)"] {
+            assert!(h.query_by_role_and_label(role, label).is_none(), "{label}");
+        }
+        assert!(h.query_by_role_and_label(role, "Scan geometry").is_some());
+
+        h.get_by_role_and_label(role, "Calibration").click();
+        scroll_to_control(&mut h, role, "Analyze roll…");
+        save_capture(&h.render().unwrap(), "conversion-calibration-narrow");
+    });
 }
 
 fn show_confirmation(harness: &mut Harness<'_, Editor>) {
@@ -64,7 +84,7 @@ fn show_confirmation(harness: &mut Harness<'_, Editor>) {
             signature.composition,
             Composition::new(
                 editor.document.visit.canvas.ready.as_ref().unwrap().area,
-                editor.document.project.orientation,
+                editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
             .unwrap(),
@@ -200,7 +220,7 @@ fn settled_targets(harness: &mut Harness<'_, Editor>, case: &str) {
         );
         harness.read(|editor| assert_eq!(editor.document.state.project, project));
     }
-    stage(harness, "Roll");
+    stage(harness, "Conversion");
 }
 
 fn exercise_analyze(
@@ -211,7 +231,13 @@ fn exercise_analyze(
 ) {
     harness.update(|editor| {
         editor.set_gamma(0.7);
-        editor.document.project.roll.exposure = 0.75;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 0.75;
         let crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
             ..
@@ -221,7 +247,13 @@ fn exercise_analyze(
         };
         dmin.get_or_insert(DVec3::new(0.2, 0.15, 0.1));
         editor.document.source = false;
-        editor.document.project.orientation.turn_clockwise();
+        editor
+            .document
+            .project
+            .input
+            .scan_orientation_mut()
+            .unwrap()
+            .turn_clockwise();
         editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(
             Crop::from_region(picture)
@@ -353,13 +385,16 @@ fn exercise_analyze(
             before.source_ids().collect::<Vec<_>>()
         );
         assert!(editor.document.analysis_review().is_none());
-        assert_eq!(after.roll.exposure, 0.);
+        assert_eq!(after.input.film_baseline().exposure, 0.);
         assert_eq!(after.input.gamma(), before.input.gamma());
         assert_eq!(
             Editor::response_of(&after.input),
             Editor::response_of(&before.input)
         );
-        assert_eq!(after.orientation, before.orientation);
+        assert_eq!(
+            after.input.scan_orientation(),
+            before.input.scan_orientation()
+        );
         assert_eq!(after.input.flat_field(), before.input.flat_field());
         assert_eq!(editor.document.visit.current_source, selected);
         for (mut source, prior) in after.sources.clone().into_iter().zip(&before.sources) {
@@ -473,7 +508,7 @@ fn missing_area_cues_follow_the_photo_and_clear_without_an_inspector_panel() {
         let ids = before.source_ids().collect::<Vec<_>>();
         assert!(h.query_by_label("Tool warning").is_none());
         assert!(
-            h.query_by_role_and_label(egui::accesskit::Role::Label, "Analyze")
+            h.query_by_role_and_label(egui::accesskit::Role::Label, "Analyze roll…")
                 .is_none()
         );
         let picture = h.read(|editor| editor.review_areas(ids[0]).unwrap().picture);
@@ -554,7 +589,13 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
         });
         wait_opened_photo(&mut harness);
         harness.update(|editor| {
-            editor.document.project.orientation.turn_clockwise();
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .turn_clockwise();
             editor.photo_orientation_mut().flip_horizontal = true;
             editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
         });
@@ -581,7 +622,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
                     harness
                         .read(|editor| editor.document.state.fixture_area(source.id))
                         .into(),
-                    before.orientation,
+                    before.input.scan_orientation(),
                     source.orientation.unwrap_or_default(),
                 )
                 .unwrap(),
@@ -607,7 +648,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             assert!(harness.query_by_label("Roll analysis").is_none());
             assert!(harness.query_by_label("Picture statistics").is_none());
             harness.get_by_label("Scopes");
-            for name in ["Roll", "Photo", "Rendering"] {
+            for name in ["Conversion", "Photo", "Rendering"] {
                 assert!(
                     !harness
                         .get_by_role_and_label(egui::accesskit::Role::Tab, name)
@@ -642,7 +683,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             let warning = harness.get_by_label("Tool warning").rect();
             assert!(
                 harness
-                    .query_by_role_and_label(egui::accesskit::Role::Label, "Analyze")
+                    .query_by_role_and_label(egui::accesskit::Role::Label, "Analyze roll…")
                     .is_none(),
                 "Analyze has no parameter panel"
             );
@@ -685,7 +726,7 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
                     .is_disabled()
             );
             harness.read(|editor| assert_eq!(editor.document.state.project, before));
-            stage(&mut harness, "Roll");
+            stage(&mut harness, "Conversion");
         }
         assert_eq!(
             harness

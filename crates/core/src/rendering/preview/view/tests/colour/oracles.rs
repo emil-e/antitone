@@ -139,7 +139,7 @@ fn physical_view_original_footprints_match_scalar_correction_and_signed_hdr() {
             response: crate::processing::Response::film(),
             gamma_balance: Default::default(),
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let region = SourceRegion {
             x: area.x + area.width / 8,
             y: area.y + area.height / 8,
@@ -223,7 +223,7 @@ fn physical_view_encoded_versions_survive_owner_release_and_abandoned_encoders_d
             exposure: 1.,
             ..Default::default()
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let input = AuthoredPhotograph::from(
             crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
                 crate::adjustment_layers::AdjustmentLayer::global(photo),

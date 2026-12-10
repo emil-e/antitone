@@ -19,10 +19,10 @@ use antitone::geometry::SourceRaster;
 use antitone::geometry::SourceRegion;
 use antitone::processing::Calibration;
 use antitone::processing::DEFAULT_GAMMA;
+use antitone::processing::FilmBaseline;
 use antitone::processing::InputSettings;
 use antitone::processing::Pipeline;
 use antitone::processing::Response;
-use antitone::processing::RollSettings;
 use glam::{DMat3, DVec2, DVec3};
 use std::sync::Arc;
 
@@ -342,7 +342,7 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
             let grade = AuthoredPhotograph::new(
                 &device.limits(),
                 calibration(),
-                RollSettings::default(),
+                FilmBaseline::default(),
                 snapshot.clone(),
                 matrix(),
                 area,
@@ -364,7 +364,7 @@ fn analytic_linear_radial_and_ordered_weighted_controls_match_independent_refere
                 &pixels,
                 SourceRaster::new(area, size).unwrap(),
                 &snapshot,
-                Pipeline::new(calibration(), RollSettings::default(), matrix()).unwrap(),
+                Pipeline::new(calibration(), FilmBaseline::default(), matrix()).unwrap(),
                 corrected.then_some(field.as_ref()),
             );
         }
@@ -376,12 +376,12 @@ fn roll_and_photo_wb_precede_local_grading_at_the_current_default_gamma() {
     let (device, queue, kernel) = context();
     let area = SourceRegion::from([120, 80, 27, 24]);
     let size = [11, 9];
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         wb: Balance {
             warmth: 0.23,
             tint: -0.17,
         },
-        ..RollSettings::default()
+        ..FilmBaseline::default()
     };
     let snapshot = AdjustmentLayerSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings {
@@ -468,8 +468,10 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let layers: Vec<_> = (0..count)
             .map(|i| AdjustmentLayer {
                 mask: if i % 2 == 1 {
@@ -576,7 +578,7 @@ fn default_response_ordered_locals_preserve_corrected_noisy_shadows() {
             _ => codes([i % 32, i / 32]),
         })
         .collect();
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     assert_eq!(DEFAULT_GAMMA, antitone::processing::DEFAULT_GAMMA);
     for corrected in [false, true] {
         let cal = if corrected {
@@ -704,7 +706,7 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
     let prepared = AuthoredPhotograph::new(
         &device.limits(),
         calibration(),
-        RollSettings::default(),
+        FilmBaseline::default(),
         empty.clone(),
         matrix(),
         area,
@@ -725,7 +727,7 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
         &pixels,
         SourceRaster::new(area, [8, 8]).unwrap(),
         &empty,
-        Pipeline::new(calibration(), RollSettings::default(), matrix()).unwrap(),
+        Pipeline::new(calibration(), FilmBaseline::default(), matrix()).unwrap(),
         None,
     );
     let bits = |pixels: &[[f32; 4]]| {
@@ -767,7 +769,7 @@ fn local_bypasses_preserve_bits_and_only_active_masks_require_geometry() {
         let prepared = AuthoredPhotograph::new(
             &device.limits(),
             calibration(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             snapshot,
             matrix(),
             area,
@@ -844,7 +846,7 @@ fn source_centres_at_nonzero_origins_preserve_fractional_mask_geometry() {
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             calibration(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             snapshot.clone(),
             matrix(),
             area,
@@ -864,7 +866,7 @@ fn source_centres_at_nonzero_origins_preserve_fractional_mask_geometry() {
             &pixels,
             SourceRaster::new(area, size).unwrap(),
             &snapshot,
-            Pipeline::new(calibration(), RollSettings::default(), matrix()).unwrap(),
+            Pipeline::new(calibration(), FilmBaseline::default(), matrix()).unwrap(),
             None,
         );
     }
@@ -914,7 +916,7 @@ fn proxy_and_padded_tiles_agree_with_same_full_source_pixels() {
     let grade = AuthoredPhotograph::new(
         &device.limits(),
         calibration(),
-        RollSettings::default(),
+        FilmBaseline::default(),
         snapshot.clone(),
         matrix(),
         area,
@@ -979,8 +981,10 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     };
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     let camera_matrix = matrix();
     let (source, pixels) = source(&device, area, [8, 8], camera_matrix);
     let empty = AdjustmentLayerSnapshot::new(vec![]).unwrap();
@@ -1101,7 +1105,7 @@ fn ordered_attenuation_and_amplification_restore_the_input() {
     let grade = AuthoredPhotograph::new(
         &device.limits(),
         calibration(),
-        RollSettings::default(),
+        FilmBaseline::default(),
         snapshot,
         matrix(),
         area,
@@ -1110,7 +1114,7 @@ fn ordered_attenuation_and_amplification_restore_the_input() {
     let identity = AuthoredPhotograph::new(
         &device.limits(),
         calibration(),
-        RollSettings::default(),
+        FilmBaseline::default(),
         AdjustmentLayerSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(
             AdjustmentLayerSettings::default(),
         )])
@@ -1171,7 +1175,7 @@ fn unrepresentable_masks_are_no_ops_even_when_inverted() {
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             calibration(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(layers).unwrap(),
             matrix(),
             area,
@@ -1230,7 +1234,7 @@ fn extreme_stacks_render_but_mismatched_camera_basis_rejects() {
         let deep_grade = AuthoredPhotograph::new(
             &device.limits(),
             calibration(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             stack,
             matrix(),
             area,
@@ -1268,7 +1272,7 @@ fn extreme_stacks_render_but_mismatched_camera_basis_rejects() {
         AuthoredPhotograph::new(
             &device.limits(),
             calibration(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![
                 antitone::adjustment_layers::AdjustmentLayer::global(
                     AdjustmentLayerSettings::default(),

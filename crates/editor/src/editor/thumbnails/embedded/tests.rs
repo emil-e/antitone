@@ -809,7 +809,13 @@ fn filmstrip_camera_preview_replaces_loading_only_and_cannot_become_selected_rea
     assert_eq!(editor.document.state.project, original);
     editor.set_dmin(Some(glam::DVec3::splat(0.5)));
     editor.document.source = false;
-    editor.document.project.roll.exposure = 2.;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 2.;
     let layers = editor
         .document
         .project

@@ -38,7 +38,7 @@ mod tests {
         export::Overwrite,
         geometry::Composition,
         gpu_export::authored::{self as gpu_export, Format},
-        processing::{Calibration, RollSettings},
+        processing::{Calibration, FilmBaseline},
         render_fixture::RenderFixture,
         rendering::OutputTarget,
         scan::DevelopedSource,
@@ -94,7 +94,7 @@ mod tests {
                 dmin: DVec3::splat(0.8),
             }
             .into(),
-            roll: RollSettings::default(),
+            baseline: FilmBaseline::default(),
             grade: AdjustmentLayerSnapshot::new(vec![
                 crate::adjustment_layers::AdjustmentLayer::global(Default::default()),
             ])

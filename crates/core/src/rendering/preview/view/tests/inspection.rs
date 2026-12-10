@@ -261,7 +261,7 @@ fn physical_view_source_inspection_preserves_normalization_correction_and_reuses
                     let positive_input = processing_input(
                         &device,
                         calibration(),
-                        RollSettings::default(),
+                        FilmBaseline::default(),
                         AdjustmentLayerSettings::default(),
                         &scan,
                     );

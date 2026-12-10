@@ -542,14 +542,9 @@ impl Editor {
                 .and_then(PhotographRequest::inspection)
                 .map_err(|error| error.to_string());
         }
-        self.positive_recipe_for_source(
-            self.input(),
-            self.document.project_snapshot().roll,
-            source,
-            self.photo_settings(),
-        )
-        .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
-        .map_err(|error| error.to_string())
+        self.positive_recipe_for_source(self.input(), source, self.photo_settings())
+            .map(|recipe| PhotographRequest::Recipe(Arc::new(recipe)))
+            .map_err(|error| error.to_string())
     }
 }
 

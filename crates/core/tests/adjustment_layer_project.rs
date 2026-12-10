@@ -3,7 +3,7 @@ use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerPipeline},
     geometry::SourcePoint,
-    processing::{Calibration, DEFAULT_GAMMA, InputSettings, Pipeline, Response, RollSettings},
+    processing::{Calibration, DEFAULT_GAMMA, FilmBaseline, InputSettings, Pipeline, Response},
     project::{AdjustmentLayerId, AdjustmentLayers, Project, Save, Source, SourceId},
 };
 use glam::{DMat3, DVec3};
@@ -343,8 +343,10 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     };
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     let global = Pipeline::new(&input, roll, DMat3::IDENTITY).unwrap();
     let spatial = AdjustmentLayerPipeline::new(&input, roll, snapshot, DMat3::IDENTITY).unwrap();
     project.source_mut(id).unwrap().adjustment_layers = None;

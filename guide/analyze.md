@@ -1,7 +1,7 @@
 # Analyze
 
-**Analyze** on the Roll tool shelf estimates a starting grade for one roll. It measures
-[film base](roll.md#calibration-film-base) and fits shared gamma balance and white
+**Analyze roll…** in **Conversion → Calibration** estimates a starting grade for one roll. It measures
+[film base](conversion.md#calibration) and fits shared gamma balance and white
 balance. Exposure starts at **0 EV** on the nominal film exposure scale. The same
 settings apply across the roll, so differences between frames remain.
 
@@ -26,12 +26,12 @@ confirm; **Cancel** leaves the grade unchanged.
 
 ## Refine the result
 
-- **The roll is too bright or dark:** adjust **Exposure** in Roll for a shared correction,
+- **The roll is too bright or dark:** adjust **Exposure** in Conversion for a shared correction,
   or in Photo if only one frame needs it.
 - **The whole roll has a colour cast:** check whether a holder, blank frame or exposed
   leader is influencing the measurements. If the film base is dirty or the border too
-  narrow, [pick Dmin manually](roll.md#calibration-film-base) from a clean part of
-  the film base. Use Roll white balance for a shared correction.
+  narrow, [pick Dmin manually](conversion.md#calibration) from a clean part of
+  the film base. Use Conversion white balance for a shared correction.
 - **One frame has a cast:** use Photo white balance. If the colour belongs to the scene
   (stage lighting, for example), you don't need to neutralize it.
 

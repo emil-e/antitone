@@ -51,24 +51,38 @@ fn live_save_without_backend_or_paint_preserves_later_edits_history_visit_and_so
             )
         });
         app.enter(|e, access| {
-            e.document.project.roll.exposure = 0.25;
+            e.document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.25;
             e.save_project(path.clone(), crate::project::Save::New, None, access);
         });
         app.pump();
         assert!(app.read(|e| e.interaction_blocked() && e.document.write.pending()));
         app.update(|e| {
             let before = e.history_snapshot();
-            e.document.project.roll.exposure = 0.5;
+            e.document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.5;
             e.record_edit(before, "Later exposure", None);
         });
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| !e.document.write.pending());
         assert_eq!(
-            crate::project::Project::load(&path).unwrap().roll.exposure,
+            crate::project::Project::load(&path)
+                .unwrap()
+                .input
+                .film_baseline()
+                .exposure,
             0.25
         );
         app.read(|e| {
-            assert_eq!(e.document.state.project.roll.exposure, 0.5);
+            assert_eq!(e.document.state.project.input.film_baseline().exposure, 0.5);
             assert!(e.document.dirty());
             assert_eq!(
                 e.history_label(crate::editor::history::Direction::Undo),

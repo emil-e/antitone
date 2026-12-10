@@ -12,7 +12,7 @@ pub(crate) struct PhotographTaps {
     pub codes: Value,
     pub unrepaired: Value,
     pub neutral: Value,
-    pub roll: Value,
+    pub baseline: Value,
     pub graded: Value,
     pub(crate) processed: Value,
 }
@@ -75,10 +75,10 @@ impl SourceImages {
         grading: Option<&Grading>,
         process: impl FnOnce(Value) -> Result<Value, Error>,
     ) -> Result<PhotographTaps, Error> {
-        let (roll, graded) = if let Some(grading) = grading {
-            let roll = grading.roll(neutral.clone());
-            let graded = grading.layers(roll.clone())?;
-            (roll, graded)
+        let (baseline, graded) = if let Some(grading) = grading {
+            let baseline = grading.baseline(neutral.clone());
+            let graded = grading.layers(baseline.clone())?;
+            (baseline, graded)
         } else {
             (neutral.clone(), neutral.clone())
         };
@@ -87,7 +87,7 @@ impl SourceImages {
             codes: self.codes,
             unrepaired: self.unrepaired,
             neutral,
-            roll,
+            baseline,
             graded,
             processed,
         })

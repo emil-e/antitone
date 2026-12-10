@@ -93,12 +93,16 @@ impl<'a> Samples<'a> {
         camera_light(self.source.clone(), self.field.clone())
     }
 
-    pub(in crate::editor) fn roll(
+    pub(in crate::editor) fn baseline(
         &self,
         recipe: &crate::image_recipe::ImageRecipe,
     ) -> Result<Value, Error> {
         recipe.neutral.require_source(self.developed)?;
-        crate::photographic::graph::measured_roll(self.source.clone(), self.field.clone(), recipe)
+        crate::photographic::graph::measured_baseline(
+            self.source.clone(),
+            self.field.clone(),
+            recipe,
+        )
     }
 
     pub(in crate::editor) fn graded(

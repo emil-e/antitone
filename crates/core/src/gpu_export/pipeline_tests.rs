@@ -122,7 +122,7 @@ fn supplied_pipeline_uses_original_neighbours_before_rotated_output_reconstructi
             reference_ev: None,
             field: None,
             input: InputSettings::Digital {},
-            roll: Default::default(),
+            baseline: Default::default(),
             grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             repairs: &[],
             composition,

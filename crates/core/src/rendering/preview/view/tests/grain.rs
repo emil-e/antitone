@@ -182,7 +182,7 @@ fn configured_probe(
         AuthoredPhotograph::new(
             &device.limits(),
             InputSettings::Digital {},
-            RollSettings::default(),
+            FilmBaseline::default(),
             snapshot.clone(),
             DMat3::IDENTITY,
             composition.area(),

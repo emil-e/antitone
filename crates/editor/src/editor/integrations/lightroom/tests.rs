@@ -145,15 +145,15 @@ fn ordinary_save_links_a_new_lightroom_project_without_rendering_and_save_as_kee
     use crate::editor::Editor;
     use std::{cell::RefCell, time::Duration};
 
-    fn assert_header(editor: &Editor, expected: &str) {
-        let context = egui::Context::default();
-        context.enable_accesskit();
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            editor.workspace_header(ui);
-        });
-        output.textures_delta.clear();
-        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
-        assert!(nodes.iter().any(|(_, node)| node.value() == Some(expected)));
+    fn assert_title(editor: &Editor, name: &str, modified: bool) {
+        use crate::platform::host::{App, DocumentTitle};
+        assert_eq!(
+            editor.document_title(),
+            Some(DocumentTitle {
+                name: name.into(),
+                modified
+            }),
+        );
     }
 
     let directory = tempfile::tempdir().unwrap();
@@ -171,7 +171,7 @@ fn ordinary_save_links_a_new_lightroom_project_without_rendering_and_save_as_kee
     ));
     let owner = RefCell::new(Some(Editor::state()));
     let mut app = TestApplication::new(&owner, || {});
-    app.read(|editor| assert_header(editor, "Untitled"));
+    app.read(|editor| assert_title(editor, "Untitled", false));
     app.enter(|editor, cx| editor.open_external(input, cx));
     app.run_until(Duration::from_secs(10), |editor| {
         editor.document.external_edit.session.is_some() || editor.dialogs.is_open()
@@ -183,7 +183,7 @@ fn ordinary_save_links_a_new_lightroom_project_without_rendering_and_save_as_kee
             editor.status
         );
         assert!(editor.document.path.is_none());
-        assert_header(editor, "Untitled • Modified");
+        assert_title(editor, "Untitled", true);
     });
 
     assert!(!association.exists());
@@ -197,7 +197,7 @@ fn ordinary_save_links_a_new_lightroom_project_without_rendering_and_save_as_kee
     assert_eq!(saved["project"], json!(project));
     assert_eq!(saved["sources"], json!([{"id": "1", "path": source}]));
     assert!(saved.get("renders").is_none());
-    app.read(|editor| assert_header(editor, "Lightroom roll.antitone"));
+    app.read(|editor| assert_title(editor, "Lightroom roll.antitone", false));
 
     app.enter(|editor, cx| {
         editor.save_project(copy.clone(), crate::project::Save::New, None, cx);
@@ -205,7 +205,7 @@ fn ordinary_save_links_a_new_lightroom_project_without_rendering_and_save_as_kee
     app.run_until(Duration::from_secs(10), |editor| {
         !editor.document.files.pending()
     });
-    app.read(|editor| assert_header(editor, "project copy.antitone"));
+    app.read(|editor| assert_title(editor, "project copy.antitone", false));
     let association_after: Value =
         serde_json::from_slice(&std::fs::read(association).unwrap()).unwrap();
     assert_eq!(saved, association_after);
@@ -276,7 +276,7 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
         source.path = PathBuf::from(if index == 0 { "a.ARW" } else { "b.ARW" });
         document.register(source.clone()).unwrap();
     }
-    document.project.roll.exposure = 0.75;
+    document.project.input.film_baseline_mut().unwrap().exposure = 0.75;
     document.save(&old, crate::project::Save::New).unwrap();
     assert!(
         crate::project::Project::load(&old).unwrap().sources[0]
@@ -297,7 +297,7 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
     let opened = Box::new(input)
         .prepare(&Default::default(), &mut |_, _| {})
         .unwrap();
-    assert_eq!(opened.document.project.roll.exposure, 0.75);
+    assert_eq!(opened.document.project.input.film_baseline().exposure, 0.75);
     assert_eq!(opened.document.project.sources.len(), 2);
     for (id, path) in opened.document.project.source_ids().zip(&originals) {
         assert_eq!(
@@ -320,7 +320,10 @@ fn locating_a_moved_project_preserves_relative_originals_and_saved_grading() {
         .save(&moved, crate::project::Save::Replace)
         .unwrap();
     let reopened = Document::open(&moved).unwrap();
-    assert_eq!(reopened.project.roll, saved.project.roll);
+    assert_eq!(
+        reopened.project.input.film_baseline(),
+        saved.project.input.film_baseline()
+    );
     assert!(
         reopened.find_source(&originals[1]).is_some(),
         "unrequested roll members also retain their locators"
@@ -365,9 +368,9 @@ fn save_creates_and_updates_the_canonical_project_without_retargeting_a_save_as_
     assert!(!document.dirty());
     assert!(project.is_file());
     let mut document = document;
-    document.project.roll.exposure = 0.5;
+    document.project.input.film_baseline_mut().unwrap().exposure = 0.5;
     let mut document = document.save(&copy, crate::project::Save::New).unwrap();
-    document.project.roll.exposure = 0.75;
+    document.project.input.film_baseline_mut().unwrap().exposure = 0.75;
     let canonical = destination.project.get().unwrap();
     assert_eq!(canonical, &project);
     let saved = save_for_session(
@@ -382,12 +385,17 @@ fn save_creates_and_updates_the_canonical_project_without_retargeting_a_save_as_
     assert_eq!(
         crate::project::Project::load(&project)
             .unwrap()
-            .roll
+            .input
+            .film_baseline()
             .exposure,
         0.75
     );
     assert_eq!(
-        crate::project::Project::load(&copy).unwrap().roll.exposure,
+        crate::project::Project::load(&copy)
+            .unwrap()
+            .input
+            .film_baseline()
+            .exposure,
         0.5
     );
 }
@@ -423,7 +431,7 @@ fn a_new_canonical_destination_is_never_replaced_before_this_invocation_saves_it
             crate::project::Save::New,
         )
         .unwrap();
-    copy.project.roll.exposure = 0.5;
+    copy.project.input.film_baseline_mut().unwrap().exposure = 0.5;
     assert!(
         save_for_session(
             &destination,

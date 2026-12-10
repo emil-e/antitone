@@ -270,6 +270,8 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     };
     let composition = Composition::with_crop(
         scan.area(),
@@ -294,7 +296,7 @@ fn reconstructed_negative_detail_reaches_original_sample_gpu_export_in_the_same_
             reference_ev: None,
             field: None,
             input,
-            roll: Default::default(),
+            baseline: Default::default(),
             grade: antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             repairs: &[],
             composition,

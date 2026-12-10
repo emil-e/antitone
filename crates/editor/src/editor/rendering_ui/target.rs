@@ -1,3 +1,4 @@
+use crate::editor::editing::ControlScope;
 use crate::{
     editor::{
         Editor,
@@ -91,7 +92,7 @@ impl Editor {
     }
 
     fn set_preview_target(&mut self, response: ui::ControlResponse, target: OutputTarget) {
-        let Some(mut edit) = self.begin_control(response, false) else {
+        let Some(mut edit) = self.begin_control(response, ControlScope::Rendering) else {
             return;
         };
         edit.update(|project| project.rendering.display_target = target);
@@ -126,7 +127,7 @@ mod tests {
         assert!(!editor.editing());
         assert_eq!(
             editor.history_label(crate::editor::history::Direction::Undo),
-            Some("Roll settings")
+            Some("Rendering settings")
         );
     }
 }

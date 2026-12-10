@@ -113,7 +113,7 @@ fn corrected_repair_evaluation_uses_the_ungraded_positive_with_black_and_hdr() {
     };
     let result = pixels(&recipe);
     let mut graded = recipe.clone();
-    graded.roll.exposure = 3.;
+    graded.baseline.exposure = 3.;
     let mut layers = graded.grade.layers().to_vec();
     layers[0].photo.exposure = 2.;
     graded.grade = AdjustmentLayerSnapshot::new(layers).unwrap();

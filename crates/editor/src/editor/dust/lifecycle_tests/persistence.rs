@@ -103,13 +103,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             *e.document = e.document.save(&path, crate::project::Save::New).unwrap();
             e.document.state.project = crate::project::Project::load(&path).unwrap().into();
 
-            let capture = e
-                .positive_recipe(
-                    e.input(),
-                    e.document.project_snapshot().roll,
-                    e.photo_settings(),
-                )
-                .unwrap();
+            let capture = e.positive_recipe(e.input(), e.photo_settings()).unwrap();
             let reference_revision = e.document.visit.canvas.original.continuation();
             e.begin_dust_mask(Some(RepairId(1)));
             assert_eq!(
@@ -125,12 +119,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             );
             assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].mask, support);
             assert_eq!(
-                e.positive_recipe(
-                    e.input(),
-                    e.document.project_snapshot().roll,
-                    e.photo_settings()
-                )
-                .unwrap(),
+                e.positive_recipe(e.input(), e.photo_settings()).unwrap(),
                 capture
             );
         });

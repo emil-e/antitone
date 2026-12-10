@@ -1,3 +1,4 @@
+use crate::editor::editing::ControlScope;
 use crate::{
     application::UiContext,
     color::Balance,
@@ -15,17 +16,7 @@ pub(in crate::editor) mod calibration;
 pub(in crate::editor) mod gamma_pivot;
 
 impl Editor {
-    pub(super) fn negative_interpretation_controls(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-    ) {
-        self.calibration_controls(ui, cx);
-        self.gamma_balance_controls(ui, cx);
-        self.negative_response_controls(ui);
-    }
-
-    fn gamma_balance_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+    pub(super) fn calibration_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let input = self.input().interpretation();
         let InputInterpretation::Film(FilmInterpretation::Negative {
             gamma,
@@ -44,42 +35,42 @@ impl Editor {
         let editable = !self.interaction_blocked();
         let can_pick = self.photo_pick_available();
         let calibrated = dmin.is_some();
-        let inversion_changed = gamma != DEFAULT_GAMMA || balance != Balance::default();
-        let (_, reset) = ui::section_with_secondary_tool(
+        let changed = calibrated || gamma != DEFAULT_GAMMA || balance != Balance::default();
+        let pick_tool = ui::SectionTool {
+            help: if calibrated {
+                "Set gamma balance from a neutral patch denser than film base."
+            } else {
+                "Measure Dmin first."
+            },
+            ..ui::balance_pick_tool(can_pick && calibrated, calibration::GAMMA_PICK_LABEL)
+        };
+        let pivot_tool = self.gamma_pivot_tool(input);
+        let base_summary = if calibrated {
+            "Dmin measured"
+        } else {
+            "Dmin not measured"
+        };
+        let (_, header) = ui::section_with_secondary_tool(
             ui,
-            "roll-gamma-balance",
-            "Gamma & balance",
-            ui::SectionHeader {
-                summary: &format!(
-                    "Gamma {gamma:.2} · Balance {}",
-                    if balance == Balance::default() {
-                        "neutral"
-                    } else {
-                        "adjusted"
-                    }
-                ),
-                changed: inversion_changed,
-                reset: Some(inversion_changed && editable),
-                tool: Some(ui::SectionTool {
-                    help: if calibrated {
-                        "Set gamma balance from a neutral patch denser than film base."
-                    } else {
-                        "Measure Dmin first."
-                    },
-                    ..ui::balance_pick_tool(can_pick && calibrated, calibration::GAMMA_PICK_LABEL)
-                }),
+            "roll-calibration",
+            "Calibration",
+            SectionHeader {
+                summary: &format!("{base_summary} · Gamma {gamma:.2}"),
+                changed,
+                reset: Some(changed && editable),
+                tool: Some(pick_tool),
                 default_open: Some(true),
             },
-            self.gamma_pivot_tool(input),
+            pivot_tool,
             |ui| {
+                self.film_base_controls(ui, cx, dmin, can_pick);
+                ui.add_space(1.5 * ui.spacing().item_spacing.y);
                 ui.add_enabled_ui(editable, |ui| {
                     let response = ui::ParameterRow::new("gamma", "Gamma", MIN_GAMMA..=MAX_GAMMA)
                         .default_value(DEFAULT_GAMMA)
                         .show(ui, &mut gamma)
                         .edit;
                     self.gamma_control(response, cx, |value, _| *value = gamma);
-                });
-                ui.add_enabled_ui(editable, |ui| {
                     for response in
                         ui::BalanceControl::new("balance", ui::ColorControl::GammaBalance)
                             .show(ui, &mut balance)
@@ -89,22 +80,42 @@ impl Editor {
                 });
             },
         );
-        if reset.tool && self.prepare_tool() {
+        if header.reset {
+            if let Err(error) = self.reset_calibration() {
+                self.status = format!("Reset rejected: {error}");
+            }
+            return;
+        }
+        if header.tool && self.prepare_tool() {
             self.retain_photo_interaction(cx.spawn(calibration::pick_gamma));
         }
-        if reset.reset {
-            self.gamma_control(
-                ControlResponse::action(ui.make_persistent_id("reset-gamma-balance"), true),
-                cx,
-                |gamma, balance| {
-                    *gamma = DEFAULT_GAMMA;
-                    *balance = Balance::default();
-                },
-            );
-        }
-        if reset.secondary_tool {
+        if header.secondary_tool {
             self.toggle_gamma_pivot();
         }
+    }
+
+    fn reset_calibration(&mut self) -> Result<(), crate::Error> {
+        let mut edit = self.edit_project("Reset Calibration")?;
+        edit.update(|project| {
+            let Some(FilmInterpretation::Negative {
+                dmin,
+                gamma,
+                gamma_balance,
+                ..
+            }) = project.input.film_interpretation_mut()
+            else {
+                return Err(crate::Error::InvalidParameter(
+                    "calibration requires a negative input",
+                ));
+            };
+            *dmin = None;
+            *gamma = DEFAULT_GAMMA;
+            *gamma_balance = Balance::default();
+            Ok(())
+        })?;
+        self.commit_project(edit)?;
+        self.document.gamma_pivot.retire_gesture();
+        Ok(())
     }
 
     pub(in crate::editor) fn gamma_control(
@@ -116,7 +127,7 @@ impl Editor {
         let Some((starting_input, starting_wb)) = self.prepare_gamma_control(response) else {
             return;
         };
-        let Some(mut edit) = self.begin_control(response, false) else {
+        let Some(mut edit) = self.begin_control(response, ControlScope::Conversion) else {
             return;
         };
         let accepted = self.document.project.input.interpretation();
@@ -147,12 +158,16 @@ impl Editor {
             && self.document.gamma_pivot.enabled()
             && proposed == starting_input
         {
-            edit.update(|project| project.roll.wb = starting_wb);
+            edit.update(|project| {
+                if let Some(baseline) = project.input.film_baseline_mut() {
+                    baseline.wb = starting_wb;
+                }
+            });
         }
         self.commit_control(edit, response);
     }
 
-    fn negative_response_controls(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn negative_response_controls(&mut self, ui: &mut egui::Ui) {
         let InputInterpretation::Film(FilmInterpretation::Negative { mut response, .. }) =
             self.input().interpretation()
         else {
@@ -208,7 +223,7 @@ impl Editor {
         edit: ui::ControlResponse,
         write: impl FnOnce(&mut Response),
     ) {
-        let Some(mut draft) = self.begin_control(edit, false) else {
+        let Some(mut draft) = self.begin_control(edit, ControlScope::Conversion) else {
             return;
         };
         draft.update(|project| {

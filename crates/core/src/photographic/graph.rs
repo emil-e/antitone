@@ -46,7 +46,7 @@ pub use composition::original_image;
     feature = "project",
     feature = "render"
 ))]
-pub use composition::{measured_grade, measured_roll};
+pub use composition::{measured_baseline, measured_grade};
 #[cfg(all(feature = "render", feature = "raw", feature = "project"))]
 pub(crate) mod request;
 #[cfg(feature = "render")]

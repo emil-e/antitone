@@ -95,7 +95,7 @@ impl Editor {
             Some(_) if self.preview_bypasses_flat_field() => "Preview bypassed",
             Some(_) if correction.pending() => "Preparing…",
             Some(_) => "Applied",
-            None => "Not configured",
+            None => "",
         };
         let (_, action) = ui::section(
             ui,

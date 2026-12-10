@@ -8,10 +8,10 @@ use antitone::color::{
     wb_matrix,
 };
 use antitone::processing::{
-    Calibration, DEFAULT_GAMMA, InputSettings, Inversion, NegativeInput, Pipeline, Response,
-    RollSettings, exposure_multiplier,
+    Calibration, DEFAULT_GAMMA, FilmBaseline, InputSettings, Inversion, NegativeInput, Pipeline,
+    Response, exposure_multiplier,
 };
-use antitone::sampling::{mean, roll_neutral, weighted_mean, weighted_mean_iter, white_balance};
+use antitone::sampling::{film_neutral, mean, weighted_mean, weighted_mean_iter, white_balance};
 use glam::{DMat3, DVec3};
 use negative_response::{GRAY_TO_SPEED_EXPOSURE, scan_for_positive};
 
@@ -42,6 +42,8 @@ fn inp(cal: Calibration, gamma: f64, balance: Balance) -> InputSettings {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     }
 }
 
@@ -57,6 +59,8 @@ fn curve_control_validation_is_independent_of_dmin_availability_and_validity() {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         };
         input.validate_controls().unwrap();
         for (gamma, balance, response) in [
@@ -87,6 +91,8 @@ fn curve_control_validation_is_independent_of_dmin_availability_and_validity() {
                 },
                 noise_reduction: Default::default(),
                 flat_field: None,
+                baseline: Default::default(),
+                scan_orientation: Default::default(),
             };
             assert!(invalid.validate_controls().is_err());
         }
@@ -103,7 +109,7 @@ fn ungraded_positive_excludes_photographic_roll_controls_but_preserves_inversion
         tint: -0.03,
     };
     // The grade (roll exposure + WB) must not reach the ungraded positive.
-    let graded_roll = RollSettings {
+    let graded_roll = FilmBaseline {
         exposure: 3.,
         wb: Balance {
             warmth: -0.2,
@@ -171,7 +177,7 @@ fn digital_input_is_already_positive_and_reuses_the_shared_grade() {
     // Identity grade + neutral roll WB + zero exposure: apply is camera→AP1 only,
     // with no polarity flip (the sample is already a scene-referred positive).
     let pipeline =
-        Pipeline::new(InputSettings::Digital {}, RollSettings::default(), matrix).unwrap();
+        Pipeline::new(InputSettings::Digital {}, FilmBaseline::default(), matrix).unwrap();
     for input in [
         DVec3::splat(0.18),
         DVec3::new(-0.02, 0.5, 1.7),
@@ -192,9 +198,9 @@ fn digital_input_is_already_positive_and_reuses_the_shared_grade() {
     let stops = 1.5;
     let graded = Pipeline::new(
         InputSettings::Digital {},
-        RollSettings {
+        FilmBaseline {
             exposure: stops,
-            ..RollSettings::default()
+            ..FilmBaseline::default()
         },
         matrix,
     )
@@ -211,7 +217,7 @@ fn digital_input_is_already_positive_and_reuses_the_shared_grade() {
 
 #[test]
 fn weighted_neutral_picks_match_repeated_full_resolution_pixels_not_bounding_box_means() {
-    use antitone::sampling::{roll_neutral_weighted, white_balance_weighted};
+    use antitone::sampling::{film_neutral_weighted, white_balance_weighted};
     let cal = calibration();
     let correct = Balance {
         warmth: 0.21,
@@ -231,8 +237,8 @@ fn weighted_neutral_picks_match_repeated_full_resolution_pixels_not_bounding_box
     assert!((weighted_balance.tint - repeated_balance.tint).abs() < 1e-14);
 
     let interpretation = neg(cal, DEFAULT_GAMMA, Balance::default());
-    let weighted_roll_balance = roll_neutral_weighted(interpretation, &weighted, matrix).unwrap();
-    let repeated_roll_balance = roll_neutral(interpretation, &repeated, matrix).unwrap();
+    let weighted_roll_balance = film_neutral_weighted(interpretation, &weighted, matrix).unwrap();
+    let repeated_roll_balance = film_neutral(interpretation, &repeated, matrix).unwrap();
     assert!((weighted_roll_balance.warmth - repeated_roll_balance.warmth).abs() < 1e-9);
     assert!((weighted_roll_balance.tint - repeated_roll_balance.tint).abs() < 1e-9);
     assert!((weighted_roll_balance.warmth - correct.warmth).abs() < 1e-8);
@@ -398,7 +404,7 @@ fn exposure_scopes_combine_without_changing_inversion() {
     let scan = DVec3::new(0.06, 0.08, 0.04);
     let base = Pipeline::new(
         inp(cal, DEFAULT_GAMMA, Balance::default()),
-        RollSettings::default(),
+        FilmBaseline::default(),
         ap0_to_ap1(),
     )
     .unwrap()
@@ -413,9 +419,9 @@ fn exposure_scopes_combine_without_changing_inversion() {
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             inp(cal, DEFAULT_GAMMA, Balance::default()),
-            RollSettings {
+            FilmBaseline {
                 exposure: 2.0,
-                ..RollSettings::default()
+                ..FilmBaseline::default()
             },
             layers,
             ap0_to_ap1(),
@@ -486,7 +492,7 @@ fn wb_pick_moves_the_controls_to_the_actual_correction() {
 
 #[test]
 fn photo_pick_uses_linear_patch_mean_and_does_not_change_shared_state() {
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     let desired = Balance {
         warmth: -0.2,
         tint: 0.13,
@@ -496,7 +502,7 @@ fn photo_pick_uses_linear_patch_mean_and_does_not_change_shared_state() {
     let solved = white_balance(&patch).unwrap();
     close(solved.warmth, desired.warmth);
     close(solved.tint, desired.tint);
-    assert_eq!(roll, RollSettings::default());
+    assert_eq!(roll, FilmBaseline::default());
     assert!(white_balance(&[]).is_err());
 }
 
@@ -517,7 +523,7 @@ fn roll_pick_solves_the_mean_of_inverted_full_resolution_pixels() {
             tint: 0.11,
         },
     );
-    let solved = roll_neutral(initial, &patch, DMat3::IDENTITY).unwrap();
+    let solved = film_neutral(initial, &patch, DMat3::IDENTITY).unwrap();
     assert!((solved.warmth - expected.warmth).abs() < 1e-8);
     assert!((solved.tint - expected.tint).abs() < 1e-8);
     assert_eq!(initial.gamma, correct.gamma);
@@ -542,7 +548,7 @@ fn roll_pick_rejects_dmin_and_unusable_inputs_without_mutation() {
         vec![],
     ] {
         assert!(
-            roll_neutral(interpretation, &patch, DMat3::IDENTITY).is_err(),
+            film_neutral(interpretation, &patch, DMat3::IDENTITY).is_err(),
             "accepted {patch:?}"
         );
     }
@@ -576,7 +582,7 @@ fn pipeline_maps_camera_positive_to_ap1_and_ap0_export_preserves_xyz() {
     let inverted = Inversion::new(interpretation).unwrap().apply(scan).unwrap();
     let processed = Pipeline::new(
         inp(cal, DEFAULT_GAMMA, Balance::default()),
-        RollSettings::default(),
+        FilmBaseline::default(),
         ap0_to_ap1(),
     )
     .unwrap()
@@ -592,9 +598,9 @@ fn pipeline_maps_camera_positive_to_ap1_and_ap0_export_preserves_xyz() {
 #[test]
 fn moving_bradford_wb_to_ap1_preserves_the_xyz_operation() {
     let cal = calibration();
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 1.25,
-        ..RollSettings::default()
+        ..FilmBaseline::default()
     };
     let photo = AdjustmentLayerSettings {
         exposure: -0.75,
@@ -660,7 +666,7 @@ fn photo_pick_uses_ap1_after_the_inversion_conversion() {
     let scan = scan_for_positive(interpretation, ap1_to_ap0() * cast_ap1);
     let before_wb = Pipeline::new(
         inp(cal, DEFAULT_GAMMA, Balance::default()),
-        RollSettings::default(),
+        FilmBaseline::default(),
         ap0_to_ap1(),
     )
     .unwrap()
@@ -678,7 +684,7 @@ fn photo_pick_uses_ap1_after_the_inversion_conversion() {
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             inp(cal, DEFAULT_GAMMA, Balance::default()),
-            RollSettings::default(),
+            FilmBaseline::default(),
             layers,
             ap0_to_ap1(),
         )
@@ -878,7 +884,7 @@ fn one_photographic_stage_grades_working_positives_without_input_settings() {
         AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot, GradingPipeline,
     };
     let grade = GradingPipeline::new(
-        RollSettings {
+        FilmBaseline {
             exposure: 0.5,
             ..Default::default()
         },

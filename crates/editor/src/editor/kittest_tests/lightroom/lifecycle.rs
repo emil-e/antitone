@@ -119,7 +119,15 @@ fn lightroom_send_does_not_overwrite_either_saved_project_after_save_as() {
             "ordinary Save does not publish a return"
         );
         assert!(returned_paths_if_present(paths[0].parent().unwrap()).is_empty());
-        h.update(|editor| editor.document.project.roll.exposure = 0.5);
+        h.update(|editor| {
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.5
+        });
         h.step();
         button(&mut h);
         wait_sent(&mut h);
@@ -131,12 +139,17 @@ fn lightroom_send_does_not_overwrite_either_saved_project_after_save_as() {
     assert_eq!(
         crate::project::Project::load(&project)
             .unwrap()
-            .roll
+            .input
+            .film_baseline()
             .exposure,
         0.
     );
     assert_eq!(
-        crate::project::Project::load(&copy).unwrap().roll.exposure,
+        crate::project::Project::load(&copy)
+            .unwrap()
+            .input
+            .film_baseline()
+            .exposure,
         0.
     );
     let receipt: Value =
@@ -321,7 +334,7 @@ fn lightroom_return_captures_accepted_gamma_pair_without_waiting_for_its_proposa
             editor.document.project.source_mut(current).unwrap().crop = None;
         });
         workflow::wait_settled(&mut h);
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         let gate = crate::editor::measurement::testing::Gate::default();
         h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
         h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Gamma")
@@ -350,7 +363,10 @@ fn lightroom_return_captures_accepted_gamma_pair_without_waiting_for_its_proposa
         wait_sent(&mut h);
         h.read(|editor| {
             assert_eq!(editor.document.project.input, accepted.input);
-            assert_eq!(editor.document.project.roll.wb, accepted.roll.wb);
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb,
+                accepted.input.film_baseline().wb
+            );
         });
         assert!(!project.exists());
         solve

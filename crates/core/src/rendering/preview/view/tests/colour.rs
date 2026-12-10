@@ -49,7 +49,7 @@ fn render(
         snapshot,
         target,
         negative(0.65),
-        RollSettings::default(),
+        FilmBaseline::default(),
     )
 }
 
@@ -60,7 +60,7 @@ fn render_with_basis(
     snapshot: AdjustmentLayerSnapshot,
     target: OutputTarget,
     input: impl Into<InputSettings>,
-    roll: RollSettings,
+    roll: FilmBaseline,
 ) -> Arc<DisplayFrame> {
     let settings = input.into();
     let input = AuthoredPhotograph::new(

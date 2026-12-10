@@ -112,7 +112,6 @@ fn layer_queries_reject_zero_effective_coverage_and_cancel_without_poisoning_lat
         let mut recipe = editor
             .positive_recipe(
                 InputSettings::Digital {},
-                RollSettings::default(),
                 AdjustmentLayerSettings::default(),
             )
             .unwrap();
@@ -201,6 +200,8 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     };
 
     for input in [InputSettings::Digital {}, negative] {
@@ -236,13 +237,9 @@ fn white_balance_queries_include_black_camera_samples_in_a_usable_patch() {
         }
         assert!(black && lit_sum.max_element() > 0.);
         let recipe = editor
-            .positive_recipe(
-                &input,
-                RollSettings::default(),
-                AdjustmentLayerSettings::default(),
-            )
+            .positive_recipe(&input, AdjustmentLayerSettings::default())
             .unwrap();
-        let roll_balance = roll(
+        let roll_balance = baseline(
             gpu,
             &scan,
             available,
@@ -331,12 +328,11 @@ fn white_balance_queries_keep_signed_working_light_and_recorded_hdr_exposure() {
         let mut recipe = editor
             .positive_recipe(
                 InputSettings::Digital {},
-                RollSettings::default(),
                 AdjustmentLayerSettings::default(),
             )
             .unwrap();
         recipe.neutral.reference = scan_reference.clone();
-        let roll_balance = roll(
+        let roll_balance = baseline(
             gpu,
             &scan,
             scan_reference.as_ref(),

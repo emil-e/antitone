@@ -3,12 +3,13 @@ use crate::adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage};
 use crate::geometry::SourcePoint;
 
 fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-    editor.roll_grade_control(
+    editor.film_baseline_control(
         ui::ControlResponse::action(egui::Id::new("authoring-exposure"), true),
         |roll| roll.exposure = 1.25,
     );
     assert_eq!(
-        editor.document.project.roll.exposure, 1.25,
+        editor.document.project.input.film_baseline().exposure,
+        1.25,
         "{}",
         editor.status
     );
@@ -30,8 +31,8 @@ fn author_supported_controls(editor: &mut Editor, cx: &UiContext<'_, Editor>) {
         warmth: 0.15,
         tint: -0.08,
     };
-    white_balance::set_roll(editor, balance).unwrap();
-    assert_eq!(editor.document.project.roll.wb, balance);
+    white_balance::set_film_white_balance(editor, balance).unwrap();
+    assert_eq!(editor.document.project.input.film_baseline().wb, balance);
 
     editor.photo_control(
         ui::ControlResponse::action(egui::Id::new("layer-authoring"), true),
@@ -79,11 +80,7 @@ fn authoring_supported_controls_does_not_require_valid_film_base() {
                     author_supported_controls(editor, cx);
                     assert!(
                         editor
-                            .prepared_positive_recipe(
-                                editor.input(),
-                                editor.document.project.roll,
-                                editor.photo_settings()
-                            )
+                            .prepared_positive_recipe(editor.input(), editor.photo_settings())
                             .is_err()
                     );
                     let accepted = editor.document.state.project.clone();
@@ -138,7 +135,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
             let (_, grading) = processing::source_stages(
                 Some(&device),
                 editor.input(),
-                editor.document.project.roll,
+                editor.document.project.input.film_baseline(),
                 editor.document.project.source(source).unwrap(),
                 editor.document.state.fixture_area(current),
             )
@@ -171,11 +168,7 @@ fn authoring_does_not_change_an_unrepresentable_mask_until_explicitly_removed() 
                             .unwrap();
                     }
                     editor
-                        .prepared_positive_recipe(
-                            editor.input(),
-                            editor.document.project.roll,
-                            editor.photo_settings(),
-                        )
+                        .prepared_positive_recipe(editor.input(), editor.photo_settings())
                         .unwrap();
                 });
             });

@@ -30,11 +30,58 @@ pub enum QuitState {
     Approved,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct DocumentTitle {
+    pub name: String,
+    pub modified: bool,
+}
+
+struct WindowTitle {
+    application: String,
+    document: Option<DocumentTitle>,
+}
+
+impl WindowTitle {
+    fn sync(&mut self, window: &Window, document: Option<DocumentTitle>) {
+        if self.document == document {
+            return;
+        }
+        let title = match &document {
+            None => self.application.clone(),
+            Some(document) => {
+                #[cfg(target_os = "macos")]
+                {
+                    document.name.clone()
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let marker = if document.modified {
+                        " • Modified"
+                    } else {
+                        ""
+                    };
+                    format!("{}{marker} — {}", document.name, self.application)
+                }
+            }
+        };
+        window.set_title(&title);
+        #[cfg(target_os = "macos")]
+        {
+            use winit::platform::macos::WindowExtMacOS;
+            window.set_document_edited(document.as_ref().is_some_and(|doc| doc.modified));
+        }
+        self.document = document;
+    }
+}
+
 pub trait App: Sized {
     const INITIAL_WINDOW_SIZE: winit::dpi::LogicalSize<f64> =
         winit::dpi::LogicalSize::new(720.0, 320.0);
 
     fn ui(&mut self, ui: &mut egui::Ui, access: &UiContext<'_, Self>);
+    fn document_title(&self) -> Option<DocumentTitle> {
+        None
+    }
     fn menu_state(&self) -> Option<menu::State> {
         None
     }
@@ -327,6 +374,11 @@ impl<
                     return Err(error);
                 }
             };
+            let mut title = WindowTitle {
+                application: self.title.clone(),
+                document: None,
+            };
+            title.sync(&window, access.read(App::document_title));
             let input = egui_winit::State::new(
                 self.context.clone(),
                 egui::ViewportId::ROOT,
@@ -344,6 +396,7 @@ impl<
             }
             Ok(State {
                 menus,
+                title,
                 gpu,
                 app: access,
                 input,
@@ -510,6 +563,7 @@ impl<
 struct State<'scope, A> {
     // Retire native menu message handling before releasing the window.
     menus: Option<menu::native::NativeMenu>,
+    title: WindowTitle,
     gpu: Gpu,
     app: UiContext<'scope, A>,
     input: egui_winit::State,
@@ -596,6 +650,8 @@ impl<A: App> State<'_, A> {
         if requested_target != self.app.read(App::requested_preview_target) {
             self.gpu.window.request_redraw();
         }
+        self.title
+            .sync(&self.gpu.window, self.app.read(App::document_title));
         if let (Some(menus), Some(state)) = (&mut self.menus, self.app.read(App::menu_state)) {
             menus.update(&state);
         }

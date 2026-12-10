@@ -66,7 +66,7 @@ fn linear_gestures_inverse_map_composition_and_allow_off_image_geometry() {
 fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        editor.tab = 1;
+        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let source = editor.document.visit.current_source.unwrap();
         for (index, kind) in [(0, Kind::Linear), (1, Kind::Radial)] {
             let id = editor
@@ -126,7 +126,7 @@ fn collapsing_an_existing_gradient_preserves_the_mask_and_history() {
 fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_is_ui_only() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        editor.tab = 1;
+        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let id = editor
             .document
             .project
@@ -188,11 +188,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
             assert_eq!(arrow[0], expected_tip);
         }
         let input = editor
-            .prepared_positive_recipe(
-                &editor.document.project.input,
-                editor.document.project.roll,
-                editor.photo_settings(),
-            )
+            .prepared_positive_recipe(&editor.document.project.input, editor.photo_settings())
             .unwrap();
         editor.document.visit.adjustment_layers.show_coverage = true;
         let mut output = context.run_ui(Default::default(), |ui| editor.paint_mask(ui, layout));
@@ -206,11 +202,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
         assert_eq!(
             input.clone(),
             editor
-                .prepared_positive_recipe(
-                    &editor.document.project.input,
-                    editor.document.project.roll,
-                    editor.photo_settings()
-                )
+                .prepared_positive_recipe(&editor.document.project.input, editor.photo_settings())
                 .unwrap()
                 .clone()
         );
@@ -221,7 +213,7 @@ fn linear_paint_reverses_effective_endpoints_and_arrow_with_invert_and_coverage_
 fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer() {
     pollster::block_on(async {
         let (mut editor, _, _) = processing::tests::fixture().await;
-        editor.tab = 1;
+        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let id = editor
             .document
             .project
@@ -236,11 +228,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         editor.document.visit.adjustment_layers.show_coverage = true;
         let before = editor.document.state.project.clone();
         let input = editor
-            .prepared_positive_recipe(
-                &editor.document.project.input,
-                editor.document.project.roll,
-                editor.photo_settings(),
-            )
+            .prepared_positive_recipe(&editor.document.project.input, editor.photo_settings())
             .unwrap();
         let layout = editor.document.visit.canvas.last_layout.unwrap().0;
         editor.begin_linear_mask(Some(id));
@@ -262,11 +250,7 @@ fn cancelling_mask_gesture_discards_preview_without_resetting_the_selected_layer
         assert_eq!(
             input.as_ref(),
             &editor
-                .view_recipe(
-                    &editor.document.project.input,
-                    editor.document.project.roll,
-                    editor.photo_settings(),
-                )
+                .view_recipe(&editor.document.project.input, editor.photo_settings(),)
                 .unwrap()
         );
         let context = egui::Context::default();
@@ -347,11 +331,7 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             .ids
             .next_layer(editor.document.project.source(source).unwrap());
         let input = editor
-            .prepared_positive_recipe(
-                &editor.document.project.input,
-                editor.document.project.roll,
-                editor.photo_settings(),
-            )
+            .prepared_positive_recipe(&editor.document.project.input, editor.photo_settings())
             .unwrap();
         let snapshot = input.grade.clone();
         editor.begin_linear_mask(Some(id));
@@ -409,7 +389,13 @@ fn accepted_mask_edit_retains_ids_numeric_controls_and_immutable_snapshots() {
             end: SourcePoint([145., 95.]),
         };
         editor.test_mask_preview(changed_mask);
-        editor.document.project.roll.exposure += 0.1;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure += 0.1;
         let mut expected = editor.document.project.clone();
         let layers = expected
             .source_mut(source)

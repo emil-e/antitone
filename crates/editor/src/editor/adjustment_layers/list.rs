@@ -55,7 +55,7 @@ impl DropPosition {
 
 pub(super) fn apply_drop(editor: &mut Editor, key: OrderKey, position: DropPosition) {
     if editor.document.visit.adjustment_layers.reorder.0.take() == Some(key)
-        && editor.tab == 1
+        && editor.inspector_tab == crate::editor::ui::InspectorTab::Photo
         && editor.adjustment_layer_actions_available()
         && let Err(error) =
             editor.edit_adjustment_layers(|layers| position.move_layer(layers, key.0))
@@ -367,7 +367,8 @@ impl Editor {
     }
 
     fn layer_list_active(&self) -> bool {
-        self.tab == 1 && self.adjustment_layer_actions_available()
+        self.inspector_tab == crate::editor::ui::InspectorTab::Photo
+            && self.adjustment_layer_actions_available()
     }
 
     pub(in crate::editor) fn select_layer_from_list(&mut self, target: Target) {
@@ -504,7 +505,9 @@ impl Editor {
                 }
                 match editor.edit_adjustment_layers(|layers| layers.remove(id)) {
                     Ok(()) => {
-                        if editor.adjustment_layer_target() == Target::None && editor.tab == 1 {
+                        if editor.adjustment_layer_target() == Target::None
+                            && editor.inspector_tab == crate::editor::ui::InspectorTab::Photo
+                        {
                             editor.reveal_adjustment_layers();
                         }
                         editor.document.visit.adjustment_layers.rename = None;

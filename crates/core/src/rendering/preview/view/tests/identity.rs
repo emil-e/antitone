@@ -94,7 +94,7 @@ fn complete_grades_reuse_the_input_image_and_replace_all_layer_values() {
                 AuthoredPhotograph::new(
                     &device.limits(),
                     cal,
-                    RollSettings::default(),
+                    FilmBaseline::default(),
                     snapshot,
                     scan.camera_to_ap1(),
                     scan.area(),
@@ -174,7 +174,7 @@ fn spatial_grades_require_the_input_coordinate_extent_but_global_grades_do_not()
                 AuthoredPhotograph::new(
                     &device.limits(),
                     cal,
-                    RollSettings::default(),
+                    FilmBaseline::default(),
                     AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
                     scan.camera_to_ap1(),
                     area,

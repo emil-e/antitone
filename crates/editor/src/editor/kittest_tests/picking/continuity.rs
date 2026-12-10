@@ -243,7 +243,7 @@ fn native_and_keyboard_history_keep_each_real_picker_and_its_selected_region() {
             for kind in [
                 PickerCase::Dmin,
                 PickerCase::Gamma,
-                PickerCase::RollWb,
+                PickerCase::FilmWb,
                 PickerCase::Wb,
             ] {
                 let before = h.read(|editor| editor.document.state.project.clone());
@@ -296,9 +296,11 @@ fn native_and_keyboard_history_keep_each_real_picker_and_its_selected_region() {
 fn photographic_history_replaces_the_working_image_without_ending_the_picker() {
     setup(|mut h| {
         h.update(|editor| {
-            let mut edit = editor.edit_project("Roll exposure").unwrap();
-            edit.update(|project| project.roll.exposure = 0.75);
-            editor.commit_project(edit).unwrap();
+            editor
+                .edit_adjustment_layers(|layers| {
+                    layers.edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.75)
+                })
+                .unwrap();
         });
         open(&mut h, PickerCase::Wb);
         workflow::wait_settled(&mut h);
@@ -315,7 +317,7 @@ fn photographic_history_replaces_the_working_image_without_ending_the_picker() {
         workflow::wait_settled(&mut h);
         h.render().unwrap();
         h.read(|editor| {
-            assert_eq!(editor.document.project.roll.exposure, 0.);
+            assert_eq!(editor.photo_settings().exposure, 0.);
             assert_eq!(editor.test_pick(), Some(PickerCase::Wb.display()));
             assert!(
                 editor

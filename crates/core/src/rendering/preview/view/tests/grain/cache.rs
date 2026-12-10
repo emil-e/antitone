@@ -17,7 +17,7 @@ fn candidate(
         AuthoredPhotograph::new(
             &device.limits(),
             InputSettings::Digital {},
-            RollSettings::default(),
+            FilmBaseline::default(),
             snapshot.clone(),
             source.spec.matrix(),
             source.spec.area,
@@ -59,7 +59,7 @@ fn halation_strength_refreshes_pixels_but_reuses_completed_grain_at_fixed_suppor
             let input = AuthoredPhotograph::new(
                 &device.limits(),
                 InputSettings::Digital {},
-                RollSettings::default(),
+                FilmBaseline::default(),
                 AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 source.spec.matrix(),
                 source.spec.area,

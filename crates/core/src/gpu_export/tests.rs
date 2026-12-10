@@ -92,7 +92,7 @@ fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely(
             dmin: DVec3::splat(0.8),
         }
         .into(),
-        roll: RollSettings::default(),
+        baseline: FilmBaseline::default(),
         grade: AdjustmentLayerSnapshot::new(vec![
             crate::adjustment_layers::AdjustmentLayer::global(Default::default()),
         ])

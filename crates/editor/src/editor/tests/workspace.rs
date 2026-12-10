@@ -8,7 +8,7 @@ fn branded_header_preserves_menu_availability_and_processing_state() {
                 let mut editor = fixture();
                 editor.set_test_busy(busy);
                 let before = (
-                    editor.document.project.roll,
+                    editor.document.project.input.film_baseline(),
                     editor.photo_settings(),
                     editor.document.dirty(),
                 );
@@ -48,8 +48,6 @@ fn branded_header_preserves_menu_availability_and_processing_state() {
                 assert!(bounds.x0 >= 0. && bounds.x1 <= f64::from(width));
                 assert!(bounds.y0 >= 0. && bounds.y1 <= 600.);
 
-                // The menu bar belongs to the platform now, so the header carries only the
-                // project identity; availability still comes from the shared menu state.
                 let availability = editor.application_menu_state();
                 assert_eq!(
                     availability.enabled(crate::platform::menu::Action::AddScans),
@@ -58,7 +56,7 @@ fn branded_header_preserves_menu_availability_and_processing_state() {
                 assert!(!availability.enabled(crate::platform::menu::Action::Export));
                 assert_eq!(
                     (
-                        editor.document.project.roll,
+                        editor.document.project.input.film_baseline(),
                         editor.photo_settings(),
                         editor.document.dirty()
                     ),
@@ -73,12 +71,15 @@ fn branded_header_preserves_menu_availability_and_processing_state() {
 }
 
 #[test]
-fn stage_tabs_have_readable_distinct_named_hit_regions_and_keyboard_activation() {
+fn icon_tabs_have_equal_named_hit_regions_and_keep_keyboard_focus_after_selection() {
     let context = egui::Context::default();
     ui::configure_fonts(&context);
     context.enable_accesskit();
-    let mut selected = 0;
-    let mut frame = |events| {
+    use crate::editor::ui::InspectorTab;
+    use std::cell::Cell;
+
+    let selected = Cell::new(InspectorTab::Conversion);
+    let frame = |events| {
         let mut output = context.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -89,7 +90,9 @@ fn stage_tabs_have_readable_distinct_named_hit_regions_and_keyboard_activation()
                 ..Default::default()
             },
             |ui| {
-                ui::stage_tabs(ui, &mut selected);
+                let mut tab = selected.get();
+                ui::inspector_tabs(ui, &mut tab);
+                selected.set(tab);
             },
         );
         output.textures_delta.clear();
@@ -107,31 +110,51 @@ fn stage_tabs_have_readable_distinct_named_hit_regions_and_keyboard_activation()
         .collect();
     nodes.sort_by(|(_, a), (_, b)| a.bounds().unwrap().x0.total_cmp(&b.bounds().unwrap().x0));
     assert_eq!(nodes.len(), 3);
+    let tab_width = nodes[0].1.bounds().unwrap().width();
+    let photo_id = nodes[1].0;
+    let photo_bounds = nodes[1].1.bounds().unwrap();
+    let photo_center = egui::pos2(
+        ((photo_bounds.x0 + photo_bounds.x1) * 0.5) as f32,
+        ((photo_bounds.y0 + photo_bounds.y1) * 0.5) as f32,
+    );
+    let first_gap = (nodes[0].1.bounds().unwrap().x1 + nodes[1].1.bounds().unwrap().x0) * 0.5;
+    let bounds = nodes[0].1.bounds().unwrap();
+    let connector_gap = egui::pos2(first_gap as f32, ((bounds.y0 + bounds.y1) * 0.5) as f32);
     let mut previous_right = 0.;
-    for ((_, node), name) in nodes.into_iter().zip(["Roll", "Photo", "Rendering"]) {
+    for ((_, node), name) in nodes.into_iter().zip(["Conversion", "Photo", "Rendering"]) {
         assert_eq!(node.label(), Some(name));
-        assert_eq!(node.is_selected(), Some(name == "Roll"));
+        assert_eq!(node.is_selected(), Some(name == "Conversion"));
 
         let bounds = node.bounds().unwrap();
         assert!(bounds.height() > 0. && bounds.width() > 0.);
-        assert!(bounds.x0 >= previous_right && bounds.x1 <= 270.);
+        assert!(bounds.x0 >= 0. && bounds.x0 >= previous_right && bounds.x1 <= 270.);
+        assert!((bounds.width() - tab_width).abs() < 0.01);
         previous_right = bounds.x1;
-        let text = first
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.job.text.eq_ignore_ascii_case(name) => {
-                    Some(text)
-                }
-                _ => None,
-            })
-            .unwrap();
-        let hit = egui::Rect::from_min_max(
-            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
-            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
-        );
-        assert!(hit.expand(0.5).contains_rect(text.visual_bounding_rect()));
     }
+
+    let hovered = frame(vec![egui::Event::PointerMoved(photo_center)]);
+    let highlight = hovered
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(mark) if mark.rect.contains(photo_center) => Some(mark.rect),
+            _ => None,
+        })
+        .expect("hovering Photo highlights the tab");
+    let icon_bounds = hovered
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Path(outline)
+                if outline.points.len() == 5
+                    && highlight.contains_rect(outline.visual_bounding_rect()) =>
+            {
+                Some(outline.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the Photo icon outline is inside the highlight");
+    assert!((icon_bounds.center().y - highlight.center().y).abs() <= 0.5);
 
     let key = |key| {
         vec![egui::Event::Key {
@@ -142,11 +165,30 @@ fn stage_tabs_have_readable_distinct_named_hit_regions_and_keyboard_activation()
             modifiers: egui::Modifiers::NONE,
         }]
     };
+    for pressed in [true, false] {
+        frame(pointer(connector_gap, pressed));
+    }
+    frame(vec![egui::Event::PointerGone]);
+    assert_eq!(selected.get(), InspectorTab::Conversion);
+
     frame(key(egui::Key::Tab));
-    frame(key(egui::Key::Tab));
-    frame(key(egui::Key::Space));
-    drop(frame);
-    assert_eq!(selected, 1);
+    let focused = frame(key(egui::Key::Tab));
+    assert_eq!(
+        focused.platform_output.accesskit_update.unwrap().focus,
+        photo_id
+    );
+    assert!(
+        frame(vec![]).shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "Photo")
+        }),
+        "The focused icon should show its name"
+    );
+    let activated = frame(key(egui::Key::Space));
+    assert_eq!(
+        activated.platform_output.accesskit_update.unwrap().focus,
+        photo_id
+    );
+    assert_eq!(selected.get(), InspectorTab::Photo);
 }
 
 fn pointer(point: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
@@ -163,11 +205,14 @@ fn pointer(point: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
 
 #[test]
 fn successful_new_from_photo_or_rendering_selects_roll_and_opens_calibration_only() {
-    for tab in [1, 2] {
+    for tab in [
+        crate::editor::ui::InspectorTab::Photo,
+        crate::editor::ui::InspectorTab::Rendering,
+    ] {
         let editor = fixture();
         crate::application::test_support::with_application(editor, |app| {
             app.enter(|editor, _| {
-                editor.tab = tab;
+                editor.inspector_tab = tab;
                 editor
                     .preferences
                     .sections
@@ -179,14 +224,17 @@ fn successful_new_from_photo_or_rendering_selects_roll_and_opens_calibration_onl
                 editor
                     .preferences
                     .sections
-                    .insert("roll-gamma-balance".into(), false);
+                    .insert("roll-response".into(), false);
                 let before = editor.preferences.clone();
                 editor.new_project();
-                assert_eq!(editor.tab, 0);
+                assert_eq!(
+                    editor.inspector_tab,
+                    crate::editor::ui::InspectorTab::Conversion
+                );
                 assert!(!editor.interaction_blocked());
                 assert!(editor.preferences.sections["roll-calibration"]);
                 assert!(!editor.preferences.sections["photo-white-balance"]);
-                assert!(!editor.preferences.sections["roll-gamma-balance"]);
+                assert!(!editor.preferences.sections["roll-response"]);
                 assert_eq!(editor.preferences.filmstrip_height, before.filmstrip_height);
                 assert_eq!(editor.preferences.scopes_visible, before.scopes_visible);
                 assert!(!editor.document.dirty());
@@ -198,7 +246,7 @@ fn successful_new_from_photo_or_rendering_selects_roll_and_opens_calibration_onl
 #[test]
 fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences() {
     let mut editor = fixture();
-    editor.tab = 2;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
     let project = editor.document.state.project.clone();
     let context = egui::Context::default();
     crate::application::test_support::with_application(editor, |app| {
@@ -206,7 +254,10 @@ fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences(
         app.pump();
         app.update(|editor| {
             assert!(editor.document.files.pending() && editor.dialogs.is_open());
-            assert_eq!(editor.tab, 2);
+            assert_eq!(
+                editor.inspector_tab,
+                crate::editor::ui::InspectorTab::Rendering
+            );
             for _ in 0..3 {
                 app_frame(editor, &context, vec![]);
             }
@@ -227,7 +278,10 @@ fn cancelling_guarded_new_from_rendering_preserves_tab_document_and_preferences(
         app.pump();
         app.read(|editor| {
             assert!(!editor.document.files.pending());
-            assert_eq!(editor.tab, 2);
+            assert_eq!(
+                editor.inspector_tab,
+                crate::editor::ui::InspectorTab::Rendering
+            );
             assert_eq!(editor.document.state.project, project);
             assert!(!editor.document.write.pending() && editor.document.export.operation.is_none());
         });
@@ -239,7 +293,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
     let editor = fixture();
     crate::application::test_support::with_application(editor, |app| {
         let before = app.update(|editor| {
-            editor.tab = 2;
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
             editor.document.state.project.clone()
         });
         app.enter(|editor, cx| editor.open_project("missing-project.antitone".into(), cx));
@@ -247,7 +301,10 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
             !editor.document.files.opening()
         });
         app.read(|editor| {
-            assert_eq!(editor.tab, 2);
+            assert_eq!(
+                editor.inspector_tab,
+                crate::editor::ui::InspectorTab::Rendering
+            );
             assert_eq!(editor.document.state.project, before);
         });
         let directory = tempfile::tempdir().unwrap();
@@ -263,7 +320,10 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
             !editor.interaction_blocked() && !editor.document.visit.source.pending()
         });
         app.read(|editor| {
-            assert_eq!(editor.tab, 2);
+            assert_eq!(
+                editor.inspector_tab,
+                crate::editor::ui::InspectorTab::Rendering
+            );
             assert_eq!(editor.document.project.sources.len(), 1);
         });
     });
@@ -276,7 +336,13 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     let mut editor = fixture();
     with_registered_photo(&mut editor);
     editor.document.visit.current_source = editor.document.state.project.source_ids().next();
-    editor.document.project.roll.exposure = 1.23456789;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 1.23456789;
     *editor.document = editor
         .document
         .save(
@@ -288,8 +354,8 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     let context = egui::Context::default();
     let defaults = editor.cache_limits();
     editor.preference_store = Some(preferences::Store::open(path.clone(), defaults).unwrap().0);
-    click_section_header(&mut editor, &context, "Gamma & balance");
-    editor.tab = 1;
+    click_section_header(&mut editor, &context, "Calibration");
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     click_section_header(&mut editor, &context, "White balance");
     click_section_header(&mut editor, &context, "Exposure");
     editor.scopes.visible = false;
@@ -319,13 +385,20 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
     reopened.preference_store = Some(store);
     let fresh = egui::Context::default();
     let roll = controls_frame(&mut reopened, &fresh, 315., vec![]);
-    assert!(!roll.iter().any(|(s, _)| s == "Gamma"));
+    assert!(
+        !roll
+            .iter()
+            .any(|(s, _)| s == "Gamma" || s == "Analyze roll…")
+    );
     assert!(!reopened.scopes.visible);
     assert_eq!(reopened.scopes.height_ratio, 1.125);
     assert_eq!(reopened.preferences.filmstrip_height, 210.);
-    assert_eq!(reopened.tab, 0);
+    assert_eq!(
+        reopened.inspector_tab,
+        crate::editor::ui::InspectorTab::Conversion
+    );
     assert_eq!(reopened.source_exposure, 0.);
-    reopened.tab = 1;
+    reopened.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let photo = controls_frame(&mut reopened, &fresh, 315., vec![]);
     assert_eq!(
         photo
@@ -335,24 +408,32 @@ fn section_scope_and_filmstrip_preferences_restore_in_a_fresh_context_without_pr
         1
     );
     assert!(!photo.iter().any(|(label, _)| label == "Warmth"));
-    assert!(!photo.iter().any(|(s, _)| s == "Gamma & balance"));
+    assert!(!photo.iter().any(|(s, _)| s == "Calibration"));
 }
 
 #[test]
 fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes() {
     for (width, height) in [(315., 800.), (270., 600.)] {
         for (tab, names) in [
-            (0, ["Calibration", "Toe", "Exposure"]),
-            (1, ["Crop & straighten", "Contrast", "Vibrance"]),
-            (2, ["LUT", "Film & paper", "Display P3"]),
+            (
+                crate::editor::ui::InspectorTab::Conversion,
+                ["Calibration", "Toe", "Exposure"],
+            ),
+            (
+                crate::editor::ui::InspectorTab::Photo,
+                ["Layers", "Contrast", "Vibrance"],
+            ),
+            (
+                crate::editor::ui::InspectorTab::Rendering,
+                ["LUT", "Film & paper", "Display P3"],
+            ),
         ] {
             let mut editor = fixture();
-            editor.tab = tab;
+            editor.inspector_tab = tab;
             for name in [
                 "roll-orientation",
                 "roll-flat-field",
                 "roll-calibration",
-                "roll-gamma-balance",
                 "roll-response",
                 "roll-white-balance",
                 "roll-exposure",
@@ -368,7 +449,13 @@ fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes()
             let context = egui::Context::default();
             let mut seen = std::collections::HashSet::new();
             let first = controls_frame_sized(&mut editor, &context, width, height, vec![]);
-            let tabs = first.iter().find(|(s, _)| s == "Roll").unwrap().1;
+            let scroll_top = first
+                .iter()
+                .find(|(s, _)| s == "Conversion")
+                .unwrap()
+                .1
+                .top();
+            let scopes = first.iter().find(|(s, _)| s == "Scopes").unwrap().1;
             for frame in 0..180 {
                 let events = if frame > 0 && frame % 10 == 0 {
                     vec![
@@ -384,9 +471,13 @@ fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes()
                     vec![]
                 };
                 let labels = controls_frame_sized(&mut editor, &context, width, height, events);
-                assert_eq!(labels.iter().find(|(s, _)| s == "Roll").unwrap().1, tabs);
+                assert_eq!(
+                    labels.iter().find(|(s, _)| s == "Scopes").unwrap().1,
+                    scopes
+                );
+                let tabs = labels.iter().find(|(s, _)| s == "Conversion").unwrap().1;
                 for (label, rect) in labels {
-                    if rect.top() > tabs.bottom()
+                    if rect.top() > tabs.bottom().max(scroll_top)
                         && rect.bottom() < height - 8.
                         && rect.left() >= 0.
                         && rect.right() <= width
@@ -401,7 +492,7 @@ fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes()
             for name in names {
                 assert!(
                     seen.contains(name),
-                    "unreachable {name}: tab={tab} width={width} seen={seen:?}"
+                    "unreachable {name}: tab={tab:?} width={width} seen={seen:?}"
                 );
             }
         }
@@ -412,7 +503,7 @@ fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes()
 fn crop_inspector_keeps_the_shared_tool_shelf_without_owning_transaction_controls() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.begin_crop();
     let draft = editor.document.crop_edit().unwrap().draft;
     for (width, height) in [(315., 800.), (270., 600.)] {
@@ -436,9 +527,9 @@ fn crop_inspector_keeps_the_shared_tool_shelf_without_owning_transaction_control
 #[test]
 fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     let mut editor = fixture();
-    editor.tab = 2;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
     let grade = (
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
         editor.dmin(),
         editor.photo_crop(),
@@ -466,7 +557,7 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     );
     assert_eq!(
         (
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
             editor.photo_crop()
@@ -484,7 +575,7 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
     assert_eq!(
         (
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
             editor.photo_crop(),
@@ -495,7 +586,7 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
     editor.document.set_target(OutputTarget::Srgb);
     click_section_reset(&mut editor, &context, "Target");
     assert_eq!(editor.document.target(), OutputTarget::DisplayP3);
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let context = egui::Context::default();
     let photo = controls_frame(&mut editor, &context, 315., vec![]);
     assert!(!photo.iter().any(|(s, _)| s == "Target"));

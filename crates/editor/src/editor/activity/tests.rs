@@ -108,7 +108,11 @@ fn export_activity_closes_before_awaited_failure_feedback() {
 
 #[test]
 fn analysis_cancellation_is_reachable_from_every_stage_and_stays_pending_until_acknowledgement() {
-    for tab in 0..3 {
+    for tab in [
+        crate::editor::ui::InspectorTab::Conversion,
+        crate::editor::ui::InspectorTab::Photo,
+        crate::editor::ui::InspectorTab::Rendering,
+    ] {
         crate::application::test_support::with_application(fixture(), |app| {
             let reply = app.enter(|editor, cx| {
                 add_ready_fixture(editor);
@@ -123,7 +127,7 @@ fn analysis_cancellation_is_reachable_from_every_stage_and_stays_pending_until_a
                     .as_ref()
                     .unwrap()
                     .clone();
-                editor.tab = tab;
+                editor.inspector_tab = tab;
                 let context = egui::Context::default();
                 app_frame(editor, &context, vec![]);
                 let labels = app_frame(editor, &context, vec![]);
@@ -133,7 +137,7 @@ fn analysis_cancellation_is_reachable_from_every_stage_and_stays_pending_until_a
                     .unwrap()
                     .1
                     .center();
-                if tab == 0 {
+                if tab == ui::InspectorTab::Conversion {
                     for pressed in [true, false] {
                         app_frame(editor, &context, pointer(cancel, pressed));
                     }

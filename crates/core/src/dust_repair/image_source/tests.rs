@@ -327,7 +327,7 @@ fn dust_search_reads_original_unrepaired_neutral_not_repaired_or_graded_output()
             spread: 0.,
         },
     ));
-    recipe.roll.exposure = 1.;
+    recipe.baseline.exposure = 1.;
     let mut layers = recipe.grade.layers().to_vec();
     layers[0].photo.exposure = 1.;
     recipe.grade = crate::adjustment_layers::AdjustmentLayerSnapshot::new(layers).unwrap();

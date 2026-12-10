@@ -23,8 +23,8 @@ use antitone::gpu_scopes::GpuScopes;
 use antitone::photographic::camera::SourceGeometry;
 use antitone::photographic::parameters::ProcessingParameters;
 use antitone::processing::Calibration;
+use antitone::processing::FilmBaseline;
 use antitone::processing::Pipeline;
-use antitone::processing::RollSettings;
 use antitone::rendering::OutputTarget;
 use antitone::rendering::preview::CameraCalculation;
 use antitone::scopes;
@@ -100,7 +100,7 @@ fn input(
     calculation::photograph_with_field(
         &device.limits(),
         cal,
-        RollSettings::default(),
+        FilmBaseline::default(),
         AdjustmentLayerSnapshot::new(
             std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
                 AdjustmentLayerSettings::default(),
@@ -327,15 +327,15 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
         ));
         for (roll, photo, area) in [
             (
-                RollSettings {
+                FilmBaseline {
                     exposure: 0.5,
-                    ..RollSettings::default()
+                    ..FilmBaseline::default()
                 },
                 AdjustmentLayerSettings::default(),
                 AREA,
             ),
             (
-                RollSettings::default(),
+                FilmBaseline::default(),
                 AdjustmentLayerSettings {
                     exposure: 0.5,
                     ..Default::default()
@@ -343,7 +343,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
                 AREA,
             ),
             (
-                RollSettings::default(),
+                FilmBaseline::default(),
                 AdjustmentLayerSettings::default(),
                 SourceRegion {
                     x: AREA.x - 1,
@@ -405,7 +405,7 @@ fn preparation_uses_grade_content_and_rejects_candidates_without_changing_the_ca
         let different_basis: Calculation = calculation::photograph(
             &device.limits(),
             antitone::processing::InputSettings::Digital {},
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             DMat3::from_diagonal(DVec3::splat(2.)),
             AREA,
@@ -492,7 +492,7 @@ fn viewer_callbacks_apply_locals_at_proxy_source_centres_with_and_without_correc
                 calibration()
             };
             let processing = input(&device, cal, layers(), corrected.then(|| gpu_field.clone()));
-            let global = Pipeline::new(cal, RollSettings::default(), DMat3::IDENTITY).unwrap();
+            let global = Pipeline::new(cal, FilmBaseline::default(), DMat3::IDENTITY).unwrap();
             let working: Vec<_> = (0..35)
                 .map(|i| {
                     let pixel = geometry.pixel(i).unwrap();

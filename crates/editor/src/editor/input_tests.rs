@@ -26,7 +26,13 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
         .into();
     let mut document = Document::default();
     document.import(&paths).unwrap();
-    document.project.roll.exposure = 0.375;
+    document.project.input.film_baseline_mut().unwrap().exposure = 0.375;
+    document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
     let selected = document.project.sources[1].id;
     let [x, y, width, height] = document.fixture_area(selected);
     let source = document.project.source_mut(selected).unwrap();
@@ -50,10 +56,26 @@ fn missing_photos_do_not_gate_input_intent_save_or_undo_without_services_or_gpu(
     assert!(editor.document.visit.working_view.device().is_none());
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_input(InputSettings::Digital {}, cx));
+        app.update(|editor| {
+            assert_eq!(editor.document.project, before);
+            assert!(editor.dialogs.is_open());
+            editor.dialogs.answer_for_test("Switch stage");
+        });
+        app.run_until(Duration::from_secs(5), |editor| {
+            editor.document.input_change.is_none()
+        });
         app.read(|editor| {
             assert_eq!(editor.document.project.input, InputSettings::Digital {});
             assert_eq!(editor.document.project.sources, before.sources);
-            assert_eq!(editor.document.project.roll, before.roll);
+            assert!(editor.document.project.input.film_baseline().is_default());
+            assert!(
+                editor
+                    .document
+                    .project
+                    .input
+                    .scan_orientation()
+                    .is_identity()
+            );
             assert_eq!(editor.document.visit.current_source, Some(selected));
             assert!(editor.document.visit.canvas.viewport.zoom.is_none());
             assert!(editor.document.project.input.flat_field().is_none());

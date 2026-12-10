@@ -45,7 +45,7 @@ fn independent_sample_contributions_still_grade_the_entire_roll() {
         .unwrap()
         .unwrap();
     assert_eq!(proposal.negative, reference.negative);
-    assert_eq!(proposal.roll, reference.roll);
+    assert_eq!(proposal.baseline, reference.baseline);
     assert_eq!(classifier_ev, reference_ev);
     assert_eq!(proposal.photos.len(), frames.len());
     assert_eq!(proposal.frames[0].film_samples, 1024);
@@ -108,7 +108,7 @@ fn anchor_spans_set_proportional_channel_gammas_without_moving_the_base() {
     // value is not one: rendering uses the ISO reference rather than the measured tail.
     let speed_positive = 0.18 / 6.942004590872447;
     let dense_positive = speed_positive * 1.0_f64.exp_m1() / (10_f64.powf(0.15) - 1.);
-    assert_eq!(result.roll.exposure, 0.);
+    assert_eq!(result.baseline.exposure, 0.);
     assert!((classifier_ev - (0.18 / dense_positive).log2()).abs() < 1e-10);
 
     // Uniformly deeper tails give the same gamma balance and must not darken
@@ -157,7 +157,7 @@ fn classifier_meter_can_exceed_authored_ev_limit_without_changing_proposed_expos
     .unwrap()
     .unwrap();
     assert!(classifier_ev < -crate::processing::MAX_EXPOSURE);
-    assert_eq!(proposal.roll.exposure, 0.);
+    assert_eq!(proposal.baseline.exposure, 0.);
     assert_eq!(proposal.frames[0].exposure_samples, picture.len());
 
     let positive = Inversion::new(proposal.negative)
@@ -165,7 +165,7 @@ fn classifier_meter_can_exceed_authored_ev_limit_without_changing_proposed_expos
         .apply(dense)
         .unwrap()
         .rgb;
-    let wb = wb_matrix(proposal.roll.wb).unwrap();
+    let wb = wb_matrix(proposal.baseline.wb).unwrap();
     let preview_y = (AP1_TO_XYZ * (wb * positive)).y * classifier_ev.exp2();
     assert!((preview_y - 0.18).abs() < 1e-12);
 }

@@ -156,7 +156,7 @@ fn working_positive_applies_roll_and_layer_grading_once_for_every_input_stage() 
             ));
             for (roll_ev, photo_ev) in [(1.5, 0.), (0., -1.), (-0.5, 1.25)] {
                 for colour in [false, true] {
-                    let roll = RollSettings {
+                    let roll = FilmBaseline {
                         exposure: roll_ev,
                         wb: if colour {
                             Balance {
@@ -388,7 +388,7 @@ fn digital_original_and_navigation_positive_share_restored_neutral_exposure_and_
             let input = AuthoredPhotograph::new(
                 &device.limits(),
                 InputSettings::Digital {},
-                RollSettings {
+                FilmBaseline {
                     exposure: 1.,
                     ..Default::default()
                 },

@@ -8,7 +8,7 @@ use {
     crate::photographic::camera::ProcessingSource,
     api::{
         color::Balance,
-        processing::{DEFAULT_GAMMA, InputSettings, Response, RollSettings},
+        processing::{DEFAULT_GAMMA, FilmBaseline, InputSettings, Response},
     },
 };
 
@@ -17,9 +17,9 @@ use {
 fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
     let (train, cal) = train_raw::load();
     let (_, _, codes) = train.preview_source(512).unwrap();
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 0.5,
-        ..RollSettings::default()
+        ..FilmBaseline::default()
     };
     let input = InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative {
@@ -33,6 +33,8 @@ fn train_native_source_and_gpu_match_scalar_with_unchanged_numerical_gate() {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     };
     let photo = AdjustmentLayerSettings {
         exposure: 0.25,

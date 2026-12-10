@@ -5,10 +5,10 @@ use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     color::{Balance, wb_matrix},
     processing::{
-        Calibration, DEFAULT_GAMMA, InputSettings, Inversion, NegativeInput, Pipeline, Response,
-        RollSettings,
+        Calibration, DEFAULT_GAMMA, FilmBaseline, InputSettings, Inversion, NegativeInput,
+        Pipeline, Response,
     },
-    sampling::{mean, roll_neutral},
+    sampling::{film_neutral, mean},
 };
 use glam::{DMat3, DVec3};
 use negative_response::scan_for_positive;
@@ -46,6 +46,8 @@ fn input(negative: NegativeInput) -> InputSettings {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     }
 }
 
@@ -60,7 +62,7 @@ fn close(a: DVec3, b: DVec3) {
 fn camera_matrix_follows_inversion_and_precedes_photographic_wb() {
     let cal = calibration();
     let interpretation = negative(cal, Response::film(), Balance::default());
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 1.25,
         wb: Balance {
             warmth: -0.35,
@@ -125,12 +127,12 @@ fn white_balance_is_a_replacement_residual_after_roll_wb_not_a_second_total_corr
         tint: -0.2,
     };
     let interpretation = negative(cal, Response::film(), Balance::default());
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         wb: Balance {
             warmth: 0.12,
             tint: -0.03,
         },
-        ..RollSettings::default()
+        ..FilmBaseline::default()
     };
     let cast = wb_matrix(total).unwrap().inverse() * DVec3::splat(0.2);
     let scan = scan_for_positive(interpretation, matrix().inverse() * cast);
@@ -170,7 +172,7 @@ fn white_balance_is_a_replacement_residual_after_roll_wb_not_a_second_total_corr
 fn signed_working_values_and_zero_camera_light_stay_finite() {
     let cal = calibration();
     let interpretation = negative(cal, Response::film(), Balance::default());
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     let camera = scan_for_positive(interpretation, DVec3::new(0., 0.5, 0.001));
     let pipeline = Pipeline::new(input(interpretation), roll, matrix()).unwrap();
     let positive = pipeline.apply(camera).unwrap();
@@ -206,7 +208,7 @@ fn roll_neutral_fits_actual_response_to_unequal_camera_white_not_equal_channels(
         );
         let patch = [0.02, 0.05, 0.1, 0.25].map(|e| scan_for_positive(truth, target * e));
         let initial = negative(cal, response, Balance::default());
-        let balance = roll_neutral(initial, &patch, matrix()).unwrap();
+        let balance = film_neutral(initial, &patch, matrix()).unwrap();
         assert!((balance.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
         assert!((balance.tint - truth.gamma_balance.tint).abs() < 1e-8);
         let fitted = negative(cal, response, balance);
@@ -255,7 +257,7 @@ fn roll_neutral_recovers_the_same_balance_across_dark_middle_and_light_patches()
         &points[30..60],
         &points[60..],
     ] {
-        let fitted = roll_neutral(initial, patch, matrix()).unwrap();
+        let fitted = film_neutral(initial, patch, matrix()).unwrap();
         assert!((fitted.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
         assert!((fitted.tint - truth.gamma_balance.tint).abs() < 1e-8);
     }
@@ -276,7 +278,7 @@ fn gpu_parameter_admission_does_not_require_a_range_proof_for_all_camera_samples
             },
             Balance::default(),
         ),
-        RollSettings::default(),
+        FilmBaseline::default(),
         // Representable matrix coefficients, even though transforming the
         // brightest possible inversion output would overflow f32.
         DMat3::from_diagonal(DVec3::splat(3e35)),
@@ -287,11 +289,11 @@ fn gpu_parameter_admission_does_not_require_a_range_proof_for_all_camera_samples
 #[test]
 fn invalid_matrix_or_nonpositive_camera_neutral_is_rejected() {
     for invalid in [DMat3::ZERO, DMat3::from_diagonal(DVec3::splat(f64::NAN))] {
-        assert!(Pipeline::new(calibration(), RollSettings::default(), invalid).is_err());
-        assert!(roll_neutral(calibration(), &[DVec3::splat(0.05)], invalid).is_err());
+        assert!(Pipeline::new(calibration(), FilmBaseline::default(), invalid).is_err());
+        assert!(film_neutral(calibration(), &[DVec3::splat(0.05)], invalid).is_err());
     }
     assert!(
-        roll_neutral(
+        film_neutral(
             calibration(),
             &[DVec3::splat(0.05)],
             DMat3::from_diagonal(DVec3::new(1., -1., 1.))

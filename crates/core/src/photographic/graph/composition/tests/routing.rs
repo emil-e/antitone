@@ -83,7 +83,6 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
         input: crate::processing::InputSettings::Digital {},
         ..Default::default()
     };
-    project.roll.exposure = 1.;
     project.rendering.grain.enabled = false;
     project.rendering.halation.enabled = false;
     let id = project
@@ -97,6 +96,15 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
             adjustment_layers: None,
         })
         .unwrap();
+    project.source_mut(id).unwrap().adjustment_layers = Some(
+        crate::project::AdjustmentLayers::with_global(
+            crate::adjustment_layers::AdjustmentLayerSettings {
+                exposure: 1.,
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
     let recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     recipe.neutral.require_source(&scan).unwrap();
     let recipe = Arc::new(recipe);
@@ -130,7 +138,12 @@ fn one_central_effect_addition_reaches_complete_purpose_endpoints_without_changi
     let mut view = frame;
     view.output = [32, 24];
     let spatial = SourceRequest::for_frame(view).unwrap();
-    let roll = || Grading::roll_image(original_neutral(codes.clone(), None, &recipe)?, recipe.roll);
+    let roll = || {
+        Grading::baseline_image(
+            original_neutral(codes.clone(), None, &recipe)?,
+            recipe.baseline,
+        )
+    };
     let roll_before = roll().unwrap();
     let native = processed_originals(&limits, codes.clone(), None, &recipe).unwrap();
     let corrections = crate::photographic::stages::flat_field::resources::Cache::new(&device);
@@ -328,7 +341,6 @@ fn negative_detail_denoises_after_reconstruction_and_export_before_it() {
             [48, 0],
         )
         .unwrap();
-    project.roll.exposure = 1.;
     let codes = evaluation::source(Arc::new(Alternating(area.try_into().unwrap())));
     let recipe = |project: &Project| {
         let mut recipe = project.fixture_recipe(id, area.into()).unwrap();
@@ -348,6 +360,9 @@ fn negative_detail_denoises_after_reconstruction_and_export_before_it() {
         }),
     ] {
         project.input = input;
+        if let Some(baseline) = project.input.film_baseline_mut() {
+            baseline.exposure = 1.;
+        }
 
         let off = recipe(&project);
         let settings = FilmNoiseReduction {

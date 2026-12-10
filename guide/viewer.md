@@ -26,7 +26,7 @@ fullscreen without applying or cancelling an active draft.
 
 **View source** switches between the graded photograph and its developed RAW source.
 For a film negative, the positive is available once
-[film base is measured](roll.md#calibration-film-base).
+[film base is measured](conversion.md#calibration).
 
 **Source inspection → Exposure** changes the source preview's brightness. For
 negatives, **Viewing WB** lets you choose **Daylight** or **As shot**. These settings

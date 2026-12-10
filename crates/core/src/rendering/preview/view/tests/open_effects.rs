@@ -94,7 +94,7 @@ fn native(
             reference_ev: None,
             field: None,
             input: InputSettings::Digital {},
-            roll: Default::default(),
+            baseline: Default::default(),
             grade: AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             repairs: &[],
             composition: Composition::new(area, Default::default(), Default::default()).unwrap(),

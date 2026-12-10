@@ -4,7 +4,7 @@ use crate::{
     color::{Balance, wb_matrix},
     geometry::SourcePoint,
     photographic::stages::grading::Grade,
-    processing::{InputPipeline, InvertedPixel, RollSettings, exposure_multiplier},
+    processing::{FilmBaseline, InputPipeline, InvertedPixel, exposure_multiplier},
 };
 use glam::{DMat3, DVec2, DVec3};
 
@@ -368,21 +368,21 @@ impl AdjustmentLayerSnapshot {
 /// Photographic processing of working positives at original source pixel centres.
 #[derive(Debug, Clone)]
 pub struct GradingPipeline {
-    roll: crate::processing::RollPipeline,
+    baseline: crate::processing::BaselineTransform,
     layers: AdjustmentLayerStack,
 }
 
 impl GradingPipeline {
-    pub fn new(roll: RollSettings, grade: AdjustmentLayerSnapshot) -> Result<Self, Error> {
+    pub fn new(baseline: FilmBaseline, grade: AdjustmentLayerSnapshot) -> Result<Self, Error> {
         Ok(Self {
-            roll: crate::processing::RollPipeline::new(roll),
+            baseline: crate::processing::BaselineTransform::new(baseline),
             layers: grade.layers,
         })
     }
 
     pub fn apply(&self, rgb: DVec3, source_pixel: [u32; 2]) -> Result<DVec3, Error> {
         self.layers.apply_rgb(
-            self.roll.apply(rgb)?,
+            self.baseline.apply(rgb)?,
             SourcePoint(source_pixel.map(|v| f64::from(v) + 0.5)),
         )
     }
@@ -398,13 +398,13 @@ pub struct AdjustmentLayerPipeline {
 impl AdjustmentLayerPipeline {
     pub fn new(
         input: impl Into<crate::processing::InputInterpretation>,
-        roll: RollSettings,
+        baseline: FilmBaseline,
         grade: AdjustmentLayerSnapshot,
         camera_to_ap1: DMat3,
     ) -> Result<Self, Error> {
         Ok(Self {
             input: InputPipeline::new(input, camera_to_ap1)?,
-            grading: GradingPipeline::new(roll, grade)?,
+            grading: GradingPipeline::new(baseline, grade)?,
         })
     }
 
@@ -436,7 +436,7 @@ impl AdjustmentLayerStack {
         Ok(Self { layers })
     }
 
-    /// Takes Roll-graded AP1 at an original source pixel centre.
+    /// Takes Baseline-graded AP1 at an original source pixel centre.
     pub fn apply(
         &self,
         mut pixel: InvertedPixel,

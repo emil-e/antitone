@@ -56,7 +56,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
         egui::Modifiers::COMMAND,
         &crate::application::UiContext::render_only(),
     );
-    editor.tab = 2;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
     editor.scopes.visible = true;
     editor.preferences.scopes_visible = true;
     editor.document.visit.canvas.viewport.zoom = Some(0.5);
@@ -105,7 +105,7 @@ fn reviewed_fit_with_browsing(hold_source: bool) {
             assert_eq!(ready.record.source.id, other);
             assert!(view.upgrade().is_some());
             assert!(e.document.analysis_review().is_none());
-            assert_eq!(e.tab, 0);
+            assert_eq!(e.inspector_tab, crate::editor::ui::InspectorTab::Conversion);
             assert!(e.scopes.visible);
             assert!(
                 !e.document.roll_selection.contains(first)
@@ -157,7 +157,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
         app.run_until(LIMIT, |editor| !editor.interaction_blocked());
         let selected = app.read(|editor| editor.adjustment_layer_target());
         app.enter(|editor, cx| {
-            editor.tab = 1;
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
             editor.document.visit.canvas.viewport.zoom = Some(0.75);
             editor.finish_pick(cx);
         });
@@ -167,7 +167,7 @@ fn cancelling_review_keeps_the_browsed_photo_and_its_layer_selection() {
             assert_eq!(editor.adjustment_layer_target(), selected);
             assert_ne!(selected, Target::Layer(old_layer));
             assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(0.75));
-            assert_eq!(editor.tab, 1);
+            assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
             assert!(editor.document.analysis_review().is_none() && editor.test_pick().is_none());
         });
     });

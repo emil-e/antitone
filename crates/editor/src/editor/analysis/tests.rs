@@ -35,7 +35,13 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_gamma(0.7);
         editor.set_test_photo_settings(|photo| photo.exposure = 0.75);
-        editor.document.project.orientation.turn_clockwise();
+        editor
+            .document
+            .project
+            .input
+            .scan_orientation_mut()
+            .unwrap()
+            .turn_clockwise();
         editor.photo_orientation_mut().flip_horizontal = true;
         *editor.photo_crop_mut() = Some(crate::crop::Crop {
             center: [256., 256.],
@@ -56,8 +62,8 @@ fn authored_roll_runs_the_editor_worker_and_preserves_failure_cancel_and_save_op
         assert_eq!(editor.gamma(), 0.7);
         assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
         assert_eq!(
-            editor.document.state.project.orientation,
-            before.orientation
+            editor.document.state.project.input.scan_orientation(),
+            before.input.scan_orientation()
         );
         for (source, prior) in editor
             .document
@@ -183,7 +189,13 @@ fn state() -> Editor {
         .unwrap();
     editor.document.visit.current_source = Some(id);
     editor.set_gamma(0.9);
-    editor.document.project.roll.exposure = 0.;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.;
     editor.set_test_photo_settings(|photo| photo.exposure = 1.23456789);
     editor.set_test_photo_settings(|photo| {
         photo.wb = Balance {
@@ -196,11 +208,23 @@ fn state() -> Editor {
     editor.set_test_photo_settings(|photo| photo.tone_colour_preservation = 0.4);
     editor.set_test_photo_settings(|photo| photo.saturation = 1.2);
     editor.set_test_photo_settings(|photo| photo.vibrance = 0.6);
-    editor.document.project.roll.wb = Balance {
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .wb = Balance {
         warmth: 0.2,
         tint: -0.1,
     };
-    editor.document.project.orientation.turn_clockwise();
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
     editor.photo_orientation_mut().flip_horizontal = true;
     *editor.photo_crop_mut() = Some(crate::crop::Crop {
         center: [412., 312.],
@@ -304,8 +328,8 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
         app.update(|e| install(e, paper_a, 0.3));
         let request = app.read(capture_request);
         let fitted = outcome(&request.document);
-        let before_fit = request.document.project.roll;
-        let fitted_roll = crate::processing::RollSettings {
+        let before_fit = request.document.project.input.film_baseline();
+        let fitted_roll = crate::processing::FilmBaseline {
             wb: fitted.grade.roll_wb,
             exposure: 0.,
         };
@@ -313,7 +337,7 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
         let (record, lut) = app.update(|e| install(e, paper_b, 0.7));
         app.enter(|e, cx| e.accept_analysis(&request, Ok(Some(Box::new(fitted))), false, cx));
         let assert_treatment = |e: &Editor, roll| {
-            assert_eq!(e.document.project.roll, roll);
+            assert_eq!(e.document.project.input.film_baseline(), roll);
             assert_eq!(e.document.project.rendering.look.as_ref(), Some(&record));
             assert_eq!(e.document.project.film_and_paper_asset().unwrap().id(), lut);
             assert!(e.document.project.unavailable_film_and_paper().is_none());
@@ -329,7 +353,13 @@ fn analysis_publication_and_history_preserve_a_treatment_accepted_after_fit_capt
 #[test]
 fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preserving_geometry() {
     let mut editor = state();
-    editor.document.project.roll.exposure = 2.1;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 2.1;
     let mut second = editor.document.state.project.sources[0].clone();
     second.id = SourceId(0);
     second.path = "second.ARW".into();
@@ -361,11 +391,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     let original_demand = super::super::original_view::Demand {
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
             editor
-                .positive_recipe(
-                    &editor.document.project.input,
-                    editor.document.project.roll,
-                    editor.photo_settings(),
-                )
+                .positive_recipe(&editor.document.project.input, editor.photo_settings())
                 .unwrap(),
         )),
         target,
@@ -396,10 +422,13 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     );
     assert!(!editor.interaction_blocked() && !editor.analysis_fitting());
     assert_eq!(editor.dmin().unwrap(), DVec3::new(0.8, 0.4, 0.2));
-    assert_eq!(editor.document.project.roll.exposure, 0.);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
     assert_eq!(editor.gamma(), before.input.gamma());
     assert_eq!(Some(editor.response()), Editor::response_of(&before.input));
-    assert_eq!(editor.document.project.roll.wb, expected.roll.wb);
+    assert_eq!(
+        editor.document.project.input.film_baseline().wb,
+        expected.input.film_baseline().wb
+    );
     assert_eq!(
         editor.photo_settings(),
         expected.sources[0]
@@ -473,11 +502,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     let original_demand = super::super::original_view::Demand {
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
             editor
-                .positive_recipe(
-                    &editor.document.project.input,
-                    editor.document.project.roll,
-                    editor.photo_settings(),
-                )
+                .positive_recipe(&editor.document.project.input, editor.photo_settings())
                 .unwrap(),
         )),
         ..original_demand
@@ -501,7 +526,13 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
             && editor.document.visit.canvas.original.settled().is_none()
     );
     assert!(editor.document.dirty());
-    editor.document.project.roll.exposure = 0.;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.;
     editor.set_test_photo_settings(|photo| photo.exposure = 0.);
     editor.set_test_photo_settings(|photo| {
         photo.wb = Balance {
@@ -510,7 +541,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         }
     });
     let manual_photo = editor.photo_settings();
-    assert_eq!(editor.document.project.roll.exposure, 0.); // Manual zero is not an auto-placement trigger.
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.); // Manual zero is not an auto-placement trigger.
     assert_eq!(editor.photo_settings(), manual_photo);
 }
 
@@ -532,7 +563,10 @@ fn failure_and_cancel_preserve_all_processing_state() {
             &crate::application::UiContext::render_only(),
         );
         assert_eq!(editor.document.state.project, before);
-        assert_eq!(editor.document.project.roll, before.roll);
+        assert_eq!(
+            editor.document.project.input.film_baseline(),
+            before.input.film_baseline()
+        );
         assert_eq!(
             editor.photo_settings(),
             before.sources[0]
@@ -850,7 +884,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             after.adjustment_layers = prior.adjustment_layers.clone();
             assert_eq!(&after, prior);
         }
-        assert_eq!(editor.document.project.roll.exposure, 0.);
+        assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
         let (request, resources, reviewed_bounds) = probe.unwrap();
         let gpu = editor.gpu.as_ref().unwrap();
         let captured = fit::Fit::acquire(
@@ -880,7 +914,7 @@ fn real_ambiguous_first_frame_uses_roll_opening_instead_of_holder() {
             "Feedback roll: shared opening recovered from later frame, Dmin={:?} balance={:?} WB={:?}",
             editor.dmin(),
             editor.gamma_balance(),
-            editor.document.project.roll.wb
+            editor.document.project.input.film_baseline().wb
         );
     });
 }
@@ -922,15 +956,16 @@ fn click_label(
 }
 
 pub(super) fn click_analyze(
-    editor: Editor,
+    mut editor: Editor,
     limit: Duration,
     review: impl FnOnce(&mut Editor),
 ) -> Editor {
+    editor.scopes.visible = false;
     let owner = std::cell::RefCell::new(Some(editor));
     {
         let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
         let ctx = egui::Context::default();
-        click_label(&mut app, &ctx, "Analyze");
+        click_label(&mut app, &ctx, "Analyze roll…");
         app.run_until(Duration::from_secs(60), |e| {
             e.document.spatial_preparing.is_none() && !e.analysis_preparing()
         });
@@ -954,12 +989,13 @@ mod review_tests;
 #[test]
 fn analysis_area_preparation_captures_accepted_photo_exposure() {
     let mut editor = super::super::tests::with_document_services(ready_state());
+    editor.scopes.visible = false;
     let (reply, receive) = futures_channel::oneshot::channel();
     editor.document.spatial_reply = Some(receive);
     let mut numerical = analysis::testing::preparation(&mut editor);
     let metadata = editor.document.capture().ready_spatial_metadata();
     let hold = crate::background::testing::pause();
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
         editor.preferences.sections.insert(section.into(), false);
     }
@@ -1020,8 +1056,8 @@ fn analysis_area_preparation_captures_accepted_photo_exposure() {
             app.read(|editor| editor.photo_settings().exposure),
             0.7654321
         );
-        click_label(app, &ctx, "Roll");
-        click_label(app, &ctx, "Analyze");
+        click_label(app, &ctx, "Conversion");
+        click_label(app, &ctx, "Analyze roll…");
         reply.send(Ok(Some(metadata))).unwrap();
         let snapshot = analysis::testing::request(app, &mut numerical);
         app.read(|e| {

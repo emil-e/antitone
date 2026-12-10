@@ -57,7 +57,9 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
                 });
                 app.update(|editor| {
                     let mut edit = editor.edit_project("Later grading").unwrap();
-                    edit.update(|project| project.roll.exposure = 0.5);
+                    edit.update(|project| {
+                        project.input.film_baseline_mut().unwrap().exposure = 0.5
+                    });
                     editor.commit_project(edit).unwrap();
                 });
                 finish(app, Slot::FilmAndPaper, paper);
@@ -70,13 +72,15 @@ fn independent_stages_accept_in_either_order_without_replaying_other_slots_or_la
                 });
                 app.update(|editor| {
                     let mut edit = editor.edit_project("Later grading").unwrap();
-                    edit.update(|project| project.roll.exposure = 0.5);
+                    edit.update(|project| {
+                        project.input.film_baseline_mut().unwrap().exposure = 0.5
+                    });
                     editor.commit_project(edit).unwrap();
                 });
                 finish(app, Slot::Lut, lut);
             }
             app.read(|editor| {
-                assert_eq!(editor.document.project.roll.exposure, 0.5);
+                assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
                 assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
                 assert_eq!(editor.document.project.prepared_materials(), Some(material));
                 assert!(!editor.dialogs.is_open());
@@ -229,7 +233,7 @@ fn a_prepared_result_rejects_a_later_live_edit_without_cancelling_it_or_retrying
         let call = pending(app, Slot::Lut, Source::Loaded(tests::asset(0.7)));
         let before = app.read(|editor| editor.document.state.project.clone());
         let mut edit = app.update(|editor| editor.edit_project("Live control").unwrap());
-        edit.update(|project| project.roll.exposure = 0.5);
+        edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.5);
         finish(app, Slot::Lut, call);
         app.read(|editor| {
             assert_eq!(editor.document.state.project, before);
@@ -246,7 +250,7 @@ fn a_prepared_result_rejects_a_later_live_edit_without_cancelling_it_or_retrying
         app.update(|editor| editor.commit_project(edit).unwrap());
         app.pump();
         app.read(|editor| {
-            assert_eq!(editor.document.project.roll.exposure, 0.5);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
             assert!(editor.document.project.rendering.lut.is_none());
             assert!(editor.look.loaded.is_empty());
         });

@@ -26,7 +26,7 @@ use {
         flat_field::FlatField,
         lens::EmbeddedLensGeometry,
         ocio::CpuRenderer,
-        processing::{Calibration, RollSettings},
+        processing::{Calibration, FilmBaseline},
         raw::RawFile,
         rendering::OutputTarget,
         scan::DevelopedSource,
@@ -396,7 +396,7 @@ fn report(dataset: &Dataset, gpu: &Gpu, output_dir: &Path, csv: &mut fs::File) {
         &[0., 2., 4.]
     };
     for &exposure in exposures {
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let photo = AdjustmentLayerSettings {
             exposure,
             ..Default::default()

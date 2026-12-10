@@ -77,7 +77,15 @@ fn cold_digital_view_export_and_thumbnail_share_one_metered_baseline() {
     check_display(&detail);
 
     // Later edits must not change the already-bound photograph.
-    project.roll.exposure = 3.;
+    project.source_mut(id).unwrap().adjustment_layers = Some(
+        crate::project::AdjustmentLayers::with_global(
+            crate::adjustment_layers::AdjustmentLayerSettings {
+                exposure: 3.,
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
     let thumbnail = renderer
         .render_camera_proxy(&samples, recipe.clone(), target, &|| false)
         .unwrap();
@@ -226,7 +234,7 @@ fn prepared_tiff_and_exr_use_resolved_starting_exposure_without_changing_manual_
                 "export must not change camera light"
             );
             assert_eq!(project, before);
-            assert_eq!(project.roll.exposure, 0.);
+            assert_eq!(project.input.film_baseline().exposure, 0.);
             assert!(
                 project
                     .source(id)

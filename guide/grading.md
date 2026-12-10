@@ -1,8 +1,9 @@
 # Photo controls
 
-**Photo** controls the active photograph. Use the tool shelf's **Turn left / right**
-and **Flip horizontal / vertical** for individual orientation. For a shared change,
-use [Roll](roll.md).
+**Photo** contains adjustment layers for the active photograph. The toolbar next to
+the Antitone wordmark is available on every tab. Use its **Turn left / right** and
+**Flip horizontal / vertical** to change one photograph, or
+[Scan geometry](conversion.md#scan-geometry) to orient all film scans together.
 
 ## Grading controls
 
@@ -15,15 +16,15 @@ use the section reset to restore that group of controls.
 ### Exposure
 
 **Exposure** scales scene light in stops. +1 EV doubles it before display rendering.
-The slider covers ±3 EV; you can type values up to ±16 EV. Photo exposure adds to the
-shared exposure set in Roll.
+The slider covers ±3 EV; you can type values up to ±16 EV. For film scans this adds to
+the shared exposure set in Conversion.
 
 ### White balance
 
 **Warmth** shifts between cool and warm; **Tint** shifts between green and magenta.
 The **White balance wheel** lets you adjust both at once. Use the section's
 **eyedropper** on a neutral grey area to set white balance from the photograph.
-This is a per-layer correction on top of Roll white balance.
+This is a per-layer correction, applied after any Film baseline white balance.
 
 ### Tone
 
@@ -61,7 +62,7 @@ controls; the mask sets where and how strongly they apply.
 
 ## Crop and straighten
 
-Open **Crop & straighten** from the Photo tool shelf. Drag an edge or corner to
+Open **Crop & straighten** from the toolbar. Drag an edge or corner to
 resize, inside to reframe, or outside to straighten. Hold **Shift** to keep the
 current aspect ratio and **Option / Alt** to resize from the centre.
 
@@ -79,7 +80,7 @@ Use **Auto-crop** in **Crop & straighten** to propose a crop and angle for one f
 frame. Check the draft, adjust if needed, then click **Apply**. It works without
 Analyze and can reuse the areas reviewed there.
 
-For multiple photos, use **Auto-crop roll** on the Roll tool shelf. In the review,
+For a whole roll, use **Auto-crop roll** in **Conversion → Scan geometry**. In the review,
 change **Margin** or drag the outline inwards to trim the same margin from the
 proposed crops. Use **Show crop outline** to toggle the preview outline, or hold
 **H** to hide it temporarily. **Apply** accepts the proposals; **Cancel** leaves
@@ -87,7 +88,7 @@ the existing crops.
 
 ## Find dust
 
-Open **Photo → Find dust** to look for specks and hairs in the current crop.
+Open **Find dust** on the toolbar to look for specks and hairs in the current crop.
 The search uses the scan before inversion or grading. It can mistake fine scene
 detail for dust, so review the suggestions before creating repairs.
 

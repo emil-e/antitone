@@ -56,11 +56,18 @@ fn document_readers_do_not_retain_mutation_rights_and_other_edits_deny_document_
     assert!(editor.edit_document("Document edit").is_err());
     drop(photo);
     let mut document = editor.edit_document("Abandoned").unwrap();
-    document.update(|candidate| candidate.project.roll.exposure = 1.);
+    document.update(|candidate| {
+        candidate
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 1.
+    });
     let reader = document.preview().snapshot().unwrap();
     drop(document);
-    assert_eq!(reader.project.roll.exposure, 1.);
-    assert_eq!(editor.document.project.roll.exposure, 0.);
+    assert_eq!(reader.project.input.film_baseline().exposure, 1.);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
     assert!(!editor.editing());
     assert!(editor.history_label(history::Direction::Undo).is_none());
     assert!(editor.edit_document("Available again").is_ok());
@@ -71,7 +78,14 @@ fn retiring_document_edits_rejects_old_publication_without_retiring_the_new_owne
     let mut editor = editor();
     let before = editor.document.project.clone();
     let mut old = editor.edit_document("Old document edit").unwrap();
-    old.update(|candidate| candidate.project.roll.exposure = 1.);
+    old.update(|candidate| {
+        candidate
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 1.
+    });
     editor.document.retire_edits();
     let next = editor.edit_project("Next edit").unwrap();
     assert!(editor.commit_document(old).is_err());
@@ -111,9 +125,17 @@ fn an_existing_owner_rejects_another_acquisition_until_commit_or_drop() {
     let mut editor = crate::editor::tests::fixture();
     let original = editor.document.project.clone();
     let mut first = editor.edit_project("Exposure").unwrap();
-    first.update(|project| project.roll.exposure = 1.25);
+    first.update(|project| project.input.film_baseline_mut().unwrap().exposure = 1.25);
     assert_eq!(editor.document.project, original);
-    assert_eq!(editor.document.project_snapshot().roll.exposure, 1.25);
+    assert_eq!(
+        editor
+            .document
+            .project_snapshot()
+            .input
+            .film_baseline()
+            .exposure,
+        1.25
+    );
     assert!(editor.edit_project("Target").is_err());
     assert!(editor.edit_photo("Photo").is_err());
     assert!(first.preview().active());
@@ -123,7 +145,7 @@ fn an_existing_owner_rejects_another_acquisition_until_commit_or_drop() {
     let mut second = editor.edit_project("Target").unwrap();
     second.update(|project| project.rendering.display_target = OutputTarget::Srgb);
     editor.commit_project(second).unwrap();
-    assert_eq!(editor.document.project.roll.exposure, 1.25);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 1.25);
     assert_eq!(
         editor.document.project.rendering.display_target,
         OutputTarget::Srgb
@@ -144,10 +166,10 @@ fn unchanged_and_abandoned_edits_preserve_accepted_state_and_history() {
     let unchanged = editor.edit_project("Unchanged").unwrap();
     editor.commit_project(unchanged).unwrap();
     let mut abandoned = editor.edit_project("Abandoned").unwrap();
-    abandoned.update(|project| project.roll.exposure = 0.75);
+    abandoned.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
     let reader = abandoned.preview().snapshot().unwrap();
     drop(abandoned);
-    assert_eq!(reader.roll.exposure, 0.75);
+    assert_eq!(reader.input.film_baseline().exposure, 0.75);
     assert_eq!(editor.document.project_snapshot(), original);
     assert_eq!(editor.history_label(history::Direction::Undo), None);
     assert!(!editor.editing());
@@ -160,7 +182,7 @@ fn a_retired_photo_owner_cannot_publish_into_a_new_scope() {
     let original = editor.document.project.clone();
     let mut old = editor.edit_photo("Old photo").unwrap();
     editor.replace_photo_scope(editor.document.visit.current_source);
-    old.update(|project| project.roll.exposure = 0.75);
+    old.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
     let current = editor.edit_photo("Current photo").unwrap();
     assert!(editor.commit_project(old).is_err());
     assert!(current.preview().active());
@@ -175,10 +197,10 @@ fn editing_a_version_preserves_history_and_reader_versions() {
     let mut current = ProjectVersion::default();
     let history = current.clone();
     let reader = current.snapshot();
-    current.roll.exposure = 1.25;
-    assert_eq!(history.roll.exposure, 0.);
-    assert_eq!(reader.roll.exposure, 0.);
-    assert_eq!(current.roll.exposure, 1.25);
+    current.input.film_baseline_mut().unwrap().exposure = 1.25;
+    assert_eq!(history.input.film_baseline().exposure, 0.);
+    assert_eq!(reader.input.film_baseline().exposure, 0.);
+    assert_eq!(current.input.film_baseline().exposure, 1.25);
 }
 
 fn editor() -> Editor {
@@ -204,14 +226,14 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
     let accepted = editor.document.project.clone();
     let mut edit = editor.edit_project("Preview").unwrap();
     edit.update(|project| {
-        project.roll.exposure = 1.;
+        project.input.film_baseline_mut().unwrap().exposure = 1.;
         project.rendering.grain.amount = 0.12;
     });
     let current = editor.document.project_snapshot();
     let recipe = editor
-        .positive_recipe(&current.input, current.roll, editor.photo_settings())
+        .positive_recipe(&current.input, editor.photo_settings())
         .unwrap();
-    assert_eq!(recipe.roll.exposure, 1.);
+    assert_eq!(recipe.baseline.exposure, 1.);
     assert_eq!(recipe.grain.amount, 0.12);
     assert_eq!(editor.document.state.project, accepted);
     assert_eq!(editor.document.capture().project, accepted);
@@ -221,9 +243,9 @@ fn project_draft_drives_recipes_without_changing_accepted_or_saved_values() {
     assert!(!editor.editing());
     let current = editor.document.project_snapshot();
     let recipe = editor
-        .positive_recipe(&current.input, current.roll, editor.photo_settings())
+        .positive_recipe(&current.input, editor.photo_settings())
         .unwrap();
-    assert_eq!(recipe.roll, accepted.roll);
+    assert_eq!(recipe.baseline, accepted.input.film_baseline());
     assert_eq!(recipe.grain, accepted.rendering.grain);
 }
 
@@ -272,13 +294,18 @@ fn photo_project_draft_contains_layer_strength_and_grade_and_retires_with_the_vi
 fn late_commit_after_install_leaves_accepted_state_unchanged() {
     let mut editor = editor();
     let mut retired = editor.edit_project("Retired").unwrap();
-    retired.update(|project| project.roll.exposure = 1.);
+    retired.update(|project| project.input.film_baseline_mut().unwrap().exposure = 1.);
     let mut replacement = editor.document.capture();
-    replacement.project.roll.exposure = -0.5;
+    replacement
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = -0.5;
     editor.document.install(replacement);
     assert!(!editor.editing());
     assert!(editor.commit_project(retired).is_err());
-    assert_eq!(editor.document.project.roll.exposure, -0.5);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, -0.5);
     assert_eq!(editor.history_label(history::Direction::Undo), None);
 }
 

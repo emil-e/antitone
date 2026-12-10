@@ -153,7 +153,7 @@ pub(crate) fn semantic_refit(
         stats.balance_eligible = eligible;
         stats.balance_samples = n;
     }
-    proposal.roll.wb = wb;
+    proposal.baseline.wb = wb;
     Ok(true)
 }
 

@@ -752,13 +752,11 @@ impl tool::Tool for DustTool {
                 let relayout =
                     |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
                 let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, relayout);
-                if canvas.ui.is_enabled() && editor.tab == 1 {
+                if canvas.ui.is_enabled() {
                     tool.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
                 }
                 let mut response = canvas.response.clone();
-                if editor.tab == 1 {
-                    navigation::consume_primary(&mut response);
-                }
+                navigation::consume_primary(&mut response);
                 let (layout, panning) = navigation::navigate_view(
                     &mut editor.active_canvas_mut().viewport,
                     canvas.ui,
@@ -777,7 +775,6 @@ impl tool::Tool for DustTool {
                     && canvas.ui.is_enabled()
                     && ready
                     && !panning
-                    && editor.tab == 1
                     && !editor.document.source
                 {
                     let (point, modifying, space) = canvas.ui.input(|input| {
@@ -864,7 +861,7 @@ impl DustTool {
         geometry: crate::viewport::CanvasLayout,
         cx: &UiContext<'_, Editor>,
     ) {
-        if editor.tab != 1 || editor.document.source {
+        if editor.document.source {
             return;
         }
         let modifies = ui.input(|input| {
@@ -1174,7 +1171,6 @@ impl DustTool {
         point: egui::Pos2,
     ) -> Option<RepairId> {
         if editor.interaction_blocked()
-            || editor.tab != 1
             || editor.document.source
             || !self.interaction.edit.borrow().show_masks
             || editor.picking()
@@ -1482,7 +1478,7 @@ impl DustTool {
         let Some(source) = editor.document.visit.current_source else {
             return;
         };
-        if editor.tab != 1 || editor.canvas_inspection() {
+        if editor.canvas_inspection() {
             return;
         }
         let painter = ui.painter().with_clip_rect(geometry.canvas);
@@ -1513,11 +1509,7 @@ impl DustTool {
         let set = editor.dust_repairs(source);
         let selected = editor.selected_dust_repair();
         let capture = editor
-            .positive_recipe(
-                editor.input(),
-                editor.document.project_snapshot().roll,
-                editor.photo_settings(),
-            )
+            .positive_recipe(editor.input(), editor.photo_settings())
             .ok();
         let mask_target = self.mask_draft().and_then(|draft| draft.target());
         for repair in set.into_iter().flat_map(RepairSet::repairs) {
@@ -1640,11 +1632,7 @@ impl DustTool {
         painter: &egui::Painter,
     ) {
         let failed = editor
-            .positive_recipe(
-                editor.input(),
-                editor.document.project_snapshot().roll,
-                editor.photo_settings(),
-            )
+            .positive_recipe(editor.input(), editor.photo_settings())
             .ok()
             .is_some_and(|capture| {
                 capture
@@ -1842,11 +1830,7 @@ impl DustTool {
                 return;
             }
         };
-        let recipe = match editor.positive_recipe(
-            editor.input(),
-            editor.document.project_snapshot().roll,
-            editor.photo_settings(),
-        ) {
+        let recipe = match editor.positive_recipe(editor.input(), editor.photo_settings()) {
             Ok(recipe) => recipe,
             Err(error) => {
                 editor.status = error.to_string();

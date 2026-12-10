@@ -2,8 +2,8 @@
 
 use crate::{
     Error,
-    color::roll_wb_matrix,
-    processing::{InputInterpretation, NegativeInput, RollSettings, exposure_multiplier},
+    color::film_wb_matrix,
+    processing::{FilmBaseline, InputInterpretation, NegativeInput, exposure_multiplier},
     source::{MAX_SOURCE_GAIN, validate_camera_matrix},
 };
 use bytemuck::Zeroable;
@@ -39,10 +39,10 @@ impl ProcessingParameters {
         self.stage != STAGE_SOURCE
     }
 
-    // Working-view and repair entrypoints share this layout; only Roll fields are populated.
-    pub(crate) fn photographic(roll: RollSettings) -> Result<Self, Error> {
-        let post = CameraMatrix::new(roll_wb_matrix(roll.wb))?;
-        let gain = roll.gain();
+    // Working-view and repair entrypoints share this layout; only baseline fields are populated.
+    pub(crate) fn photographic(baseline: FilmBaseline) -> Result<Self, Error> {
+        let post = CameraMatrix::new(film_wb_matrix(baseline.wb))?;
+        let gain = baseline.gain();
         Ok(Self {
             post: post.columns,
             log_roll_gain: gain.ln() as f32,
@@ -84,15 +84,15 @@ impl ProcessingParameters {
 
     pub fn positive(
         negative: impl Into<NegativeInput>,
-        roll: RollSettings,
+        baseline: FilmBaseline,
         camera_to_ap1: DMat3,
     ) -> Result<Self, Error> {
         let negative = negative.into();
         validate_camera_matrix(camera_to_ap1)?;
         CameraMatrix::new(camera_to_ap1)?;
         let response = negative.parameters()?;
-        let gain = roll.gain();
-        let matrix = roll_wb_matrix(roll.wb);
+        let gain = baseline.gain();
+        let matrix = film_wb_matrix(baseline.wb);
         let (toe, shoulder) = response.shape;
         let reference = packed_constants(response.base, 0.)?;
         let gamma = packed_constants(response.gammas, 0.)?;
@@ -126,12 +126,12 @@ impl ProcessingParameters {
         Ok(result)
     }
 
-    /// Digital interpretation is identity; Roll exposure rides in the post-conversion matrix.
-    pub fn digital(roll: RollSettings, camera_to_ap1: DMat3) -> Result<Self, Error> {
+    /// Digital interpretation is identity; Baseline exposure rides in the post-conversion matrix.
+    pub fn digital(baseline: FilmBaseline, camera_to_ap1: DMat3) -> Result<Self, Error> {
         validate_camera_matrix(camera_to_ap1)?;
         CameraMatrix::new(camera_to_ap1)?;
-        let gain = roll.gain();
-        let post = CameraMatrix::new(roll_wb_matrix(roll.wb) * gain)?;
+        let gain = baseline.gain();
+        let post = CameraMatrix::new(film_wb_matrix(baseline.wb) * gain)?;
         Ok(Self {
             post: post.columns,
             stage: STAGE_DIGITAL,
@@ -142,12 +142,12 @@ impl ProcessingParameters {
     /// Build packed parameters, interpreting source samples through `stage`.
     pub fn interpret(
         input: impl Into<InputInterpretation>,
-        roll: RollSettings,
+        baseline: FilmBaseline,
         camera_to_ap1: DMat3,
     ) -> Result<Self, Error> {
         let input = input.into();
         match input {
-            InputInterpretation::Digital => Self::digital(roll, camera_to_ap1),
+            InputInterpretation::Digital => Self::digital(baseline, camera_to_ap1),
             crate::processing::InputInterpretation::Film(
                 crate::processing::FilmInterpretation::Negative { .. },
             ) => {
@@ -155,7 +155,7 @@ impl ProcessingParameters {
                     channel: 0,
                     reason: "measure Dmin",
                 })?;
-                Self::positive(negative, roll, camera_to_ap1)
+                Self::positive(negative, baseline, camera_to_ap1)
             }
         }
     }

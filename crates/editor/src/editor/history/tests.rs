@@ -2,7 +2,7 @@ use super::*;
 
 fn exposure(value: f64) -> ProjectVersion {
     let mut project = ProjectVersion::default();
-    project.roll.exposure = value;
+    project.input.film_baseline_mut().unwrap().exposure = value;
     project
 }
 
@@ -13,8 +13,8 @@ fn chronological_snapshots_group_gestures_and_branch_only_on_changed_acceptance(
     history.record(exposure(0.), exposure(0.5), "Exposure", None, gesture);
     history.record(exposure(0.5), exposure(1.), "Exposure", None, gesture);
     assert_eq!(history.undo.len(), 1);
-    assert_eq!(history.undo[0].before.roll.exposure, 0.);
-    assert_eq!(history.undo[0].after.roll.exposure, 1.);
+    assert_eq!(history.undo[0].before.input.film_baseline().exposure, 0.);
+    assert_eq!(history.undo[0].after.input.film_baseline().exposure, 1.);
     let mut accepted = exposure(1.);
     history.restore(&mut accepted, Direction::Undo).unwrap();
     assert_eq!(accepted, exposure(0.));
@@ -30,7 +30,17 @@ fn chronological_snapshots_group_gestures_and_branch_only_on_changed_acceptance(
     assert_eq!(accepted, exposure(1.));
     history.record(exposure(1.), exposure(-1.), "Exposure", None, None);
     assert!(history.redo.is_empty());
-    assert_eq!(history.undo.last().unwrap().after.roll.exposure, -1.);
+    assert_eq!(
+        history
+            .undo
+            .last()
+            .unwrap()
+            .after
+            .input
+            .film_baseline()
+            .exposure,
+        -1.
+    );
 }
 
 fn round_trip(mut editor: Editor, before: &ProjectVersion, after: &ProjectVersion) -> Editor {
@@ -93,7 +103,7 @@ fn authored_history_restores_import_crop_dust_local_and_analysis_before_consumer
     // Calibration is fixture setup; accepted picks have independent controller coverage.
     editor.set_dmin(Some(DVec3::splat(0.2)));
     editor.document.source = false;
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let before_crop = editor.history_snapshot();
     editor.begin_crop();
     editor.document.crop_edit_mut().unwrap().draft.size = [256, 256];
@@ -230,15 +240,15 @@ fn a_gesture_returning_to_its_start_preserves_redo_and_does_not_absorb_an_earlie
     history.finish_group();
     assert_eq!(history.undo.len(), 1);
     assert_eq!(history.redo.len(), 1);
-    assert_eq!(history.undo[0].after.roll.exposure, 1.);
+    assert_eq!(history.undo[0].after.input.film_baseline().exposure, 1.);
     history.record(exposure(1.), exposure(1.5), "Gesture", None, gesture);
     history.record(exposure(1.5), exposure(1.), "Gesture", None, gesture);
     history.record(exposure(1.), exposure(1.75), "Gesture", None, gesture);
     history.finish_group();
     assert_eq!(history.undo.len(), 2);
-    assert_eq!(history.undo[0].after.roll.exposure, 1.);
-    assert_eq!(history.undo[1].before.roll.exposure, 1.);
-    assert_eq!(history.undo[1].after.roll.exposure, 1.75);
+    assert_eq!(history.undo[0].after.input.film_baseline().exposure, 1.);
+    assert_eq!(history.undo[1].before.input.film_baseline().exposure, 1.);
+    assert_eq!(history.undo[1].after.input.film_baseline().exposure, 1.75);
     assert!(history.redo.is_empty());
 }
 
@@ -255,9 +265,16 @@ fn snapshot_capacity_drops_oldest_complete_actions() {
         );
     }
     assert_eq!(history.undo.len(), HISTORY_LIMIT);
-    assert_eq!(history.undo[0].before.roll.exposure, 3.);
+    assert_eq!(history.undo[0].before.input.film_baseline().exposure, 3.);
     assert_eq!(
-        history.undo.last().unwrap().after.roll.exposure,
+        history
+            .undo
+            .last()
+            .unwrap()
+            .after
+            .input
+            .film_baseline()
+            .exposure,
         (HISTORY_LIMIT + 3) as f64
     );
 }
@@ -292,7 +309,13 @@ fn same_visit_replay_leaves_the_current_source_toggle_alone() {
             .unwrap()
             .developed
             .clone();
-        editor.document.project.roll.exposure = 0.75;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 0.75;
         editor.record_edit(before.clone(), "Roll exposure", None);
         let after = editor.document.project.clone();
 
@@ -507,18 +530,29 @@ fn save_completion_baselines_only_the_written_snapshot_and_undo_can_return_to_it
         |e, cx| {
             e.save_project(path, crate::project::Save::Replace, None, cx);
             let before = e.history_snapshot();
-            e.document.project.roll.exposure = 0.375;
+            e.document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.375;
             e.record_edit(before, "Roll exposure", None);
         },
     );
-    assert_eq!(written.project.roll.exposure, 0.);
+    assert_eq!(written.project.input.film_baseline().exposure, 0.);
     assert!(editor.document.dirty());
-    assert_eq!(editor.document.project.roll.exposure, 0.375);
+    assert_eq!(
+        editor.document.project.input.film_baseline().exposure,
+        0.375
+    );
     editor = accept_history(editor, Direction::Undo);
     assert!(!editor.document.dirty());
     editor = accept_history(editor, Direction::Redo);
     assert!(editor.document.dirty());
-    assert_eq!(editor.document.project.roll.exposure, 0.375);
+    assert_eq!(
+        editor.document.project.input.film_baseline().exposure,
+        0.375
+    );
 }
 
 #[test]
@@ -546,7 +580,13 @@ fn incompatible_reference_is_an_ordinary_history_branch() {
 fn failed_open_keeps_history_and_only_accepted_document_replacement_clears_it() {
     let mut editor = controller();
     let before = editor.history_snapshot();
-    editor.document.project.roll.exposure = 0.5;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.5;
     editor.record_edit(before, "Roll exposure", None);
     editor = crate::editor::tests::complete_document_operation(
         editor,
@@ -557,7 +597,7 @@ fn failed_open_keeps_history_and_only_accepted_document_replacement_clears_it() 
         },
     );
     assert_eq!(editor.document.history.undo.len(), 1);
-    assert_eq!(editor.document.project.roll.exposure, 0.5);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
     editor = crate::editor::tests::complete_document_operation(
         editor,
         Duration::from_secs(60),
@@ -578,13 +618,24 @@ fn draft_preview_preserves_accepted_history_and_metadata_edits_commit_directly()
     let original = editor.history_snapshot();
     let mut edit = editor.edit_project("Rendering settings").unwrap();
     let mut values = edit.values();
-    values.roll.exposure = 0.5;
+    values.input.film_baseline_mut().unwrap().exposure = 0.5;
     edit.replace(values);
-    assert_eq!(editor.document.project_snapshot().roll.exposure, 0.5);
+    assert_eq!(
+        editor
+            .document
+            .project_snapshot()
+            .input
+            .film_baseline()
+            .exposure,
+        0.5
+    );
     assert_eq!(editor.document.state.project, original);
     assert!(editor.document.history.undo.is_empty());
     drop(edit);
-    assert_eq!(editor.document.project_snapshot().roll, original.roll);
+    assert_eq!(
+        editor.document.project_snapshot().input.film_baseline(),
+        original.input.film_baseline()
+    );
 
     editor
         .edit_adjustment_layers(|layers| {
@@ -783,7 +834,13 @@ fn busy_work_and_decisions_cannot_dispatch_document_history() {
     for busy in [false, true] {
         let mut editor = controller();
         let before = editor.history_snapshot();
-        editor.document.project.roll.exposure = 1.;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 1.;
         editor.record_edit(before, "Exposure", None);
         assert!(editor.history_available());
         if busy {
@@ -823,7 +880,7 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
             loader.close();
         }
         let before = editor.history_snapshot();
-        editor.document.project.roll.exposure = 0.75;
+        set_photo_exposure(&mut editor, id, 0.75);
         editor.record_edit(before.clone(), "Exposure", None);
         let after = editor.document.project.clone();
         std::fs::remove_file(raw.path()).unwrap();
@@ -865,6 +922,16 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
     }
 }
 
+fn set_photo_exposure(editor: &mut Editor, id: SourceId, exposure: f64) {
+    let source = editor.document.project.source_mut(id).unwrap();
+    let layers = source.adjustment_layers.as_mut().unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.photo.exposure = exposure
+        })
+        .unwrap();
+}
+
 #[test]
 fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initialization() {
     use crate::{processing::InputSettings, source::SourceLoader};
@@ -889,13 +956,24 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
         "alternate development belongs to live initialization, not the document snapshot"
     );
     let before = editor.history_snapshot();
-    editor.document.project.roll.exposure = 0.75;
+    set_photo_exposure(&mut editor, id, 0.75);
     editor.record_edit(before, "Exposure", None);
     std::fs::remove_file(raw.path()).unwrap();
     crate::application::test_support::with_application(editor, |app| {
         app.enter(|editor, cx| {
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.project.roll.exposure, 0.);
+            assert_eq!(
+                editor
+                    .document
+                    .project
+                    .source(id)
+                    .unwrap()
+                    .grade_snapshot()
+                    .layers()[0]
+                    .photo
+                    .exposure,
+                0.
+            );
             assert!(Arc::ptr_eq(
                 &pixels,
                 &editor
@@ -970,7 +1048,13 @@ fn a_live_project_or_document_edit_rejects_history_without_retiring_the_owner() 
     for document in [false, true] {
         let mut editor = crate::editor::tests::fixture();
         let before = editor.history_snapshot();
-        editor.document.project.roll.exposure = 1.;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 1.;
         editor.record_edit(before, "Exposure", None);
         let accepted = editor.document.project.clone();
         if document {
@@ -1002,7 +1086,7 @@ fn a_live_project_or_document_edit_rejects_history_without_retiring_the_owner() 
             drop(edit);
         }
         editor.restore_history(Direction::Undo, &UiContext::render_only());
-        assert_eq!(editor.document.project.roll.exposure, 0.);
+        assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
         assert_eq!(
             (
                 editor.document.history.undo.len(),

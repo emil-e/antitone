@@ -39,7 +39,7 @@ fn assert_matched_reference_in_views(film_enabled: bool) {
             let recipe = painted.view().capture().recipe().unwrap();
             assert_eq!(recipe.grain.enabled, film_enabled);
             assert_eq!(recipe.grain.amount, 0.);
-            assert_eq!(editor.document.project.roll.exposure, 0.);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
             assert_eq!(editor.photo_settings().exposure, 0.);
             let reference = editor
                 .document
@@ -151,7 +151,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
             assert!(Arc::ptr_eq(&native, &ready.developed));
         });
 
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         use egui::accesskit::{Role, Toggled};
         assert_eq!(
             h.get_by_role_and_label(Role::RadioButton, "Film negative")
@@ -196,7 +196,7 @@ fn explicit_digital_switch_prepares_reused_negative_pixels_before_ready() {
                 .expect("Digital readiness must include preparation");
             assert!((reference.ev() - 1.3).abs() < 0.03, "{reference:?}");
             assert!(!editor.document.source);
-            assert_eq!(editor.document.project.roll.exposure, 0.);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
             assert_eq!(editor.photo_settings().exposure, 0.);
         });
     });
@@ -404,9 +404,8 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     document.import(&[first, second]).unwrap();
     let id = document.project.sources[0].id;
     let other_id = document.project.sources[1].id;
-    document.project.roll.exposure = 16.;
     let mut layers = AdjustmentLayers::default();
-    for exposure in [16., 16., 16., 16., 16., 16., 5.5] {
+    for exposure in [16., 16., 16., 16., 16., 16., 16., 5.5] {
         layers
             .add(
                 "Range control".into(),
@@ -421,7 +420,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
     super::super::processing::source_stages(
         None,
         document.project.input.clone(),
-        document.project.roll,
+        document.project.input.film_baseline(),
         document.project.source(id).unwrap(),
         document.fixture_area(id),
     )
@@ -459,11 +458,7 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
             let displayed = editor.canvas_frame.displayed.as_ref().unwrap();
             assert!(!displayed.view().capture().is_inspection());
             let recipe = editor
-                .positive_recipe(
-                    editor.input(),
-                    editor.document.project_snapshot().roll,
-                    editor.photo_settings(),
-                )
+                .positive_recipe(editor.input(), editor.photo_settings())
                 .unwrap();
             assert_eq!(
                 displayed.view().capture().recipe().map(AsRef::as_ref),
@@ -512,7 +507,19 @@ fn cold_open_preserves_metadata_and_valid_extreme_normalized_layers_render() {
         h.get_by_label("extreme.dng").click();
         h.step();
         wait_opened_photo(&mut h);
-        h.update(|editor| editor.document.project.roll.exposure = 0.);
+        h.update(|editor| {
+            let layers = editor
+                .document
+                .project
+                .source_mut(id)
+                .unwrap()
+                .adjustment_layers
+                .as_mut()
+                .unwrap();
+            layers
+                .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.)
+                .unwrap();
+        });
         h.step();
         super::workflow::wait_settled(&mut h);
         h.read(|editor| {

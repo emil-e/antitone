@@ -265,9 +265,19 @@ fn source_cache_key_excludes_grading_but_includes_locator_development_and_id() {
             layer.photo.exposure = 7.12345
         })
         .unwrap();
-    document.project.roll.exposure = 1.5;
-    document.project.orientation.flip_horizontal = true;
-    document.project.orientation.turn_clockwise();
+    document.project.input.film_baseline_mut().unwrap().exposure = 1.5;
+    document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
+    document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
     document
         .project
         .source_mut(id)
@@ -677,7 +687,7 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
     assert_ne!(accepted_key, unchanged_key, "the control value is accepted");
     let mut document_draft = editor.edit_project("Rendering settings").unwrap();
     let mut values = document_draft.values();
-    values.roll.exposure = 0.5;
+    values.input.film_baseline_mut().unwrap().exposure = 0.5;
     document_draft.replace(values);
     assert_ne!(recipe(&editor, other), other_before);
     assert_eq!(key(&editor.document, id), accepted_key);
@@ -2042,6 +2052,8 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         };
         let source = document.project.source(id).unwrap().clone();
         let disk = disk::DiskCache::at(directory.path().join("cache"));

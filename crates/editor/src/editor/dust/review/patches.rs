@@ -134,9 +134,9 @@ fn render(
         // A common gain keeps chromaticity; cap shadow lift so near-black grain does not set the viewing exposure.
         let half_stops = ((0.18 / median.max(1e-6)).log2().clamp(-5., 3.) * 2.).round() as i32;
         if let std::collections::btree_map::Entry::Vacant(slot) = graphs.entry(half_stops) {
-            let normalized = Grading::roll_image(
+            let normalized = Grading::baseline_image(
                 grade.clone(),
-                crate::processing::RollSettings {
+                crate::processing::FilmBaseline {
                     exposure: f64::from(half_stops) / 2.,
                     ..Default::default()
                 },

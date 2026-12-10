@@ -70,7 +70,18 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     document.project.input = InputSettings::Digital {};
     document.import(std::slice::from_ref(&path)).unwrap();
     let id = document.project.sources[0].id;
-    document.project.roll.wb.warmth = 0.125;
+    let layers = document
+        .project
+        .source_mut(id)
+        .unwrap()
+        .adjustment_layers
+        .as_mut()
+        .unwrap();
+    layers
+        .edit(layers.records()[0].id, |layer| {
+            layer.photo.wb.warmth = 0.125
+        })
+        .unwrap();
     let project_path = directory.path().join("accepted.antitone");
     document.save(&project_path, Save::New).unwrap();
     let baseline = DevelopedSource::open(&path, None).unwrap();
@@ -93,7 +104,13 @@ fn cold_digital_reopen_uses_current_as_shot_wb_and_keeps_authored_wb() {
     );
     let opened = Document::open(&project_path).unwrap();
     assert!(!opened.dirty());
-    assert_eq!(opened.project.roll.wb.warmth, 0.125);
+    assert_eq!(
+        opened.project.source(id).unwrap().grade_snapshot().layers()[0]
+            .photo
+            .wb
+            .warmth,
+        0.125
+    );
     let loader = source_loading::SourceLoader::new();
     let developed = Request {
         source: opened.source_input(id, &Default::default()).unwrap(),
@@ -255,7 +272,7 @@ fn open_keeps_the_map_when_the_reference_is_unavailable() {
         .project
         .remove_from_filmstrip(reference_id)
         .unwrap();
-    document.project.roll.exposure = 0.375;
+    document.project.input.film_baseline_mut().unwrap().exposure = 0.375;
     let recorded = document.project.source(photo_id).unwrap().clone();
     let path = directory.path().join("map.antitone");
     document.save(&path, Save::New).unwrap();
@@ -263,7 +280,7 @@ fn open_keeps_the_map_when_the_reference_is_unavailable() {
     let opened = Document::open(&path).unwrap();
     assert!(!opened.dirty());
     assert_eq!(opened.project.source(photo_id).unwrap(), &recorded);
-    assert_eq!(opened.project.roll.exposure, 0.375);
+    assert_eq!(opened.project.input.film_baseline().exposure, 0.375);
     assert_eq!(opened.project.input.flat_field().unwrap().map, map);
     assert!(opened.project.source(reference_id).is_err());
 }
@@ -308,8 +325,8 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             layers
                 .edit(layers.records()[0].id, |layer| layer.photo.exposure = 0.375)
                 .unwrap();
-            document.project.roll.exposure = 0.25;
             if !digital {
+                document.project.input.film_baseline_mut().unwrap().exposure = 0.25;
                 let area = document.fixture_area(id);
                 let map = Arc::new(
                     crate::flat_field::FlatField::from_nodes(
