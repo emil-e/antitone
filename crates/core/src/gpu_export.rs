@@ -16,7 +16,7 @@ use crate::{
 #[cfg(test)]
 use crate::{
     adjustment_layers::AdjustmentLayerSnapshot,
-    processing::{InputSettings, RollSettings},
+    processing::{FilmBaseline, InputSettings},
     render_fixture::RenderFixture,
     scan::DevelopedSource,
 };

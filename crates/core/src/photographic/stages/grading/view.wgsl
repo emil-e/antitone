@@ -3,7 +3,7 @@ fn evaluation_grade_covered(pixel: vec4f) -> bool {
     return mask == 0u || (u32(pixel.w) & mask) != 0u;
 }
 
-fn evaluation_roll(pixel: vec4f, position: vec2f) -> vec4f {
+fn evaluation_baseline(pixel: vec4f, position: vec2f) -> vec4f {
     if !evaluation_grade_covered(pixel) {
         return vec4f(0.0);
     }

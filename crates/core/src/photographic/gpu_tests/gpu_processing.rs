@@ -10,7 +10,7 @@ use crate::{
     photographic::camera::ProcessingSource, photographic::parameters::ProcessingParameters,
 };
 use antitone::color::Balance;
-use antitone::processing::{Calibration, InputSettings, NegativeInput, Response, RollSettings};
+use antitone::processing::{Calibration, FilmBaseline, InputSettings, NegativeInput, Response};
 use glam::{DMat3, DVec3, Vec4};
 
 use crate::photographic::reference;
@@ -127,8 +127,8 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                 InputSettings::Digital {},
             ] {
                 for roll in [
-                    RollSettings::default(),
-                    RollSettings {
+                    FilmBaseline::default(),
+                    FilmBaseline {
                         exposure: -1.,
                         wb: Balance {
                             warmth: 0.2,
@@ -250,7 +250,7 @@ fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() 
         &queue,
         &fixture,
         &source,
-        ProcessingParameters::positive(calibration, RollSettings::default(), DMat3::IDENTITY)
+        ProcessingParameters::positive(calibration, FilmBaseline::default(), DMat3::IDENTITY)
             .unwrap(),
         pixels.len(),
     );
@@ -373,7 +373,7 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
         });
         let grading = crate::photographic::stages::grading::Grading::new(
             &device.limits(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             SourceRegion {
                 x: 0,
@@ -584,7 +584,7 @@ fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
         AuthoredPhotograph::new(
             &limits,
             extreme,
-            RollSettings::default(),
+            FilmBaseline::default(),
             valid,
             DMat3::from_diagonal(DVec3::splat(1e20)),
             area
@@ -601,7 +601,7 @@ fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
         AuthoredPhotograph::new(
             &limits,
             extreme,
-            RollSettings::default(),
+            FilmBaseline::default(),
             extreme_grade,
             DMat3::IDENTITY,
             area
@@ -621,9 +621,9 @@ fn extreme_finite_response_and_grade_controls_remain_packable_for_gpu_execution(
             tint: 1.0,
         },
     );
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 16.0,
-        ..RollSettings::default()
+        ..FilmBaseline::default()
     };
     assert!(
         AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {

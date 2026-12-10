@@ -4,7 +4,7 @@ mod negative_response;
 use antitone::{
     color::Balance,
     processing::{Calibration, DEFAULT_GAMMA, Inversion, NegativeInput, Response},
-    sampling::{mean, roll_neutral},
+    sampling::{film_neutral, mean},
 };
 use glam::DVec3;
 use negative_response::{GRAY_TO_SPEED_EXPOSURE, scan_for_positive};
@@ -276,7 +276,7 @@ fn neutral_fit_uses_actual_response_and_keeps_unrelated_settings() {
             .map(|e| scan_for_positive(truth, DVec3::splat(e)))
             .into();
         let initial = negative(cal, response, DEFAULT_GAMMA, Balance::default());
-        let balance = roll_neutral(initial, &patch, glam::DMat3::IDENTITY).unwrap();
+        let balance = film_neutral(initial, &patch, glam::DMat3::IDENTITY).unwrap();
         assert!((balance.warmth - truth.gamma_balance.warmth).abs() < 1e-8);
         assert!((balance.tint - truth.gamma_balance.tint).abs() < 1e-8);
         let fitted = negative(cal, response, DEFAULT_GAMMA, balance);
@@ -288,6 +288,6 @@ fn neutral_fit_uses_actual_response_and_keeps_unrelated_settings() {
         assert!((rgb.max_element() - rgb.min_element()).abs() < 1e-9);
         assert_eq!(initial.response, response);
         assert_eq!(initial.gamma, DEFAULT_GAMMA);
-        assert!(roll_neutral(initial, &[cal.dmin], glam::DMat3::IDENTITY).is_err());
+        assert!(film_neutral(initial, &[cal.dmin], glam::DMat3::IDENTITY).is_err());
     }
 }

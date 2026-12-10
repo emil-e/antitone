@@ -98,7 +98,7 @@ pub(crate) fn grade_anchors(
     Ok((!cancelled()).then(|| {
         let proposal = Proposal {
             negative,
-            roll: RollSettings { wb, exposure: 0. },
+            baseline: FilmBaseline { wb, exposure: 0. },
             photos: vec![AdjustmentLayerSettings::default(); frames.len()],
             frames: statistics,
         };

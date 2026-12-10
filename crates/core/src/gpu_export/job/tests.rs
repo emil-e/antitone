@@ -44,8 +44,9 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
-        roll: RollSettings::default(),
         ..Default::default()
     };
     let id = project
@@ -131,7 +132,7 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     {
         *gamma = 0.1;
     }
-    project.roll.exposure = 0.5;
+    project.input.film_baseline_mut().unwrap().exposure = 0.5;
     let mut recipe = project.image_recipe_for_native(id, &scan, None).unwrap();
     recipe.neutral.correction = scan_field.clone();
     let input = recipe.neutral.input;
@@ -140,7 +141,7 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
         AuthoredPhotograph::new(
             &device.limits(),
             input,
-            RollSettings::default(),
+            FilmBaseline::default(),
             recipe.grade.clone(),
             matrix,
             area
@@ -481,7 +482,7 @@ fn digital_source_scale_reaches_neutral_repairs_and_scene_linear_exports_at_zero
                 [-16, 0],
             )
             .unwrap();
-        assert_eq!(project.roll.exposure, 0.);
+        assert_eq!(project.input.film_baseline().exposure, 0.);
         assert!(
             project
                 .source(id)

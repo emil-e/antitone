@@ -150,7 +150,7 @@ impl Grade {
         Ok(Self {
             calibration: proposal.negative.calibration,
             gamma_balance: proposal.negative.gamma_balance,
-            roll_wb: proposal.roll.wb,
+            roll_wb: proposal.baseline.wb,
             layers,
         })
     }
@@ -174,10 +174,16 @@ impl Grade {
         } = interpretation;
         *dmin = Some(self.calibration.dmin);
         *gamma_balance = self.gamma_balance;
-        // Analyze meters provisional positives for classification; accepted exposure starts at zero.
-        project.roll = crate::processing::RollSettings {
-            exposure: 0.,
+        let baseline = project
+            .input
+            .film_baseline_mut()
+            .ok_or(Error::InvalidParameter(
+                "roll analysis requires a film input",
+            ))?;
+        // Classifier metering is provisional; accepted exposure starts at zero.
+        *baseline = crate::processing::FilmBaseline {
             wb: self.roll_wb,
+            exposure: 0.,
         };
         for (id, layers) in &self.layers {
             project.source_mut(*id)?.adjustment_layers = Some(layers.clone());
@@ -685,7 +691,7 @@ impl AnalyzeTool {
         match result {
             Ok(Some(approved)) => {
                 self.review = Some(Review { approved });
-                editor.tab = 0;
+                editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
                 editor.document.visit.analysis_view = ReviewView::default();
                 editor.document.visit.analysis_view.viewport.fit();
                 editor.status = "Review sampling areas".into();

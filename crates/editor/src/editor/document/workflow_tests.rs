@@ -502,7 +502,12 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
         });
         let (snapshot, visit, native, store) = app.update(|e| {
             let before = e.history_snapshot();
-            e.document.project.roll.exposure = 0.25;
+            e.document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.25;
             e.record_edit(before, "Exposure", None);
             (
                 e.document.state.project.clone(),

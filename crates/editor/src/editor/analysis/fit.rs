@@ -325,7 +325,7 @@ impl Fit {
         let mut classifier = semantic_wb.load();
         let load_seconds = load_started.elapsed().as_secs_f64();
         let negative = proposal.negative;
-        let classifier_wb = crate::color::wb_matrix(proposal.roll.wb)?;
+        let classifier_wb = crate::color::wb_matrix(proposal.baseline.wb)?;
         let classifier_gain = classifier_ev.exp2();
         let posts: Vec<_> = self
             .cameras
@@ -356,8 +356,8 @@ impl Fit {
         log::info!(
             seconds = started.elapsed().as_secs_f64(),
             load_seconds,
-            warmth = proposal.roll.wb.warmth,
-            tint = proposal.roll.wb.tint;
+            warmth = proposal.baseline.wb.warmth,
+            tint = proposal.baseline.wb.tint;
             "analysis_semantic_wb_completed"
         );
         self.propose(proposal, cancelled)
@@ -420,7 +420,7 @@ impl Fit {
                 width,
                 height,
             },
-            project.orientation,
+            project.input.scan_orientation(),
             self.cameras[index].orientation,
         )?;
         let [w, h] = orientation.size();
@@ -487,7 +487,7 @@ impl Fit {
             InputTransform::new(&candidate.input, self.cameras[index].camera_to_ap1)?;
             Grading::new(
                 &self.evaluation.device().limits(),
-                candidate.roll,
+                candidate.input.film_baseline(),
                 record.grade_snapshot(),
                 area,
             )?;

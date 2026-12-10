@@ -9,7 +9,7 @@ use crate::{
     frame_raster::FrameRaster,
     geometry::{Composition, Orientation, QuarterTurns, SourcePoint},
     photographic::stages::flat_field::GpuFlatField,
-    processing::{Calibration, RollSettings},
+    processing::{Calibration, FilmBaseline},
     render_fixture::RenderFixture,
     rendering::execution::test_support::OutputReference,
     scan::DevelopedSource,
@@ -173,7 +173,7 @@ fn controls(
         reference_ev: None,
         field,
         input: calibration.into(),
-        roll: RollSettings::default(),
+        baseline: FilmBaseline::default(),
         grade,
         repairs: &[],
         composition,
@@ -194,7 +194,7 @@ fn compare_scene(
 ) {
     let scalar = AdjustmentLayerPipeline::new(
         calibration,
-        RollSettings::default(),
+        FilmBaseline::default(),
         grade,
         scan.camera_to_ap1(),
     )
@@ -333,7 +333,7 @@ fn compare_display(
 ) {
     let scalar = AdjustmentLayerPipeline::new(
         calibration,
-        RollSettings::default(),
+        FilmBaseline::default(),
         grade,
         scan.camera_to_ap1(),
     )

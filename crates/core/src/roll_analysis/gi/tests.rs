@@ -85,7 +85,7 @@ fn seed(negative: NegativeInput, count: usize) -> SeedEstimate {
                 gamma_balance: Balance::default(),
                 ..negative
             },
-            roll: RollSettings {
+            baseline: FilmBaseline {
                 exposure: 0.,
                 wb: Balance {
                     warmth: 0.6,
@@ -319,9 +319,9 @@ fn one_pass_recovers_authored_shared_curves_and_refreshes_only_shared_wb_and_exp
             < 2e-5
     );
     assert!(
-        (result.roll.wb.warmth + 0.3)
+        (result.baseline.wb.warmth + 0.3)
             .abs()
-            .max((result.roll.wb.tint + 0.05).abs())
+            .max((result.baseline.wb.tint + 0.05).abs())
             < 2e-5
     );
     assert!(
@@ -356,7 +356,7 @@ fn one_pass_recovers_authored_shared_curves_and_refreshes_only_shared_wb_and_exp
         })
         .collect();
     let expected_ev = (0.18 / quantile(&mut medians, 0.5)).log2();
-    assert!((result.roll.exposure - expected_ev).abs() < 1e-4);
+    assert!((result.baseline.exposure - expected_ev).abs() < 1e-4);
     let pair = refine(
         &frames[..2],
         &refs[..2],
@@ -367,9 +367,9 @@ fn one_pass_recovers_authored_shared_curves_and_refreshes_only_shared_wb_and_exp
     .unwrap()
     .unwrap();
     assert!(
-        (pair.roll.wb.warmth + 0.45)
+        (pair.baseline.wb.warmth + 0.45)
             .abs()
-            .max((pair.roll.wb.tint + 0.1).abs())
+            .max((pair.baseline.wb.tint + 0.1).abs())
             < 2e-5
     );
 }
@@ -612,9 +612,9 @@ fn wb_range_abstention_does_not_drop_a_photo_from_gamma_or_install_individual_co
             .contains("outside the control range")
     );
     assert!(
-        (proposal.roll.wb.warmth + 0.3)
+        (proposal.baseline.wb.warmth + 0.3)
             .abs()
-            .max((proposal.roll.wb.tint + 0.05).abs())
+            .max((proposal.baseline.wb.tint + 0.05).abs())
             < 2e-5
     );
     assert!(

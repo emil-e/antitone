@@ -29,7 +29,7 @@ fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_resto
     ] {
         setup(|mut h, _directory| {
             set_layout(&mut h, size, width);
-            stage(&mut h, "Roll");
+            stage(&mut h, "Conversion");
             click_action(&mut h, "Auto-crop roll");
             overlay::wait_context(&mut h);
             let source = h.read(|editor| editor.document.visit.current_source.unwrap());

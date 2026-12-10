@@ -63,7 +63,13 @@ fn wait_for(app: &mut TestApplication<'_, Editor>, entered: &mpsc::Receiver<()>)
 fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
     for phase in [WritePhase::BeforeWrite, WritePhase::Published] {
         let mut editor = crate::editor::tests::fixture();
-        editor.document.project.roll.exposure = 1.25;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 1.25;
         let expected = editor.document.project.clone();
         let (starts, published, mut release) = observe(&mut editor.document.state, phase);
         let directory = tempfile::tempdir().unwrap();
@@ -92,7 +98,7 @@ fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
                 assert!(
                     editor.document.path.is_none() && editor.document.project.sources.is_empty()
                 );
-                assert_eq!(editor.document.project.roll.exposure, 0.);
+                assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
                 assert!(!editor.document.write.pending() && !editor.interaction_blocked());
                 assert!(!editor.allow_close && !editor.dialogs.is_open());
             });
@@ -103,7 +109,13 @@ fn retired_save_can_finish_writing_but_cannot_accept_into_another_document() {
 #[test]
 fn file_workflow_retirement_does_not_disown_an_already_published_save() {
     let mut editor = crate::editor::tests::fixture();
-    editor.document.project.roll.exposure = 0.75;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.75;
     let expected = editor.document.project.clone();
     let (starts, published, mut release) =
         observe(&mut editor.document.state, WritePhase::Published);
@@ -240,7 +252,13 @@ fn a_real_devices_lut_capacity_does_not_limit_saved_json() {
 #[test]
 fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written_snapshot() {
     let mut editor = crate::editor::tests::fixture();
-    editor.document.project.roll.exposure = 0.25;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.25;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("older-snapshot.antitone");
     let hold = crate::background::testing::pause();
@@ -253,7 +271,7 @@ fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written
                 cx,
             );
             let mut edit = editor.edit_project("Later accepted exposure").unwrap();
-            edit.update(|project| project.roll.exposure = 0.75);
+            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
             editor.commit_project(edit).unwrap();
         });
         app.pump();
@@ -261,10 +279,13 @@ fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.write.pending() && editor.dialogs.is_open()
         });
-        assert_eq!(Project::load(&path).unwrap().roll.exposure, 0.25);
+        assert_eq!(
+            Project::load(&path).unwrap().input.film_baseline().exposure,
+            0.25
+        );
         app.update(|editor| {
             assert!(!editor.allow_close && editor.document.dirty());
-            assert_eq!(editor.document.project.roll.exposure, 0.75);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
             assert_eq!(
                 editor.history_label(super::super::history::Direction::Undo),
                 Some("Later accepted exposure")
@@ -283,9 +304,15 @@ fn an_after_save_close_reprompts_for_accepted_edits_that_were_not_in_the_written
 #[test]
 fn a_conflicting_edit_declines_save_without_retiring_the_edit_or_queueing_a_transition() {
     let mut editor = crate::editor::tests::fixture();
-    editor.document.project.roll.exposure = 0.75;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.75;
     let mut edit = editor.edit_project("Unfinished controls").unwrap();
-    edit.update(|project| project.roll.exposure = 1.5);
+    edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 1.5);
     let preview = edit.preview();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("accepted.antitone");
@@ -301,7 +328,7 @@ fn a_conflicting_edit_declines_save_without_retiring_the_edit_or_queueing_a_tran
         app.pump();
         app.read(|editor| {
             assert!(preview.active());
-            assert_eq!(editor.document.project.roll.exposure, 0.75);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
             assert!(!editor.document.write.pending() && !editor.document.files.pending());
             assert!(!editor.allow_close && !editor.dialogs.is_open());
         });
@@ -311,7 +338,10 @@ fn a_conflicting_edit_declines_save_without_retiring_the_edit_or_queueing_a_tran
         app.run_until(Duration::from_secs(15), |editor| {
             !editor.document.write.pending()
         });
-        assert_eq!(Project::load(&path).unwrap().roll.exposure, 0.75);
+        assert_eq!(
+            Project::load(&path).unwrap().input.film_baseline().exposure,
+            0.75
+        );
     });
 }
 

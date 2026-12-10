@@ -147,7 +147,7 @@ fn authored_roll_keeps_its_known_baseline_with_isolated_sensor_white_in_film_sup
                 AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(*photo)]).unwrap();
             let pipeline = AdjustmentLayerPipeline::new(
                 proposal.negative,
-                proposal.roll,
+                proposal.baseline,
                 layers,
                 matrix.unwrap(),
             )

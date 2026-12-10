@@ -11,7 +11,7 @@ pub(super) fn recipe(
     pixels: &source::Context,
     composition: Composition,
     input: impl Into<InputSettings>,
-    roll: RollSettings,
+    roll: FilmBaseline,
 ) -> crate::image_recipe::ImageRecipe {
     let input = input.into();
 
@@ -26,7 +26,7 @@ pub(super) fn recipe(
             correction: None,
         },
         denoise: input.noise_reduction(),
-        roll,
+        baseline: roll,
         grade: crate::adjustment_layers::AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
         composition,
         grain: Default::default(),
@@ -354,9 +354,9 @@ fn a_departed_downstream_capture_cannot_latch_failure_for_the_same_native_reques
     };
     let mut latest = first;
     latest.capture = PhotographRequest::Recipe(Arc::new(crate::image_recipe::ImageRecipe {
-        roll: RollSettings {
+        baseline: FilmBaseline {
             exposure: 1.,
-            ..original.roll
+            ..original.baseline
         },
         ..original
     }));

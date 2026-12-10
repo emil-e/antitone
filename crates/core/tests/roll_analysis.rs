@@ -102,9 +102,9 @@ fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
     assert!(
         (negative(&scaled).gamma_balance.tint - negative(&unity).gamma_balance.tint).abs() < 1e-9
     );
-    assert!((scaled.roll.wb.warmth - unity.roll.wb.warmth).abs() < 1e-9);
-    assert!((scaled.roll.wb.tint - unity.roll.wb.tint).abs() < 1e-9);
-    assert!((scaled.roll.exposure - unity.roll.exposure).abs() < 1e-9);
+    assert!((scaled.baseline.wb.warmth - unity.baseline.wb.warmth).abs() < 1e-9);
+    assert!((scaled.baseline.wb.tint - unity.baseline.wb.tint).abs() < 1e-9);
+    assert!((scaled.baseline.exposure - unity.baseline.exposure).abs() < 1e-9);
     assert!((scaled.photos[0].exposure - unity.photos[0].exposure).abs() < 1e-9);
 
     let unity_pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
@@ -113,7 +113,7 @@ fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             unity.negative,
-            unity.roll,
+            unity.baseline,
             layers,
             matrix,
         )
@@ -125,7 +125,7 @@ fn per_channel_development_scale_preserves_the_analyzed_positive_look() {
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             scaled.negative,
-            scaled.roll,
+            scaled.baseline,
             layers,
             matrix,
         )
@@ -172,7 +172,7 @@ fn usable_film_is_pooled_without_requiring_every_frame_to_supply_base() {
         negative(&p).gamma_balance.warmth.abs() < 1e-9
             && negative(&p).gamma_balance.tint.abs() < 1e-9
     );
-    assert_ne!(p.roll.exposure, 0.);
+    assert_ne!(p.baseline.exposure, 0.);
     assert_eq!(p.photos, vec![AdjustmentLayerSettings::default(); 2]);
 }
 
@@ -202,7 +202,7 @@ fn shared_roll_exposure_preserves_dark_and_bright_frame_placement() {
 
     // The middle frame median sets the shared gain to place it at 0.18.
     let gain = 0.18 / iso_linear_positive(1.);
-    assert!((p.roll.exposure - gain.log2()).abs() < 1e-11);
+    assert!((p.baseline.exposure - gain.log2()).abs() < 1e-11);
     assert_eq!(p.photos, vec![AdjustmentLayerSettings::default(); 3]);
 
     for ((picture, photo), response) in pictures.iter().zip(&p.photos).zip(median_responses) {
@@ -212,7 +212,7 @@ fn shared_roll_exposure_preserves_dark_and_bright_frame_placement() {
         .unwrap();
         let pipeline = antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             p.negative,
-            p.roll,
+            p.baseline,
             layers,
             DMat3::IDENTITY,
         )
@@ -251,7 +251,7 @@ fn frame_luminance_median_handles_skewed_and_even_populations() {
         // These populations have responses 1/4, 1 and 4. The even case
         // averages 1/4 and 1; the bright fifth raises the mean but not either median.
         let gain = 0.18 / iso_linear_positive(median_response);
-        assert!((p.roll.exposure - gain.log2()).abs() < 1e-11);
+        assert!((p.baseline.exposure - gain.log2()).abs() < 1e-11);
     }
 }
 
@@ -282,7 +282,7 @@ fn roll_key_weights_frames_equally_and_averages_even_medians_in_linear_luminance
     // Pooling pixels would give the largest frame more weight; averaging the
     // middle EVs would instead use a geometric mean.
     let gain = 0.18 / iso_linear_positive(1.5);
-    assert!((p.roll.exposure - gain.log2()).abs() < 1e-11);
+    assert!((p.baseline.exposure - gain.log2()).abs() < 1e-11);
     assert_eq!(p.photos, vec![AdjustmentLayerSettings::default(); 4]);
 }
 
@@ -327,8 +327,8 @@ fn repeated_samples_do_not_increase_a_frames_curve_or_wb_influence() {
         (negative(&original).gamma_balance.tint - negative(&duplicated).gamma_balance.tint).abs()
             < 1e-11
     );
-    assert!((original.roll.wb.warmth - duplicated.roll.wb.warmth).abs() < 1e-11);
-    assert!((original.roll.wb.tint - duplicated.roll.wb.tint).abs() < 1e-11);
+    assert!((original.baseline.wb.warmth - duplicated.baseline.wb.warmth).abs() < 1e-11);
+    assert!((original.baseline.wb.tint - duplicated.baseline.wb.tint).abs() < 1e-11);
     assert!(duplicated.frames.iter().all(|s| s.balance_samples == 512));
 }
 
@@ -348,12 +348,12 @@ fn shared_wb_neutralizes_the_roll_mean_without_fitting_channel_curves_to_gray() 
     let inv = Inversion::new(negative(&p)).unwrap();
     let positives: Vec<_> = source
         .iter()
-        .map(|&v| wb_matrix(p.roll.wb).unwrap() * matrix * inv.apply(v).unwrap().rgb)
+        .map(|&v| wb_matrix(p.baseline.wb).unwrap() * matrix * inv.apply(v).unwrap().rgb)
         .collect();
     let m = antitone::sampling::mean(&positives).unwrap();
     assert!((m / m.y - DVec3::ONE).abs().max_element() < 1e-8);
     assert!(negative(&p).gamma_balance.warmth.abs() + negative(&p).gamma_balance.tint.abs() < 1e-6);
-    assert!(p.roll.wb.warmth.abs() + p.roll.wb.tint.abs() > 0.01);
+    assert!(p.baseline.wb.warmth.abs() + p.baseline.wb.tint.abs() > 0.01);
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn isolated_hdr_sample_does_not_move_median_exposure_or_clip_working_pixels() {
     source[0] = BASE * 0.0001;
     let after = fit(&source);
     assert_eq!(before.negative, after.negative);
-    assert!((after.roll.exposure - before.roll.exposure).abs() < 1e-14);
+    assert!((after.baseline.exposure - before.baseline.exposure).abs() < 1e-14);
     assert!((after.photos[0].exposure - before.photos[0].exposure).abs() < 1e-14);
     let pipeline = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(after.photos[0]),
@@ -409,7 +409,7 @@ fn isolated_hdr_sample_does_not_move_median_exposure_or_clip_working_pixels() {
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             after.negative,
-            after.roll,
+            after.baseline,
             layers,
             DMat3::IDENTITY,
         )
@@ -420,7 +420,7 @@ fn isolated_hdr_sample_does_not_move_median_exposure_or_clip_working_pixels() {
         .map(|&p| (AP1_TO_XYZ * pipeline.apply(p, [0, 0]).unwrap().rgb).y)
         .collect();
     assert!(
-        y[0] > 65536. * after.roll.exposure.exp2(),
+        y[0] > 65536. * after.baseline.exposure.exp2(),
         "y0={} y1={} cal={:?}",
         y[0],
         y[1],

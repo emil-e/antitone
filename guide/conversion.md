@@ -1,21 +1,10 @@
-# Roll controls
-
-**Roll** holds the settings shared by every photograph in the project.
-
-## Tool shelf and input mode
-
-- **Turn left / right** and **Flip horizontal / vertical** orient all scans together.
-  **Reset scan orientation** returns to the files' orientation. Use the Photo tool
-  shelf to turn or flip just one photograph.
-- **Auto-crop roll** proposes crop and straightening for the whole roll. See
-  [Auto-crop](grading.md#auto-crop) for the review controls.
-- **Analyze** opens the [sampling review](analyze.md) and estimates a starting grade.
+# Conversion controls
 
 Choose **Film negative** for camera scans that need inversion and **Digital** for
-digital camera photographs. Analyze, flat-field correction, calibration, negative
-response and noise reduction are Film negative controls. Switching to Digital discards
-the film-specific settings after confirmation if any were set; the shared grade and
-Photo edits remain. Use **Undo** to restore the prior mode and settings.
+photographs taken with a digital camera.
+
+Switching to Digital asks before discarding authored Film settings. Individual photo
+edits stay in place. Use **Undo** to restore the previous mode and Film settings.
 
 ## Flat-field correction
 
@@ -30,27 +19,38 @@ balance; rerun Analyze or pick the film base and gamma balance again for the new
 **Enabled** toggles the saved correction; the section reset removes it so you can
 choose a different reference. The project saves the correction itself.
 
-## Calibration: film base
+## Calibration
 
-**Dmin (film base)** anchors black in the positive. **Analyze** measures it, or use
+**Analyze roll…** opens the [sampling review](analyze.md).
+**Dmin (film base)** anchors black in the positive. Analyze measures it, or use
 **Pick Dmin (film base)** on clear film between or around frames. Click a patch to
 measure it, or drag a rectangle and click **Apply**. The swatch and RGB readout show
 the measurement. The first usable measurement switches the viewer from the source
 negative to the positive. Use **View source** to inspect the negative again.
 
-## Gamma & balance
-
 - **Gamma** changes the overall contrast of the conversion from negative to positive.
-- **Balance** (the gamma balance wheel) changes the contrast of the colour channels
-  relative to one another. Use it when the cast varies with tone, for example cool
-  shadows and warm highlights.
-- **Eyedropper:** after measuring film base, pick a dense neutral patch to set **Gamma Balance**.
-  Roll white balance and exposure stay as set. To neutralize a patch, use the separate
-  Roll white balance eyedropper.
-- **Hold midtone colour** (pin, on by default) adjusts Roll white balance when you
+- **Gamma Balance** changes the contrast of the colour channels relative to one another.
+  Use it when the cast varies with tone, for example cool shadows and warm highlights.
+- **Gamma Balance eyedropper:** after measuring film base, pick a dense neutral patch to set the balance.
+  Film white balance and exposure stay as set. To neutralize a patch, use the separate
+  white balance eyedropper in Conversion.
+- **Hold midtone colour** (pin, on by default) adjusts Film white balance when you
   adjust Gamma or Balance manually, to hold the current photo's midtone colour. Other tones or frames
   may still shift. Unpin to stop compensation without clearing the white balance
   already set.
+
+**Reset Calibration** clears Dmin and restores Gamma and Gamma Balance. The viewer
+returns to the source negative. Toe, Shoulder, Film white balance and exposure stay
+as set. **Undo** restores the calibration.
+
+## Scan geometry
+
+Expand **Scan geometry** to turn or flip all film scans together. **Reset scan orientation**
+clears the shared transform. Use the toolbar next to the Antitone wordmark to turn
+or flip one photograph.
+
+**Auto-crop roll** proposes crops and angles for all frames. See
+[Auto-crop](grading.md#auto-crop) for the review controls.
 
 ## Toe & shoulder
 
@@ -74,8 +74,7 @@ export; Analyze leaves it alone.
 
 ## White balance and exposure
 
-The Roll **Warmth**, **Tint**, **White balance wheel** and neutral-patch **eyedropper**
-work like their [Photo counterparts](grading.md#white-balance), but apply to every
-photograph. Use Roll **Exposure** when the whole roll needs the same shift in stops.
-The slider covers ±3 EV; you can type values up to ±16 EV. Use **Photo** exposure
-for individual exceptions.
+Conversion's **White balance** and **Exposure** establish the starting point for
+all film scans before any [Photo adjustments](grading.md). Exposure's slider covers
+±3 EV; you can type values up to ±16 EV. Use Photo to adjust an individual scan or
+digital photograph.

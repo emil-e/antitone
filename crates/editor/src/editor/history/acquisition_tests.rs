@@ -25,7 +25,13 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
             let second = editor.document.project.sources[1].id;
             editor.browse_photo(second, cx);
             let before = editor.history_snapshot();
-            editor.document.project.roll.exposure = 0.75;
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.75;
             editor.record_edit(before, "Roll exposure", None);
             editor.document.visit.canvas.viewport.zoom = Some(1.75);
         });
@@ -35,14 +41,14 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
             let view = editor.visit_lifetime();
             let viewport = editor.document.visit.canvas.viewport;
             editor.restore_history(Direction::Undo, cx);
-            assert_eq!(editor.document.project.roll.exposure, 0.);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
             assert!(view.upgrade().is_some());
             assert_eq!(editor.document.visit.canvas.viewport, viewport);
             assert!(editor.document.visit.source.pending());
             assert!(!editor.interaction_blocked());
             assert_eq!(editor.history_label(Direction::Redo), Some("Roll exposure"));
             editor.restore_history(Direction::Redo, cx);
-            assert_eq!(editor.document.project.roll.exposure, 0.75);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
             assert!(view.upgrade().is_some());
         });
         assert!(
@@ -64,7 +70,7 @@ fn grading_history_preserves_the_pending_visit_and_its_source_request() {
                     .path
                     .ends_with("roll-1.dng")
             );
-            assert_eq!(editor.document.project.roll.exposure, 0.75);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
             assert_eq!(editor.history_label(Direction::Undo), Some("Roll exposure"));
         });
     });
@@ -86,14 +92,20 @@ fn rapid_history_retires_old_photo_presentation_in_both_source_delivery_orders()
                 .orientation
                 .get_or_insert_default()
                 .turn_clockwise();
-            editor.document.project.roll.exposure = value;
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = value;
             editor.record_edit(before, "Photo orientation", Some(id));
         }
         with_application(editor, |app| {
             app.enter(|editor, cx| {
                 editor.restore_history(Direction::Undo, cx);
                 assert_eq!(editor.document.visit.current_source, Some(ids[1]));
-                assert_eq!(editor.document.project.roll.exposure, 0.5);
+                assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
             });
             let mut photo = Some(held.wait_in(app, Duration::from_secs(15)));
             held.allow_future();

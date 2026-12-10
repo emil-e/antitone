@@ -182,14 +182,14 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
             (actual_balance.tint - reference_balance.tint).abs() < 2e-4,
             "{actual_balance:?} != {reference_balance:?}"
         );
-        assert!((actual.roll.exposure - reference.roll.exposure).abs() < 2e-4);
-        assert!((actual.roll.wb.warmth - reference.roll.wb.warmth).abs() < 2e-4);
-        assert!((actual.roll.wb.tint - reference.roll.wb.tint).abs() < 2e-4);
+        assert!((actual.baseline.exposure - reference.baseline.exposure).abs() < 2e-4);
+        assert!((actual.baseline.wb.warmth - reference.baseline.wb.warmth).abs() < 2e-4);
+        assert!((actual.baseline.wb.tint - reference.baseline.wb.tint).abs() < 2e-4);
 
         let mut frame_medians = Vec::new();
         for (picture, matrix) in pictures.iter().zip(matrices) {
             let luminance = (crate::color::AP1_TO_XYZ
-                * crate::color::wb_matrix(actual.roll.wb).unwrap()
+                * crate::color::wb_matrix(actual.baseline.wb).unwrap()
                 * matrix)
                 .row(1);
             let mut values = Vec::new();
@@ -219,7 +219,7 @@ fn roll_estimation_keeps_corrected_camera_headroom_and_statistical_inputs() {
         }
         // Two differently sized frames have equal influence on the linear roll key.
         let key = (frame_medians[0] + frame_medians[1]) * 0.5;
-        assert!((key * actual.roll.exposure.exp2() - 0.18).abs() < 1e-8);
+        assert!((key * actual.baseline.exposure.exp2() - 0.18).abs() < 1e-8);
         assert_eq!(
             actual.photos,
             vec![crate::adjustment_layers::AdjustmentLayerSettings::default(); frames.len()]

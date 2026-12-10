@@ -37,7 +37,7 @@ fn successful_new_or_open_retires_pending_publication_while_physical_inputs_surv
             .unwrap();
         let next = directory.path().join("next.antitone");
         let mut project = crate::project::Project::default();
-        project.roll.exposure = 0.3;
+        project.input.film_baseline_mut().unwrap().exposure = 0.3;
         project.save(&next, crate::project::Save::New).unwrap();
         let selected = tests::asset(0.7);
         let pixels = Arc::downgrade(selected.lut());
@@ -62,7 +62,7 @@ fn successful_new_or_open_retires_pending_publication_while_physical_inputs_surv
                 assert!(editor.document.lut.pending.is_none());
                 assert!(editor.document.project.rendering.lut.is_none());
                 assert_eq!(
-                    editor.document.project.roll.exposure,
+                    editor.document.project.input.film_baseline().exposure,
                     if open { 0.3 } else { 0. }
                 );
             });
@@ -141,7 +141,13 @@ fn cancelling_a_dirty_transition_preserves_pending_or_newly_accepted_choice_unde
             .document
             .save(&old, crate::project::Save::New)
             .unwrap();
-        editor.document.project.roll.exposure = 0.5;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 0.5;
         let chosen = tests::asset(0.7);
         with_application(editor, |app| {
             let call = pending(app, Slot::Lut, Source::Loaded(chosen.clone()));
@@ -172,7 +178,7 @@ fn cancelling_a_dirty_transition_preserves_pending_or_newly_accepted_choice_unde
             }
             app.read(|editor| {
                 assert_eq!(editor.document.path.as_ref(), Some(&old));
-                assert_eq!(editor.document.project.roll.exposure, 0.5);
+                assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
                 assert_eq!(editor.document.project.rendering.lut, Some(chosen.clone()));
                 assert!(!editor.dialogs.is_open());
                 assert!(editor.document.dirty());

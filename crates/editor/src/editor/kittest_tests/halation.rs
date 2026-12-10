@@ -105,9 +105,7 @@ fn digital_halation_controls_route_and_persist_independently_of_grain() {
             assert_eq!(halation.size, 0.4);
             assert_eq!(halation.strength, 0.37);
 
-            let recipe = e
-                .positive_recipe(e.input(), e.document.project.roll, e.photo_settings())
-                .unwrap();
+            let recipe = e.positive_recipe(e.input(), e.photo_settings()).unwrap();
             assert_eq!(recipe.halation, halation);
             let reopened: crate::project::Project =
                 serde_json::from_str(&serde_json::to_string(&e.document.state.project).unwrap())

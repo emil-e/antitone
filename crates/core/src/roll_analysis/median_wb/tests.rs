@@ -144,7 +144,7 @@ fn semantic_refit_changes_wb_and_keeps_provisional_exposure_without_remetering()
     let (mut proposal, _) = grade_anchors(&frames, negative, &mut AuthoredPositives, &mut || false)
         .unwrap()
         .unwrap();
-    let initial = proposal.roll;
+    let initial = proposal.baseline;
     assert!((initial.wb.warmth + 0.2).abs() < 1e-12);
     let mut model = SingleRead::default();
     assert!(
@@ -162,8 +162,8 @@ fn semantic_refit_changes_wb_and_keeps_provisional_exposure_without_remetering()
         .unwrap()
     );
     assert!(model.0);
-    assert!((proposal.roll.wb.warmth - 0.1).abs() < 1e-12);
-    assert_eq!(proposal.roll.exposure, initial.exposure);
+    assert!((proposal.baseline.wb.warmth - 0.1).abs() < 1e-12);
+    assert_eq!(proposal.baseline.exposure, initial.exposure);
     assert!(
         proposal
             .photos

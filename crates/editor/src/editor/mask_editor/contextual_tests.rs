@@ -1,7 +1,7 @@
 use super::*;
 
 fn start(editor: &mut Editor) -> AdjustmentLayerId {
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.visit.current_source.unwrap();
     let id = editor
         .document
@@ -60,11 +60,7 @@ fn gradient_refinement_does_not_require_an_executable_image() {
             }
             assert_eq!(
                 editor
-                    .prepared_positive_recipe(
-                        editor.input(),
-                        editor.document.project.roll,
-                        editor.photo_settings(),
-                    )
+                    .prepared_positive_recipe(editor.input(), editor.photo_settings(),)
                     .is_err(),
                 bad_calibration
             );
@@ -84,11 +80,7 @@ fn gradient_refinement_does_not_require_an_executable_image() {
             assert_eq!(editor.document.state.project, expected);
             assert_eq!(
                 editor
-                    .prepared_positive_recipe(
-                        editor.input(),
-                        editor.document.project.roll,
-                        editor.photo_settings(),
-                    )
+                    .prepared_positive_recipe(editor.input(), editor.photo_settings(),)
                     .is_err(),
                 bad_calibration
             );

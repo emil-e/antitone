@@ -44,14 +44,30 @@ fn captured_accepted_snapshots_do_not_include_or_retain_a_scope_draft() {
     let mut editor = crate::editor::Editor::state();
     let mut edit = editor.edit_project("Rendering settings").unwrap();
     let mut values = edit.values();
-    values.roll.exposure = 1.;
+    values.input.film_baseline_mut().unwrap().exposure = 1.;
     edit.replace(values);
     let snapshot = editor.document.capture();
-    assert_eq!(snapshot.project.roll.exposure, 0.);
-    assert_eq!(editor.document.project_snapshot().roll.exposure, 1.);
+    assert_eq!(snapshot.project.input.film_baseline().exposure, 0.);
+    assert_eq!(
+        editor
+            .document
+            .project_snapshot()
+            .input
+            .film_baseline()
+            .exposure,
+        1.
+    );
     drop(edit);
-    assert_eq!(editor.document.project_snapshot().roll.exposure, 0.);
-    assert_eq!(snapshot.project.roll.exposure, 0.);
+    assert_eq!(
+        editor
+            .document
+            .project_snapshot()
+            .input
+            .film_baseline()
+            .exposure,
+        0.
+    );
+    assert_eq!(snapshot.project.input.film_baseline().exposure, 0.);
 }
 
 #[test]
@@ -140,7 +156,13 @@ fn cancelling_input_confirmation_preserves_the_visit_source_and_history() {
     add_ready_fixture(&mut editor);
     editor.document.project.set_gamma(1.25);
     let before = editor.history_snapshot();
-    editor.document.project.roll.exposure = 0.25;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.25;
     editor.record_edit(before, "Exposure", None);
     let accepted = editor.document.state.project.clone();
     let source = editor
@@ -248,7 +270,13 @@ fn installing_same_document_preserves_visit_but_opening_the_same_data_replaces_i
 fn successful_save_keeps_visit_history_and_later_edits_while_rebasing_the_written_baseline() {
     let mut editor = fixture();
     let before = editor.history_snapshot();
-    editor.document.project.roll.exposure = 0.25;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.25;
     editor.record_edit(before, "First exposure", None);
     let directory = tempfile::tempdir().unwrap();
     let saved = editor
@@ -260,12 +288,21 @@ fn successful_save_keeps_visit_history_and_later_edits_while_rebasing_the_writte
         )
         .unwrap();
     let before = editor.history_snapshot();
-    editor.document.project.roll.exposure = 0.5;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.5;
     editor.record_edit(before, "Later exposure", None);
     let view = editor.visit_lifetime();
     let store = editor.document.cache.clone();
     editor.document.accept_save(saved);
-    assert_eq!(editor.document.state.project.roll.exposure, 0.5);
+    assert_eq!(
+        editor.document.state.project.input.film_baseline().exposure,
+        0.5
+    );
     assert!(editor.document.dirty());
     assert_eq!(
         editor.history_label(crate::editor::history::Direction::Undo),

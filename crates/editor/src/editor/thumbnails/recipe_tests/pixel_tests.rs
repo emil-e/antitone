@@ -234,7 +234,7 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
                 document.project.rendering.lut = selected.clone();
                 let recipe = document.image_recipe(id).unwrap();
                 let pipeline =
-                    Pipeline::new(recipe.neutral.input, recipe.roll, DMat3::IDENTITY).unwrap();
+                    Pipeline::new(recipe.neutral.input, recipe.baseline, DMat3::IDENTITY).unwrap();
                 let layers = crate::adjustment_layers::AdjustmentLayerStack::new(
                     recipe.grade.layers().to_vec(),
                 )

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_exports() {
     workflow::calibrated_workflow(|mut harness, _, directory| {
-        stage(&mut harness, "Roll");
+        stage(&mut harness, "Conversion");
         workflow::enter_numeric(&mut harness, "Gamma", "0.6");
         wait_for(&mut harness, |e| !e.document.gamma_pivot.calculating());
         harness.read(|editor| assert_eq!(editor.gamma(), 0.6, "{}", editor.status));
@@ -107,7 +107,7 @@ fn gradient_layers_then_global_finish_survive_save_open_source_return_and_gpu_ex
         let size = harness.read(|editor| {
             Composition::with_crop(
                 editor.document.visit.canvas.ready.as_ref().unwrap().area,
-                editor.document.project.orientation,
+                editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
                 editor.photo_crop(),
             )

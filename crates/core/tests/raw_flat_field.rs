@@ -209,6 +209,8 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
                 },
                 noise_reduction: Default::default(),
                 flat_field: None,
+                baseline: Default::default(),
+                scan_orientation: Default::default(),
             },
             ..Project::default()
         };

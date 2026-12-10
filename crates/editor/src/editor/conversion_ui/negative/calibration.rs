@@ -7,7 +7,7 @@ use crate::{
         picking::{self, Display},
         source, ui,
     },
-    processing::{FilmInterpretation, InputInterpretation},
+    processing::FilmInterpretation,
 };
 use glam::DVec3;
 
@@ -24,36 +24,45 @@ pub(in crate::editor) const GAMMA: Display = Display {
 pub(in crate::editor) const GAMMA_PICK_LABEL: &str = "Set gamma balance from neutral patch";
 
 impl Editor {
-    pub(super) fn calibration_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let InputInterpretation::Film(FilmInterpretation::Negative { dmin, .. }) =
-            self.input().interpretation()
-        else {
-            return;
-        };
-        let can_pick = self.photo_pick_available();
+    pub(super) fn film_base_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &UiContext<'_, Self>,
+        dmin: Option<DVec3>,
+        can_pick: bool,
+    ) {
+        self.analyze_roll_control(ui, cx);
+        ui.add_space(2. * ui.spacing().item_spacing.y);
+        if dmin_control(ui, dmin, can_pick) && self.prepare_tool() {
+            self.retain_photo_interaction(cx.spawn(pick_dmin));
+        }
+    }
 
-        let calibration_summary = if dmin.is_some() {
-            "Dmin measured"
+    fn analyze_roll_control(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+        let active = self.document.analysis_operation().is_some();
+        let (label, help) = if active && self.tool_start_available() {
+            (
+                "Close review",
+                "Exit analysis without applying the proposal.",
+            )
         } else {
-            "Dmin not measured"
+            (
+                "Analyze roll…",
+                "Measure film base and fit shared gamma balance and white balance. Film exposure starts at 0 EV.",
+            )
         };
-        ui::section(
-            ui,
-            "roll-calibration",
-            "Calibration",
-            ui::SectionHeader {
-                summary: calibration_summary,
-                changed: false,
-                reset: None,
-                tool: None,
-                default_open: Some(true),
-            },
-            |ui| {
-                if dmin_control(ui, dmin, can_pick) && self.prepare_tool() {
-                    self.retain_photo_interaction(cx.spawn(pick_dmin));
-                }
-            },
-        );
+        let enabled = self.tool_start_available() && self.document.visit.current_source.is_some();
+        if ui::ToolButton::command(ui::Icon::Analyze, label, help)
+            .enabled(enabled)
+            .show_labelled(ui, label)
+            .clicked()
+        {
+            if active {
+                self.cancel_active_tool();
+            } else {
+                self.request_analysis(cx);
+            }
+        }
     }
 }
 
@@ -88,6 +97,8 @@ fn dmin_control(ui: &mut egui::Ui, rgb: Option<DVec3>, enabled: bool) -> bool {
                         egui::StrokeKind::Inside,
                     );
                     response.on_hover_text("Approximate camera RGB preview.");
+                } else {
+                    ui.weak("Not measured");
                 }
                 pick
             },
@@ -105,10 +116,7 @@ fn dmin_control(ui: &mut egui::Ui, rgb: Option<DVec3>, enabled: bool) -> bool {
                 )
                 .truncate(),
             );
-        } else {
-            ui.weak("Not measured");
         }
-        ui.add_space(ui::PARAMETER_GAP);
         pick
     })
     .inner

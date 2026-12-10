@@ -48,13 +48,13 @@ fn brand_assets_have_the_expected_sizes_and_self_contained_wordmarks() {
 }
 
 #[test]
-fn header_actions_stay_at_the_right_edge_and_reserve_room_before_identity_truncates() {
+fn header_actions_stay_at_the_right_edge_without_overlapping_photo_tools() {
     for scale in [1., 2.] {
         for width in [640., 1100.] {
             for enabled in [false, true] {
                 let context = Context::default();
                 let mut action = None;
-                let mut identity = None;
+                let mut toolbar = None;
                 let mut input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 200.))),
                     ..Default::default()
@@ -69,13 +69,8 @@ fn header_actions_stay_at_the_right_edge_and_reserve_room_before_identity_trunca
                     app_header(
                         ui,
                         |ui| {
-                            identity = Some(
-                                ui.add(
-                                    egui::Label::new("A very long project filename ".repeat(12))
-                                        .truncate(),
-                                )
-                                .rect,
-                            );
+                            let editor = crate::editor::Editor::state();
+                            toolbar = Some(ui.scope(|ui| editor.photo_toolbar(ui)).response.rect);
                         },
                         |ui| {
                             let right = ui.max_rect().right();
@@ -95,8 +90,8 @@ fn header_actions_stay_at_the_right_edge_and_reserve_room_before_identity_trunca
                 );
                 assert!(rect.left() > 0. && rect.right() <= width);
                 assert!(
-                    identity.unwrap().right() < rect.left(),
-                    "long names must truncate before the action"
+                    toolbar.unwrap().right() < rect.left(),
+                    "photo toolbar must not overlap the action"
                 );
             }
         }
@@ -104,7 +99,7 @@ fn header_actions_stay_at_the_right_edge_and_reserve_room_before_identity_trunca
 }
 
 #[test]
-fn app_header_keeps_branding_and_menus_visible_without_taking_keyboard_focus() {
+fn wordmark_is_visible_without_taking_keyboard_focus_from_tools() {
     for scale in [1., 2.] {
         for width in [320., 720., 1100.] {
             let context = Context::default();
@@ -131,18 +126,7 @@ fn app_header_keeps_branding_and_menus_visible_without_taking_keyboard_focus() {
                     app_header(
                         ui,
                         |ui| {
-                            let file = ui.menu_button("File", |_| ());
-                            let export = ui.menu_button("Export", |_| ());
-                            let name = ui.add(
-                                egui::Label::new("A very long project filename.antitone.json")
-                                    .truncate(),
-                            );
-                            assert!(
-                                name.rect.right() <= width,
-                                "name {:?}, screen {width}, scale {scale}",
-                                name.rect
-                            );
-                            buttons = Some([file.response, export.response]);
+                            buttons = Some([ui.button("Crop"), ui.button("Dust")]);
                         },
                         |_| {},
                     );

@@ -142,7 +142,7 @@ fn native_output_resources() {
                     reference_ev: None,
                     field: None,
                     input: crate::processing::InputSettings::Digital {},
-                    roll: Default::default(),
+                    baseline: Default::default(),
                     grade: grade.clone(),
                     repairs: &[],
                     composition,

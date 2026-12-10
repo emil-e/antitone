@@ -23,11 +23,11 @@ pub(super) use icons::Icon;
 
 mod inspector;
 pub(super) use inspector::{
-    INSPECTOR_ROW_HEIGHT, PARAMETER_GAP, PARAMETER_NUMERIC_WIDTH, PARAMETER_SLIDER_HEIGHT,
-    SectionHeader, SectionLead, SectionTool, collect_expansion, draggable_icon_row, input_selector,
-    inspector_dropdown, inspector_row, inspector_spacing, labelled_inspector_dropdown,
-    labelled_row, labelled_row_at, restore_expansion, section, section_disclosure,
-    section_with_lead, section_with_secondary_tool, stage_tabs,
+    INSPECTOR_ROW_HEIGHT, InspectorTab, PARAMETER_GAP, PARAMETER_NUMERIC_WIDTH,
+    PARAMETER_SLIDER_HEIGHT, SectionHeader, SectionLead, SectionTool, collect_expansion,
+    draggable_icon_row, input_selector, inspector_dropdown, inspector_row, inspector_spacing,
+    inspector_tabs, labelled_inspector_dropdown, labelled_row, labelled_row_at, restore_expansion,
+    section, section_disclosure, section_with_lead, section_with_secondary_tool,
 };
 
 mod interaction;
@@ -50,7 +50,7 @@ pub(super) use theme::{
 };
 
 mod tools;
-pub(super) use tools::{ToolButton, ToolGroup, ToolIdentity, ToolShelf};
+pub(super) use tools::{ToolBar, ToolButton, ToolGroup, ToolIdentity};
 
 mod viewer;
 pub(super) use viewer::{VIEWER_ITEM_GAP, ViewerBar, viewer_surface};
@@ -84,8 +84,8 @@ mod tests {
                     ui.visuals_mut().selection.stroke.color = accent;
                     ui.visuals_mut().selection.bg_fill = accent.gamma_multiply(0.25);
                     let action = TextAction::new("Apply").primary().show(ui);
-                    let mut selected = 1;
-                    super::stage_tabs(ui, &mut selected);
+                    let mut selected = super::InspectorTab::Photo;
+                    super::inspector_tabs(ui, &mut selected);
                     let tool_body = super::ToolIdentity {
                         icon: super::Icon::Pick,
                         title: "Dmin",
@@ -119,7 +119,8 @@ mod tests {
                 .fill;
             tool_fills.push(tool_fill);
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                egui::Shape::LineSegment { stroke, .. } if stroke.color == accent)));
+                egui::Shape::LineSegment { points, stroke } if points[0].y == points[1].y
+                    && stroke.color == accent)));
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Rect(rect) if rect.rect == card && rect.stroke.color == accent
                     && rect.fill.r() == rect.fill.g() && rect.fill.g() == rect.fill.b())));

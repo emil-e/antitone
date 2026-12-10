@@ -34,6 +34,7 @@ fn loading_validates_records_and_cross_record_identity() {
         panic!("negative fixture");
     };
     *dmin = Some(glam::DVec3::splat(0.6));
+    project.input.film_baseline_mut().unwrap().exposure = 0.5;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("project.antitone");
     project.save(&path, Save::New).unwrap();
@@ -47,7 +48,7 @@ fn loading_validates_records_and_cross_record_identity() {
             serde_json::json!([null, 0.1, 0.1]),
         ),
         ("/input/interpretation/response/toe", serde_json::json!(4.1)),
-        ("/roll/exposure", serde_json::json!("many stops")),
+        ("/input/baseline/exposure", serde_json::json!("many stops")),
         ("/sources/0/path", serde_json::json!("")),
         ("/sources/1/id", serde_json::json!(1)),
     ] {
@@ -73,7 +74,7 @@ fn loading_validates_records_and_cross_record_identity() {
 }
 
 #[test]
-fn finite_out_of_range_roll_and_effect_amounts_survive_open_and_save() {
+fn finite_out_of_range_baseline_and_effect_amounts_survive_open_and_save() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("imported.antitone");
     let saved = directory.path().join("saved.antitone");
@@ -84,8 +85,8 @@ fn finite_out_of_range_roll_and_effect_amounts_survive_open_and_save() {
         (17., -2., 3., -0.5, 1.5, 1.25),
         (-17., 3., -2., 1.5, -0.5, -0.25),
     ] {
-        wire["roll"]["exposure"] = ev.into();
-        wire["roll"]["wb"] = serde_json::json!({"warmth": warmth, "tint": tint});
+        wire["input"]["baseline"]["exposure"] = ev.into();
+        wire["input"]["baseline"]["wb"] = serde_json::json!({"warmth": warmth, "tint": tint});
         wire["input"]["noise_reduction"] =
             serde_json::json!({"grain_size": 1.5, "luminance": luminance, "chroma": chroma});
         wire["rendering"]["halation"]["strength"] = strength.into();
@@ -104,7 +105,7 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roll.antitone");
     let mut expected = project();
-    expected.roll.wb.tint = -0.5;
+    expected.input.film_baseline_mut().unwrap().wb.tint = -0.5;
     expected.sources[0].adjustment_layers = Some(
         antitone::project::AdjustmentLayers::with_global(
             antitone::adjustment_layers::AdjustmentLayerSettings {
@@ -132,8 +133,8 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
 
     let mut wire = serde_json::to_value(&expected).unwrap();
     for field in [
-        "/roll/exposure",
-        "/roll/wb/warmth",
+        "/input/baseline/exposure",
+        "/input/baseline/wb/warmth",
         "/input/interpretation/gamma_balance/warmth",
         "/sources/0/adjustment_layers/0/adjustment/photo/wb/tint",
         "/input/noise_reduction/luminance",
@@ -145,8 +146,8 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
     assert_eq!(Project::load(&path).unwrap(), expected);
 
     let mut in_memory = expected.clone();
-    in_memory.roll.exposure = f64::NAN;
-    in_memory.roll.wb.warmth = f64::INFINITY;
+    in_memory.input.film_baseline_mut().unwrap().exposure = f64::NAN;
+    in_memory.input.film_baseline_mut().unwrap().wb.warmth = f64::INFINITY;
     let InputSettings::Film {
         noise_reduction, ..
     } = &mut in_memory.input

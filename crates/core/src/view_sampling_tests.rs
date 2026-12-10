@@ -11,7 +11,7 @@ use crate::{
     frame_raster::FrameRaster,
     geometry::{Composition, FramePoint, Orientation, QuarterTurns, SourcePoint, SourceRegion},
     ocio::CpuRenderer,
-    processing::{Calibration, InputPipeline, InvertedPixel, RollPipeline, RollSettings},
+    processing::{BaselineTransform, Calibration, FilmBaseline, InputPipeline, InvertedPixel},
     rendering::OutputTarget,
 };
 use glam::{DMat3, DVec3};
@@ -214,14 +214,14 @@ fn snapshot(area: SourceRegion, case: &str, edit: usize) -> AdjustmentLayerSnaps
 
 struct Stages {
     input: InputPipeline,
-    roll: RollPipeline,
+    roll: BaselineTransform,
     layers: AdjustmentLayerStack,
     full: AdjustmentLayerPipeline,
 }
 
 impl Stages {
     fn new(source: &Source, grade: AdjustmentLayerSnapshot) -> Self {
-        let roll = RollSettings {
+        let roll = FilmBaseline {
             exposure: -0.125,
             wb: Balance {
                 warmth: 0.002,
@@ -230,7 +230,7 @@ impl Stages {
         };
         Self {
             input: InputPipeline::new(source.calibration, source.matrix).unwrap(),
-            roll: RollPipeline::new(roll),
+            roll: BaselineTransform::new(roll),
             layers: AdjustmentLayerStack::new(grade.layers().to_vec()).unwrap(),
             full: AdjustmentLayerPipeline::new(source.calibration, roll, grade, source.matrix)
                 .unwrap(),

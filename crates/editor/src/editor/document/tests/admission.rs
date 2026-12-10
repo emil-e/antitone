@@ -3,7 +3,7 @@ use crate::project_fixtures::ProjectFixture;
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage},
     geometry::SourcePoint,
-    processing::RollSettings,
+    processing::FilmBaseline,
     project::AdjustmentLayers,
 };
 use glam::DVec3;
@@ -90,7 +90,7 @@ fn tiny_mask() -> AdjustmentLayers {
 
 fn calibrated(directory: &Path) -> Document {
     let mut document = fixture(directory);
-    document.project.roll = RollSettings::default();
+    *document.project.input.film_baseline_mut().unwrap() = FilmBaseline::default();
     document.project.set_dmin(Some([0.2, 0.15, 0.1]));
     document.project.sources[0].adjustment_layers = Some(layers());
     document

@@ -175,7 +175,13 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         let area = harness.update(|editor| {
             editor.active_canvas_mut().viewport.fit();
             let area = editor.selected_area().unwrap();
-            editor.document.project.orientation.turn_clockwise();
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .turn_clockwise();
             editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() = Some(
                 Crop {
@@ -195,18 +201,14 @@ fn scopes_reduce_the_painted_image_in_source_crop_and_navigation_views() {
         harness.read(|editor| {
             let expected = Composition::with_crop(
                 area,
-                editor.document.project.orientation,
+                editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
                 editor.photo_crop(),
             )
             .unwrap();
             assert_eq!(positive.frame().composition, expected);
             let recipe = editor
-                .view_recipe(
-                    editor.input(),
-                    editor.document.project.roll,
-                    editor.photo_settings(),
-                )
+                .view_recipe(editor.input(), editor.photo_settings())
                 .unwrap();
             assert_eq!(
                 positive.view().capture().recipe().unwrap().as_ref(),

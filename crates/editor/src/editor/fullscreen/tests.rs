@@ -60,7 +60,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
         editor.document.source,
         editor.source_exposure,
         editor.source_white_balance,
-        editor.tab,
+        editor.inspector_tab,
     );
     let output = frame(&mut editor, &context, Some(false), key(egui::Key::F));
     assert!(editor.fullscreen_requested());
@@ -79,7 +79,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
     let labels = super::super::tests::ui_labels(output);
     assert!(!labels.iter().any(|(label, _)| matches!(
         label.as_str(),
-        "Export" | "Roll" | "Photo" | "Rendering" | "Scopes"
+        "Export" | "Conversion" | "Photo" | "Rendering" | "Scopes"
     )));
     assert!(labels.iter().any(|(label, _)| label == "Exit fullscreen"));
     let fullscreen_size = egui::vec2(1920., 1080.);
@@ -109,7 +109,7 @@ fn fullscreen_hides_workspace_and_keeps_view_edits_after_window_return() {
             editor.document.source,
             editor.source_exposure,
             editor.source_white_balance,
-            editor.tab
+            editor.inspector_tab
         ),
         (
             !before.0,
@@ -198,7 +198,7 @@ fn fullscreen_entry_and_escape_keep_crop_and_picker_drafts() {
 fn fullscreen_preserves_normal_navigation_anchor_with_or_without_a_hosted_interaction() {
     for dust in [false, true] {
         let mut editor = ready();
-        editor.tab = 1;
+        editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
         let context = egui::Context::default();
         if dust {
             editor.begin_dust_cleanup();

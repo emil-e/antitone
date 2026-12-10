@@ -65,7 +65,22 @@ fn digital_batch_reuses_ready_exposure_and_resolves_an_unvisited_photo_with_froz
         .iter()
         .map(|photo| photo.path.clone())
         .collect();
-    editor.document.project.roll.exposure = 3.;
+    for id in &ids {
+        editor
+            .document
+            .project
+            .source_mut(*id)
+            .unwrap()
+            .adjustment_layers = Some(
+            crate::project::AdjustmentLayers::with_global(
+                crate::adjustment_layers::AdjustmentLayerSettings {
+                    exposure: 3.,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        );
+    }
     let services = editor.output_services.take().unwrap();
     drop(editor);
     let summary =
@@ -101,7 +116,7 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
         let scan = &scans[source];
         let pipeline = crate::adjustment_layers::AdjustmentLayerPipeline::new(
             (calibration).validate().unwrap(),
-            project.roll,
+            project.input.film_baseline(),
             grades[grade].clone(),
             scan.camera_to_ap1(),
         )
@@ -122,7 +137,13 @@ fn cold_batch_pixels_match_each_sources_accepted_grade_not_active_or_later_setti
     let mut settings = draft(directory.path());
     settings.precision = ExrPrecision::Full;
     let request = editor.capture_export(&settings).unwrap();
-    editor.document.project.roll.exposure += 1.;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure += 1.;
     editor.set_test_photo_settings(|photo| photo.exposure += 2.);
 
     let layers = editor

@@ -39,7 +39,7 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
         stage(&mut h, "Photo");
         assert!(h.query_by_role_and_label(Role::Button, LABEL).is_none());
 
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         scroll_to_control(&mut h, Role::Button, LABEL);
         h.get_by_role_and_label(Role::Button, LABEL).click();
         h.step();
@@ -132,8 +132,8 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
     project
         .add_source(Source::new(fixture("roll-0.dng")))
         .unwrap();
-    project.roll.exposure = -17.;
-    project.roll.wb = Balance {
+    project.input.film_baseline_mut().unwrap().exposure = -17.;
+    project.input.film_baseline_mut().unwrap().wb = Balance {
         warmth: 1e40,
         tint: -2.,
     };
@@ -158,9 +158,12 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
             h.step();
         }
         grain::painted(&mut h);
-        stage(&mut h, "Roll");
         h.read(|editor| {
-            assert_eq!(editor.document.project.roll, project.roll);
+            assert_eq!(editor.inspector_tab, ui::InspectorTab::Conversion);
+            assert_eq!(
+                editor.input().film_baseline(),
+                project.input.film_baseline()
+            );
             assert_eq!(
                 editor.document.project.rendering.halation,
                 project.rendering.halation
@@ -173,8 +176,8 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
             assert!(!editor.document.dirty());
         });
 
-        // Collapse the separate gamma balance so Warmth targets Roll white balance.
-        for section in ["Gamma & balance", "Exposure", "Noise Reduction"] {
+        // Collapse the separate gamma balance so Warmth targets Film white balance.
+        for section in ["Calibration", "Exposure", "Noise Reduction"] {
             scroll_to_control(&mut h, Role::Button, section);
             h.get_by_role_and_label(Role::Button, section).click();
             h.step();
@@ -184,9 +187,9 @@ fn out_of_range_roll_and_noise_controls_reopen_render_and_remain_editable() {
         enter_numeric(&mut h, "Chroma", "30");
         grain::painted(&mut h);
         h.read(|editor| {
-            assert_eq!(editor.document.project.roll.exposure, 0.5);
+            assert_eq!(editor.input().film_baseline().exposure, 0.5);
             assert_eq!(
-                editor.document.project.roll.wb,
+                editor.input().film_baseline().wb,
                 Balance {
                     warmth: 0.2,
                     tint: -2.

@@ -21,9 +21,8 @@ fn reference(ev: f64) -> ReferenceExposure {
 }
 
 fn range_stack(document: &mut Document, id: crate::project::SourceId) {
-    document.project.roll.exposure = 16.;
     let mut layers = crate::project::AdjustmentLayers::default();
-    for exposure in [16., 16., 16., 16., 16., 16., 4.] {
+    for exposure in [16., 16., 16., 16., 16., 16., 16., 4.] {
         layers
             .add(
                 "Range control".into(),
@@ -138,7 +137,7 @@ fn reopening_and_saving_again_keep_the_source_baseline() {
                     .as_ref(),
                 Some(&ReferenceExposure::Recorded(baseline.ev()))
             );
-            assert_eq!(e.document.state.project.roll.exposure, 0.);
+            assert_eq!(e.document.state.project.input.film_baseline().exposure, 0.);
             e.document
                 .capture()
                 .save(&saved_again, crate::project::Save::New)
@@ -231,10 +230,6 @@ fn history_and_persistence_preserve_settings_while_known_normalization_guards_re
             .is_none(),
         "the retained version must not snapshot a viewing-resolved baseline"
     );
-    let removed = editor.document.state.project.clone();
-
-    editor.document.project.input = InputSettings::Digital {};
-    editor.document.project.roll = removed.roll;
     editor.document.visit.current_source = Some(selected);
     editor.document.history = Default::default();
     editor.record_edit(target.project.clone(), "Remove photo", None);

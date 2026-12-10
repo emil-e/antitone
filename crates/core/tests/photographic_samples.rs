@@ -26,7 +26,7 @@ use antitone::{
     flat_field::FlatField,
     geometry::{Composition, SourcePoint, SourceRegion},
     photographic::stages::flat_field::GpuFlatField,
-    processing::{InputSettings, RollSettings},
+    processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
     scan::DevelopedSource,
 };
@@ -125,7 +125,7 @@ fn saturation_vibrance_with_film_paper_samples() {
                     reference_ev: None,
                     field: None,
                     input: InputSettings::negative(calibration),
-                    roll: RollSettings {
+                    baseline: FilmBaseline {
                         exposure: 2.,
                         ..Default::default()
                     },
@@ -302,7 +302,7 @@ fn photographic_tiff_pairs() {
                         .collect(),
                 )
                 .unwrap();
-                let roll = RollSettings::default();
+                let roll = FilmBaseline::default();
                 let pipeline =
                     AdjustmentLayerPipeline::new(&input, roll, grade.clone(), scan.camera_to_ap1())
                         .unwrap();
@@ -320,7 +320,7 @@ fn photographic_tiff_pairs() {
                             reference_ev: None,
                             field: gpu_field.clone(),
                             input: input.clone(),
-                            roll,
+                            baseline: roll,
                             grade: grade.clone(),
                             repairs: &[],
                             composition,

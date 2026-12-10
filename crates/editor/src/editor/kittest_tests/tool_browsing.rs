@@ -77,7 +77,7 @@ fn filmstrip_and_arrows_retire_real_picker_callers_without_measuring_or_acceptin
             for kind in [
                 PickerCase::Dmin,
                 PickerCase::Gamma,
-                PickerCase::RollWb,
+                PickerCase::FilmWb,
                 PickerCase::Wb,
             ] {
                 for keyboard in [false, true] {

@@ -424,10 +424,7 @@ fn selected_mask_artwork_stays_out_of_the_source_review_during_moved_out_paintin
     }
     editor_harness(|mut harness, _| {
         calibrated_roll(&mut harness);
-        harness
-            .get_by_role_and_label(egui::accesskit::Role::Tab, "Photo")
-            .click();
-        harness.run_steps(2);
+        stage(&mut harness, "Photo");
         harness.get_by_label("Add linear").scroll_to_me();
         harness.run_steps(2);
         harness.get_by_label("Add linear").click();
@@ -445,15 +442,9 @@ fn selected_mask_artwork_stays_out_of_the_source_review_during_moved_out_paintin
                 "accepted selected gradient must paint before review"
             );
         });
-        harness
-            .get_by_role_and_label(egui::accesskit::Role::Tab, "Roll")
-            .click();
-        harness.run_steps(2);
+        stage(&mut harness, "Conversion");
         show_confirmation(&mut harness);
-        harness
-            .get_by_role_and_label(egui::accesskit::Role::Tab, "Photo")
-            .click();
-        harness.run_steps(2);
+        stage(&mut harness, "Photo");
         harness.update(|editor| {
             editor
                 .with_current_tool(|_, editor| {

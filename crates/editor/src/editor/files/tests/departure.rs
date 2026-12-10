@@ -87,7 +87,13 @@ fn dirty_departure_keeps_save_discard_cancel_and_never_applies_the_crop_proposal
             let path = directory.path().join("saved.antitone");
             save_baseline(&mut editor, &path);
             let saved = editor.document.state.project.clone();
-            editor.document.project.roll.exposure = 0.75;
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.75;
             let accepted = editor.document.state.project.clone();
             let draft = draft_crop(&mut editor);
             with_application(editor, |app| {
@@ -136,7 +142,13 @@ fn failed_open_after_discard_preserves_the_original_document_and_crop_proposal()
         let path = directory.path().join("saved.antitone");
         save_baseline(&mut editor, &path);
         if dirty {
-            editor.document.project.roll.exposure = 0.75;
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.75;
         }
         let accepted = editor.document.state.project.clone();
         let draft = draft_crop(&mut editor);

@@ -38,7 +38,7 @@ fn retiring_a_visit_discards_local_tool_state_without_changing_accepted_adjustme
     pollster::block_on(async {
         for radial in [false, true] {
             let (mut editor, _, _) = crate::editor::processing::tests::fixture().await;
-            editor.tab = 1;
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
             let source = editor.document.visit.current_source.unwrap();
             let id = editor
                 .document

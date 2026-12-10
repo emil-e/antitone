@@ -25,7 +25,7 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
         "Digital must retain its recorded starting exposure"
     );
     let image = crate::scan::ImageSource::new(&scan, &project.input, scan_reference, None).unwrap();
-    let roll = crate::processing::RollPipeline::new(project.roll);
+    let roll = crate::processing::BaselineTransform::new(project.input.film_baseline());
     let area = image.area();
     let mut inputs = Vec::new();
     for row in 0..128 {
@@ -104,7 +104,7 @@ fn supplied_photo_distribution_measures_cube_approximation_without_retuning_mate
         }
     });
     let report = serde_json::json!({"project":path,"source":source.path,
-        "input":project.input,"roll":project.roll,"reference_exposure":scan_reference,
+        "input":project.input,"roll":project.input.film_baseline(),"reference_exposure":scan_reference,
         "local_grades_and_texture_evaluated":false,"samples":inputs.len(),
         "outside_lut_window_reported_separately":outside,"signed_samples":inputs.iter().filter(|v|v.min_element()<0.).count(),
         "hdr_samples":inputs.iter().filter(|v|v.max_element()>1.).count(),

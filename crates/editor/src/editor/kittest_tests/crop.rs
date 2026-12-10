@@ -23,7 +23,7 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
                 .and_then(|layers| {
                     crate::adjustment_layers::AdjustmentLayerPipeline::new(
                         editor.document.project.input.clone(),
-                        editor.document.project.roll,
+                        editor.document.project.input.film_baseline(),
                         layers,
                         DMat3::from_cols_array_2d(&ready.record.development.camera_to_ap1),
                     )
@@ -299,7 +299,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
             e.document.source = false;
             e.set_test_photo_settings(|photo| photo.exposure = 0.75);
             e.photo_orientation_mut().turn_clockwise();
-            e.document.project.orientation.flip_horizontal = true;
+            e.photo_orientation_mut().flip_vertical = true;
         });
         wait_for(&mut h, |e| e.document.visit.working_view.idle());
         h.event(egui::Event::PointerGone);
@@ -385,11 +385,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
         let Some(painted) = &e.canvas_frame.displayed else {
             return false;
         };
-        let Ok(expected) = e.view_recipe(
-            e.input(),
-            e.document.project_snapshot().roll,
-            e.photo_settings(),
-        ) else {
+        let Ok(expected) = e.view_recipe(e.input(), e.photo_settings()) else {
             return false;
         };
         expected.repairs.len() == 1
@@ -434,7 +430,7 @@ fn crop_preview_keeps_original_coordinate_repairs_through_rotation_and_resize() 
                 .and_then(|layers| {
                     crate::adjustment_layers::AdjustmentLayerPipeline::new(
                         e.document.project.input.clone(),
-                        e.document.project.roll,
+                        e.document.project.input.film_baseline(),
                         layers,
                         ready.developed.camera_to_ap1(),
                     )
@@ -507,15 +503,19 @@ fn crop_pixels_follow_straightening_orientation_resize_and_clipped_navigation() 
                     editor.set_gamma(0.75);
                 }
                 editor.document.source = false;
-                editor.document.project.roll.exposure = 0.75;
                 editor.set_test_photo_settings(|photo| {
+                    photo.exposure = 0.75;
                     photo.wb = Balance {
                         warmth: 0.1,
                         tint: -0.05,
                     }
                 });
                 editor.photo_orientation_mut().turns = turns;
-                editor.document.project.orientation.flip_horizontal = reflected;
+                if let Some(scan) = editor.document.project.input.scan_orientation_mut() {
+                    scan.flip_horizontal = reflected;
+                } else {
+                    editor.photo_orientation_mut().flip_horizontal = reflected;
+                }
             });
             stage(&mut harness, "Photo");
             harness
@@ -922,7 +922,7 @@ fn moving_crop_keeps_the_painted_frame_fixed_on_motion_hold_and_release_passes()
             h.update(|editor| {
                 editor.document.source = false;
                 editor.photo_orientation_mut().turns = turns;
-                editor.document.project.orientation.flip_horizontal = reflected;
+                editor.photo_orientation_mut().flip_horizontal = reflected;
             });
             stage(&mut h, "Photo");
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Crop & straighten")

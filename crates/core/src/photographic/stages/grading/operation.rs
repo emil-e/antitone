@@ -4,7 +4,7 @@ use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSnapshot},
     color::{AP1_TO_XYZ, Balance, ap1_to_cones, oklab},
     geometry::SourceRegion,
-    processing::RollSettings,
+    processing::FilmBaseline,
 };
 use crate::{
     photographic::camera::SourceGeometry,
@@ -54,11 +54,11 @@ pub(crate) struct AdjustmentLayerContext {
     _padding: [u32; 3],
 }
 
-/// Prepared Roll/layer controls and image operations, independent of source interpretation.
+/// Prepared Baseline/layer controls and image operations, independent of source interpretation.
 #[derive(Clone)]
 pub struct Grading {
     pub(super) parameters: ProcessingParameters,
-    pub(super) roll: RollSettings,
+    pub(super) baseline: FilmBaseline,
     pub(super) snapshot: AdjustmentLayerSnapshot,
     pub(super) layers: std::sync::Arc<[u8]>,
     pub(super) context: AdjustmentLayerContext,
@@ -72,11 +72,11 @@ pub struct Grading {
 impl Grading {
     pub fn new(
         limits: &wgpu::Limits,
-        roll: RollSettings,
+        baseline: FilmBaseline,
         snapshot: AdjustmentLayerSnapshot,
         area: SourceRegion,
     ) -> Result<Self, Error> {
-        let parameters = ProcessingParameters::photographic(roll)?;
+        let parameters = ProcessingParameters::photographic(baseline)?;
         let area = area.validate()?;
         let available = limits
             .max_buffer_size
@@ -112,7 +112,7 @@ impl Grading {
         let context = context_parameters(active, area)?;
         Ok(Self {
             parameters,
-            roll,
+            baseline,
             snapshot,
             layers,
             context,
@@ -187,8 +187,8 @@ impl Grading {
     }
 
     #[cfg(test)]
-    pub(crate) fn roll_settings(&self) -> RollSettings {
-        self.roll
+    pub(crate) fn film_baseline(&self) -> FilmBaseline {
+        self.baseline
     }
 
     pub(crate) fn require_extent(&self, area: SourceRegion) -> Result<(), Error> {
@@ -352,7 +352,7 @@ mod layout_tests {
         let pack = |layers| {
             Grading::new(
                 &limits,
-                RollSettings::default(),
+                FilmBaseline::default(),
                 AdjustmentLayerSnapshot::new(layers).unwrap(),
                 area,
             )
@@ -385,7 +385,7 @@ mod layout_tests {
         let pack = |layer| {
             Grading::new(
                 &wgpu::Limits::default(),
-                RollSettings::default(),
+                FilmBaseline::default(),
                 AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
                 area,
             )

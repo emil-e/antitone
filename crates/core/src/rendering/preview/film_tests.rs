@@ -131,8 +131,8 @@ fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
     use crate::photographic::stages::grading::Grading;
     use crate::photographic::stages::interpretation::InputTransform;
     use crate::photographic::test_inputs::AuthoredPhotograph;
+    use crate::processing::FilmBaseline;
     use crate::processing::InputSettings;
-    use crate::processing::RollSettings;
     pollster::block_on(async {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -142,7 +142,7 @@ fn cropped_frame_not_grade_source_or_tile_dimensions_controls_film_scale() {
         let renderer = RenderFixture::new(&device, &queue).await.unwrap();
         let small = [0, 0, 6000, 3000].into();
         let large = [0, 0, 6000, 6000].into();
-        let roll = RollSettings {
+        let roll = FilmBaseline {
             exposure: 0.5,
             ..Default::default()
         };

@@ -7,8 +7,8 @@ use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::photographic::test_support::pixel_comparison::max_error;
 use crate::processing::Calibration;
+use crate::processing::FilmBaseline;
 use crate::processing::InputSettings;
-use crate::processing::RollSettings;
 use crate::rendering::OutputTarget;
 use crate::rendering::execution::test_support::OutputReference;
 use glam::DVec3;
@@ -87,7 +87,7 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
         dmin: DVec3::splat(1.05),
     };
     let settings = InputSettings::from((base).validate().unwrap());
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 0.,
         ..Default::default()
     };
@@ -177,7 +177,7 @@ fn complete_negative_correction_repairs_mtf_grain_and_look_preserve_original_pro
         reference_ev: None,
         field: Some(field.clone()),
         input: InputSettings::from(base),
-        roll,
+        baseline: roll,
         grade: grade.clone(),
         repairs: &repairs,
         composition: Composition::new(a, Default::default(), Default::default()).unwrap(),

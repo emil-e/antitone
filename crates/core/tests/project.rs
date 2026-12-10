@@ -31,6 +31,8 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
         ..Default::default()
     };
@@ -509,7 +511,7 @@ mod halation {
 }
 
 #[test]
-fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
+fn shared_orientation_roundtrips_independent_edits_in_scan_then_photo_order() {
     use antitone::geometry::{Orientation, QuarterTurns};
     let dir = tempfile::tempdir().unwrap();
     let (mut project, one, two) = fixture(dir.path());
@@ -517,6 +519,7 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
     project.source_mut(two).unwrap().orientation = None;
     project.save(&path, Save::New).unwrap();
     let wire: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(wire["input"].get("scan_orientation").is_none());
     assert!(wire.get("orientation").is_none());
     let rows = wire["sources"].as_array().unwrap();
     assert_eq!(
@@ -528,7 +531,7 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
     assert_eq!(Project::load(&path).unwrap(), project);
     let calibration = project.calibration().unwrap().unwrap();
     let numerical = (
-        project.roll,
+        project.input.film_baseline(),
         calibration.dmin.to_array(),
         project
             .source(one)
@@ -540,7 +543,7 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
             .adjustment
             .photo,
     );
-    project.orientation = Orientation {
+    *project.input.scan_orientation_mut().unwrap() = Orientation {
         turns: QuarterTurns::One,
         flip_horizontal: true,
         flip_vertical: false,
@@ -558,7 +561,7 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
     assert_eq!(restored.source(two).unwrap().orientation, None);
     assert_eq!(
         (
-            restored.roll,
+            restored.input.film_baseline(),
             restored.calibration().unwrap().unwrap().dmin.to_array(),
             restored
                 .source(one)
@@ -574,7 +577,7 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
     );
     let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(
-        value["orientation"],
+        value["input"]["scan_orientation"],
         serde_json::json!({"turns":"one","flip_horizontal":true,"flip_vertical":false})
     );
     let source = value["sources"]
@@ -617,12 +620,11 @@ fn both_orientation_records_reject_old_and_invalid_shapes() {
     ] {
         for photo in [false, true] {
             let mut value = original.clone();
-            let owner = if photo {
-                &mut value["sources"][0]
+            if photo {
+                value["sources"][0]["orientation"] = bad.clone();
             } else {
-                &mut value
-            };
-            owner["orientation"] = bad.clone();
+                value["input"]["scan_orientation"] = bad.clone();
+            }
             std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
             assert!(Project::load(&path).is_err(), "photo={photo}, {bad}");
         }
@@ -764,7 +766,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             &project.input,
-            project.roll,
+            project.input.film_baseline(),
             layers,
             glam::DMat3::IDENTITY,
         )
@@ -798,7 +800,7 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             &restored.input,
-            restored.roll,
+            restored.input.film_baseline(),
             layers,
             glam::DMat3::IDENTITY,
         )
@@ -818,7 +820,7 @@ fn dmin_is_rgb_only_and_survives_removal_of_all_source_records() {
     let calibration = project.calibration().unwrap().unwrap();
     let dmin = calibration.dmin.to_array();
     let mut value = serde_json::to_value(&project).unwrap();
-    assert_eq!(value["schema"], 50);
+    assert_eq!(value["schema"], 51);
     assert!(value["sources"][0].get("fingerprint").is_none());
     assert_eq!(
         value["input"]["interpretation"]["dmin"],
@@ -959,7 +961,7 @@ fn failed_save_and_unknown_schema_never_damage_the_previous_document() {
     let path = dir.path().join("roll.antitone.json");
     project.save(&path, Save::New).unwrap();
     let original = std::fs::read(&path).unwrap();
-    project.roll.exposure = 1.;
+    project.input.film_baseline_mut().unwrap().exposure = 1.;
     assert!(project.save(&path, Save::New).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original);
     if let InputSettings::Film {
@@ -988,14 +990,14 @@ fn failed_save_and_unknown_schema_never_damage_the_previous_document() {
 }
 
 #[test]
-fn extended_white_balance_roundtrips_only_at_roll_scope() {
+fn extended_white_balance_roundtrips_only_for_the_film_baseline() {
     let dir = tempfile::tempdir().unwrap();
     let (mut project, source, _) = fixture(dir.path());
     let extended = Balance {
         warmth: -1.25,
         tint: 1.5,
     };
-    project.roll.wb = extended;
+    project.input.film_baseline_mut().unwrap().wb = extended;
     let saved = serde_json::to_value(&project).unwrap();
     assert_eq!(
         serde_json::from_value::<Project>(saved.clone()).unwrap(),
@@ -1003,7 +1005,7 @@ fn extended_white_balance_roundtrips_only_at_roll_scope() {
     );
 
     let mut invalid = saved;
-    invalid["roll"]["wb"]["warmth"] = serde_json::json!("warm");
+    invalid["input"]["baseline"]["wb"]["warmth"] = serde_json::json!("warm");
     let path = dir.path().join("invalid-wb.antitone");
     std::fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
     assert!(Project::load(&path).is_err());
@@ -1083,7 +1085,7 @@ fn film_base_is_checked_when_used_without_blocking_open_or_save() {
 }
 
 #[test]
-fn schema_49_and_the_removed_dmax_field_are_rejected() {
+fn schema_50_and_the_removed_dmax_field_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let (project, _, _) = fixture(dir.path());
     let path = dir.path().join("old-negative.antitone");
@@ -1098,7 +1100,7 @@ fn schema_49_and_the_removed_dmax_field_are_rejected() {
         .as_object_mut()
         .unwrap()
         .remove("dmax");
-    value["schema"] = 49.into();
+    value["schema"] = 50.into();
     std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
     let error = Project::load(&path).unwrap_err().to_string();
     assert!(error.contains("unsupported project schema"), "{error}");

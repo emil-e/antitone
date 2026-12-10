@@ -5,7 +5,7 @@ fn normalized_ap1_precedes_repairs_and_is_not_normalized_again_by_grading() {
     use crate::adjustment_layers::{
         AdjustmentLayer, AdjustmentLayerPipeline, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
     };
-    use crate::processing::{InputPipeline, InputSettings, InvertedPixel, RollSettings};
+    use crate::processing::{FilmBaseline, InputPipeline, InputSettings, InvertedPixel};
     use glam::{DMat3, DVec3};
     let input = InputSettings::Digital {};
     let physical = DMat3::from_diagonal(DVec3::new(0.8, 1.2, 0.7));
@@ -18,7 +18,7 @@ fn normalized_ap1_precedes_repairs_and_is_not_normalized_again_by_grading() {
     assert!((ungraded.rgb - DVec3::splat(0.18)).abs().max_element() < 1e-14);
     let pipeline = AdjustmentLayerPipeline::new(
         &input,
-        RollSettings::default(),
+        FilmBaseline::default(),
         AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
             contrast: 1.5,
             pivot: 0.18,
@@ -47,7 +47,7 @@ fn normalized_ap1_precedes_repairs_and_is_not_normalized_again_by_grading() {
     );
     let manual = AdjustmentLayerPipeline::new(
         input,
-        RollSettings {
+        FilmBaseline {
             exposure: 1.,
             ..Default::default()
         },

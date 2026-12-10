@@ -53,11 +53,7 @@ fn positive_ready(editor: &Editor) -> bool {
             .as_ref()
             .is_some_and(|view| {
                 let expected = editor
-                    .positive_recipe(
-                        editor.input(),
-                        editor.document.project_snapshot().roll,
-                        editor.photo_settings(),
-                    )
+                    .positive_recipe(editor.input(), editor.photo_settings())
                     .unwrap();
                 view.capture().recipe().map(Arc::as_ref) == Some(&expected)
                     && view.target() == editor.document.target()
@@ -191,6 +187,10 @@ fn rendering_dropdowns_share_section_geometry_and_target_help() {
                         .save(output.join(format!("rendering-dropdowns-{name}-{scale}x.png")))
                         .unwrap();
                 }
+                harness
+                    .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Target")
+                    .scroll_to_me();
+                harness.try_run_realtime().unwrap();
                 // Hover must follow the stage click, not fall inside egui's click suppression.
                 let time = harness.ctx.input(|input| input.time);
                 harness.input_mut().time = Some(time + 0.2);
@@ -511,7 +511,12 @@ fn rendering_widgets_share_film_and_paper_with_views_scopes_and_other_photos() {
             assert_eq!(asset.name(), selection.name());
             assert_eq!(asset.name(), selection.name());
             assert_eq!(asset.lut().size(), DEFAULT_GRID);
-            harness.read(|editor| assert_eq!(editor.document.project.roll, before.roll));
+            harness.read(|editor| {
+                assert_eq!(
+                    editor.document.project.input.film_baseline(),
+                    before.input.film_baseline()
+                )
+            });
             harness.read(|editor| {
                 assert_eq!(
                     editor.photo_settings(),
@@ -806,8 +811,12 @@ fn constant_scene_lut_changes_view_thumbnails_and_scope_contents_and_none_restor
 fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_session_list() {
     fixture_editor(|mut harness, _| {
         let directory = tempfile::tempdir().unwrap();
-        let baseline =
-            harness.read(|editor| (editor.document.project.roll, editor.photo_settings()));
+        let baseline = harness.read(|editor| {
+            (
+                editor.document.project.input.film_baseline(),
+                editor.photo_settings(),
+            )
+        });
         let mut assets = Vec::new();
         for index in 0..2 {
             let file = directory.path().join(format!("compare-{index}.cube"));
@@ -894,7 +903,10 @@ fn loaded_luts_can_be_compared_after_deleting_files_without_persisting_the_sessi
             harness.read(|editor| assert_eq!(editor.look.loaded.len(), 2));
             harness.read(|editor| {
                 assert_eq!(
-                    (editor.document.project.roll, editor.photo_settings()),
+                    (
+                        editor.document.project.input.film_baseline(),
+                        editor.photo_settings()
+                    ),
                     baseline
                 )
             });
@@ -1090,8 +1102,12 @@ fn worker_save_reopen_embeds_both_sources_and_export_retains_its_accepted_snapsh
 #[test]
 fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
     fixture_editor(|mut harness, _| {
-        let baseline =
-            harness.read(|editor| (editor.document.project.roll, editor.photo_settings()));
+        let baseline = harness.read(|editor| {
+            (
+                editor.document.project.input.film_baseline(),
+                editor.photo_settings(),
+            )
+        });
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("narrow.cube");
         let mut cube = String::from(
@@ -1118,7 +1134,10 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         paint_until(&mut harness, positive_ready);
         harness.read(|editor| {
             assert_eq!(
-                (editor.document.project.roll, editor.photo_settings()),
+                (
+                    editor.document.project.input.film_baseline(),
+                    editor.photo_settings()
+                ),
                 baseline
             )
         });
@@ -1174,7 +1193,10 @@ fn narrow_import_preserves_grade_controls_and_picker_keeps_the_accepted_look() {
         });
         harness.read(|editor| {
             assert_eq!(
-                (editor.document.project.roll, editor.photo_settings()),
+                (
+                    editor.document.project.input.film_baseline(),
+                    editor.photo_settings()
+                ),
                 baseline
             )
         });
@@ -1215,7 +1237,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
             for kind in [
                 PickerCase::Dmin,
                 PickerCase::Gamma,
-                PickerCase::RollWb,
+                PickerCase::FilmWb,
                 PickerCase::Wb,
             ] {
                 stage(
@@ -1223,7 +1245,7 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
                     if kind == PickerCase::Wb {
                         "Photo"
                     } else {
-                        "Roll"
+                        "Conversion"
                     },
                 );
                 paint_until(&mut h, |editor| {

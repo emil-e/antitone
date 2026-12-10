@@ -178,7 +178,11 @@ fn cached_camera_previews_follow_roll_turn_and_per_photo_flip_in_both_roll_views
         app.update(|editor| {
             let mut edit = editor.edit_project("Orient the previews").unwrap();
             edit.update(|project| {
-                project.orientation.turn_clockwise();
+                project
+                    .input
+                    .scan_orientation_mut()
+                    .unwrap()
+                    .turn_clockwise();
                 let area: Rect = editor.document.state.fixture_area(second).into();
                 let source = project.source_mut(second).unwrap();
                 source.orientation.get_or_insert_default().flip_horizontal = true;

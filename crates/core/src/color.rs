@@ -107,7 +107,7 @@ impl std::hash::Hash for Balance {
     }
 }
 
-pub const ROLL_WB_LIMIT: f64 = 1.5;
+pub const FILM_WB_LIMIT: f64 = 1.5;
 
 impl Balance {
     fn within(self, limit: f64) -> bool {
@@ -123,21 +123,21 @@ impl Balance {
             ))
     }
 
-    pub fn validate_roll_wb(self) -> Result<Self, Error> {
-        self.within(ROLL_WB_LIMIT)
+    pub fn validate_film_wb(self) -> Result<Self, Error> {
+        self.within(FILM_WB_LIMIT)
             .then_some(self)
             .ok_or(Error::InvalidParameter(
-                "Roll WB coordinates must be within -1.5..1.5",
+                "Film WB coordinates must be within -1.5..1.5",
             ))
     }
 
-    /// Coordinates used by Roll grading, without rewriting the saved adjustment.
-    pub fn effective_roll(self) -> Self {
+    /// Coordinates used by the Film baseline, without rewriting the saved adjustment.
+    pub fn effective_film(self) -> Self {
         use crate::processing::finite_or_zero;
 
         Self {
-            warmth: finite_or_zero(self.warmth).clamp(-ROLL_WB_LIMIT, ROLL_WB_LIMIT),
-            tint: finite_or_zero(self.tint).clamp(-ROLL_WB_LIMIT, ROLL_WB_LIMIT),
+            warmth: finite_or_zero(self.warmth).clamp(-FILM_WB_LIMIT, FILM_WB_LIMIT),
+            tint: finite_or_zero(self.tint).clamp(-FILM_WB_LIMIT, FILM_WB_LIMIT),
         }
     }
 
@@ -155,8 +155,8 @@ pub fn wb_matrix(balance: Balance) -> Result<DMat3, Error> {
     Ok(validated_wb_matrix(balance.validate()?))
 }
 
-pub fn roll_wb_matrix(balance: Balance) -> DMat3 {
-    validated_wb_matrix(balance.effective_roll())
+pub fn film_wb_matrix(balance: Balance) -> DMat3 {
+    validated_wb_matrix(balance.effective_film())
 }
 
 fn validated_wb_matrix(balance: Balance) -> DMat3 {
@@ -174,10 +174,10 @@ pub fn neutral_wb(mean: DVec3) -> Result<Balance, Error> {
         .map_err(|_| Error::UnusableSample("WB correction is outside the control range"))
 }
 
-pub fn neutral_roll_wb(mean: DVec3) -> Result<Balance, Error> {
+pub fn neutral_film_wb(mean: DVec3) -> Result<Balance, Error> {
     neutral_balance(mean)?
-        .validate_roll_wb()
-        .map_err(|_| Error::UnusableSample("WB correction is outside the Roll WB range"))
+        .validate_film_wb()
+        .map_err(|_| Error::UnusableSample("WB correction is outside the Film WB range"))
 }
 
 fn neutral_balance(mean: DVec3) -> Result<Balance, Error> {

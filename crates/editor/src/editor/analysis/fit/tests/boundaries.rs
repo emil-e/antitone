@@ -31,7 +31,7 @@ fn sampled() -> (
 fn proposal(fit: &Fit) -> roll_analysis::Proposal {
     roll_analysis::Proposal {
         negative: fit.request.document.project.input.negative_input().unwrap(),
-        roll: Default::default(),
+        baseline: Default::default(),
         photos: vec![Default::default(); fit.cameras.len()],
         frames: fit
             .owned
@@ -124,7 +124,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     assert!(fit.cameras[1].camera_to_ap1.is_finite());
     assert!(!(1e39_f64 as f32).is_finite());
     let mut proposed = proposal(&fit);
-    proposed.roll.exposure = 16.;
+    proposed.baseline.exposure = 16.;
     proposed.photos.last_mut().unwrap().exposure = 16.;
     let candidate = proposed_document(&fit.request.document, proposed.clone()).unwrap();
     serde_json::to_value(&candidate.project).unwrap();
@@ -132,7 +132,7 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     super::super::super::super::processing::source_stages_with_matrix(
         Some(fit.evaluation.device()),
         candidate.project.input.clone(),
-        candidate.project.roll,
+        candidate.project.input.film_baseline(),
         candidate.project.source(last).unwrap(),
         candidate.fixture_area(last),
         glam::DMat3::IDENTITY,

@@ -6,10 +6,10 @@ fn wheel_adapters_roundtrip_full_coordinate_square_and_do_not_change_processing(
     for kind in [
         ColorControl::GammaBalance,
         ColorControl::WhiteBalance,
-        ColorControl::RollWb,
+        ColorControl::FilmWb,
     ] {
         let limit = match kind {
-            ColorControl::RollWb => 1.5,
+            ColorControl::FilmWb => 1.5,
             _ => 1.,
         };
         for warmth in [-limit, -0.3, 0., 0.7, limit] {
@@ -40,7 +40,7 @@ fn wheel_adapters_roundtrip_full_coordinate_square_and_do_not_change_processing(
 
 #[test]
 fn wheel_projects_extreme_saved_balance_to_its_editable_edge() {
-    let kind = ColorControl::RollWb;
+    let kind = ColorControl::FilmWb;
     let position = kind.position(Balance {
         warmth: f64::MAX,
         tint: -f64::MAX,
@@ -575,7 +575,7 @@ fn composed_gamma_roll_and_photo_wheels_keep_precision_gestures_scoped() {
                                 ui,
                                 "roll-white-balance",
                                 value,
-                                ColorControl::RollWb,
+                                ColorControl::FilmWb,
                                 true,
                                 false,
                             );
@@ -643,7 +643,7 @@ fn composed_gamma_roll_and_photo_wheels_keep_precision_gestures_scoped() {
         }
         let kind = [
             ColorControl::GammaBalance,
-            ColorControl::RollWb,
+            ColorControl::FilmWb,
             ColorControl::WhiteBalance,
         ][index];
         // The radius comes from a pixel-rounded accesskit rect, so allow a sub-pixel error.

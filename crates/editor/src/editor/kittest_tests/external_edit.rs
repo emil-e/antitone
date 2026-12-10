@@ -130,7 +130,13 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
         wait_opened_photo(&mut h);
         h.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.document.project.roll.exposure = 0.25;
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.25;
             let current = editor.document.visit.current_source.unwrap();
             editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
                 center: [120., 100.],
@@ -144,7 +150,7 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
             assert!(editor.workspace_input.is_blocked());
             // Already-running work can accept a separate edit; a modal only reserves input.
             let mut edit = editor.edit_project("Later accepted edit").unwrap();
-            edit.update(|project| project.roll.exposure = 0.75);
+            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
             editor.commit_project(edit).unwrap();
         });
         drop(release);
@@ -156,7 +162,7 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
                 "returning a snapshot must not discard newer accepted work"
             );
             assert!(editor.document.dirty());
-            assert_eq!(editor.document.project.roll.exposure, 0.75);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
             assert!(
                 editor.external_return_available(),
                 "another send is available without reopening"
@@ -165,7 +171,7 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
         native_file_action(&mut h, crate::platform::menu::Action::Undo);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
-            assert_eq!(editor.document.project.roll.exposure, 0.25);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.25);
             assert!(
                 editor.document.dirty(),
                 "the published snapshot does not become a saved baseline"
@@ -183,7 +189,8 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
                 .as_ref()
                 .unwrap()
                 .0
-                .roll
+                .input
+                .film_baseline()
                 .exposure,
             0.25
         );
@@ -209,7 +216,13 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
             wait_for(&mut h, |editor| !editor.interaction_blocked());
             h.update(|editor| {
                 editor.set_dmin(Some(DVec3::splat(0.8)));
-                editor.document.project.roll.exposure = 0.5;
+                editor
+                    .document
+                    .project
+                    .input
+                    .film_baseline_mut()
+                    .unwrap()
+                    .exposure = 0.5;
                 let current = editor.document.visit.current_source.unwrap();
                 editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
                     center: [120., 100.],
@@ -235,7 +248,7 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
                 assert!(published.is_none());
             } else {
                 let (project, returned) = published.as_ref().unwrap();
-                assert_eq!(project.roll.exposure, 0.5);
+                assert_eq!(project.input.film_baseline().exposure, 0.5);
                 assert_eq!(*returned, project.source_ids().collect::<Vec<_>>());
             }
         });
@@ -326,7 +339,7 @@ fn external_session_import_history_and_departure(
             );
         });
         h.read(assert_loading);
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         if h.query_by_role_and_label(egui::accesskit::Role::SpinButton, "Exposure")
             .is_none()
         {
@@ -339,13 +352,13 @@ fn external_session_import_history_and_departure(
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert_loading(editor);
-            assert_eq!(editor.document.project.roll.exposure, 0.5);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
         });
         native_file_action(&mut h, crate::platform::menu::Action::Undo);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert_loading(editor);
-            assert_eq!(editor.document.project.roll.exposure, 0.);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
             assert_eq!(
                 editor
                     .document
@@ -361,7 +374,7 @@ fn external_session_import_history_and_departure(
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert_loading(editor);
-            assert_eq!(editor.document.project.roll.exposure, 0.5);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
             assert_eq!(
                 editor
                     .document

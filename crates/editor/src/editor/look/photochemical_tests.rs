@@ -41,7 +41,10 @@ fn pending_frontier_component_edits_keep_the_last_colour_stock_and_variant() {
                 e.document.project.prepared_materials(),
                 Some(MaterialSelection::Frontier(expected))
             );
-            assert_eq!(e.document.project.roll, before.roll);
+            assert_eq!(
+                e.document.project.input.film_baseline(),
+                before.input.film_baseline()
+            );
             assert_eq!(e.document.project.sources, before.sources);
             assert_eq!(e.document.project.rendering.lut, before.rendering.lut);
             assert!(!e.dialogs.is_open());

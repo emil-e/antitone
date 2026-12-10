@@ -807,11 +807,7 @@ fn positive_input_adopts_look_but_source_inspection_cannot() {
     let (mut editor, _, _) = pollster::block_on(crate::editor::processing::tests::fixture());
     let capture = |editor: &Editor| {
         editor
-            .positive_recipe(
-                editor.input(),
-                editor.document.project.roll,
-                editor.photo_settings(),
-            )
+            .positive_recipe(editor.input(), editor.photo_settings())
             .unwrap()
     };
     let unlooked = capture(&editor);
@@ -820,7 +816,7 @@ fn positive_input_adopts_look_but_source_inspection_cannot() {
     let looked = capture(&editor);
     assert_eq!(looked.luts.lut.as_ref(), Some(&look));
     assert_eq!(unlooked.neutral, looked.neutral);
-    assert_eq!(unlooked.roll, looked.roll);
+    assert_eq!(unlooked.baseline, looked.baseline);
     assert_eq!(unlooked.grade, looked.grade);
 
     let inspection = PhotographRequest::inspection(ProcessingParameters::source()).unwrap();

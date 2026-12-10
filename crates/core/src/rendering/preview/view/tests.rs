@@ -5,7 +5,7 @@ use crate::photographic::graph::view_source::SourceRequest;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
 use crate::processing::Calibration;
-use crate::processing::{InputSettings, RollSettings};
+use crate::processing::{FilmBaseline, InputSettings};
 use crate::{
     color::Balance,
     geometry::{Composition, FramePoint},
@@ -100,6 +100,8 @@ pub(super) fn negative(gamma: f64) -> InputSettings {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     }
 }
 
@@ -113,7 +115,7 @@ fn frame(scan: &DevelopedSource) -> FrameRaster {
 fn processing_input(
     device: &wgpu::Device,
     input: impl Into<crate::processing::InputInterpretation>,
-    roll: RollSettings,
+    roll: FilmBaseline,
     photo: AdjustmentLayerSettings,
     scan: &DevelopedSource,
 ) -> AuthoredPhotograph {
@@ -193,7 +195,7 @@ fn native_graph_identity_captures_source_response_correction_and_grid() {
             let input = AuthoredPhotograph::new(
                 &device.limits(),
                 settings,
-                RollSettings::default(),
+                FilmBaseline::default(),
                 AdjustmentLayerSnapshot::new(Vec::new()).unwrap(),
                 scan.camera_to_ap1(),
                 scan.area(),
@@ -302,7 +304,7 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             } else {
                 frame(&scan)
             };
-            let roll = RollSettings::default();
+            let roll = FilmBaseline::default();
             let spec = SourceRequest::new(frame, cal, scan.camera_to_ap1(), field).unwrap();
             let source = PreparedRaster::prefix(
                 &device,

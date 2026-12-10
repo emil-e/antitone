@@ -87,7 +87,7 @@ impl tool::Tool for MaskTool {
                 tool::Actions::Done
             },
             warning: edit.error.clone(),
-            help: if editor.tab != 1 {
+            help: if editor.inspector_tab != crate::editor::ui::InspectorTab::Photo {
                 "Return to Photo to edit the gradient. Grading remains available on each stage."
             } else if edit.creating() {
                 "Draw a gradient; release creates the layer and continues editing.\nSpace-drag / middle-drag pans before drawing."
@@ -105,14 +105,16 @@ impl tool::Tool for MaskTool {
         }
         let edit = self.edit.borrow();
         if edit.creating() {
-            ui.small(if editor.tab != 1 {
-                "Return to Photo to draw the gradient."
-            } else {
-                match edit.kind {
-                    Kind::Linear => "Drag to draw a linear gradient.",
-                    Kind::Radial => "Drag to draw a radial gradient.",
-                }
-            });
+            ui.small(
+                if editor.inspector_tab != crate::editor::ui::InspectorTab::Photo {
+                    "Return to Photo to draw the gradient."
+                } else {
+                    match edit.kind {
+                        Kind::Linear => "Drag to draw a linear gradient.",
+                        Kind::Radial => "Drag to draw a radial gradient.",
+                    }
+                },
+            );
         }
         if let Some(error) = &edit.error {
             ui.colored_label(
@@ -150,7 +152,8 @@ impl tool::Tool for MaskTool {
                         input.pointer.interact_pos(),
                     )
                 });
-                let active = editor.tab == 1 && !editor.document.source;
+                let active = editor.inspector_tab == crate::editor::ui::InspectorTab::Photo
+                    && !editor.document.source;
                 let allowed = active && canvas.ui.is_enabled() && !editor.interaction_blocked();
                 let captured = tool.edit.borrow().dragging();
                 if captured && (!allowed || !down && !released) {

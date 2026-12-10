@@ -15,26 +15,17 @@ const TOOL_ACTION_SPACE: f32 = 8.;
 const TOOL_TRAILING_SPACE: f32 = 6.;
 const TOOL_CONTROL_PADDING: i8 = 8;
 
-/// Fixed stage-level home for immediate image commands and canvas-tool launchers.
-pub(in crate::editor) struct ToolShelf;
+/// Compact row of icon commands and tool launchers.
+pub(in crate::editor) struct ToolBar;
 
-impl ToolShelf {
+impl ToolBar {
     pub(in crate::editor) fn show<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
-        let width = ui.available_rect_before_wrap().x_range();
-        let shelf = egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(4, 0))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 4.;
-                ui.spacing_mut().interact_size.y = INSPECTOR_ROW_HEIGHT;
-                icons::row_at(ui, INSPECTOR_ROW_HEIGHT, contents).inner
-            });
-        let seam_gap = ui.spacing().item_spacing.y + super::inspector::STAGE_RULE_INSET;
-        ui.painter().hline(
-            width,
-            shelf.response.rect.bottom() + seam_gap,
-            ui.visuals().widgets.noninteractive.bg_stroke,
-        );
-        shelf.inner
+        icons::row_at(ui, INSPECTOR_ROW_HEIGHT, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.;
+            ui.spacing_mut().interact_size.y = INSPECTOR_ROW_HEIGHT;
+            contents(ui)
+        })
+        .inner
     }
 }
 
@@ -46,7 +37,6 @@ pub(in crate::editor) struct ToolButton<'a> {
     enabled: bool,
     active: Option<bool>,
     changed: bool,
-    emphasized: bool,
 }
 
 impl<'a> ToolButton<'a> {
@@ -58,7 +48,6 @@ impl<'a> ToolButton<'a> {
             enabled: true,
             active: None,
             changed: false,
-            emphasized: false,
         }
     }
 
@@ -79,15 +68,27 @@ impl<'a> ToolButton<'a> {
         self
     }
 
-    pub(in crate::editor) fn emphasized(mut self) -> Self {
-        self.emphasized = true;
-        self
+    pub(in crate::editor) fn show(self, ui: &mut Ui) -> Response {
+        self.show_with(ui, |ui, size| {
+            icons::button_at(ui, self.icon, self.enabled, self.name, self.help, size)
+        })
     }
 
-    pub(in crate::editor) fn show(self, ui: &mut Ui) -> Response {
-        let backdrop = (self.emphasized && self.active != Some(true))
-            .then(|| ui.painter().add(egui::Shape::Noop));
-        // Shelves inherit the inspector row height so the row they were given actually fits.
+    pub(in crate::editor) fn show_labelled(self, ui: &mut Ui, label: &str) -> Response {
+        self.show_with(ui, |ui, size| {
+            icons::labelled_button_at(
+                ui,
+                self.icon,
+                self.enabled,
+                self.name,
+                label,
+                self.help,
+                size,
+            )
+        })
+    }
+
+    fn show_with(self, ui: &mut Ui, button: impl FnOnce(&mut Ui, f32) -> Response) -> Response {
         let response = ui
             .scope(|ui| {
                 if self.active == Some(true) {
@@ -101,26 +102,9 @@ impl<'a> ToolButton<'a> {
                         state.fg_stroke.color = color;
                     }
                 }
-                icons::button_at(
-                    ui,
-                    self.icon,
-                    self.enabled,
-                    self.name,
-                    self.help,
-                    ui.spacing().interact_size.y,
-                )
+                button(ui, ui.spacing().interact_size.y)
             })
             .inner;
-        if let Some(backdrop) = backdrop
-            && response.enabled()
-            && !response.hovered()
-            && !response.has_focus()
-        {
-            ui.painter().set(
-                backdrop,
-                egui::Shape::rect_filled(response.rect, 4., ui.visuals().selection.bg_fill),
-            );
-        }
         if self.active == Some(true) {
             ui.painter().rect_stroke(
                 response.rect.shrink(1.),
@@ -181,7 +165,7 @@ impl ToolIdentity<'_> {
         instrument_label(self.title, 12.).strong()
     }
 
-    /// Inline inspector framing; the caller supplies header actions and body state.
+    /// Owns the drawer surface and its edge padding. Callers lay out contents inside it.
     pub(in crate::editor) fn inspector<H, R>(
         self,
         ui: &mut Ui,

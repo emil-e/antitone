@@ -177,7 +177,7 @@ pub fn white_balance(pixels_before_wb: &[DVec3]) -> Result<Balance, Error> {
     neutral_wb(mean(pixels_before_wb)?)
 }
 
-pub fn roll_neutral(
+pub fn film_neutral(
     negative: impl Into<NegativeInput>,
     scan_patch: &[DVec3],
     camera_to_ap1: DMat3,
@@ -189,7 +189,7 @@ pub fn roll_neutral(
     )
 }
 
-pub fn roll_neutral_weighted(
+pub fn film_neutral_weighted(
     negative: impl Into<NegativeInput>,
     scan_patch: &[(DVec3, f64)],
     camera_to_ap1: DMat3,

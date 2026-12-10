@@ -235,13 +235,13 @@ impl Evidence {
         }
         let after = chromaticity(matrix * self.mean(gpu, to, cancelled)?)?;
         let correction = before - after;
-        let wb = wb.effective_roll();
+        let wb = wb.effective_film();
         Balance {
             warmth: wb.warmth + correction.x,
             tint: wb.tint + correction.y,
         }
-        .validate_roll_wb()
-        .map_err(|_| Error::UnusableSample("gamma pivot compensation exceeds the Roll WB range"))
+        .validate_film_wb()
+        .map_err(|_| Error::UnusableSample("gamma pivot compensation exceeds the Film WB range"))
     }
 }
 

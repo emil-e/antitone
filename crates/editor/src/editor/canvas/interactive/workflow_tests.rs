@@ -340,16 +340,18 @@ fn physical_support_completes_without_backend_or_another_paint() {
 fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.document.project.roll.exposure = 0.5;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.5;
     let services = editor.source_services.as_ref().unwrap().clone();
     services.evaluation.set_retention_limit(128 << 20);
     let recipe = Arc::new(
         editor
-            .view_recipe(
-                editor.input(),
-                editor.document.project.roll,
-                editor.photo_settings(),
-            )
+            .view_recipe(editor.input(), editor.photo_settings())
             .unwrap(),
     );
     let mut frame = FrameRaster::full(recipe.composition).unwrap();
@@ -361,12 +363,20 @@ fn captured_recipe_pixels_survive_live_edits_and_repeated_presentation() {
     );
     let mut changed = requested.clone();
     let mut edited = (**requested.capture.recipe().unwrap()).clone();
-    edited.roll.exposure = 1.5;
+    edited.baseline.exposure = 1.5;
     changed.capture = PhotographRequest::Recipe(Arc::new(edited));
 
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.request_working(requested.clone(), cx));
-        app.update(|editor| editor.document.project.roll.exposure = 1.5);
+        app.update(|editor| {
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 1.5
+        });
         app.run_until(Duration::from_secs(15), |e| {
             e.document.visit.working_view.support_ready()
         });
@@ -459,11 +469,7 @@ fn authored_donor_change_replaces_the_rendered_repair() {
         )
         .unwrap();
     let recipe = editor
-        .view_recipe(
-            editor.input(),
-            editor.document.project.roll,
-            editor.photo_settings(),
-        )
+        .view_recipe(editor.input(), editor.photo_settings())
         .unwrap();
     assert_eq!(recipe.repairs.len(), 1);
     let area = recipe.composition.area();
@@ -875,11 +881,7 @@ fn repaired_previews_preserve_constant_light_across_pans_between_repairs() {
         }
         let recipe = Arc::new(
             editor
-                .view_recipe(
-                    editor.input(),
-                    editor.document.project_snapshot().roll,
-                    editor.photo_settings(),
-                )
+                .view_recipe(editor.input(), editor.photo_settings())
                 .unwrap(),
         );
         assert_eq!(recipe.repairs.len(), 2);
@@ -997,11 +999,7 @@ fn repaired_and_unrepaired_views_remain_drawable_through_revisit_and_eviction() 
         }
         let recipe = Arc::new(
             editor
-                .view_recipe(
-                    editor.input(),
-                    editor.document.project_snapshot().roll,
-                    editor.photo_settings(),
-                )
+                .view_recipe(editor.input(), editor.photo_settings())
                 .unwrap(),
         );
         assert_eq!(recipe.repairs.len(), usize::from(repaired));

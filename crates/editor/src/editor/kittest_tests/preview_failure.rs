@@ -57,7 +57,7 @@ fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
         });
         let measured = DVec3::splat(0.8);
         h.update(|editor| {
-            super::super::roll_ui::negative::calibration::set_dmin(editor, measured).unwrap()
+            super::super::conversion_ui::negative::calibration::set_dmin(editor, measured).unwrap()
         });
         grain::painted(&mut h);
         h.read(|editor| {
@@ -246,7 +246,7 @@ fn exercise(mut h: Harness<'_, Editor>, size: egui::Vec2, name: &str) {
     snapshot(&mut h, &format!("preview-status-{name}"));
 
     // Tabs and repaints leave the calculation unchanged and must not cause retries.
-    stage(&mut h, "Roll");
+    stage(&mut h, "Conversion");
     stage(&mut h, "Photo");
     h.run_steps(5);
     assert_passive_status(&h, STALE);

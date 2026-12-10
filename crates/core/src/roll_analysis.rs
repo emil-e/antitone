@@ -5,8 +5,8 @@ use crate::{
     Error,
     color::{AP1_TO_XYZ, Balance, neutral_wb, wb_matrix},
     processing::{
-        Calibration, FilmInterpretation, InputInterpretation, Inversion, NegativeInput,
-        RollSettings, exposure_multiplier, log_ratio,
+        Calibration, FilmBaseline, FilmInterpretation, InputInterpretation, Inversion,
+        NegativeInput, exposure_multiplier, log_ratio,
     },
     sampling,
     source::validate_camera_matrix,
@@ -131,7 +131,7 @@ pub struct GraynessStatistics {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Proposal {
     pub negative: NegativeInput,
-    pub roll: RollSettings,
+    pub baseline: FilmBaseline,
     pub photos: Vec<AdjustmentLayerSettings>,
     pub frames: Vec<FrameStatistics>,
 }
@@ -360,9 +360,9 @@ fn estimate_with_model(
         }
         *mean = *matrix * *mean;
     }
-    let mut roll = RollSettings {
+    let mut roll = FilmBaseline {
         wb: neutral_wb(sampling::mean(&means)?)?,
-        ..RollSettings::default()
+        ..FilmBaseline::default()
     };
     let Some((exposure, exposure_counts)) = meter(
         &picture_batch,
@@ -398,7 +398,7 @@ fn estimate_with_model(
     Ok(Some(SeedEstimate {
         proposal: Proposal {
             negative,
-            roll,
+            baseline: roll,
             photos,
             frames: statistics,
         },

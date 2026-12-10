@@ -97,7 +97,10 @@ fn add_preserves_a_changed_crop_and_context_removal_cancels_then_retires_only_on
                     );
                 }
                 assert_eq!(editor.document.project.rendering, imported.rendering);
-                assert_eq!(editor.document.project.roll, imported.roll);
+                assert_eq!(
+                    editor.document.project.input.film_baseline(),
+                    imported.input.film_baseline()
+                );
                 assert_eq!(
                     editor.history_label(crate::editor::history::Direction::Undo),
                     Some("Remove photos")

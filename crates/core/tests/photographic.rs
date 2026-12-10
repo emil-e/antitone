@@ -1,7 +1,7 @@
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     photographic::Grade,
-    processing::{Calibration, RollSettings},
+    processing::{Calibration, FilmBaseline},
 };
 use glam::{DMat3, DVec3};
 #[path = "../../../tests/support/photographic_reference.rs"]
@@ -186,7 +186,7 @@ fn grade_follows_exposure_wb_and_preserves_camera_floor_flags() {
     let calibration = Calibration {
         dmin: DVec3::splat(0.2),
     };
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     let matrix = DMat3::from_cols(
         DVec3::new(1.2, -0.1, -0.1),
         DVec3::new(-0.1, 1.2, -0.1),
@@ -458,5 +458,7 @@ fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::In
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     }
 }

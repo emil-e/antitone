@@ -93,7 +93,7 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 for label in [
                     "Export",
                     "Scopes",
-                    "Roll",
+                    "Conversion",
                     "Photo",
                     "Rendering",
                     "patches.dng",

@@ -106,7 +106,16 @@ fn authored_raw_produces_resident_and_graded_thumbnails_without_a_painter() {
     assert!(inspected[center][1] > 0. && inspected[center][3] == 1.);
 
     let mut grade = |exposure| {
-        project.roll.exposure = exposure;
+        let mut source = source.clone();
+        source.adjustment_layers = Some(
+            crate::project::AdjustmentLayers::with_global(
+                crate::adjustment_layers::AdjustmentLayerSettings {
+                    exposure,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        );
         let recipe = Arc::new(
             project
                 .image_recipe_with_reference(

@@ -124,7 +124,7 @@ fn exercise(
             .transpose()
             .map_err(|e| e.to_string())?;
         let adjusted = (calibration).validate().map_err(|e| e.to_string())?;
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let photo = AdjustmentLayerSettings {
             contrast: 0.8,
             saturation: 1.1,
@@ -256,7 +256,7 @@ fn exercise(
                         reference_ev: None,
                         field: gpu_field.clone(),
                         input: calibration.into(),
-                        roll,
+                        baseline: roll,
                         grade: snapshot.clone(),
                         repairs: &[],
                         composition,
@@ -492,7 +492,7 @@ fn reference_benchmark_counts_samples_and_preserves_bounded_stop_checks() {
         reference_ev: None,
         field: None,
         input: calibration.into(),
-        roll: RollSettings::default(),
+        baseline: FilmBaseline::default(),
         grade: AdjustmentLayerSnapshot::new(vec![
             crate::adjustment_layers::AdjustmentLayer::global(AdjustmentLayerSettings::default()),
         ])
@@ -535,7 +535,7 @@ fn write_reference(
         reference_ev,
         field,
         input,
-        roll,
+        baseline: roll,
         grade,
         repairs,
         composition,

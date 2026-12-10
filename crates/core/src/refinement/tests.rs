@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     adjustment_layers::AdjustmentLayerSettings,
     geometry::Composition,
-    processing::{Calibration, RollSettings},
+    processing::{Calibration, FilmBaseline},
 };
 use glam::DVec3;
 use std::path::PathBuf;
@@ -52,7 +52,7 @@ fn corrected_affine_refinement_matches_scalar_coverage() {
         })
         .validate()
         .unwrap();
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let photo = AdjustmentLayerSettings::default();
         let pipeline = crate::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
             crate::adjustment_layers::AdjustmentLayer::global(photo),

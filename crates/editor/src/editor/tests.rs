@@ -69,7 +69,7 @@ impl Editor {
 pub(super) enum PickerCase {
     Dmin,
     Gamma,
-    RollWb,
+    FilmWb,
     Wb,
 }
 
@@ -78,7 +78,7 @@ impl PickerCase {
         match self {
             Self::Dmin => calibration::DMIN,
             Self::Gamma => calibration::GAMMA,
-            Self::RollWb => white_balance::ROLL,
+            Self::FilmWb => white_balance::FILM_BASELINE,
             Self::Wb => white_balance::LAYER,
         }
     }
@@ -92,7 +92,7 @@ impl Editor {
         let task = match case {
             PickerCase::Dmin => cx.spawn(calibration::pick_dmin),
             PickerCase::Gamma => cx.spawn(calibration::pick_gamma),
-            PickerCase::RollWb => cx.spawn(white_balance::pick_roll),
+            PickerCase::FilmWb => cx.spawn(white_balance::pick_film_baseline),
             PickerCase::Wb => cx.spawn(white_balance::pick_layer),
         };
         self.retain_photo_interaction(task);
@@ -435,7 +435,13 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
         .sources
         .first()
         .map(|source| source.id);
-    editor.document.project.orientation.flip_horizontal = true;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
     editor.photo_orientation_mut().turn_clockwise();
     let area = Rect {
         x: 12,
@@ -445,7 +451,7 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
     };
     let composition = Composition::new(
         area,
-        editor.document.project.orientation,
+        editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
     )
     .unwrap();
@@ -470,22 +476,28 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
         .layout_composition(canvas, composition, 2.);
     let precise = editor.document.visit.canvas.viewport;
     let geometry = (
-        editor.document.project.orientation,
+        editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
     );
-    let grade = (editor.document.project.roll, editor.photo_settings());
+    let grade = (
+        editor.document.project.input.film_baseline(),
+        editor.photo_settings(),
+    );
     for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
         editor.preview_picker(kind);
         assert_eq!(editor.document.visit.canvas.viewport, precise);
         assert_eq!(
             (
-                editor.document.project.orientation,
+                editor.document.project.input.scan_orientation(),
                 editor.photo_orientation()
             ),
             geometry
         );
         assert_eq!(
-            (editor.document.project.roll, editor.photo_settings()),
+            (
+                editor.document.project.input.film_baseline(),
+                editor.photo_settings()
+            ),
             grade
         );
         editor.finish_pick(&crate::application::UiContext::render_only());
@@ -759,65 +771,40 @@ pub(super) fn ui_labels(output: egui::FullOutput) -> Vec<(String, egui::Rect)> {
 }
 
 #[test]
-fn crop_inspector_settings_remain_photo_only_without_transaction_buttons() {
+fn crop_drawer_and_photo_toolbar_are_independent_of_inspector_tab() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     let saved = (
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
         editor.photo_crop(),
-        editor.document.project.orientation,
+        editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
     );
     editor.begin_crop();
     let draft = editor.document.crop_edit().unwrap().draft;
     for width in [270., 315.] {
         let context = egui::Context::default();
-        for tab in [0, 1] {
-            editor.tab = tab;
+        let mut previous_layout = None;
+        for tab in [
+            ui::InspectorTab::Conversion,
+            ui::InspectorTab::Photo,
+            ui::InspectorTab::Rendering,
+        ] {
+            editor.inspector_tab = tab;
             for _ in 0..3 {
                 controls_frame_sized(&mut editor, &context, width, 600., vec![]);
             }
-            // Reveal scrolling animates over time, which these raw frames never advance; pin the
-            // column back to the top before reading the composition rows.
-            let pointer = egui::pos2(width / 2., 420.);
-            for _ in 0..2 {
-                controls_frame_sized(
-                    &mut editor,
-                    &context,
-                    width,
-                    600.,
-                    vec![
-                        egui::Event::PointerMoved(pointer),
-                        egui::Event::MouseWheel {
-                            unit: egui::MouseWheelUnit::Point,
-                            delta: egui::vec2(0., 2000.),
-                            modifiers: egui::Modifiers::NONE,
-                            phase: egui::TouchPhase::Move,
-                        },
-                    ],
-                );
-            }
             let text = controls_frame_sized(&mut editor, &context, width, 600., vec![]);
-            let heading = if tab == 0 {
-                "Reset scan orientation"
-            } else {
-                "Crop & straighten"
-            };
-            let hidden = if tab == 0 {
-                "Crop & straighten"
-            } else {
-                "Reset scan orientation"
-            };
-            let title = text.iter().find(|(s, _)| s == heading).unwrap().1;
-            let tabs = text.iter().find(|(s, _)| s == "Roll").unwrap().1;
-            assert!(title.top() > tabs.bottom());
-            assert!(!text.iter().any(|(s, _)| s == hidden));
+            let tabs = text.iter().find(|(s, _)| s == "Conversion").unwrap().1;
+            let toolbar = text.iter().find(|(s, _)| s == "Turn left").unwrap().1;
+            assert!(toolbar.bottom() < tabs.top());
             for label in ["Aspect", "Angle", "Thirds guides", "Reset draft"] {
-                assert_eq!(
-                    text.iter().any(|(s, _)| s == label),
-                    tab == 1,
-                    "{label} belongs only to Photo Composition"
+                assert!(
+                    text.iter().any(|(s, rect)| {
+                        s == label && toolbar.bottom() < rect.top() && rect.bottom() <= tabs.top()
+                    }),
+                    "{label} belongs to the drawer above the tabs"
                 );
             }
             for label in ["Cancel", "Apply"] {
@@ -826,36 +813,21 @@ fn crop_inspector_settings_remain_photo_only_without_transaction_buttons() {
                     "{label} belongs to the viewer bar"
                 );
             }
-            let tabs_before = tabs;
-            controls_frame_sized(
-                &mut editor,
-                &context,
-                width,
-                600.,
-                vec![
-                    egui::Event::PointerMoved(egui::pos2(width * 0.5, 350.)),
-                    egui::Event::MouseWheel {
-                        unit: egui::MouseWheelUnit::Point,
-                        phase: egui::TouchPhase::Move,
-                        delta: egui::vec2(0., -1000.),
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                ],
-            );
-            let text = controls_frame_sized(&mut editor, &context, width, 600., vec![]);
-            assert_eq!(
-                text.iter().find(|(s, _)| s == "Roll").unwrap().1,
-                tabs_before
-            );
+            let guides = text.iter().find(|(s, _)| s == "Thirds guides").unwrap().1;
+            let layout = (toolbar, tabs.top() - guides.bottom());
+            if let Some(previous) = previous_layout {
+                assert_eq!(layout, previous);
+            }
+            previous_layout = Some(layout);
         }
     }
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
     assert_eq!(
         (
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.photo_crop(),
-            editor.document.project.orientation,
+            editor.document.project.input.scan_orientation(),
             editor.photo_orientation()
         ),
         saved
@@ -867,7 +839,8 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.started = true;
-    editor.tab = 1;
+    editor.scopes.visible = false;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
         x: 200,
         y: 140,
@@ -875,7 +848,13 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
         height: 79,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.flip_horizontal = true;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
     editor.document.visit.canvas.viewport.zoom = Some(2.);
     let context = egui::Context::default();
     for editing in [false, true] {
@@ -886,10 +865,10 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
             app_frame(&mut editor, &context, vec![]);
         }
         let state = (
-            editor.document.project.orientation,
+            editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
             editor.document.source,
@@ -904,9 +883,24 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
             editor.document.visit.canvas.last_layout.unwrap().0.image
         };
         for (tab, label, heading, hidden) in [
-            (0, "Roll", "Reset scan orientation", "Crop & straighten"),
-            (1, "Photo", "Crop & straighten", "Reset scan orientation"),
-            (2, "Rendering", "Target", "Crop & straighten"),
+            (
+                ui::InspectorTab::Conversion,
+                "Conversion",
+                "Scan geometry",
+                "Add global",
+            ),
+            (
+                ui::InspectorTab::Photo,
+                "Photo",
+                "Add global",
+                "Scan geometry",
+            ),
+            (
+                ui::InspectorTab::Rendering,
+                "Rendering",
+                "LUT",
+                "Scan geometry",
+            ),
         ] {
             let labels = app_frame(&mut editor, &context, vec![]);
             let button = labels.iter().find(|(s, _)| s == label).unwrap().1.center();
@@ -926,15 +920,18 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
                 );
             }
             let labels = app_frame(&mut editor, &context, vec![]);
-            assert_eq!(editor.tab, tab);
-            assert!(labels.iter().any(|(s, _)| s == heading));
+            assert_eq!(editor.inspector_tab, tab);
+            assert!(
+                labels.iter().any(|(s, _)| s == heading),
+                "{tab:?}: {heading} missing from {labels:?}"
+            );
             assert!(!labels.iter().any(|(s, _)| s == hidden));
             assert_eq!(
                 (
-                    editor.document.project.orientation,
+                    editor.document.project.input.scan_orientation(),
                     editor.photo_orientation(),
                     editor.photo_crop(),
-                    editor.document.project.roll,
+                    editor.document.project.input.film_baseline(),
                     editor.photo_settings(),
                     editor.dmin(),
                     editor.document.source,
@@ -1050,7 +1047,7 @@ fn crop_button_and_enter_escape_keys_apply_or_restore_the_starting_view() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.started = true;
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.document.visit.canvas.viewport.zoom = Some(2.);
     let context = egui::Context::default();
     app_frame(&mut editor, &context, vec![]);
@@ -1237,7 +1234,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
     let project = editor.document.state.project.clone();
     let crop = editor.photo_crop();
     let grade = (
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
         editor.dmin(),
     );
@@ -1274,7 +1271,7 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
     assert!(editor.document.dirty());
     assert_eq!(
         (
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
         ),
@@ -1297,11 +1294,17 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
         angle: 0.271,
     };
     *editor.photo_crop_mut() = Some(crop);
-    editor.document.project.orientation.turn_clockwise();
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
     editor.photo_orientation_mut().flip_horizontal = true;
 
     let grade = (
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
         editor.dmin(),
     );
@@ -1327,14 +1330,14 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     assert_eq!(
         grade,
         (
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
         )
     );
     let composition = Composition::with_crop(
         area,
-        editor.document.project.orientation,
+        editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
         editor.photo_crop(),
     )
@@ -1370,10 +1373,13 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
     let input = white_balance::LayerInput::capture(&editor).unwrap();
     assert_eq!(
         (
-            input.recipe.roll,
+            input.recipe.baseline,
             input.recipe.grade.layers()[input.index].photo
         ),
-        (editor.document.project.roll, editor.photo_settings())
+        (
+            editor.document.project.input.film_baseline(),
+            editor.photo_settings()
+        )
     );
 }
 
@@ -1388,13 +1394,19 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         height: 90,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.flip_horizontal = true;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
 
     editor.document.source = false;
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
     let composition = Composition::with_crop(
         area,
-        editor.document.project.orientation,
+        editor.document.project.input.scan_orientation(),
         editor.photo_orientation(),
         editor.photo_crop(),
     )
@@ -1412,7 +1424,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
     let source_anchor = original.source_point(canvas.center());
     let state = (
         editor.photo_crop(),
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
         editor.dmin(),
     );
@@ -1432,7 +1444,7 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         assert_eq!(
             (
                 editor.photo_crop(),
-                editor.document.project.roll,
+                editor.document.project.input.film_baseline(),
                 editor.photo_settings(),
                 editor.dmin(),
             ),
@@ -1452,7 +1464,13 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
         height: 79,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.flip_horizontal = true;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
 
     let recipe = editor
         .capture_output_photo(
@@ -1463,12 +1481,15 @@ fn cropped_export_snapshot_survives_later_crop_and_orientation_edits() {
         .recipe
         .test_recipe()
         .unwrap();
-    let (roll, photo, composition) = (recipe.roll, recipe.grade, recipe.composition);
+    let (roll, photo, composition) = (recipe.baseline, recipe.grade, recipe.composition);
     assert_eq!(composition.size(), [79, 127]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [326, 218]);
     assert_eq!(
         (roll, photo.layers()[0].photo),
-        (editor.document.project.roll, editor.photo_settings())
+        (
+            editor.document.project.input.film_baseline(),
+            editor.photo_settings()
+        )
     );
     *editor.photo_crop_mut() = None;
     *editor.photo_orientation_mut() = Orientation::default();
@@ -1483,12 +1504,24 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
         app.enter(|editor, cx| {
             add_ready_fixture(editor);
             editor.photo_orientation_mut().turn_clockwise();
-            editor.document.project.orientation.flip_horizontal = true;
-            editor.document.project.orientation.turn_clockwise();
-            let roll_orientation = editor.document.project.orientation;
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .flip_horizontal = true;
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .turn_clockwise();
+            let roll_orientation = editor.document.project.input.scan_orientation();
             let composition = Composition::new(
                 editor.document.visit.canvas.ready.as_ref().unwrap().area,
-                editor.document.project.orientation,
+                editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
             )
             .unwrap();
@@ -1525,7 +1558,10 @@ fn reference_pick_preserves_orientation_and_keeps_manual_navigation() {
             assert_eq!(editor.document.visit.current_source, source_id);
             assert_eq!(editor.document.active_index(), Some(0));
             assert!(editor.test_pick().is_none());
-            assert_eq!(editor.document.project.orientation, roll_orientation);
+            assert_eq!(
+                editor.document.project.input.scan_orientation(),
+                roll_orientation
+            );
             assert_eq!(editor.photo_orientation(), photo_orientation);
             assert_eq!(editor.document.visit.canvas.viewport, navigated);
         });
@@ -1615,7 +1651,13 @@ fn export_holds_the_accepted_orientation_snapshot() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.flip_horizontal = true;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
 
     let recipe = editor
         .capture_output_photo(
@@ -1626,15 +1668,23 @@ fn export_holds_the_accepted_orientation_snapshot() {
         .recipe
         .test_recipe()
         .unwrap();
-    let (roll, photo, composition) = (recipe.roll, recipe.grade, recipe.composition);
+    let (roll, photo, composition) = (recipe.baseline, recipe.grade, recipe.composition);
     assert_eq!(composition.size(), [576, 864]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [875, 582]);
     assert_eq!(
         (roll, photo.layers()[0].photo),
-        (editor.document.project.roll, editor.photo_settings())
+        (
+            editor.document.project.input.film_baseline(),
+            editor.photo_settings()
+        )
     );
     *editor.photo_orientation_mut() = Orientation::default();
-    editor.document.project.orientation = Orientation::default();
+    *editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap() = Orientation::default();
     assert_eq!(composition.size(), [576, 864]);
     assert_eq!(composition.source_pixel([0, 0]).unwrap(), [875, 582]);
 }
@@ -1649,12 +1699,18 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         width: 127,
         height: 79,
     }));
-    editor.document.project.orientation.turn_counterclockwise();
-    editor.tab = 1;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_counterclockwise();
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let unchanged = (
         editor.photo_crop(),
-        editor.document.project.orientation,
-        editor.document.project.roll,
+        editor.document.project.input.scan_orientation(),
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
         editor.dmin(),
     );
@@ -1667,7 +1723,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
     ] {
         let before = Composition::with_crop(
             editor.document.visit.canvas.ready.as_ref().unwrap().area,
-            editor.document.project.orientation,
+            editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
         )
@@ -1677,7 +1733,7 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         assert!(editor.document.visit.canvas.viewport.zoom.is_none());
         let after = Composition::with_crop(
             editor.document.visit.canvas.ready.as_ref().unwrap().area,
-            editor.document.project.orientation,
+            editor.document.project.input.scan_orientation(),
             editor.photo_orientation(),
             editor.photo_crop(),
         )
@@ -1705,8 +1761,8 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         assert_eq!(
             (
                 editor.photo_crop(),
-                editor.document.project.orientation,
-                editor.document.project.roll,
+                editor.document.project.input.scan_orientation(),
+                editor.document.project.input.film_baseline(),
                 editor.photo_settings(),
                 editor.dmin(),
             ),
@@ -1727,10 +1783,14 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
 
 #[test]
 fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking() {
-    for section in ["Composition", "DevelopedSource orientation"] {
+    for section in ["Composition", "Scan geometry"] {
         let mut editor = fixture();
         add_ready_fixture(&mut editor);
-        editor.tab = if section == "Composition" { 1 } else { 0 };
+        editor.inspector_tab = if section == "Composition" {
+            crate::editor::ui::InspectorTab::Photo
+        } else {
+            crate::editor::ui::InspectorTab::Conversion
+        };
         *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
             x: 200,
             y: 140,
@@ -1740,13 +1800,18 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
         let context = egui::Context::default();
         let unchanged = (
             editor.photo_crop(),
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
         );
-        for label in ["Flip horizontal", "Flip vertical"] {
+        let labels = if section == "Composition" {
+            ["Flip horizontal", "Flip vertical"]
+        } else {
+            ["Flip scans horizontally", "Flip scans vertically"]
+        };
+        for label in labels {
             let before = (
-                editor.document.project.orientation,
+                editor.document.project.input.scan_orientation(),
                 editor.photo_orientation(),
             );
             click_section_button(&mut editor, &context, section, label);
@@ -1754,12 +1819,12 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
             match (section, label) {
                 ("Composition", "Flip horizontal") => expected.1.flip_horizontal ^= true,
                 ("Composition", _) => expected.1.flip_vertical ^= true,
-                (_, "Flip horizontal") => expected.0.flip_horizontal ^= true,
+                (_, "Flip scans horizontally") => expected.0.flip_horizontal ^= true,
                 _ => expected.0.flip_vertical ^= true,
             }
             assert_eq!(
                 (
-                    editor.document.project.orientation,
+                    editor.document.project.input.scan_orientation(),
                     editor.photo_orientation()
                 ),
                 expected
@@ -1768,7 +1833,7 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
             click_section_button(&mut editor, &context, section, label);
             assert_eq!(
                 (
-                    editor.document.project.orientation,
+                    editor.document.project.input.scan_orientation(),
                     editor.photo_orientation()
                 ),
                 expected
@@ -1778,7 +1843,7 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
             click_section_button(&mut editor, &context, section, label);
             assert_eq!(
                 (
-                    editor.document.project.orientation,
+                    editor.document.project.input.scan_orientation(),
                     editor.photo_orientation()
                 ),
                 expected
@@ -1787,7 +1852,7 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
             click_section_button(&mut editor, &context, section, label);
             assert_eq!(
                 (
-                    editor.document.project.orientation,
+                    editor.document.project.input.scan_orientation(),
                     editor.photo_orientation()
                 ),
                 before
@@ -1795,25 +1860,35 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
         }
         editor.begin_crop();
         let text = controls_frame(&mut editor, &context, 315., vec![]);
-        let tabs = text.iter().find(|(label, _)| label == "Roll").unwrap().1;
+        let tabs = text
+            .iter()
+            .find(|(label, _)| label == "Conversion")
+            .unwrap()
+            .1;
         assert!(
-            !text
-                .iter()
+            text.iter()
                 .any(|(label, rect)| label == "Flip horizontal" && rect.top() < tabs.top())
         );
-        editor.tab = 0;
+        editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
         click_section_button(
             &mut editor,
             &context,
-            "DevelopedSource orientation",
-            "Flip horizontal",
+            "Scan geometry",
+            "Flip scans horizontally",
         );
-        assert!(editor.document.project.orientation.is_identity());
+        assert!(
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation()
+                .is_identity()
+        );
         assert!(editor.photo_orientation().is_identity());
         assert_eq!(
             (
                 editor.photo_crop(),
-                editor.document.project.roll,
+                editor.document.project.input.film_baseline(),
                 editor.photo_settings(),
                 editor.dmin(),
             ),
@@ -1823,11 +1898,17 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
 }
 
 #[test]
-fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_picking() {
+fn scan_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_picking() {
     use crate::geometry::QuarterTurns;
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.document.project.orientation.flip_horizontal = true;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
     editor.photo_orientation_mut().turn_counterclockwise();
     *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
         x: 200,
@@ -1837,10 +1918,11 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
     }));
 
     editor.started = true;
+    editor.scopes.visible = false;
     let unchanged = (
         editor.photo_orientation(),
         editor.photo_crop(),
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
         editor.dmin(),
     );
@@ -1849,9 +1931,23 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
         app_frame(&mut editor, &context, vec![]);
     }
     let labels = app_frame(&mut editor, &context, vec![]);
+    let geometry = labels
+        .iter()
+        .find(|(label, _)| label == "Scan geometry")
+        .unwrap()
+        .1
+        .center();
+    for pressed in [true, false] {
+        app_frame(
+            &mut editor,
+            &context,
+            ui::test_support::pointer(geometry, pressed),
+        );
+    }
+    let labels = app_frame(&mut editor, &context, vec![]);
     let button = labels
         .iter()
-        .find(|(label, _)| label == "Turn right")
+        .find(|(label, _)| label == "Turn scans right")
         .unwrap()
         .1
         .center();
@@ -1875,13 +1971,16 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
         flip_horizontal: false,
         flip_vertical: true,
     };
-    assert_eq!(editor.document.project.orientation, turned);
-    assert_eq!(editor.document.state.project.orientation, turned);
+    assert_eq!(editor.document.project.input.scan_orientation(), turned);
+    assert_eq!(
+        editor.document.state.project.input.scan_orientation(),
+        turned
+    );
     assert_eq!(
         (
             editor.photo_orientation(),
             editor.photo_crop(),
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
         ),
@@ -1903,7 +2002,7 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
             ],
         );
     }
-    assert_eq!(editor.document.project.orientation, turned);
+    assert_eq!(editor.document.project.input.scan_orientation(), turned);
     editor.finish_pick(&crate::application::UiContext::render_only());
     let labels = app_frame(&mut editor, &context, vec![]);
     let reset = labels
@@ -1927,12 +2026,19 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
             ],
         );
     }
-    assert!(editor.document.project.orientation.is_identity());
+    assert!(
+        editor
+            .document
+            .project
+            .input
+            .scan_orientation()
+            .is_identity()
+    );
     assert_eq!(
         (
             editor.photo_orientation(),
             editor.photo_crop(),
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
         ),
@@ -1943,7 +2049,13 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
 #[test]
 fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
     let mut editor = authored_fixture(&["patches.dng"]);
-    editor.document.project.orientation.turn_clockwise();
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
     let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/bare-light.dng");
     crate::application::test_support::with_application(editor, |app| {
@@ -1979,7 +2091,13 @@ fn shared_roll_turns_apply_to_new_photos_and_export_snapshots() {
                 [area.x, area.y + area.height - 1]
             );
 
-            editor.document.project.orientation.turn_counterclockwise();
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .turn_counterclockwise();
             let updated = editor
                 .capture_output_photo(id, "unturned.tif".into())
                 .unwrap()
@@ -2003,11 +2121,17 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
         height: 203,
     }));
     editor.photo_orientation_mut().turn_clockwise();
-    editor.document.project.orientation.flip_horizontal = true;
+    editor
+        .document
+        .project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
 
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let grade = (
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
         editor.dmin(),
     );
@@ -2021,10 +2145,17 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
     editor.hosted_action(tool::Action::Primary);
     assert_eq!(editor.photo_orientation(), orientation);
     assert!(editor.photo_crop().is_none());
-    assert!(editor.document.project.orientation.flip_horizontal);
+    assert!(
+        editor
+            .document
+            .project
+            .input
+            .scan_orientation()
+            .flip_horizontal
+    );
     assert_eq!(
         (
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings(),
             editor.dmin(),
         ),
@@ -2173,9 +2304,9 @@ fn controls_frame_sized(
             ..Default::default()
         },
         |ui| {
-            egui::CentralPanel::default().show(ui, |ui| {
-                editor.inspector_contents(ui, &UiContext::render_only())
-            });
+            let cx = UiContext::render_only();
+            editor.workspace_header(ui, &cx);
+            egui::CentralPanel::default().show(ui, |ui| editor.inspector_contents(ui, &cx));
         },
     );
     output.textures_delta.clear();
@@ -2238,7 +2369,7 @@ fn click_control(editor: &mut Editor, context: &egui::Context, label: &str) {
 }
 
 fn click_section_button(editor: &mut Editor, context: &egui::Context, section: &str, label: &str) {
-    if section == "Composition" || section == "DevelopedSource orientation" {
+    if section == "Composition" {
         click_control(editor, context, label);
         return;
     }
@@ -2316,7 +2447,13 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
     editor.document.visit.current_source = editor.document.state.project.source_ids().next();
-    editor.document.project.roll.exposure = 1.23456789;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 1.23456789;
     editor.set_test_photo_settings(|photo| photo.exposure = -2.3456789);
     let before = editor.document.state.project.clone();
     let dirty = editor.document.dirty();
@@ -2329,7 +2466,7 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     click_section_header(&mut editor, &context, "Exposure");
     let roll = controls_frame(&mut editor, &context, 315., vec![]);
     assert!(roll.iter().any(|(label, _)| label.trim() == "EV"));
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     click_section_header(&mut editor, &context, "Exposure");
     let photo = controls_frame(&mut editor, &context, 315., vec![]);
     assert!(
@@ -2337,7 +2474,7 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
             .iter()
             .any(|(label, _)| label == "Adjusted · -2.35 EV")
     );
-    editor.tab = 0;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
     assert!(
         controls_frame(&mut editor, &context, 315., vec![])
             .iter()
@@ -2345,7 +2482,10 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
     );
     assert_eq!(editor.document.state.project, before);
     assert_eq!(editor.document.dirty(), dirty);
-    assert_eq!(editor.document.project.roll.exposure, 1.23456789);
+    assert_eq!(
+        editor.document.project.input.film_baseline().exposure,
+        1.23456789
+    );
     assert_eq!(editor.photo_settings().exposure, -2.3456789);
 }
 
@@ -2356,20 +2496,34 @@ fn collapsed_calibration_keeps_film_base_status_visible() {
     editor.set_dmin(None);
     click_section_header(&mut editor, &context, "Calibration");
     let text = controls_frame(&mut editor, &context, 315., vec![]);
-    assert!(text.iter().any(|(label, _)| label == "Dmin not measured"));
-    assert!(!text.iter().any(|(label, _)| label == "Dmin (film base)"));
+    assert!(
+        text.iter()
+            .any(|(label, _)| label.contains("Dmin not measured · Gamma"))
+    );
+    assert!(
+        !text
+            .iter()
+            .any(|(label, _)| label == "Dmin (film base)" || label == "Gamma Balance")
+    );
     editor.set_dmin(Some(glam::DVec3::splat(0.2)));
     let text = controls_frame(&mut editor, &context, 315., vec![]);
-    assert!(text.iter().any(|(label, _)| label == "Dmin measured"));
-    assert!(!text.iter().any(|(label, _)| label == "Dmin (film base)"));
+    assert!(
+        text.iter()
+            .any(|(label, _)| label.contains("Dmin measured · Gamma"))
+    );
+    assert!(
+        !text
+            .iter()
+            .any(|(label, _)| label == "Dmin (film base)" || label == "Gamma Balance")
+    );
 }
 
 #[test]
-fn crop_draft_controls_expand_below_the_fixed_photo_tool_shelf() {
+fn crop_draft_controls_expand_below_the_fixed_photo_toolbar() {
     let context = egui::Context::default();
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     assert!(
         controls_frame(&mut editor, &context, 315., vec![])
             .iter()
@@ -2378,7 +2532,7 @@ fn crop_draft_controls_expand_below_the_fixed_photo_tool_shelf() {
     let before = (
         editor.photo_crop(),
         editor.photo_orientation(),
-        editor.document.project.roll,
+        editor.document.project.input.film_baseline(),
         editor.photo_settings(),
     );
     editor.begin_crop();
@@ -2402,7 +2556,7 @@ fn crop_draft_controls_expand_below_the_fixed_photo_tool_shelf() {
         (
             editor.photo_crop(),
             editor.photo_orientation(),
-            editor.document.project.roll,
+            editor.document.project.input.film_baseline(),
             editor.photo_settings()
         ),
         before
@@ -2410,19 +2564,24 @@ fn crop_draft_controls_expand_below_the_fixed_photo_tool_shelf() {
 }
 
 #[test]
-fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
+fn section_and_color_resets_preserve_other_edit_scopes() {
     let context = egui::Context::default();
     let mut editor = fixture();
     with_registered_photo(&mut editor);
     editor.document.visit.current_source = editor.document.state.project.source_ids().next();
-    // Exercise the direct reset without source-dependent midtone compensation.
-    editor.toggle_gamma_pivot();
+    editor.set_dmin(Some(DVec3::splat(0.6)));
     editor.set_gamma(1.1);
     editor.set_balance(Balance {
         warmth: 0.3,
         tint: 0.2,
     });
-    editor.document.project.roll.exposure = 2.;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 2.;
     editor.set_test_photo_settings(|photo| {
         *photo = AdjustmentLayerSettings {
             exposure: -1.,
@@ -2433,52 +2592,41 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
             ..AdjustmentLayerSettings::default()
         }
     });
-    let calibration = editor.dmin();
     let photo = editor.photo_settings();
     let shape = crate::processing::Response {
         toe: 3.,
         shoulder: 0.01,
     };
     editor.set_response(shape);
-    click_section_reset(&mut editor, &context, "Gamma & balance");
+    click_section_reset(&mut editor, &context, "Calibration");
+    assert_eq!(editor.dmin(), None);
     assert_eq!(editor.response(), shape);
     assert_eq!(editor.gamma(), crate::processing::DEFAULT_GAMMA);
     assert_eq!(editor.gamma_balance(), Balance::default());
-    assert_eq!(editor.document.project.roll.exposure, 2.);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 2.);
     assert_eq!(editor.photo_settings(), photo);
-
-    editor.set_gamma(0.9);
-    editor.set_balance(Balance {
-        warmth: 0.2,
-        tint: -0.1,
-    });
-    // One section reset covers gamma and balance; the wheel's double-click is the
-    // balance-only gesture, exercised by the control tests.
-    click_section_reset(&mut editor, &context, "Gamma & balance");
-    assert_eq!(editor.gamma(), crate::processing::DEFAULT_GAMMA);
-    assert_eq!(editor.gamma_balance(), Balance::default());
 
     click_section_reset(&mut editor, &context, "Toe & shoulder");
     assert_eq!(editor.response(), crate::processing::Response::film());
     assert_eq!(editor.gamma_balance(), Balance::default());
-    assert_eq!(editor.document.project.roll.exposure, 2.);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 2.);
     assert_eq!(editor.photo_settings(), photo);
 
     click_section_reset(&mut editor, &context, "Exposure");
-    assert_eq!(editor.document.project.roll.exposure, 0.);
+    assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
 
     assert_eq!(editor.photo_settings(), photo);
 
-    let roll = editor.document.project.roll;
-    editor.tab = 1;
+    let roll = editor.document.project.input.film_baseline();
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     click_section_reset(&mut editor, &context, "White balance");
     assert_eq!(editor.photo_settings().wb, Balance::default());
     assert_eq!(editor.photo_settings().exposure, -1.);
 
     click_section_reset(&mut editor, &context, "Exposure");
     assert_eq!(editor.photo_settings().exposure, 0.);
-    assert_eq!(editor.document.project.roll, roll);
-    assert_eq!(editor.dmin(), calibration);
+    assert_eq!(editor.document.project.input.film_baseline(), roll);
+    assert_eq!(editor.dmin(), None);
 }
 
 #[test]
@@ -2487,7 +2635,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     let mut editor = fixture();
     with_registered_photo(&mut editor);
     editor.document.visit.current_source = editor.document.state.project.source_ids().next();
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     for section in ["photo-composition", "photo-white-balance", "photo-exposure"] {
         editor.preferences.sections.insert(section.into(), false);
     }
@@ -2508,7 +2656,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         }
     });
     let photo = editor.photo_settings();
-    let roll = editor.document.project.roll;
+    let roll = editor.document.project.input.film_baseline();
     let calibration = editor.dmin();
     editor.set_test_busy(true);
     click_section_reset(&mut editor, &context, "Tone");
@@ -2536,7 +2684,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
             ..defaults
         }
     );
-    assert_eq!(editor.document.project.roll, roll);
+    assert_eq!(editor.document.project.input.film_baseline(), roll);
     assert_eq!(editor.dmin(), calibration);
 }
 
@@ -2573,6 +2721,8 @@ fn digital_can_be_selected_after_an_empty_negative_import_failure() {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     };
     editor.document.state.project.input = negative.clone();
     editor.load_input(negative);

@@ -11,8 +11,8 @@ use crate::photographic::test_support::evaluation_reference::{
 };
 use crate::photographic::test_support::pixel_comparison::max_error;
 use crate::photographic::test_support::{block_readback, render_context};
+use crate::processing::FilmBaseline;
 use crate::processing::InputSettings;
-use crate::processing::RollSettings;
 use crate::reconstruction::integration_tests::evaluation_boundaries::reduced;
 use crate::rendering::OutputTarget;
 use glam::DMat3;
@@ -34,7 +34,7 @@ fn case(device: &wgpu::Device, scan: Arc<crate::scan::DevelopedSource>, size: [u
     let matrix = InputSettings::Digital {}
         .positive_matrix(scan.camera_to_ap1(), None)
         .unwrap();
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: -0.3,
         ..Default::default()
     };
@@ -152,7 +152,7 @@ fn immutable_programs_are_reused_without_retaining_the_native_source() {
             AuthoredPhotograph::new(
                 &device.limits(),
                 InputSettings::Digital {},
-                RollSettings {
+                FilmBaseline {
                     exposure,
                     ..Default::default()
                 },

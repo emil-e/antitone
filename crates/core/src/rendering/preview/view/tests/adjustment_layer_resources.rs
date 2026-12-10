@@ -183,7 +183,7 @@ fn exercise(
                     Arc::new(AuthoredPhotograph::new(
                         &device.limits(),
                         cal,
-                        RollSettings::default(),
+                        FilmBaseline::default(),
                         snapshot.clone(),
                         scan.camera_to_ap1(),
                         scan.area(),
@@ -193,7 +193,7 @@ fn exercise(
                     processing_input(
                         device,
                         cal,
-                        RollSettings::default(),
+                        FilmBaseline::default(),
                         crate::adjustment_layers::AdjustmentLayerSettings::default(),
                         &scan,
                     )

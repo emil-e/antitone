@@ -29,7 +29,7 @@ fn removal_cancel_keeps_the_crop_and_confirmation_retires_it_without_applying() 
         app.enter(|editor, cx| editor.request_removal(cx));
         app.update(|editor| {
             let mut edit = editor.edit_project("Independent exposure").unwrap();
-            edit.update(|project| project.roll.exposure = 0.75);
+            edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 0.75);
             editor.commit_project(edit).unwrap();
             editor.export_failed("An unrelated notice remains queued".into());
             editor.dialogs.answer_for_test("Remove photos");
@@ -42,7 +42,7 @@ fn removal_cancel_keeps_the_crop_and_confirmation_retires_it_without_applying() 
                 editor.document.project.sources.len(),
                 before.sources.len() - 1
             );
-            assert_eq!(editor.document.project.roll.exposure, 0.75);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
             assert!(!editor.cropping());
             assert!(
                 editor

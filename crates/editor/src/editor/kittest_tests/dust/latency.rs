@@ -20,11 +20,7 @@ fn done(editor: &Editor, count: usize) -> bool {
             .as_ref()
             .is_some_and(|view| {
                 let expected = editor
-                    .positive_recipe(
-                        editor.input(),
-                        editor.document.project_snapshot().roll,
-                        editor.photo_settings(),
-                    )
+                    .positive_recipe(editor.input(), editor.photo_settings())
                     .unwrap();
                 view.capture().recipe().map(Arc::as_ref) == Some(&expected) && !view.in_flight()
             })

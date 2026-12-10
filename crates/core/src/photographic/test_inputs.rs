@@ -8,7 +8,7 @@ use crate::{
     Error,
     adjustment_layers::AdjustmentLayerSnapshot,
     geometry::SourceRegion,
-    processing::{InputInterpretation, RollSettings},
+    processing::{FilmBaseline, InputInterpretation},
 };
 use glam::{DMat3, DVec3};
 use std::sync::Arc;
@@ -53,7 +53,7 @@ impl Processing {
                 },
             ) => {
                 a == b
-                    && ag.roll_settings() == bg.roll_settings()
+                    && ag.film_baseline() == bg.film_baseline()
                     && ag.snapshot() == bg.snapshot()
                     && aa == ba
             }
@@ -89,7 +89,7 @@ impl AuthoredPhotograph {
     pub fn new(
         limits: &wgpu::Limits,
         input: impl Into<InputInterpretation>,
-        roll: RollSettings,
+        roll: FilmBaseline,
         layers: AdjustmentLayerSnapshot,
         matrix: DMat3,
         area: SourceRegion,
@@ -172,7 +172,7 @@ impl AuthoredPhotograph {
         let mut authored = Self::new(
             limits,
             input,
-            recipe.roll,
+            recipe.baseline,
             recipe.grade.clone(),
             matrix,
             recipe
@@ -377,10 +377,12 @@ mod tests {
         )
     ))]
     #[test]
-    fn one_recipe_captures_interpretation_roll_layers_crop_seed_and_look() {
+    fn one_recipe_captures_film_interpretation_baseline_layers_crop_seed_and_look() {
         use crate::project::{Project, Source, SourceId};
         let mut project = Project {
-            input: crate::processing::InputSettings::Digital {},
+            input: crate::processing::InputSettings::negative(crate::processing::Calibration {
+                dmin: DVec3::splat(0.8),
+            }),
             ..Default::default()
         };
         let id = project
@@ -409,7 +411,7 @@ mod tests {
                 ),
             })
             .unwrap();
-        project.roll.exposure = 0.35;
+        project.input.film_baseline_mut().unwrap().exposure = 0.35;
         project.rendering.grain = crate::photographic::stages::grain::GrainSettings {
             enabled: true,
             size: 0.04,
@@ -427,25 +429,18 @@ mod tests {
             [12, 12, 600, 400],
             DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2)).to_cols_array_2d(),
         );
-        let mut recipe = project
+        let recipe = project
             .image_recipe(source.id, development.clone().into())
             .unwrap();
-        recipe.neutral.reference = Some(crate::exposure_reference::ReferenceExposure::Matched(
-            crate::exposure_reference::StartingExposure {
-                ev: 1.,
-                samples: 8,
-                spread: 0.,
-            },
-        ));
         let captured = AuthoredPhotograph::from_recipe(&wgpu::Limits::default(), &recipe).unwrap();
         assert_eq!(
             captured.input_transform().matrix(),
-            DMat3::from_diagonal(DVec3::new(1.8, 2.2, 2.4))
+            DMat3::from_diagonal(DVec3::new(0.9, 1.1, 1.2))
         );
-        assert_ne!(recipe.roll, RollSettings::default());
+        assert_ne!(recipe.baseline, FilmBaseline::default());
         assert!(recipe.grade.layers().iter().any(|layer| layer.is_active()));
         assert_eq!(captured.input_transform().input(), recipe.neutral.input);
-        assert_eq!(captured.grade().unwrap().roll_settings(), recipe.roll);
+        assert_eq!(captured.grade().unwrap().film_baseline(), recipe.baseline);
         assert_eq!(captured.snapshot(), &recipe.grade);
         let pipeline = captured.definition();
         let film = pipeline.grain.unwrap();

@@ -6,7 +6,7 @@ use crate::{
     },
     geometry::{SourcePoint, SourceRegion},
     photographic::stages::grading::Grading,
-    processing::RollSettings,
+    processing::FilmBaseline,
 };
 use glam::DVec3;
 use std::sync::Arc;
@@ -24,7 +24,7 @@ fn retained_grading_arguments_follow_branches_and_count_each_shared_definition_o
     let make = || {
         Grading::new(
             &wgpu::Limits::default(),
-            RollSettings {
+            FilmBaseline {
                 exposure: 0.5,
                 ..Default::default()
             },
@@ -162,7 +162,7 @@ fn vibrance_changes_muted_colours_more_without_rotating_hue_or_reordering_chroma
         });
         let grade = Grading::new(
             &device.limits(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
             crate::geometry::source_region(region).unwrap(),
         )
@@ -242,7 +242,7 @@ fn standalone_vibrance_precedes_film_paper_and_both_display_targets() {
     for vibrance in [0., -1., 1.] {
         let grading = Grading::new(
             &device.limits(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
                 vibrance,
                 ..Default::default()
@@ -328,7 +328,7 @@ fn tonal_ranges_grade_before_display_and_respect_feathered_exposure() {
     };
     let graded = Grading::new(
         &device.limits(),
-        RollSettings::default(),
+        FilmBaseline::default(),
         AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
         [0, 0, region.width, 1].into(),
     )
@@ -408,7 +408,7 @@ fn preserve_operates_on_gpu_tone_even_with_neutral_contrast() {
     let render = |preserve| {
         let graded = Grading::new(
             &device.limits(),
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
                 highlights: -1.5,
                 tone_colour_preservation: preserve,
@@ -469,7 +469,7 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
             });
             let grading = Grading::new(
                 &device.limits(),
-                RollSettings {
+                FilmBaseline {
                     exposure: 16.,
                     ..Default::default()
                 },
@@ -519,7 +519,7 @@ fn photographic_grading_keeps_signed_hdr_and_saturates_only_extreme_arithmetic()
     let input = buffer(&device, &pixels);
     let grading = Grading::new(
         &device.limits(),
-        RollSettings {
+        FilmBaseline {
             exposure: 1.,
             ..Default::default()
         },
@@ -562,7 +562,7 @@ fn extreme_grading_stays_finite_through_actual_grain_generation_and_application(
     };
     let grading = Grading::new(
         &device.limits(),
-        RollSettings {
+        FilmBaseline {
             exposure: 16.,
             ..Default::default()
         },
@@ -673,7 +673,7 @@ fn photographic_constants_and_layer_queries_can_be_captured_without_a_device() {
     let input = crate::photographic::test_inputs::AuthoredPhotograph::new(
         &wgpu::Limits::default(),
         crate::processing::InputSettings::Digital {},
-        RollSettings::default(),
+        FilmBaseline::default(),
         AdjustmentLayerSnapshot::new(vec![layer]).unwrap(),
         glam::DMat3::IDENTITY,
         area,
@@ -728,8 +728,8 @@ fn a_borrowed_source_can_deliver_a_whole_or_partial_region_without_processing() 
 }
 
 #[test]
-fn roll_controls_render_at_endpoints_or_neutral() {
-    use crate::{color::Balance, processing::RollPipeline};
+fn baseline_controls_render_at_endpoints_or_neutral() {
+    use crate::{color::Balance, processing::BaselineTransform};
 
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let region = CellRegion::new([0, 0], [1, 1]);
@@ -743,14 +743,14 @@ fn roll_controls_render_at_endpoints_or_neutral() {
     let rgb = DVec3::new(0.125, 0.25, 0.5);
     let source = buffer(&device, &[[0.125, 0.25, 0.5, 1.]]);
     let render = |roll| {
-        let image = Grading::roll_image(root.clone(), roll).unwrap();
+        let image = Grading::baseline_image(root.clone(), roll).unwrap();
         record(&device, &queue, &renderer, image, region, &source).0[0]
     };
-    let scalar = |roll| RollPipeline::new(roll).apply(rgb).unwrap();
-    let unchanged = render(RollSettings::default());
+    let scalar = |roll| BaselineTransform::new(roll).apply(rgb).unwrap();
+    let unchanged = render(FilmBaseline::default());
     assert_eq!(unchanged, [0.125, 0.25, 0.5, 1.]);
 
-    let partial = RollSettings {
+    let partial = FilmBaseline {
         wb: Balance {
             warmth: 0.,
             tint: 0.5,
@@ -761,7 +761,7 @@ fn roll_controls_render_at_endpoints_or_neutral() {
     assert_ne!(expected_pixel, unchanged, "the usable tint still applies");
     let expected_scalar = scalar(partial);
     for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let roll = RollSettings {
+        let roll = FilmBaseline {
             wb: Balance {
                 warmth: value,
                 ..partial.wb
@@ -773,7 +773,7 @@ fn roll_controls_render_at_endpoints_or_neutral() {
     }
 
     for sign in [-1., 1.] {
-        let endpoint = RollSettings {
+        let endpoint = FilmBaseline {
             exposure: sign * 16.,
             wb: Balance {
                 warmth: sign * 1.5,
@@ -784,11 +784,11 @@ fn roll_controls_render_at_endpoints_or_neutral() {
         assert!(pixel[..3].iter().all(|v| v.is_finite()));
         assert_ne!(pixel, unchanged);
         for roll in [
-            RollSettings {
+            FilmBaseline {
                 exposure: sign * f64::MAX,
                 ..endpoint
             },
-            RollSettings {
+            FilmBaseline {
                 wb: Balance {
                     warmth: sign * f64::MAX,
                     tint: -sign * f64::MAX,
@@ -815,7 +815,7 @@ fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_s
         },
     };
     let area = [45, 70, 48, 48].into();
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 1.,
         ..Default::default()
     };
@@ -850,11 +850,12 @@ fn a_region_can_stop_after_roll_or_include_layers_without_mutating_its_neutral_s
     assert!(pixels.iter().any(|p| p[0] < 0.) && pixels.iter().any(|p| p[1] > 1.));
     let source = buffer(&device, &pixels);
     let root = borrowed_input(domain);
-    let roll_image = grading.roll(root.clone());
+    let baseline_image = grading.baseline(root.clone());
     let full_image = grading.compose(root).unwrap();
-    assert!(Grading::captured_bytes(&roll_image) > 0);
+    assert!(Grading::captured_bytes(&baseline_image) > 0);
     let region: CellRegion = [2, 1, 5, 4].into();
-    let (roll_pixels, roll_work) = record(&device, &queue, &renderer, roll_image, region, &source);
+    let (roll_pixels, roll_work) =
+        record(&device, &queue, &renderer, baseline_image, region, &source);
     let (full_pixels, full_work) = record(&device, &queue, &renderer, full_image, region, &source);
     assert_eq!(
         full_work, roll_work,
@@ -1024,7 +1025,7 @@ fn produced_photographic_values_can_supply_their_captured_group_and_resolve_stag
     let make = |exposure| {
         let grading = Grading::new(
             &device.limits(),
-            RollSettings {
+            FilmBaseline {
                 exposure,
                 ..Default::default()
             },

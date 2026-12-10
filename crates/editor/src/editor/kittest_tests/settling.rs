@@ -200,7 +200,7 @@ fn open_fixture_presents_an_actionable_decision_during_independent_photo_loading
         open_project(&mut harness, path.clone());
         held.wait_entered(&mut harness);
         harness.update(|editor| {
-            editor.roll_grade_control(
+            editor.film_baseline_control(
                 ui::ControlResponse::action(egui::Id::new("dirty-open"), true),
                 |roll| roll.exposure = 0.25,
             );

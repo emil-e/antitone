@@ -5,7 +5,7 @@ use antitone::{
     color::Balance,
     photographic::camera::SourceGeometry,
     photographic::stages::flat_field::GpuFlatField,
-    processing::{Calibration, RollSettings},
+    processing::{Calibration, FilmBaseline},
 };
 use glam::DVec3;
 
@@ -37,7 +37,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                 let parameters = calculation::photograph_with_field(
                     &device.limits(),
                     calibration,
-                    RollSettings::default(),
+                    FilmBaseline::default(),
                     antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                     DMat3::IDENTITY,
                     [12, 7, 8, 4].into(),
@@ -155,7 +155,7 @@ fn shared_renderer_keeps_scope_viewer_and_background_image_state_independent() {
                         calculation::photograph(
                             &device.limits(),
                             calibration,
-                            RollSettings::default(),
+                            FilmBaseline::default(),
                             snapshot,
                             DMat3::from_diagonal(DVec3::new(1.2, 0.7, 1.1)),
                             [0, 0, 32, 1].into(),

@@ -131,6 +131,8 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     };
     let captured = Arc::new(fixture_recipe(&project, id));
     let mut question = (*captured).clone();
@@ -167,13 +169,25 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     feature = "render"
 ))]
 #[test]
-fn a_roll_prefix_does_not_admit_or_author_later_layers() {
+fn a_film_baseline_prefix_does_not_admit_or_author_later_layers() {
     use crate::adjustment_layers::{
         AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
     };
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
-    let (mut project, id) = project(crate::processing::InputSettings::Digital {});
-    project.roll.exposure = 1.;
+    use crate::processing::{Calibration, NegativeInput, Response};
+    let (mut project, id) = project(
+        NegativeInput {
+            calibration: Calibration { dmin: DVec3::ONE },
+            gamma: 1.,
+            response: Response {
+                toe: 1.,
+                shoulder: 0.,
+            },
+            gamma_balance: Default::default(),
+        }
+        .into(),
+    );
+    project.input.film_baseline_mut().unwrap().exposure = 1.;
     let mut recipe = fixture_recipe(&project, id);
     recipe.grade =
         AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(AdjustmentLayerSettings {
@@ -182,23 +196,24 @@ fn a_roll_prefix_does_not_admit_or_author_later_layers() {
         })])
         .unwrap();
     let codes = evaluation::source(Arc::new(CameraCodes));
-    let roll = measured_roll(codes.clone(), None, &recipe).unwrap();
+    let roll = measured_baseline(codes.clone(), None, &recipe).unwrap();
     let mut constrained = device.limits();
     constrained.max_storage_buffer_binding_size = 16;
     assert!(
         measured_grade(&constrained, codes.clone(), None, &recipe).is_err(),
         "the control must expose layer admission"
     );
-    near(
-        &read(&renderer, &queue, roll.clone()),
-        DVec3::new(0.6, 0.8, 0.6),
-    );
+    // At unit gamma and toe, inversion of [0.25, 0.5, 0.75] gives [3, 1, 1/3]
+    // before ISO normalization. Apply the diagonal camera matrix and baseline +1 EV.
+    let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
+    let baseline = DVec3::new(3. * 1.2, 0.8, 0.4 / 3.) * (2. / divisor);
+    near(&read(&renderer, &queue, roll.clone()), baseline);
     let graded = measured_grade(&device.limits(), codes, None, &recipe).unwrap();
     assert!(
         graded.ancestors().any(|node| roll.same_definition(node)),
-        "standalone Roll retains its mathematical identity"
+        "the baseline retains its identity in the complete stack"
     );
-    near(&read(&renderer, &queue, graded), DVec3::new(2.4, 3.2, 2.4));
+    near(&read(&renderer, &queue, graded), baseline * 4.);
 }
 
 fn fixture_recipe(project: &Project, id: SourceId) -> ImageRecipe {
@@ -446,12 +461,15 @@ fn correction_is_shared_upstream_of_positive_and_inspection_but_recorded_exposur
     );
     let grading = Grading::new(
         &device.limits(),
-        recipe.roll,
+        recipe.baseline,
         recipe.grade.clone(),
         [0, 0, 3, 1].into(),
     )
     .unwrap();
-    assert_eq!(grading.roll(positive.clone()).domain(), positive.domain());
+    assert_eq!(
+        grading.baseline(positive.clone()).domain(),
+        positive.domain()
+    );
     #[cfg(all(
         feature = "gpu",
         feature = "raw",
@@ -516,14 +534,13 @@ fn recipe_quality_preserves_the_direct_operations_and_pixels_for_original_and_ph
 
     source.adjustment_layers = Some(
         crate::project::AdjustmentLayers::with_global(AdjustmentLayerSettings {
-            exposure: -0.2,
+            exposure: 0.1,
             contrast: 1.15,
             saturation: 0.9,
             ..Default::default()
         })
         .unwrap(),
     );
-    project.roll.exposure = 0.3;
     project.rendering.grain = crate::photographic::stages::grain::GrainSettings {
         enabled: true,
         size: 0.1,

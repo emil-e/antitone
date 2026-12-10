@@ -73,7 +73,7 @@ fn request(
         reference_ev: None,
         field: None,
         input: InputSettings::Digital {},
-        roll: Default::default(),
+        baseline: Default::default(),
         grade: AdjustmentLayerSnapshot::new(vec![AdjustmentLayer::global(
             AdjustmentLayerSettings {
                 exposure: 0.7,
@@ -141,7 +141,7 @@ fn scene_and_display_float_results_match_scalar_and_ocio_before_reconstruction()
     ] {
         let request = request(&scan, reference, SampleEncoding::LinearFloat);
         let source = ImageSource::new(&scan, &request.input, None, None).unwrap();
-        let grading = GradingPipeline::new(request.roll, request.grade.clone()).unwrap();
+        let grading = GradingPipeline::new(request.baseline, request.grade.clone()).unwrap();
         let raster = FrameRaster::full(request.composition).unwrap();
         let look = request.luts.lut.clone().unwrap();
         let cpu = reference

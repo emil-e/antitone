@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn reordering_during_review_preserves_batch_crop_proposals() {
     setup(|mut h, _| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
         workflow::enter_numeric(&mut h, "Margin", "1.5");
@@ -47,7 +47,7 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
     ] {
         setup(|mut h, _directory| {
             set_layout(&mut h, size, width);
-            stage(&mut h, "Roll");
+            stage(&mut h, "Conversion");
             h.get_by_role_and_label(egui::accesskit::Role::Slider, "Gamma")
                 .scroll_to_me();
             h.try_run_realtime().unwrap();
@@ -62,9 +62,12 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
             let margin = h
                 .get_by_role_and_label(egui::accesskit::Role::Slider, "Margin")
                 .rect();
+            let conversion = h
+                .get_by_role_and_label(egui::accesskit::Role::Tab, "Conversion")
+                .rect();
+            assert!(margin.bottom() <= conversion.top());
             let input =
                 h.get_by_role_and_label(egui::accesskit::Role::RadioButton, "Film negative");
-            assert!(input.rect().top() >= margin.bottom());
             assert!(input.accesskit_node().is_disabled());
             if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
                 let shot = h.render().unwrap();
@@ -88,7 +91,7 @@ fn batch_owns_its_global_drawer_allows_grading_and_is_replaced_by_crop_at_both_l
                     .is_disabled()
             );
 
-            for tab in ["Photo", "Rendering", "Roll"] {
+            for tab in ["Photo", "Rendering", "Conversion"] {
                 stage(&mut h, tab);
                 h.get_by_role_and_label(egui::accesskit::Role::Slider, "Margin")
                     .scroll_to_me();
@@ -144,7 +147,7 @@ fn preparation_exposes_modal_cancellation_and_apply_waits_for_ready_proposals() 
         ] {
             setup(|mut h, _| {
                 set_layout(&mut h, size, width);
-                stage(&mut h, "Roll");
+                stage(&mut h, "Conversion");
                 let (before, metadata, history) = h.read(|editor| {
                     (
                         editor.document.state.project.clone(),
@@ -275,7 +278,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
         ] {
             setup(|mut h, _| {
                 set_layout(&mut h, size, width);
-                stage(&mut h, "Roll");
+                stage(&mut h, "Conversion");
                 let original = h.read(|e| e.document.state.project.clone());
                 let regions = h.read(|e| e.document.spatial.ready());
                 workflow::enter_numeric(&mut h, "Gamma", "0.73");
@@ -288,7 +291,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                     graded, original,
                     "fixture must have independently accepted grading"
                 );
-                stage(&mut h, "Roll");
+                stage(&mut h, "Conversion");
                 click_action(&mut h, "Auto-crop roll");
                 overlay::wait_context(&mut h);
                 h.read(|e| {
@@ -344,7 +347,10 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
                         "the next filmstrip pass uses ordinary inputs after its draft caller ends"
                     );
                     assert_eq!(e.document.project.input, graded.input);
-                    assert_eq!(e.document.project.roll, graded.roll);
+                    assert_eq!(
+                        e.document.project.input.film_baseline(),
+                        graded.input.film_baseline()
+                    );
                     for id in graded.source_ids() {
                         assert_eq!(
                             e.document.project.source(id).unwrap().adjustment_layers,
@@ -384,7 +390,7 @@ fn grading_and_filmstrip_previews_stay_independent_of_batch_acceptance() {
 fn a_noop_history_request_does_not_retire_an_unfinished_batch() {
     setup(|mut h, _| {
         h.update(|e| e.document.history = Default::default());
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         overlay::wait_context(&mut h);
         workflow::enter_numeric(&mut h, "Margin", "2");

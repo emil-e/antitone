@@ -16,8 +16,9 @@ use crate::paint::ImagePaint;
 use crate::photographic::stages::grain::{GrainPreset, GrainSettings};
 use crate::platform::host;
 use crate::processing::Calibration;
+#[cfg(test)]
+use crate::processing::FilmBaseline;
 use crate::processing::InputSettings;
-use crate::processing::RollSettings;
 #[cfg(test)]
 use crate::project_fixtures::ProjectFixture;
 use crate::raw::Rect;
@@ -130,13 +131,13 @@ mod rendering_ui;
 mod save;
 #[cfg(test)]
 use crate::export::Overwrite;
+mod conversion_ui;
 #[cfg(test)]
 mod input_tests;
 mod roll_order;
 mod roll_selection;
-mod roll_ui;
 #[cfg(test)]
-use roll_ui::negative::calibration;
+use conversion_ui::negative::calibration;
 #[cfg(test)]
 mod tests;
 use roll_selection::RollSelection;
@@ -283,7 +284,7 @@ pub struct Editor {
 
     source_exposure: f64,
     source_white_balance: crate::raw::SourceWhiteBalance,
-    tab: usize,
+    inspector_tab: ui::InspectorTab,
     preferences: preferences::Preferences,
     preference_store: Option<preferences::Store>,
     memory_pressure: memory::Pressure,
@@ -412,19 +413,7 @@ impl Editor {
     }
 
     fn state() -> Self {
-        let document = Document::default();
-        let input = InputSettings::Film {
-            interpretation: crate::processing::FilmInterpretation::Negative {
-                dmin: None,
-                response: crate::processing::Response::film(),
-                gamma: crate::processing::DEFAULT_GAMMA,
-                gamma_balance: Balance::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-        };
-        let mut document: document_scope::DocumentScope = document.into();
-        document.project.input = input;
+        let document = Document::default().into();
         let workspace_input = workspace_input::WorkspaceInput::default();
         let mut preferences = preferences::Preferences::default();
         preferences.cache_limits = Some(cache_limits::Hardware::current(None).defaults());
@@ -453,7 +442,7 @@ impl Editor {
 
             source_exposure: 0.,
             source_white_balance: Default::default(),
-            tab: 0,
+            inspector_tab: ui::InspectorTab::default(),
             preferences,
             preference_store: None,
             #[cfg(not(test))]
@@ -551,16 +540,7 @@ impl Editor {
     #[cfg(test)]
     fn negative_mut(&mut self) -> &mut InputSettings {
         if !self.document.project.input.is_negative() {
-            self.document.project.input = InputSettings::Film {
-                interpretation: crate::processing::FilmInterpretation::Negative {
-                    dmin: None,
-                    response: crate::processing::Response::film(),
-                    gamma: crate::processing::DEFAULT_GAMMA,
-                    gamma_balance: Balance::default(),
-                },
-                noise_reduction: Default::default(),
-                flat_field: None,
-            };
+            self.document.project.input = InputSettings::default();
         }
         &mut self.document.project.input
     }
@@ -657,40 +637,35 @@ impl Editor {
         let inspector_width = ui.available_width();
         ui.set_width(inspector_width);
         ui::restore_expansion(ui.ctx(), self.preferences.sections.clone());
-        let scope_slot = if self.showing_lightbox() {
-            None
+        let show_scopes = !self.showing_lightbox();
+        let scope_slot = if show_scopes {
+            self.scope_panel(ui)
         } else {
-            let slot = self.scope_panel(ui);
-            ui.add_space(8.);
-            slot
+            None
         };
 
-        let previous_tab = self.tab;
-        ui::stage_tabs(ui, &mut self.tab);
-        if self.tab != previous_tab {
-            ui::surrender_keyboard_focus(ui.ctx());
-            ui.ctx().request_repaint();
-        }
-
-        if self.tab == 0 {
-            roll_ui::tool_shelf(self, ui, cx);
-        } else if self.tab == 1 {
-            self.photo_tool_shelf(ui, cx);
-        }
-
         egui::ScrollArea::vertical()
-            .id_salt(("inspector", self.tab))
+            .id_salt("inspector")
             .show(ui, |ui| {
-                if self.document.hosted_tool.occupied() {
-                    self.hosted_drawer(ui, cx, true);
-                } else if self.tab == 1 && self.document.visit.hosted_tool.occupied() {
-                    self.hosted_drawer(ui, cx, !self.interaction_blocked());
+                let drawer_enabled =
+                    self.document.hosted_tool.occupied() || !self.interaction_blocked();
+                let drawer_gap = if show_scopes { 8. } else { 0. };
+                self.hosted_drawer(ui, cx, drawer_enabled, drawer_gap);
+
+                let previous_tab = self.inspector_tab;
+                ui::inspector_tabs(ui, &mut self.inspector_tab);
+                if self.inspector_tab != previous_tab {
+                    ui.ctx().request_repaint();
                 }
-                match self.tab {
-                    0 => self.roll_controls(ui, cx),
-                    1 => self.adjustment_layer_controls(ui, cx),
-                    _ => self.rendering_controls(ui, cx),
-                }
+
+                ui.push_id(self.inspector_tab, |ui| {
+                    use ui::InspectorTab::{Conversion, Photo, Rendering};
+                    match self.inspector_tab {
+                        Conversion => self.conversion_controls(ui, cx),
+                        Photo => self.adjustment_layer_controls(ui, cx),
+                        Rendering => self.rendering_controls(ui, cx),
+                    }
+                });
             });
 
         self.preferences.sections = ui::collect_expansion(ui.ctx());
@@ -703,6 +678,20 @@ impl Editor {
 impl host::App for Editor {
     const INITIAL_WINDOW_SIZE: winit::dpi::LogicalSize<f64> =
         winit::dpi::LogicalSize::new(1100.0, 800.0);
+
+    fn document_title(&self) -> Option<host::DocumentTitle> {
+        let name = self
+            .document
+            .path
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled".into());
+        Some(host::DocumentTitle {
+            name,
+            modified: self.document.dirty(),
+        })
+    }
 
     fn menu_state(&self) -> Option<crate::platform::menu::State> {
         Some(self.application_menu_state())
@@ -820,7 +809,7 @@ impl Editor {
 
         let was_dirty = self.document.dirty();
         self.disable_blocked_workspace(ui);
-        let return_requested = self.fullscreen.is_none() && self.workspace_header(ui);
+        let return_requested = self.fullscreen.is_none() && self.workspace_header(ui, cx);
         if return_requested
             || command.is_some_and(|command| !self.menu_targets_text(command.action))
         {
@@ -910,42 +899,18 @@ impl Editor {
         }
     }
 
-    fn workspace_header(&self, ui: &mut egui::Ui) -> bool {
-        // The menu bar belongs to the platform; the header keeps the project identity.
+    fn workspace_header(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) -> bool {
         let mut return_requested = false;
+        let mut photo_action = None;
         ui::app_header(
             ui,
-            |ui| self.project_identity(ui),
+            |ui| photo_action = self.photo_toolbar(ui),
             |ui| return_requested = self.external_return_button(ui),
         );
+        if let Some(action) = photo_action {
+            self.apply_photo_action(action, cx);
+        }
         return_requested
-    }
-
-    fn project_identity(&self, ui: &mut egui::Ui) {
-        ui.separator();
-        let name = self
-            .document
-            .path
-            .as_ref()
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Untitled".into());
-        let label = format!(
-            "{name}{}",
-            if self.document.dirty() {
-                " • Modified"
-            } else {
-                ""
-            }
-        );
-        let detail = self
-            .document
-            .path
-            .as_ref()
-            .map(|path| path.display().to_string())
-            .unwrap_or_else(|| "Save to create a project document".into());
-        ui.add(egui::Label::new(label).truncate())
-            .on_hover_text(detail);
     }
 
     fn workspace_status(&self, ui: &mut egui::Ui) {

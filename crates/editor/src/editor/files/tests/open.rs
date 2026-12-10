@@ -48,7 +48,7 @@ fn saved(directory: &Path) -> Document {
         })
         .collect();
     document.import(&paths).unwrap();
-    document.project.roll.exposure = 0.375;
+    document.project.input.film_baseline_mut().unwrap().exposure = 0.375;
     document.project.set_dmin(Some([0.7; 3]));
     document.project.sources.reverse();
     document
@@ -66,7 +66,13 @@ fn all_missing_photos_open_with_intact_metadata_and_a_clean_history() {
     let loader = source_loading::SourceLoader::new();
     let mut editor = editor(loader.clone(), Default::default());
     let before = editor.history_snapshot();
-    editor.document.project.roll.exposure = 1.;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 1.;
     editor.record_edit(before, "Old exposure", None);
     with_application(editor, |app| {
         app.enter(|editor, cx| editor.open_project(saved.path.clone().unwrap(), cx));
@@ -145,7 +151,13 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
     let unsupported = directory.path().join("unsupported.antitone");
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let before = editor.history_snapshot();
-    editor.document.project.roll.exposure = 0.625;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.625;
     editor.record_edit(before, "Old exposure", None);
     editor.document.visit.canvas.viewport.zoom = Some(1.375);
     let mut invalid = serde_json::to_value(&editor.document.project).unwrap();
@@ -242,7 +254,9 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                         editor.new_project();
                     } else {
                         let mut edit = editor.edit_project("Exposure while loading").unwrap();
-                        edit.update(|project| project.roll.exposure = 0.625);
+                        edit.update(|project| {
+                            project.input.film_baseline_mut().unwrap().exposure = 0.625
+                        });
                         editor.commit_project(edit).unwrap();
                     }
                     editor.document.state.project.clone()
@@ -269,7 +283,10 @@ fn startup_and_menu_open_accept_before_raw_work_and_retire_it_on_new() {
                             "{}",
                             editor.status
                         );
-                        assert_eq!(editor.document.project.roll.exposure, 0.625);
+                        assert_eq!(
+                            editor.document.project.input.film_baseline().exposure,
+                            0.625
+                        );
                         assert_eq!(
                             editor.history_label(history::Direction::Undo),
                             Some("Exposure while loading")
@@ -552,9 +569,15 @@ fn queued_open_cannot_replace_new_and_closed_execution_keeps_the_current_documen
 #[test]
 fn new_needs_neither_source_services_nor_a_gpu_and_retires_unfinished_edits() {
     let mut editor = Editor::state();
-    editor.document.project.roll.exposure = 1.;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 1.;
     let mut edit = editor.edit_project("Retired exposure").unwrap();
-    edit.update(|project| project.roll.exposure = 2.);
+    edit.update(|project| project.input.film_baseline_mut().unwrap().exposure = 2.);
     editor.new_project();
     assert!(editor.source_services.is_none());
     assert!(editor.document.visit.working_view.device().is_none());

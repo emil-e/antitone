@@ -11,7 +11,7 @@ use crate::{
     frame_raster::FrameRaster,
     geometry::{Composition, FramePoint},
     photographic::test_inputs::AuthoredPhotograph,
-    processing::{InputSettings, RollSettings},
+    processing::{FilmBaseline, InputSettings},
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -279,7 +279,7 @@ fn regional_original_grade_gaussian_and_display_precede_rotated_reconstruction_a
         bounds.width > 512 && bounds.height > 128,
         "fixture must cross both native traversal dimensions"
     );
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 0.,
         ..Default::default()
     };

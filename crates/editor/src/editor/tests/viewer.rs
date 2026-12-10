@@ -197,11 +197,11 @@ fn picker_identity_and_actions_fit_the_viewer_bar_outside_the_owning_tab() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     let context = egui::Context::default();
-    editor.tab = 2;
-    editor.preview_picker(PickerCase::RollWb);
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Rendering;
+    editor.preview_picker(PickerCase::FilmWb);
     warm(&mut editor, &context, size);
     let output = frame(&mut editor, &context, size, vec![]);
-    assert_tool_actions_fit(&output, &context, "Active tool: Roll WB neutral");
+    assert_tool_actions_fit(&output, &context, "Active tool: Film WB neutral");
 }
 
 fn assert_tool_actions_fit(output: &egui::FullOutput, context: &egui::Context, identity: &str) {
@@ -311,7 +311,7 @@ fn bar_inspector_and_help_own_pointer_drag_wheel_and_escape_before_the_canvas() 
         add_ready_fixture(&mut editor);
         let context = egui::Context::default();
         if cropping {
-            editor.tab = 1;
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
             editor.scopes.visible = false;
             editor.begin_crop();
         } else {
@@ -509,7 +509,7 @@ fn numeric_enter_and_escape_are_handled_before_picker_or_crop_shortcuts() {
         add_ready_fixture(&mut editor);
         let context = egui::Context::default();
         if cropping {
-            editor.tab = 1;
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
             editor.scopes.visible = false;
             editor.begin_crop();
         } else {
@@ -632,7 +632,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
     let size = egui::vec2(800., 600.);
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.scopes.visible = false;
     editor.begin_crop();
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
@@ -674,7 +674,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
         vec![egui::Event::Text("23".into())],
     );
     frame(&mut editor, &context, size, key(egui::Key::Escape));
-    editor.tab = 0;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
     warm(&mut editor, &context, size);
     let text = labels(&mut editor, &context, size, vec![]);
     click(
@@ -684,7 +684,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
         text.iter().find(|(s, _)| s == "Photo").unwrap().1.center(),
     );
     warm(&mut editor, &context, size);
-    assert_eq!(editor.tab, 1);
+    assert_eq!(editor.inspector_tab, crate::editor::ui::InspectorTab::Photo);
     assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
     assert_eq!(editor.document.visit.canvas.viewport, viewport);
     assert_eq!(editor.document.state.project, project);
@@ -724,7 +724,7 @@ fn crop_numeric_cancellation_survives_hiding_and_reopening_composition() {
         -edited.angle
             * Composition::new(
                 area,
-                editor.document.project.orientation,
+                editor.document.project.input.scan_orientation(),
                 editor.photo_orientation()
             )
             .unwrap()
@@ -762,20 +762,10 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         let context = egui::Context::default();
         warm(&mut editor, &context, size);
         let project = editor.document.state.project.clone();
-        let (section, title, identity, own_tab) = if cropping {
-            (
-                "photo-composition",
-                "Crop & straighten",
-                "Active tool: Crop",
-                1,
-            )
+        let (section, drawer, identity) = if cropping {
+            ("photo-composition", "Aspect", "Active tool: Crop")
         } else {
-            (
-                "roll-flat-field",
-                "Flat-field correction",
-                "Active tool: Flat-field",
-                0,
-            )
+            ("roll-flat-field", "Flat-field", "Active tool: Flat-field")
         };
         editor.preferences.sections.insert(section.into(), false);
         if cropping {
@@ -792,15 +782,45 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         }
         let draft = editor.document.crop_edit().map(|edit| edit.draft);
         let region = editor.test_pick_region();
-        for tab in 0..3 {
-            editor.tab = tab;
+        for tab in [
+            crate::editor::ui::InspectorTab::Conversion,
+            crate::editor::ui::InspectorTab::Photo,
+            crate::editor::ui::InspectorTab::Rendering,
+        ] {
+            editor.inspector_tab = tab;
             warm(&mut editor, &context, size);
             let output = frame(&mut editor, &context, size, vec![]);
             assert_tool_actions_fit(&output, &context, identity);
-            assert_eq!(
-                ui_labels(output).iter().any(|(s, _)| s == title),
-                tab == own_tab
-            );
+            let labels = ui_labels(output.clone());
+            let bounds = |label| labels.iter().find(|(name, _)| name == label).unwrap().1;
+            let tabs = bounds("Conversion");
+            assert!(bounds(drawer).bottom() <= tabs.top());
+
+            if cropping {
+                let reset = bounds("Reset draft");
+                let guides = bounds("Thirds guides");
+                let frame = output
+                    .shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Rect(shape)
+                            if shape.fill != egui::Color32::TRANSPARENT
+                                && shape.rect.contains_rect(reset)
+                                && shape.rect.contains_rect(guides)
+                                && shape.rect.bottom() <= tabs.top() =>
+                        {
+                            Some(shape.rect)
+                        }
+                        _ => None,
+                    })
+                    .expect("the drawer frame surrounds its controls");
+                let top = reset.top() - frame.top();
+                let bottom = frame.bottom() - guides.bottom();
+                assert!(
+                    (top - bottom).abs() <= 0.5,
+                    "Crop drawer insets: top {top}, bottom {bottom}"
+                );
+            }
             assert_eq!(editor.document.crop_edit().map(|edit| edit.draft), draft);
             assert_eq!(editor.test_pick_region(), region);
         }
@@ -1174,7 +1194,7 @@ fn uncalibrated_view_remains_source_only_with_the_positive_toggle_disabled() {
 fn photo_tool_shelf_keeps_replacement_tools_available_during_a_crop() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.begin_crop();
     let context = egui::Context::default();
     let size = egui::vec2(800., 600.);

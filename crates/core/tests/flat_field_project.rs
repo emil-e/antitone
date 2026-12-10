@@ -21,6 +21,8 @@ fn fixture() -> Project {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
         ..Project::default()
     };
@@ -78,8 +80,16 @@ fn map_roundtrip_is_exact_and_does_not_require_reference_file_or_resample_rgb() 
     let mut project = fixture();
     let correction = project.input.flat_field().cloned();
     let calibration = project.calibration().unwrap();
-    project.orientation.turn_clockwise();
-    project.orientation.flip_horizontal = true;
+    project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
+    project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .flip_horizontal = true;
     project.sources[0]
         .orientation
         .get_or_insert_default()

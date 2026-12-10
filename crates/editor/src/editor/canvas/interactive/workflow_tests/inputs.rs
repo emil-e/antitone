@@ -176,7 +176,7 @@ fn inspection_and_positive_views_keep_distinct_results_for_one_native_source() {
         &inspection.pixels,
         inspection.frame.composition,
         InputSettings::Digital {},
-        RollSettings {
+        FilmBaseline {
             exposure: 1.5,
             ..Default::default()
         },

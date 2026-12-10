@@ -96,7 +96,7 @@ fn creation_allows_roll_grading_and_cancel_retains_it() {
         }
     }
     workflow::calibrated_workflow(|mut h, _, _directory| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
             .scroll_to_me();
         h.try_run_realtime().unwrap();
@@ -108,7 +108,7 @@ fn creation_allows_roll_grading_and_cancel_retains_it() {
             controls(&mut h, false);
             arm(&mut h, radial);
             let before = h.read(|editor| editor.document.state.project.clone());
-            stage(&mut h, "Roll");
+            stage(&mut h, "Conversion");
             controls(&mut h, false);
             h.read(|editor| {
                 assert!(editor.creating_mask());
@@ -124,7 +124,7 @@ fn creation_allows_roll_grading_and_cancel_retains_it() {
             h.read(|editor| assert_eq!(editor.document.project, graded));
             h.read(|editor| {
                 assert_eq!(
-                    editor.document.project.roll.exposure,
+                    editor.document.project.input.film_baseline().exposure,
                     exposure.parse::<f64>().unwrap()
                 )
             });

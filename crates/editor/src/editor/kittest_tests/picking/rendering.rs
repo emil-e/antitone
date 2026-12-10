@@ -9,13 +9,41 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
             assert!(editor.calibration().is_none());
             assert!(editor.document.source);
         });
-        let role = egui::accesskit::Role::Button;
-        scroll_to_control(&mut h, role, "Gamma & balance");
-        assert!(
-            h.get_by_role_and_label(role, calibration::GAMMA_PICK_LABEL)
-                .accesskit_node()
-                .is_disabled()
-        );
+        use egui::accesskit::Role;
+        scroll_to_control(&mut h, Role::Button, "Calibration");
+        let header = h.get_by_role_and_label(Role::Button, "Calibration").rect();
+        let analyze = h
+            .get_by_role_and_label(Role::Button, "Analyze roll…")
+            .rect();
+        let base = h
+            .get_by_role_and_label(Role::Button, "Pick Dmin (film base)")
+            .rect();
+        let gamma = h.get_by_role_and_label(Role::SpinButton, "Gamma").rect();
+        let wheel = h.get_by_label("Gamma balance wheel").rect();
+        let picker = h.get_by_role_and_label(Role::Button, calibration::GAMMA_PICK_LABEL);
+        let reset = h.get_by_role_and_label(Role::Button, "Reset Calibration");
+        let pin = h.get_by_role_and_label(Role::Button, "Hold midtone colour");
+        let axis = |label| {
+            h.get_all_by_role_and_label(Role::SpinButton, label)
+                .map(|node| node.rect())
+                .find(|rect| (wheel.top()..=wheel.bottom()).contains(&rect.center().y))
+                .expect("gamma balance axis beside the wheel")
+        };
+        let (warmth, tint) = (axis("Warmth"), axis("Tint"));
+        assert!(header.bottom() < analyze.top());
+        assert!(analyze.bottom() < base.top() && base.bottom() < gamma.top());
+        assert!(base.top() - analyze.bottom() > gamma.top() - base.bottom());
+        assert!(gamma.bottom() <= wheel.top());
+        assert!(warmth.right() <= wheel.left() && tint.right() <= wheel.left());
+        assert!(gamma.right() > wheel.left());
+        for rect in [reset.rect(), picker.rect(), pin.rect()] {
+            assert!(header.y_range().contains(rect.center().y));
+        }
+        assert!(header.right() <= reset.rect().left());
+        assert!(reset.rect().right() <= picker.rect().left());
+        assert!(picker.rect().right() <= pin.rect().left());
+        assert!(picker.accesskit_node().is_disabled());
+        assert!(reset.accesskit_node().is_disabled());
 
         open(&mut h, PickerCase::Dmin);
         let point = h.read(|editor| {
@@ -51,12 +79,71 @@ fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
                     .is_inspection()
             );
         });
-        scroll_to_control(&mut h, role, calibration::GAMMA_PICK_LABEL);
+        scroll_to_control(&mut h, Role::Button, calibration::GAMMA_PICK_LABEL);
         assert!(
-            !h.get_by_role_and_label(role, calibration::GAMMA_PICK_LABEL)
+            !h.get_by_role_and_label(Role::Button, calibration::GAMMA_PICK_LABEL)
                 .accesskit_node()
                 .is_disabled()
         );
+    });
+}
+
+#[test]
+fn calibration_reset_retires_pending_gamma_and_undo_restores_the_grade() {
+    use crate::editor::history::Direction;
+    use crate::processing::{DEFAULT_GAMMA, FilmInterpretation, Response};
+    use egui::accesskit::Role;
+
+    tools::calibrated_harness(|mut h| {
+        stage(&mut h, "Conversion");
+        let before = h.update(|editor| {
+            editor.set_gamma(0.9);
+            editor.set_balance(crate::color::Balance {
+                warmth: 0.1,
+                tint: -0.05,
+            });
+            editor.set_response(Response {
+                toe: 1.1,
+                shoulder: 0.01,
+            });
+            let baseline = editor.document.project.input.film_baseline_mut().unwrap();
+            baseline.wb.warmth = 0.2;
+            baseline.exposure = 0.5;
+            editor.document.state.project.clone()
+        });
+        let mut expected = before.clone();
+        let Some(FilmInterpretation::Negative {
+            dmin,
+            gamma,
+            gamma_balance,
+            ..
+        }) = expected.input.film_interpretation_mut()
+        else {
+            panic!("test requires a calibrated negative");
+        };
+        *dmin = None;
+        *gamma = DEFAULT_GAMMA;
+        *gamma_balance = Default::default();
+
+        let gate = crate::editor::measurement::testing::Gate::after_work();
+        h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
+        workflow::enter_numeric(&mut h, "Gamma", "1.1");
+        let solve = gate.next(&mut h.application);
+        let reset = "Reset Calibration";
+        scroll_to_control(&mut h, Role::Button, reset);
+        h.get_by_role_and_label(Role::Button, reset).click();
+        h.step();
+        h.read(|editor| {
+            assert_eq!(editor.document.state.project, expected);
+            assert!(editor.canvas_inspection());
+            assert!(!editor.document.gamma_pivot.calculating());
+            assert_eq!(editor.history_label(Direction::Undo), Some(reset));
+        });
+        h.enter(|editor, cx| editor.restore_history(Direction::Undo, cx));
+        let completed = solve.completed.clone();
+        solve.run();
+        completed.wait(&mut h.application);
+        h.read(|editor| assert_eq!(editor.document.state.project, before));
     });
 }
 
@@ -132,7 +219,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                 for kind in [
                     PickerCase::Dmin,
                     PickerCase::Gamma,
-                    PickerCase::RollWb,
+                    PickerCase::FilmWb,
                     PickerCase::Wb,
                 ] {
                     stage(
@@ -140,7 +227,7 @@ fn picker_preserves_display_and_manual_source_navigation() {
                         if matches!(kind, PickerCase::Wb) {
                             "Photo"
                         } else {
-                            "Roll"
+                            "Conversion"
                         },
                     );
                     h.update(|editor| {

@@ -17,7 +17,7 @@ use api::geometry::FramePoint;
 use api::geometry::SourcePoint;
 use api::geometry::SourceRaster;
 use api::geometry::SourceRegion;
-use api::processing::RollSettings;
+use api::processing::FilmBaseline;
 use api::refinement::ViewRequest;
 use api::refinement::refine;
 use api::rendering::OutputTarget;
@@ -176,7 +176,7 @@ fn mapped_pixels(
 fn real_raw_adjustment_layer_preview_tiles_and_refinement() {
     let (scan, calibration) = crate::raw_test_support::train_raw::load();
     let area = scan.area();
-    let roll = RollSettings::default();
+    let roll = FilmBaseline::default();
     let graded_global = AdjustmentLayerSettings {
         exposure: -2.,
         contrast: 1.05,

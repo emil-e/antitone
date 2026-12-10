@@ -8,7 +8,7 @@ use antitone::{
     crop::Crop,
     geometry::{Composition, Orientation, QuarterTurns, SourcePoint, SourceRaster, SourceRegion},
     photographic::Grade,
-    processing::{Calibration, InvertedPixel, RollSettings},
+    processing::{Calibration, FilmBaseline, InvertedPixel},
 };
 use glam::{DMat3, DVec3};
 
@@ -465,7 +465,7 @@ fn locals_follow_unchanged_global_pipeline_and_preserve_floor_flags() {
     .and_then(|layers| {
         antitone::adjustment_layers::AdjustmentLayerPipeline::new(
             input_for(calibration),
-            RollSettings::default(),
+            FilmBaseline::default(),
             layers,
             DMat3::IDENTITY,
         )
@@ -723,6 +723,8 @@ fn input_for(cal: antitone::processing::Calibration) -> antitone::processing::In
         },
         noise_reduction: Default::default(),
         flat_field: None,
+        baseline: Default::default(),
+        scan_orientation: Default::default(),
     }
 }
 

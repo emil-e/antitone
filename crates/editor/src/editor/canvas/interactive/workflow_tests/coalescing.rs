@@ -10,7 +10,7 @@ fn capture(base: &Demand, gamma_delta: f64, warmth: f64) -> Demand {
         gamma: 0.6 + gamma_delta,
         ..calibration.into()
     };
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         wb: crate::color::Balance { warmth, tint: 0. },
         exposure: 0.,
     };

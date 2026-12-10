@@ -449,8 +449,14 @@ impl RecipeCapture {
     }
 
     #[cfg(test)]
-    pub(in crate::editor) fn set_test_roll_exposure(&mut self, exposure: f64) {
-        Arc::make_mut(&mut self.project).roll.exposure = exposure;
+    pub(in crate::editor) fn set_test_dmin(&mut self, dmin: glam::DVec3) {
+        let input = &mut Arc::make_mut(&mut self.project).input;
+        let Some(crate::processing::FilmInterpretation::Negative { dmin: value, .. }) =
+            input.film_interpretation_mut()
+        else {
+            panic!("expected a negative recipe");
+        };
+        *value = Some(dmin);
     }
 }
 

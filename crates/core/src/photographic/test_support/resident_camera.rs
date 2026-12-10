@@ -11,11 +11,11 @@ use crate::photographic::camera::SourceGeometry;
 use crate::photographic::graph::authoring::PhotographTaps;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::test_inputs::AuthoredPhotograph;
+use crate::processing::BaselineTransform;
 use crate::processing::Calibration;
+use crate::processing::FilmBaseline;
 use crate::processing::InputPipeline;
 use crate::processing::InputSettings;
-use crate::processing::RollPipeline;
-use crate::processing::RollSettings;
 use glam::DVec3;
 use std::sync::Arc;
 
@@ -71,11 +71,11 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
         ])
         .unwrap();
         let scalar_stack = AdjustmentLayerStack::new(stack.layers().to_vec()).unwrap();
-        let roll = RollSettings {
+        let roll = FilmBaseline {
             exposure: 0.15,
             ..Default::default()
         };
-        let scalar_roll = RollPipeline::new(roll);
+        let scalar_roll = BaselineTransform::new(roll);
         let repaired = native.then(|| {
             let repair = Repair {
                 id: RepairId(1),
@@ -235,9 +235,14 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                         "proxy fixture must distinguish nearest original centres from continuous footprint centres"
                     );
                 }
-                for (root, expected) in [photo.unrepaired, photo.neutral, photo.roll, photo.graded]
-                    .into_iter()
-                    .zip(expected)
+                for (root, expected) in [
+                    photo.unrepaired,
+                    photo.neutral,
+                    photo.baseline,
+                    photo.graded,
+                ]
+                .into_iter()
+                .zip(expected)
                 {
                     let bounds = root.domain().finite().unwrap();
                     for tile in [size, [5, 4]] {
@@ -299,7 +304,7 @@ fn resident_camera_execution_resources() {
             AuthoredPhotograph::new(
                 &device.limits(),
                 InputSettings::Digital {},
-                RollSettings {
+                FilmBaseline {
                     exposure: 0.3,
                     ..Default::default()
                 },
@@ -466,7 +471,7 @@ fn cropped_resident_codes_keep_full_stride_and_integer_nearest_centre_correction
         let input = AuthoredPhotograph::new(
             &device.limits(),
             InputSettings::Digital {},
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             glam::DMat3::IDENTITY,
             area,

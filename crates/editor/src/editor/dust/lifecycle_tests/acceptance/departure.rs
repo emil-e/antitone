@@ -19,7 +19,7 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
         save_baseline(&mut editor, &directory.path().join("old.antitone"));
         let next = directory.path().join("next.antitone");
         let mut target = crate::project::Project::default();
-        target.roll.exposure = 0.3;
+        target.input.film_baseline_mut().unwrap().exposure = 0.3;
         target.save(&next, crate::project::Save::New).unwrap();
         with_search(editor, |app, gate| {
             app.enter(|editor, cx| {
@@ -49,7 +49,7 @@ fn successful_new_or_open_retires_a_running_search_without_accepting_or_waiting_
                 assert!(!editor.dusting() && !editor.dust_search_pending());
                 assert!(editor.document.project.sources.is_empty());
                 assert_eq!(
-                    editor.document.project.roll.exposure,
+                    editor.document.project.input.film_baseline().exposure,
                     if open { 0.3 } else { 0. }
                 );
                 (editor.document.state.project.clone(), editor.status.clone())
@@ -77,7 +77,13 @@ fn cancelled_departure_or_failed_open_preserves_the_search_and_it_can_still_acce
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("old.antitone");
         save_baseline(&mut editor, &path);
-        editor.document.project.roll.exposure = 0.5;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 0.5;
         let before = editor.document.state.project.clone();
         let count = editor
             .dust_repairs(editor.document.visit.current_source.unwrap())

@@ -436,14 +436,12 @@ impl Editor {
     pub(super) fn control_initial(
         &self,
         response: ui::ControlResponse,
-        photo: bool,
+        scope: ControlScope,
     ) -> ProjectVersion {
         if response.started {
             return self.document.state.project.clone();
         }
-        let photo = photo
-            .then_some(self.document.visit.current_source)
-            .flatten();
+        let photo = scope.history_photo(self);
         self.document
             .history
             .control_initial(response.id, photo, &self.document.state.project)
@@ -453,7 +451,7 @@ impl Editor {
     pub(super) fn begin_control(
         &mut self,
         response: ui::ControlResponse,
-        photo: bool,
+        scope: ControlScope,
     ) -> Option<ProjectEdit> {
         if response.started {
             self.document.history.finish_group();
@@ -461,20 +459,12 @@ impl Editor {
         if response.cancelled {
             if let Some(initial) = self.document.history.control_initial(
                 response.id,
-                photo
-                    .then_some(self.document.visit.current_source)
-                    .flatten(),
+                scope.history_photo(self),
                 &self.document.state.project,
-            ) {
-                let edit = if photo {
-                    self.edit_photo("Photo settings")
-                } else {
-                    self.edit_project("Roll settings")
-                };
-                if let Ok(mut edit) = edit {
-                    edit.replace_snapshot(initial.snapshot());
-                    self.commit_control(edit, response);
-                }
+            ) && let Ok(mut edit) = scope.edit(self)
+            {
+                edit.replace_snapshot(initial.snapshot());
+                self.commit_control(edit, response);
             }
             self.document.history.finish_control(response.id);
             return None;
@@ -485,11 +475,7 @@ impl Editor {
         if !response.enabled || !response.changed {
             return None;
         }
-        if photo {
-            self.edit_photo("Photo settings").ok()
-        } else {
-            self.edit_project("Roll settings").ok()
-        }
+        scope.edit(self).ok()
     }
 
     pub(super) fn commit_control(&mut self, edit: ProjectEdit, response: ui::ControlResponse) {
@@ -498,6 +484,30 @@ impl Editor {
         }
         if !response.active {
             self.document.history.finish_control(response.id);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ControlScope {
+    Conversion,
+    Photo,
+    Rendering,
+}
+
+impl ControlScope {
+    fn history_photo(self, editor: &Editor) -> Option<SourceId> {
+        match self {
+            Self::Photo => editor.document.visit.current_source,
+            Self::Conversion | Self::Rendering => None,
+        }
+    }
+
+    fn edit(self, editor: &mut Editor) -> Result<ProjectEdit, Error> {
+        match self {
+            Self::Conversion => editor.edit_project("Conversion settings"),
+            Self::Photo => editor.edit_photo("Photo settings"),
+            Self::Rendering => editor.edit_project("Rendering settings"),
         }
     }
 }

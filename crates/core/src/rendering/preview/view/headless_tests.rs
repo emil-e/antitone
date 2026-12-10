@@ -134,7 +134,15 @@ fn developed_preview_submits_completes_and_reads_back_without_a_painter() {
 
     let mut render =
         |exposure| {
-            project.roll.exposure = exposure;
+            project.source_mut(id).unwrap().adjustment_layers = Some(
+                crate::project::AdjustmentLayers::with_global(
+                    crate::adjustment_layers::AdjustmentLayerSettings {
+                        exposure,
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
+            );
             let recipe = Arc::new(
                 project
                     .image_recipe_for_native(id, &developed, None)
@@ -273,7 +281,15 @@ fn sampled_preview_renders_cold_and_regrades_retained_samples_without_a_painter(
     baseline.ensure_submitted(&device, &queue, &|| {});
     let before = image_pixels(&device, &queue, &baseline.image);
 
-    project.roll.exposure = 1.;
+    project.source_mut(id).unwrap().adjustment_layers = Some(
+        crate::project::AdjustmentLayers::with_global(
+            crate::adjustment_layers::AdjustmentLayerSettings {
+                exposure: 1.,
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
     let recipe = Arc::new(
         project
             .image_recipe_for_native(id, &developed, exposure.clone())

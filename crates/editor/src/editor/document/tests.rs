@@ -33,7 +33,7 @@ fn antitone_and_legacy_json_projects_open_and_save_in_place() {
         let mut document = Document::default().save(&path, Save::New).unwrap();
         assert_eq!(document.path.as_deref(), Some(path.as_path()));
         assert!(!document.dirty());
-        document.project.roll.exposure = 0.25;
+        document.project.input.film_baseline_mut().unwrap().exposure = 0.25;
         assert!(document.dirty());
         let saved = document.save(&path, Save::Replace).unwrap();
         let opened = Document::open(&path).unwrap();

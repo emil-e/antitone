@@ -22,6 +22,8 @@ fn project() -> (Project, SourceId) {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
         ..Default::default()
     };
@@ -192,8 +194,12 @@ fn accepted_recipes_capture_grades_composition_and_repair_metadata() {
     layers
         .edit(layers.records()[0].id, |layer| layer.photo.exposure = 1.)
         .unwrap();
-    project.roll.exposure = 0.5;
-    project.orientation.turn_clockwise();
+    project.input.film_baseline_mut().unwrap().exposure = 0.5;
+    project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
     let graded = project
         .fixture_recipe(id, [12, 12, 864, 576].into())
         .unwrap();
@@ -407,7 +413,11 @@ fn emulation_resolves_from_the_captured_crop_not_its_source_bounds_or_orientatio
     };
     check(&full, 0.2304);
     check(&cropped, 0.1152);
-    project.orientation.turn_clockwise();
+    project
+        .input
+        .scan_orientation_mut()
+        .unwrap()
+        .turn_clockwise();
     check(
         &project
             .fixture_recipe(id, [12, 12, 864, 576].into())

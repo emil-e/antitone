@@ -72,7 +72,7 @@ fn correction_resources_ignore_lut_capacity_and_unrepresentable_photographic_con
         crate::editor::processing::source_stages_with_matrix(
             Some(&device),
             document.project.input.clone(),
-            document.project.roll,
+            document.project.input.film_baseline(),
             &document.project.sources[0],
             document.fixture_area(document.project.sources[0].id),
             glam::DMat3::IDENTITY,

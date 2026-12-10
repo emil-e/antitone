@@ -4,7 +4,7 @@ use super::*;
 const BYPASS_PREVIEW: &str = "Bypass in preview";
 
 fn show_bypass(harness: &mut Harness<'_, Editor>) {
-    stage(harness, "Roll");
+    stage(harness, "Conversion");
     if harness.query_by_label(BYPASS_PREVIEW).is_none() {
         harness.get_by_label("Flat-field correction").click();
         harness.step();
@@ -73,7 +73,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 editor.status
             );
             editor.scopes.visible = false;
-            editor.tab = 0;
+            editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
         });
         set_layout(&mut harness, egui::vec2(800., 600.), 270.);
         harness.get_by_label("Correction error").scroll_to_me();
@@ -146,12 +146,7 @@ fn reopened_correction_resource_failure_shows_its_error_and_a_source_fallback() 
                 .source(saved.project.sources[1].id)
                 .unwrap();
             let recipe = editor
-                .positive_recipe_for_source(
-                    editor.input(),
-                    editor.document.project.roll,
-                    source,
-                    editor.photo_settings(),
-                )
+                .positive_recipe_for_source(editor.input(), source, editor.photo_settings())
                 .unwrap();
             assert_eq!(
                 recipe.neutral.correction,
@@ -704,7 +699,7 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
                 .insert("roll-flat-field".into(), true);
             e.preferences
                 .sections
-                .insert("roll-gamma-balance".into(), true);
+                .insert("roll-calibration".into(), true);
         });
         harness.step();
         let (old_gamma, selected, viewport, correction) = harness.read(|e| {
@@ -962,8 +957,12 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             let actual = editor.dmin().expect("measured corrected camera RGB");
             assert!((actual - dmin.1).abs().max_element() / dmin.1.abs().max_element() < 2e-6);
         });
-        let (base, before_gamma) =
-            harness.read(|editor| (editor.dmin().unwrap(), editor.document.project.roll));
+        let (base, before_gamma) = harness.read(|editor| {
+            (
+                editor.dmin().unwrap(),
+                editor.document.project.input.film_baseline(),
+            )
+        });
         let (region, expected_gammas) = patches
             .iter()
             .find_map(|(region, rgb)| {
@@ -988,7 +987,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| {
             let negative = editor.input().negative_input().unwrap();
             let actual = negative.channel_gammas().unwrap();
-            assert_eq!(editor.document.project.roll, before_gamma);
+            assert_eq!(editor.document.project.input.film_baseline(), before_gamma);
             assert!(
                 (actual - expected_gammas).abs().max_element() < 2e-6,
                 "{actual:?} != {expected_gammas:?}"
@@ -996,7 +995,13 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         });
         // Give the layer pick a real upstream cast, independent of gamma-fit rounding residuals.
         harness.update(|editor| {
-            editor.document.project.roll.wb = Balance {
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .wb = Balance {
                 warmth: 0.15,
                 tint: -0.1,
             };
@@ -1004,7 +1009,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         let (editor_input, roll, photo) = harness.read(|editor| {
             (
                 editor.input(),
-                editor.document.project.roll,
+                editor.document.project.input.film_baseline(),
                 editor.photo_settings(),
             )
         });
@@ -1199,7 +1204,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             let saved = crate::editor::tests::project_for_save(&captured);
             (captured.project, saved)
         });
-        stage(&mut harness, "Roll");
+        stage(&mut harness, "Conversion");
         harness
             .get_by_label("Reset Flat-field correction")
             .scroll_to_me();

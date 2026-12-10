@@ -38,7 +38,7 @@ fn input(limits: &wgpu::Limits, exposure: f64) -> AuthoredPhotograph {
     AuthoredPhotograph::new(
         limits,
         crate::processing::InputSettings::Digital {},
-        crate::processing::RollSettings {
+        crate::processing::FilmBaseline {
             exposure,
             ..Default::default()
         },

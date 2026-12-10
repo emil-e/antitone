@@ -1,7 +1,7 @@
 use crate::editor::ui::test_support::{frame, key, pointer};
 use crate::editor::{
     ui::icons::Icon,
-    ui::{CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, ToolButton, ToolGroup, ToolIdentity, ToolShelf},
+    ui::{CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, ToolBar, ToolButton, ToolGroup, ToolIdentity},
 };
 use egui::{Context, FullOutput, Ui};
 
@@ -162,34 +162,21 @@ fn assert_icon_before_title(output: &FullOutput, title: &egui::accesskit::Node) 
 }
 
 #[test]
-fn stage_tool_shelf_distinguishes_commands_active_tools_and_changed_state() {
+fn toolbar_distinguishes_commands_active_tools_and_changed_state() {
     let context = Context::default();
-    let ((turn, crop, dust, analyze, emphasis), output) =
-        frame(&context, 315., true, vec![], |ui| {
-            let emphasis = ui.visuals().selection.bg_fill;
-            ToolShelf::show(ui, |ui| {
-                let turn =
-                    ToolButton::command(Icon::TurnLeft, "Turn left", "Turn the photo.").show(ui);
-                ui.separator();
-                let crop =
-                    ToolButton::tool(Icon::Crop, "Crop & straighten", "Edit crop.", true).show(ui);
-                let dust = ToolButton::tool(Icon::Dust, "Dust repair", "Remove dust.", false)
-                    .changed(true)
-                    .show(ui);
-                let analyze =
-                    ToolButton::tool(Icon::Analyze, "Analyze", "Analyze the roll.", false)
-                        .emphasized()
-                        .show(ui);
-                (turn, crop, dust, analyze, emphasis)
-            })
-        });
-    assert!(
-        output.shapes.iter().any(|shape| matches!(
-            &shape.shape,
-            egui::Shape::Rect(rect) if rect.fill == emphasis && rect.rect == analyze.rect
-        )),
-        "Analyze must retain a visual cue when it is idle"
-    );
+    let ((turn, crop, dust), output) = frame(&context, 315., true, vec![], |ui| {
+        ToolBar::show(ui, |ui| {
+            let turn = ToolButton::command(Icon::TurnLeft, "Turn left", "Turn the photo.").show(ui);
+            ui.separator();
+            let crop =
+                ToolButton::tool(Icon::Crop, "Crop & straighten", "Edit crop.", true).show(ui);
+            let dust = ToolButton::tool(Icon::Dust, "Dust repair", "Remove dust.", false)
+                .changed(true)
+                .show(ui);
+            (turn, crop, dust)
+        })
+    });
+    assert_eq!(node(&output, "Dust repair").description(), Some("Modified"));
     assert!(turn.enabled());
     assert!(crop.enabled());
     assert!(dust.enabled());

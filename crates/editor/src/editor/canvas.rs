@@ -493,7 +493,7 @@ impl Editor {
         };
         Composition::with_crop(
             area,
-            self.document.project.orientation,
+            self.document.project.input.scan_orientation(),
             photo_orientation,
             crop,
         )
@@ -502,7 +502,7 @@ impl Editor {
     pub(super) fn normal_canvas_composition(&self, area: Rect) -> Result<Composition, Error> {
         Composition::with_crop(
             area,
-            self.document.project.orientation,
+            self.document.project.input.scan_orientation(),
             self.photo_orientation(),
             self.photo_crop(),
         )
@@ -578,11 +578,7 @@ impl Editor {
                     capture.with_inspection_correction(map)
                 });
         }
-        let mut recipe = self.view_recipe(
-            self.input(),
-            self.document.project_snapshot().roll,
-            self.photo_settings(),
-        )?;
+        let mut recipe = self.view_recipe(self.input(), self.photo_settings())?;
         if bypass {
             recipe.neutral.correction = None;
         }

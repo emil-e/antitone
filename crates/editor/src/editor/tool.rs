@@ -328,15 +328,24 @@ impl Editor {
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
         enabled: bool,
+        leading_gap: f32,
     ) {
         self.with_current_tool(|tool, editor| {
-            let mut drawer = ui.new_child(egui::UiBuilder::new().id_salt("hosted-drawer"));
+            let mut rect = ui.available_rect_before_wrap();
+            rect.min.y += leading_gap;
+            rect.max.y = rect.max.y.max(rect.min.y);
+            let mut drawer = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("hosted-drawer", (*tool).type_id()))
+                    .max_rect(rect),
+            );
             if !enabled {
                 drawer.disable();
             }
+
             tool.drawer(&mut drawer, editor, cx);
 
-            // An empty drawer must not add even the inter-item gap.
+            // Some tools have no drawer. Even the gap belongs to a visible drawer.
             let bounds = drawer.min_rect();
             if bounds.height() > 0. {
                 ui.advance_cursor_after_rect(bounds);

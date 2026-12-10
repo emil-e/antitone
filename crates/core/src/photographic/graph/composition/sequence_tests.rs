@@ -9,7 +9,7 @@ use crate::photographic::stages::interpretation::InputTransform;
 use crate::processing::Calibration;
 use crate::processing::InputInterpretation;
 use crate::processing::NegativeInput;
-use crate::processing::{Response, RollSettings};
+use crate::processing::{FilmBaseline, Response};
 use glam::{DMat3, DVec3};
 
 #[test]
@@ -287,7 +287,7 @@ fn original_endpoints_preserve_interpretation_and_order_post_grade_operations() 
     };
     let matrix = DMat3::from_cols_array(&[1.2, 0.1, -0.1, 0.05, 0.9, 0.05, -0.1, 0.1, 1.1]);
     let program = InputTransform::new(negative, matrix).unwrap();
-    let roll = RollSettings {
+    let roll = FilmBaseline {
         exposure: 1.,
         ..Default::default()
     };
@@ -381,7 +381,7 @@ fn filtered_output_keeps_upstream_nodes_and_explicit_reconstruction_order() {
     }));
     let grading = Grading::new(
         &device.limits(),
-        RollSettings {
+        FilmBaseline {
             exposure: 1.,
             ..Default::default()
         },

@@ -320,7 +320,7 @@ fn document_fields_accept_each_value_before_starting_the_next_in_both_paint_orde
         ("Exposure", "0.75", "Gamma", "1.1"),
     ] {
         setup(|mut h| {
-            stage(&mut h, "Roll");
+            stage(&mut h, "Conversion");
             let role = egui::accesskit::Role::SpinButton;
             if h.query_by_role_and_label(role, "Exposure").is_none() {
                 h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
@@ -347,12 +347,13 @@ fn document_fields_accept_each_value_before_starting_the_next_in_both_paint_orde
                 if first == "Gamma" {
                     assert_eq!(editor.document.project.input.gamma(), 1.1);
                     assert_eq!(
-                        editor.document.project.roll.exposure,
-                        original.roll.exposure
+                        editor.document.project.input.film_baseline().exposure,
+                        original.input.film_baseline().exposure
                     );
                 } else {
-                    assert_eq!(editor.document.project.roll.exposure, 0.75);
-                    assert_eq!(editor.document.project.input, original.input);
+                    let mut expected = original.input.clone();
+                    expected.film_baseline_mut().unwrap().exposure = 0.75;
+                    assert_eq!(editor.document.project.input, expected);
                 }
                 assert_eq!(editor.document.project.sources, original.sources);
                 editor.document.project.clone()
@@ -370,7 +371,7 @@ fn document_fields_accept_each_value_before_starting_the_next_in_both_paint_orde
                     "{}",
                     editor.status
                 );
-                assert_eq!(editor.document.project.roll.exposure, 0.75);
+                assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
                 assert_eq!(editor.document.project.sources, original.sources);
             });
             shortcut(&mut h, false);
@@ -775,7 +776,7 @@ fn history_idle_navigation_and_cancelled_input_preserve_repair_bearing_versions(
         for _ in 0..3 {
             h.step();
         }
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         stage(&mut h, "Photo");
         h.render().unwrap();
         h.read(|editor| {

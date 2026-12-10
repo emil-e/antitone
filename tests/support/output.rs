@@ -11,7 +11,7 @@ use antitone::{
     photographic::camera::camera_source,
     photographic::stages::flat_field::GpuFlatField,
     photographic::stages::grading::Grading,
-    processing::{InputSettings, RollSettings},
+    processing::{FilmBaseline, InputSettings},
     rendering::OutputTarget,
     scan::{DevelopedSource, ImageSource},
 };
@@ -41,7 +41,7 @@ pub struct Request<'a> {
     pub reference_ev: Option<f64>,
     pub field: Option<Arc<GpuFlatField>>,
     pub input: InputSettings,
-    pub roll: RollSettings,
+    pub baseline: FilmBaseline,
     pub grade: AdjustmentLayerSnapshot,
     pub repairs: &'a [Repair],
     pub composition: Composition,
@@ -64,7 +64,12 @@ impl Request<'_> {
             camera_source(self.source)?,
             self.field,
             program,
-            Grading::new(&device.limits(), self.roll, self.grade, self.source.area())?,
+            Grading::new(
+                &device.limits(),
+                self.baseline,
+                self.grade,
+                self.source.area(),
+            )?,
             self.repairs,
         )?;
         let photograph = match self.calculation {

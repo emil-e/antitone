@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Exposure")
             .scroll_to_me();
         h.try_run_realtime().unwrap();
@@ -59,8 +59,9 @@ fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
         let exposure = h.read(|editor| {
             assert!(editor.document.gamma_pivot.calculating());
             assert!(!editor.editing());
-            assert_eq!(editor.document.project.input, before.input);
-            assert_eq!(editor.document.project.roll.exposure, 0.75);
+            let mut expected = before.input.clone();
+            expected.film_baseline_mut().unwrap().exposure = 0.75;
+            assert_eq!(editor.document.project.input, expected);
             editor.document.project.clone()
         });
         solve.run();
@@ -73,8 +74,11 @@ fn gamma_calculation_preserves_independent_control_updates_with_a_tiny_mask() {
         );
         h.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.9);
-            assert_ne!(editor.document.project.roll.wb, before.roll.wb);
-            assert_eq!(editor.document.project.roll.exposure, 0.75);
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                before.input.film_baseline().wb
+            );
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.75);
         });
         for expected in [exposure, before] {
             h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
@@ -96,7 +100,7 @@ fn gamma_calculation_preserves_a_newer_noise_reduction_edit() {
     use egui::accesskit::Role;
 
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         let gate = crate::editor::measurement::testing::Gate::default();
         h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
         enter_numeric(&mut h, "Gamma", "0.9");
@@ -131,9 +135,9 @@ fn click_pin(h: &mut Harness<'_, Editor>) {
 }
 
 #[test]
-fn extended_roll_wb_edit_changes_the_measured_roll_prefix() {
+fn extended_film_wb_edit_changes_the_measured_baseline_prefix() {
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         let patch = Rect {
             x: 216,
             y: 88,
@@ -155,7 +159,15 @@ fn extended_roll_wb_edit_changes_the_measured_roll_prefix() {
         h.step();
         h.read(|editor| {
             assert_eq!(
-                editor.document.state.project.roll.wb.warmth, -1.25,
+                editor
+                    .document
+                    .state
+                    .project
+                    .input
+                    .film_baseline()
+                    .wb
+                    .warmth,
+                -1.25,
                 "{}",
                 editor.status
             );
@@ -168,30 +180,36 @@ fn extended_roll_wb_edit_changes_the_measured_roll_prefix() {
 }
 
 #[test]
-fn gamma_pivot_compensates_from_the_rendered_roll_balance_after_reopen() {
-    use crate::{color::ROLL_WB_LIMIT, project::Save};
+fn gamma_pivot_compensates_from_the_rendered_baseline_after_reopen() {
+    use crate::{color::FILM_WB_LIMIT, project::Save};
 
     tools::calibrated_harness(|mut h| {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("extended-roll.antitone");
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         let mut project = h.read(|editor| editor.document.state.project.clone());
-        assert_eq!(project.roll.wb, Balance::default());
+        assert_eq!(project.input.film_baseline().wb, Balance::default());
 
-        // Measure the required correction on the same negative from a neutral Roll.
+        // Measure the required correction on the same negative from a neutral Film baseline.
         enter_numeric(&mut h, "Gamma", "0.9");
         wait_gamma(&mut h);
         let correction = h.read(|editor| {
             assert_eq!(editor.input().gamma(), 0.9);
-            editor.document.state.project.roll.wb
+            editor.input().film_baseline().wb
         });
         let (axis, correction_at_edge) = if correction.warmth.abs() >= correction.tint.abs() {
-            (&mut project.roll.wb.warmth, correction.warmth)
+            (
+                &mut project.input.film_baseline_mut().unwrap().wb.warmth,
+                correction.warmth,
+            )
         } else {
-            (&mut project.roll.wb.tint, correction.tint)
+            (
+                &mut project.input.film_baseline_mut().unwrap().wb.tint,
+                correction.tint,
+            )
         };
-        assert!(correction_at_edge.abs() > 0.001 && correction_at_edge.abs() < ROLL_WB_LIMIT);
-        let edge = -correction_at_edge.signum() * ROLL_WB_LIMIT;
+        assert!(correction_at_edge.abs() > 0.001 && correction_at_edge.abs() < FILM_WB_LIMIT);
+        let edge = -correction_at_edge.signum() * FILM_WB_LIMIT;
         *axis = edge * 100.;
         let expected = if correction.warmth.abs() >= correction.tint.abs() {
             Balance {
@@ -211,15 +229,20 @@ fn gamma_pivot_compensates_from_the_rendered_roll_balance_after_reopen() {
             h.step();
         }
         wait_opened_photo(&mut h);
-        stage(&mut h, "Roll");
-        h.read(|editor| assert_eq!(editor.document.state.project.roll.wb, project.roll.wb));
+        stage(&mut h, "Conversion");
+        h.read(|editor| {
+            assert_eq!(
+                editor.input().film_baseline().wb,
+                project.input.film_baseline().wb
+            )
+        });
 
         enter_numeric(&mut h, "Gamma", "0.9");
         wait_gamma(&mut h);
         h.read(|editor| {
             assert!(editor.document.gamma_pivot.enabled());
             assert_eq!(editor.input().gamma(), 0.9);
-            let accepted = editor.document.state.project.roll.wb;
+            let accepted = editor.input().film_baseline().wb;
             assert!((accepted.warmth - expected.warmth).abs() < 1e-6);
             assert!((accepted.tint - expected.tint).abs() < 1e-6);
         });
@@ -229,7 +252,7 @@ fn gamma_pivot_compensates_from_the_rendered_roll_balance_after_reopen() {
 #[test]
 fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         let before = h.read(|editor| editor.document.state.project.clone());
         h.update(|editor| editor.set_dmin(None));
         h.step();
@@ -247,7 +270,10 @@ fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
             assert!(editor.document.visit.picker.display().is_none());
             let after = &editor.document.state.project;
             assert_eq!(after.input.gamma(), 0.9);
-            assert_ne!(after.roll.wb, before.roll.wb);
+            assert_ne!(
+                after.input.film_baseline().wb,
+                before.input.film_baseline().wb
+            );
             after.clone()
         });
         click_pin(&mut h);
@@ -259,7 +285,10 @@ fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
         h.read(|editor| {
             assert!(!editor.document.gamma_pivot.calculating());
             assert_eq!(editor.document.project.input.gamma(), 0.8);
-            assert_eq!(editor.document.project.roll.wb, adjusted.roll.wb);
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb,
+                adjusted.input.film_baseline().wb
+            );
         });
     });
 }
@@ -273,7 +302,6 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
         let recipe = editor
             .positive_recipe_for_source(
                 editor.input(),
-                editor.document.project_snapshot().roll,
                 editor.document.project.source(source).unwrap(),
                 editor.photo_settings(),
             )
@@ -286,7 +314,7 @@ fn roll_colour(h: &Harness<'_, Editor>, patch: Rect) -> DVec3 {
             &|| false,
         )
         .unwrap();
-        let roll = samples.roll(&recipe).unwrap();
+        let roll = samples.baseline(&recipe).unwrap();
         let mean = samples.mean(roll, &|| false).unwrap();
         let cones = crate::color::ap1_to_cones() * mean;
         cones / cones.y
@@ -325,7 +353,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
                 .as_ref()
                 .is_some_and(|ready| ready.path.file_name().unwrap() == "patches.dng")
         });
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
 
         let backend = h.read(|editor| editor.source_services.as_ref().unwrap().provider(None));
         let path = second.clone();
@@ -342,7 +370,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         let before = h.read(|editor| {
             (
                 editor.document.project.input.clone(),
-                editor.document.project.roll,
+                editor.document.project.input.film_baseline(),
             )
         });
         enter_numeric(&mut h, "Gamma", "0.9");
@@ -355,7 +383,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
         });
         let first_saved = crate::project::Project::load(&destination).unwrap();
         assert_eq!(
-            (first_saved.input, first_saved.roll),
+            (first_saved.input.clone(), first_saved.input.film_baseline()),
             before,
             "a private calculation does not alter the snapshot"
         );
@@ -383,11 +411,14 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
                 "source preparation is still parked after gamma accepts"
             );
             assert_eq!(editor.document.project.input.gamma(), 0.9);
-            assert_ne!(editor.document.project.roll.wb, Balance::default());
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                Balance::default()
+            );
 
             (
                 editor.document.project.input.clone(),
-                editor.document.project.roll,
+                editor.document.project.input.film_baseline(),
             )
         });
         native_file_action(&mut h, crate::platform::menu::Action::Save);
@@ -412,7 +443,7 @@ fn save_captures_accepted_values_during_gamma_calculation_and_source_preparation
                 && !editor.document.visit.source.pending()
         });
         let saved = crate::project::Project::load(&destination).unwrap();
-        assert_eq!((saved.input, saved.roll), accepted);
+        assert_eq!((saved.input.clone(), saved.input.film_baseline()), accepted);
         h.read(|editor| assert!(!editor.editing()));
     });
 }
@@ -446,7 +477,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
         });
         let photos = h.read(|editor| editor.document.project.sources.clone());
         assert_ne!(photos[0].adjustment_layers, photos[1].adjustment_layers);
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         let gate = crate::editor::measurement::testing::Gate::default();
         h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
         enter_numeric(&mut h, "Gamma", "0.9");
@@ -465,7 +496,10 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
         h.read(|editor| {
             assert!(editor.document.gamma_pivot.calculating());
             assert_eq!(editor.document.project.input.gamma(), 0.75);
-            assert_eq!(editor.document.project.roll.wb, Balance::default());
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb,
+                Balance::default()
+            );
             assert_eq!(editor.document.project.sources, photos);
             assert_eq!(editor.photo_settings().exposure, -1.75);
         });
@@ -483,7 +517,10 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
         wait_gamma(&mut h);
         h.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.9);
-            assert_ne!(editor.document.project.roll.wb, Balance::default());
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                Balance::default()
+            );
             assert_eq!(editor.document.project.sources, photos);
             assert!(editor.document.gamma_pivot.enabled());
         });
@@ -493,7 +530,7 @@ fn a_committed_gamma_solve_survives_browsing_tabs_and_hidden_controls() {
 #[test]
 fn a_gamma_balance_wheel_can_continue_its_own_drag_while_compensation_is_pending() {
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         h.get_by_label("Gamma balance wheel").scroll_to_me();
         h.try_run_realtime().unwrap();
         let before = h.read(|editor| editor.document.project.clone());
@@ -517,7 +554,10 @@ fn a_gamma_balance_wheel_can_continue_its_own_drag_while_compensation_is_pending
         let first_request = h.read(|editor| {
             assert_eq!(editor.document.project, before);
             assert_eq!(editor.document.project_snapshot().input, before.input);
-            assert_eq!(editor.document.project_snapshot().roll, before.roll);
+            assert_eq!(
+                editor.document.project_snapshot().input.film_baseline(),
+                before.input.film_baseline()
+            );
             editor.document.gamma_pivot.requested_gamma().unwrap()
         });
         assert!(
@@ -553,7 +593,10 @@ fn a_gamma_balance_wheel_can_continue_its_own_drag_while_compensation_is_pending
         wait_gamma(&mut h);
         h.read(|editor| {
             assert_ne!(editor.document.project.input, before.input);
-            assert_ne!(editor.document.project.roll.wb, before.roll.wb);
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                before.input.film_baseline().wb
+            );
             assert!(!editor.editing());
         });
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
@@ -564,10 +607,10 @@ fn a_gamma_balance_wheel_can_continue_its_own_drag_while_compensation_is_pending
 }
 
 #[test]
-fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
+fn gamma_pivot_numeric_wheel_history_and_reopen() {
     let directory = tempfile::tempdir().unwrap();
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         // The crop lies wholly inside one authored, flat-colour tile. Midtone selection
         // cannot change the tile's colour, so the measured Roll prefix should stay fixed.
         let patch = Rect {
@@ -601,8 +644,8 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
         });
         let frozen = crate::project::Project::load(&path).unwrap();
         assert_eq!(
-            (frozen.input, frozen.roll),
-            (before.input.clone(), before.roll),
+            (frozen.input.clone(), frozen.input.film_baseline()),
+            (before.input.clone(), before.input.film_baseline()),
             "Save captures the accepted pair, not the pending proposal"
         );
         solve.run();
@@ -613,17 +656,23 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
         });
         let saved = crate::project::Project::load(&path).unwrap();
         h.read(|editor| {
-            assert_eq!(saved.input, editor.document.project.input);
-            assert_eq!(saved.roll, editor.document.project.roll);
+            assert_eq!(saved.input.clone(), editor.document.project.input);
+            assert_eq!(
+                saved.input.film_baseline(),
+                editor.document.project.input.film_baseline()
+            );
         });
         h.update(|editor| editor.document.gamma_pivot.edit_gate = None);
         let numeric = h.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.9);
-            assert_ne!(editor.document.project.roll.wb, before.roll.wb);
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                before.input.film_baseline().wb
+            );
             editor.document.state.project.clone()
         });
         assert!((roll_colour(&h, patch) - held).abs().max_element() < 1e-4);
-        // The actual production wheel must change both accepted curve balance and Roll WB.
+        // The actual production wheel must change both accepted curve balance and Film WB.
         h.get_by_label("Gamma balance wheel").scroll_to_me();
         h.try_run_realtime().unwrap();
         let center = h.get_by_label("Gamma balance wheel").rect().center();
@@ -631,7 +680,10 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
         wait_gamma(&mut h);
         let wheel = h.read(|editor| {
             assert_ne!(editor.document.project.input, numeric.input);
-            assert_ne!(editor.document.project.roll.wb, numeric.roll.wb);
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                numeric.input.film_baseline().wb
+            );
             editor.document.state.project.clone()
         });
         assert!((roll_colour(&h, patch) - held).abs().max_element() < 1e-4);
@@ -649,11 +701,11 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
 
         h.get_by_label("White balance wheel").scroll_to_me();
         h.try_run_realtime().unwrap();
-        let warmth = h.read(|editor| editor.document.project.roll.wb.warmth);
+        let warmth = h.read(|editor| editor.document.project.input.film_baseline().wb.warmth);
         let mut rows = h
             .get_all_by_role_and_label(egui::accesskit::Role::SpinButton, "Warmth")
             .filter(|node| node.accesskit_node().numeric_value() == Some(warmth));
-        let row = rows.next().expect("visible Roll WB warmth");
+        let row = rows.next().expect("visible Film WB warmth");
         assert!(
             rows.next().is_none(),
             "fixture must distinguish WB from gamma balance"
@@ -664,28 +716,43 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
         h.event(egui::Event::Text("0.25".into()));
         h.key_press(egui::Key::Enter);
         h.step();
-        h.read(|editor| assert_eq!(editor.document.project.roll.wb.warmth, 0.25));
+        h.read(|editor| {
+            assert_eq!(
+                editor.document.project.input.film_baseline().wb.warmth,
+                0.25
+            )
+        });
         let shifted = roll_colour(&h, patch);
         assert!((shifted - held).abs().max_element() > 0.01);
         held = shifted;
-        let manually_adjusted = h.read(|editor| editor.document.project.roll.wb);
+        let manually_adjusted = h.read(|editor| editor.document.project.input.film_baseline().wb);
         enter_numeric(&mut h, "Gamma", "0.8");
         wait_gamma(&mut h);
-        h.read(|editor| assert_ne!(editor.document.project.roll.wb, manually_adjusted));
+        h.read(|editor| {
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                manually_adjusted
+            )
+        });
 
         assert!((roll_colour(&h, patch) - held).abs().max_element() < 1e-4);
-        h.get_by_label("Reset Gamma & balance").scroll_to_me();
-        h.try_run_realtime().unwrap();
-        h.get_by_label("Reset Gamma & balance").click();
-        h.step();
+        let balance = h.read(|editor| editor.gamma_balance());
+        enter_numeric(
+            &mut h,
+            "Gamma",
+            &crate::processing::DEFAULT_GAMMA.to_string(),
+        );
         wait_gamma(&mut h);
-        let reset = h.read(|editor| {
+        let final_grade = h.read(|editor| {
             assert_eq!(
                 editor.document.project.input.gamma(),
                 crate::processing::DEFAULT_GAMMA
             );
-            assert_eq!(editor.gamma_balance(), Balance::default());
-            assert_ne!(editor.document.project.roll.wb, wheel.roll.wb);
+            assert_eq!(editor.gamma_balance(), balance);
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                wheel.input.film_baseline().wb
+            );
             editor.document.state.project.clone()
         });
         assert!((roll_colour(&h, patch) - held).abs().max_element() < 1e-4);
@@ -693,16 +760,22 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
         save_existing_project(&mut h);
         let path = h.read(|editor| editor.document.path.clone().unwrap());
         let saved = crate::project::Project::load(&path).unwrap();
-        assert_eq!(saved.input, reset.input);
-        assert_eq!(saved.roll, reset.roll);
+        assert_eq!(saved.input.clone(), final_grade.input);
+        assert_eq!(
+            saved.input.film_baseline(),
+            final_grade.input.film_baseline()
+        );
         click_pin(&mut h);
         h.read(|editor| assert!(!editor.document.gamma_pivot.enabled()));
         open_project(&mut h, path);
         wait_for(&mut h, |editor| !editor.interaction_blocked());
         h.read(|editor| {
             assert!(editor.document.gamma_pivot.enabled());
-            assert_eq!(editor.document.project.input, reset.input);
-            assert_eq!(editor.document.project.roll, reset.roll);
+            assert_eq!(editor.document.project.input, final_grade.input);
+            assert_eq!(
+                editor.document.project.input.film_baseline(),
+                final_grade.input.film_baseline()
+            );
         });
     });
 }
@@ -710,18 +783,28 @@ fn gamma_pivot_numeric_wheel_reset_history_and_reopen() {
 #[test]
 fn orientation_during_gamma_preparation_is_preserved_by_narrow_publication() {
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
+        show_scan_geometry(&mut h);
         let before = h.read(|editor| editor.document.project.clone());
         let gate = crate::editor::measurement::testing::Gate::default();
         h.update(|editor| editor.document.gamma_pivot.edit_gate = Some(gate.clone()));
         enter_numeric(&mut h, "Gamma", "0.9");
         let solve = gate.next(&mut h.application);
-        h.get_by_role_and_label(egui::accesskit::Role::Button, "Turn right")
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Turn scans right")
+            .scroll_to_me();
+        h.try_run_realtime().unwrap();
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Turn scans right")
             .click();
         h.step();
         let oriented = h.read(|editor| {
-            assert_ne!(editor.document.project.orientation, before.orientation);
-            assert_eq!(editor.document.project.input, before.input);
+            assert_ne!(
+                editor.document.project.input.scan_orientation(),
+                before.input.scan_orientation()
+            );
+            let mut expected = before.input.clone();
+            *expected.scan_orientation_mut().unwrap() =
+                editor.document.project.input.scan_orientation();
+            assert_eq!(editor.document.project.input, expected);
             assert!(editor.document.gamma_pivot.calculating());
             assert!(!editor.editing());
             editor.document.project.clone()
@@ -736,7 +819,10 @@ fn orientation_during_gamma_preparation_is_preserved_by_narrow_publication() {
         }
         h.read(|editor| {
             assert_eq!(editor.document.project.input.gamma(), 0.9);
-            assert_eq!(editor.document.project.orientation, oriented.orientation);
+            assert_eq!(
+                editor.document.project.input.scan_orientation(),
+                oriented.input.scan_orientation()
+            );
         });
         for expected in [oriented, before] {
             h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
@@ -750,7 +836,7 @@ fn orientation_during_gamma_preparation_is_preserved_by_narrow_publication() {
 #[test]
 fn hiding_gamma_controls_preserves_their_independent_calculation() {
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         let before = h.read(|editor| editor.document.project.clone());
         h.get_by_role_and_label(egui::accesskit::Role::Slider, "Gamma")
             .scroll_to_me();
@@ -781,7 +867,10 @@ fn hiding_gamma_controls_preserves_their_independent_calculation() {
                 (before.input.gamma(), before.input.gamma_balance())
             );
             assert_eq!(editor.document.project_snapshot().input, before.input);
-            assert_eq!(editor.document.project_snapshot().roll, before.roll);
+            assert_eq!(
+                editor.document.project_snapshot().input.film_baseline(),
+                before.input.film_baseline()
+            );
             assert_eq!(editor.document.project, before);
         });
         // Queued kittest events each paint a frame; this boundary needs one input pass.
@@ -827,7 +916,10 @@ fn hiding_gamma_controls_preserves_their_independent_calculation() {
         wait_gamma(&mut h);
         let accepted = h.read(|editor| {
             assert_ne!(editor.document.project.input, before.input);
-            assert_ne!(editor.document.project.roll.wb, before.roll.wb);
+            assert_ne!(
+                editor.document.project.input.film_baseline().wb,
+                before.input.film_baseline().wb
+            );
             editor.document.project.clone()
         });
         h.key_press(egui::Key::F);

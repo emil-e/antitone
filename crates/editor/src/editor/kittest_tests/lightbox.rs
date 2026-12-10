@@ -173,7 +173,10 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
         h.read(|e| {
             assert!(e.showing_lightbox());
             assert!(e.canvas_frame.displayed.is_none());
-            assert_eq!(e.document.project.roll, project.roll);
+            assert_eq!(
+                e.document.project.input.film_baseline(),
+                project.input.film_baseline()
+            );
             assert_eq!(
                 e.document.thumbnails.visible_order().first(),
                 Some(&order[13])

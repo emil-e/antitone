@@ -92,7 +92,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
         h.render().unwrap();
         let accepted = h.read(|editor| {
             assert!(!editor.document.source);
-            assert_eq!(editor.document.project.roll.exposure, 0.);
+            assert_eq!(editor.document.project.input.film_baseline().exposure, 0.);
             assert_eq!(editor.photo_settings().exposure, 0.);
             let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
             assert_eq!(ready.developed.white_balance(), [4., 1., 2., 1.]);
@@ -129,7 +129,7 @@ fn digital_source_scale_import_save_open_and_inspection_keep_zero_exposure_contr
                 .unwrap();
             let opened =
                 crate::editor::document::Document::open(saved.path.as_ref().unwrap()).unwrap();
-            assert_eq!(opened.project.roll.exposure, 0.);
+            assert_eq!(opened.project.input.film_baseline().exposure, 0.);
             assert!(
                 opened.project.sources[0]
                     .grade_snapshot()
@@ -412,11 +412,7 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
             assert!(Arc::ptr_eq(&view, displayed));
             if film {
                 let recipe = editor
-                    .view_recipe(
-                        editor.input(),
-                        editor.document.project.roll,
-                        editor.photo_settings(),
-                    )
+                    .view_recipe(editor.input(), editor.photo_settings())
                     .unwrap();
                 assert_eq!(view.capture().recipe().unwrap().as_ref(), &recipe);
             }

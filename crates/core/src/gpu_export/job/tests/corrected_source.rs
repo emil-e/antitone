@@ -60,7 +60,7 @@ fn common_worker_preserves_fractional_above_white_sony_sources_with_residual_cor
     let input = recipe.neutral.input;
     let scalar = AdjustmentLayerPipeline::new(
         input,
-        recipe.roll,
+        recipe.baseline,
         recipe.grade.clone(),
         scan.camera_to_ap1(),
     )

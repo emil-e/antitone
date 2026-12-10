@@ -4,11 +4,7 @@ use crate::preview_readback::image_pixels;
 fn positive_capture(editor: &Editor) -> PhotographRequest {
     PhotographRequest::Recipe(Arc::new(
         editor
-            .view_recipe(
-                editor.input(),
-                editor.document.project_snapshot().roll,
-                editor.photo_settings(),
-            )
+            .view_recipe(editor.input(), editor.photo_settings())
             .unwrap(),
     ))
 }
@@ -214,7 +210,13 @@ fn pending_preview_paints_current_composition_and_geometry_tools_use_metadata_no
                         width: 600,
                         height: 400,
                     }));
-                editor.document.project.roll.exposure = 1.25;
+                editor
+                    .document
+                    .project
+                    .input
+                    .film_baseline_mut()
+                    .unwrap()
+                    .exposure = 1.25;
                 let layers = editor
                     .document
                     .project

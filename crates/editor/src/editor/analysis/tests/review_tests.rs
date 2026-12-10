@@ -354,8 +354,21 @@ fn default_photos_still_require_area_review_but_retired_grades_do_not_trigger_re
                 .project
                 .remove_from_filmstrip(retired)
                 .unwrap();
-            editor.document.project.roll.exposure = 1.;
-            editor.document.project.roll.wb.tint = 0.2;
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 1.;
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .wb
+                .tint = 0.2;
             prepared(editor, cx);
             assert!(!editor.analysis_replaces_photos());
             assert!(!editor.analysis_fitting());
@@ -497,11 +510,14 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
         for exit in 0..5 {
             crate::application::test_support::with_application(ready_state(), |app| {
                 let reply = app.enter(|editor, cx| {
-                    editor.tab = 1;
+                    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
                     editor.scopes.visible = scopes_visible;
                     editor.preferences.scopes_visible = scopes_visible;
                     prepared(editor, cx);
-                    assert_eq!(editor.tab, 0);
+                    assert_eq!(
+                        editor.inspector_tab,
+                        crate::editor::ui::InspectorTab::Conversion
+                    );
                     assert_eq!(editor.scopes.visible, scopes_visible);
                     let ctx = egui::Context::default();
                     super::super::super::tests::app_frame(editor, &ctx, vec![]);
@@ -537,7 +553,10 @@ fn roll_review_controls_restore_scope_visibility_and_context() {
                 }
                 app.read(|editor| {
                     assert!(editor.document.analysis_review().is_none());
-                    assert_eq!(editor.tab, 0);
+                    assert_eq!(
+                        editor.inspector_tab,
+                        crate::editor::ui::InspectorTab::Conversion
+                    );
                     assert_eq!(editor.scopes.visible, scopes_visible);
                     assert_eq!(editor.preferences.scopes_visible, scopes_visible);
                 });

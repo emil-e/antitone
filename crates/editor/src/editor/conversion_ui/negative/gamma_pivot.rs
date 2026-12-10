@@ -1,3 +1,4 @@
+use crate::editor::editing::ControlScope;
 use crate::{
     Error,
     color::Balance,
@@ -116,7 +117,7 @@ impl Editor {
             help: if !available {
                 "Select a calibrated negative to hold midtone colour."
             } else if enabled {
-                "Turn off Roll white-balance compensation for gamma edits."
+                "Turn off Film white-balance compensation for gamma edits."
             } else {
                 "Hold this photo’s midtone colour while adjusting gamma."
             },
@@ -189,8 +190,11 @@ impl Editor {
         if let Some(gesture) = self.document.gamma_pivot.gesture(response) {
             return gesture.initial;
         }
-        let initial = self.control_initial(response, false);
-        (initial.input.interpretation(), initial.roll.wb)
+        let initial = self.control_initial(response, ControlScope::Conversion);
+        (
+            initial.input.interpretation(),
+            initial.input.film_baseline().wb,
+        )
     }
 
     pub(super) fn finish_direct_gamma_control(
@@ -306,17 +310,24 @@ impl Editor {
                         .edit_project("Gamma & balance")
                         .map_err(|error| error.to_string())?;
                     edit.update(|project| {
-                        if let Some(FilmInterpretation::Negative {
-                            gamma,
-                            gamma_balance: balance,
+                        let crate::processing::InputSettings::Film {
+                            interpretation:
+                                FilmInterpretation::Negative {
+                                    gamma,
+                                    gamma_balance: balance,
+                                    ..
+                                },
+                            baseline,
                             ..
-                        }) = project.input.film_interpretation_mut()
-                        {
-                            *gamma = candidate.gamma();
-                            *balance = candidate.gamma_balance();
-                            project.roll.wb = wb;
-                        }
-                    });
+                        } = &mut project.input
+                        else {
+                            return Err("Gamma compensation requires Film input".to_owned());
+                        };
+                        *gamma = candidate.gamma();
+                        *balance = candidate.gamma_balance();
+                        baseline.wb = wb;
+                        Ok(())
+                    })?;
                     editor.commit_control(edit, pending.response);
                     editor.gamma_value_accepted(pending.response);
                     Ok(())

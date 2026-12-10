@@ -350,7 +350,7 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
         let luts = photograph.luts();
         let composition = Composition::with_crop(
             ready.area,
-            document.project.orientation,
+            document.project.input.scan_orientation(),
             source.orientation.unwrap_or_default(),
             source.crop,
         )

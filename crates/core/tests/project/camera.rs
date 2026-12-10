@@ -30,6 +30,8 @@ fn project() -> Project {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
         ..Default::default()
     };
@@ -83,7 +85,7 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
             .and_then(|layers| {
                 antitone::adjustment_layers::AdjustmentLayerPipeline::new(
                     &p.input,
-                    p.roll,
+                    p.input.film_baseline(),
                     layers,
                     DMat3::IDENTITY,
                 )
@@ -109,13 +111,17 @@ fn saved_gamma_is_explicit_and_preserved_independently_of_the_new_grade_default(
 }
 
 #[test]
-fn roll_wb_defaults_missing_values_to_zero_and_roundtrips_finite_values() {
+fn film_wb_defaults_missing_values_to_zero_and_roundtrips_finite_values() {
     use antitone::color::Balance;
     let mut p = project();
-    let mut old = serde_json::to_value(&p).unwrap();
-    old["roll"].as_object_mut().unwrap().remove("wb");
-    assert_eq!(serde_json::from_value::<Project>(old).unwrap(), p);
-    p.roll.wb = Balance {
+    p.input.film_baseline_mut().unwrap().exposure = 0.25;
+    let mut no_wb = serde_json::to_value(&p).unwrap();
+    no_wb["input"]["baseline"]
+        .as_object_mut()
+        .unwrap()
+        .remove("wb");
+    assert_eq!(serde_json::from_value::<Project>(no_wb).unwrap(), p);
+    p.input.film_baseline_mut().unwrap().wb = Balance {
         warmth: -0.25,
         tint: 0.15,
     };

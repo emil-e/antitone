@@ -41,6 +41,7 @@ fn documented_states_render() {
 
         if roll.finished.is_some() {
             // The scan borders belong in the review, but not in the photographs we grade/export.
+            show_scan_geometry(&mut harness);
             click(&mut harness, "Auto-crop roll");
             wait_for_with_timeout(&mut harness, WAIT, |e| {
                 e.document.auto_crop.reviewing() && e.document.spatial_preparing.is_none()
@@ -48,6 +49,7 @@ fn documented_states_render() {
             click(&mut harness, "Apply");
             wait_for(&mut harness, |e| !e.document.auto_crop.reviewing());
             harness.read(|editor| assert!(editor.photo_crop().is_some(), "{}", editor.status));
+            click(&mut harness, "Scan geometry");
         }
 
         visit(&mut harness, 0);
@@ -134,7 +136,7 @@ impl CaptureRoll {
         let hero = find("ANTITONE_DOC_HERO");
         Self {
             scans,
-            orientation: project.orientation,
+            orientation: project.input.scan_orientation(),
             guide_photo,
             finished: Some((path, hero)),
         }
@@ -183,25 +185,31 @@ fn click(harness: &mut Harness<'_, Editor>, label: &str) {
 }
 
 fn orient_roll(harness: &mut Harness<'_, Editor>, orientation: Orientation) {
+    show_scan_geometry(harness);
     let turns: &[&str] = match orientation.turns {
         QuarterTurns::Zero => &[],
-        QuarterTurns::One => &["Turn right"],
-        QuarterTurns::Two => &["Turn right", "Turn right"],
-        QuarterTurns::Three => &["Turn left"],
+        QuarterTurns::One => &["Turn scans right"],
+        QuarterTurns::Two => &["Turn scans right", "Turn scans right"],
+        QuarterTurns::Three => &["Turn scans left"],
     };
     for action in turns
         .iter()
         .copied()
-        .chain(orientation.flip_horizontal.then_some("Flip horizontal"))
-        .chain(orientation.flip_vertical.then_some("Flip vertical"))
+        .chain(
+            orientation
+                .flip_horizontal
+                .then_some("Flip scans horizontally"),
+        )
+        .chain(orientation.flip_vertical.then_some("Flip scans vertically"))
     {
         click(harness, action);
     }
-    harness.read(|e| assert_eq!(e.document.project.orientation, orientation));
+    harness.read(|e| assert_eq!(e.document.project.input.scan_orientation(), orientation));
+    click(harness, "Scan geometry");
 }
 
 fn analyze(harness: &mut Harness<'_, Editor>, authored_fixture: bool) {
-    click(harness, "Analyze");
+    click(harness, "Analyze roll…");
     wait_for_with_timeout(harness, WAIT, |e| {
         e.document.analysis_review().is_some() || !e.interaction_blocked()
     });
@@ -363,9 +371,7 @@ fn settle_view(harness: &mut Harness<'_, Editor>) {
         if e.document.visit.working_view.revision().is_none() {
             return false;
         }
-        let expected = e
-            .view_recipe(e.input(), e.document.project.roll, e.photo_settings())
-            .unwrap();
+        let expected = e.view_recipe(e.input(), e.photo_settings()).unwrap();
         !e.document.visit.working_view.updating
             && e.document
                 .visit

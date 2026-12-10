@@ -27,12 +27,8 @@ fn header_label(harness: &Harness<'_, Editor>) -> String {
 
 pub(super) fn show_layers(harness: &mut Harness<'_, Editor>) {
     harness.try_run_realtime().unwrap();
-    if harness.read(|editor| editor.tab != 1) {
-        harness
-            .get_by_role_and_label(egui::accesskit::Role::Tab, "Photo")
-            .click();
-        harness.step();
-        harness.try_run_realtime().unwrap();
+    if harness.read(|editor| editor.inspector_tab != crate::editor::ui::InspectorTab::Photo) {
+        stage(harness, "Photo");
     }
     if harness.query_all_by_label("Add global").count() == 0 {
         harness.get_by_label(&header_label(harness)).scroll_to_me();
@@ -757,10 +753,10 @@ fn held_layer_drag_survives_a_hidden_list_but_not_a_photo_change() {
 
         super::masks::hold_drag(&mut harness, from, to);
         harness.read(|editor| assert_eq!(editor.document.state.project, before));
-        harness.update(|editor| editor.tab = 0);
+        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion);
         harness.step();
         assert_eq!(harness.query_all_by_label("Foreground").count(), 0);
-        harness.update(|editor| editor.tab = 1);
+        harness.update(|editor| editor.inspector_tab = crate::editor::ui::InspectorTab::Photo);
         harness.step();
         let to = harness.get_by_label("Foreground").rect().center() - egui::vec2(0., 5.);
         harness.hover_at(to);

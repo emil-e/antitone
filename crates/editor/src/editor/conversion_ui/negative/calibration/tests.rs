@@ -154,11 +154,7 @@ fn film_base_pick_enables_negative_and_is_the_only_edit() {
             );
             assert_eq!(editor.source_exposure, 2.);
             editor
-                .prepared_positive_recipe(
-                    editor.input(),
-                    editor.document.project.roll,
-                    editor.photo_settings(),
-                )
+                .prepared_positive_recipe(editor.input(), editor.photo_settings())
                 .unwrap();
         });
         app.enter(|editor, cx| {
@@ -189,8 +185,21 @@ fn gamma_picker_uses_film_base_at_submit_and_edits_only_gamma_balance() {
     let dmin = camera * spans.exp();
     editor.load_input(Calibration { dmin }.into());
     editor.set_gamma(0.92);
-    editor.document.project.roll.exposure = 0.5;
-    editor.document.project.roll.wb.warmth = 0.2;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 0.5;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .wb
+        .warmth = 0.2;
     editor.set_test_photo_settings(|photo| photo.wb.tint = 0.2);
     let before = editor.document.state.project.clone();
     let input = editor.input();
@@ -257,7 +266,14 @@ fn gamma_picker_rejects_lighter_patches_and_out_of_range_balance_without_editing
         let region = patch(&editor);
         let dmin = measured_reference(&editor, region) * spans.exp();
         editor.load_input(Calibration { dmin }.into());
-        editor.document.project.roll.wb.warmth = 0.2;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .wb
+            .warmth = 0.2;
         let before = editor.document.state.project.clone();
         let undo = editor.history_label(Direction::Undo).map(str::to_owned);
         with_application(editor, |app| {

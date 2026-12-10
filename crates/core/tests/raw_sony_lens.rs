@@ -462,6 +462,8 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
         ..Default::default()
     };
@@ -522,7 +524,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
         flat_field::FlatField,
         geometry::{Composition, Orientation},
         photographic::stages::flat_field::GpuFlatField,
-        processing::{Calibration, InputSettings, RollSettings},
+        processing::{Calibration, FilmBaseline, InputSettings},
         rendering::OutputTarget,
     };
     use authored_export::Format;
@@ -572,7 +574,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
         let calibration = Calibration {
             dmin: DVec3::splat(0.7),
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let grade = AdjustmentLayerSnapshot::new(
             std::iter::once(antitone::adjustment_layers::AdjustmentLayer::global(
                 AdjustmentLayerSettings {
@@ -605,7 +607,7 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
                     reference_ev: None,
                     field: field.clone(),
                     input: input.clone(),
-                    roll,
+                    baseline: roll,
                     grade: grade.clone(),
                     repairs: &[],
                     composition,

@@ -147,7 +147,7 @@ fn refine_from<S: AsRef<SpatialSamples>>(
     let initial = proposal.negative;
     // This threshold gain stays at the seed grade throughout the single GI cycle.
     // It is not a WB pre-correction or an exposure-normalization step.
-    let gain = exposure_multiplier(proposal.roll.exposure)?;
+    let gain = exposure_multiplier(proposal.baseline.exposure)?;
     let mut points = Vec::with_capacity(frames.len());
     for (index, &matrix) in matrices.iter().enumerate() {
         let Some(samples) = image(index, cancelled)? else {
@@ -242,7 +242,7 @@ fn refine_from<S: AsRef<SpatialSamples>>(
     }
     let mut warmth: Vec<_> = corrections.iter().map(|p| p.warmth).collect();
     let mut tint: Vec<_> = corrections.iter().map(|p| p.tint).collect();
-    proposal.roll.wb = Balance {
+    proposal.baseline.wb = Balance {
         warmth: quantile(&mut warmth, 0.5),
         tint: quantile(&mut tint, 0.5),
     };
@@ -251,14 +251,14 @@ fn refine_from<S: AsRef<SpatialSamples>>(
         &picture,
         negative,
         &matrices,
-        proposal.roll.wb,
+        proposal.baseline.wb,
         model,
         cancelled,
     )?
     else {
         return Ok(None);
     };
-    proposal.roll.exposure = ev;
+    proposal.baseline.exposure = ev;
     for (statistics, count) in proposal.frames.iter_mut().zip(counts) {
         statistics.exposure_samples = count;
     }

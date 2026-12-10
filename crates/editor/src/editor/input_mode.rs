@@ -31,7 +31,7 @@ impl Editor {
             let response = self.dialogs.show(move |context, id, escape| {
                 ui::DecisionDialog::new(
                     "Switch input stage?",
-                    "Switching to Digital discards the Film negative settings, including calibration, flat-field correction, and noise reduction. Your source files are not changed.",
+                    "Switching to Digital discards the Film setup, including scan orientation, calibration, white balance, and exposure. Your source files and individual photo edits are not changed.",
                     "Switch stage",
                 ).destructive().show(context, id, escape)
             });

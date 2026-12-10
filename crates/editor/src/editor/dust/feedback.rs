@@ -40,11 +40,7 @@ impl State {
 
 impl DustTool {
     pub(super) fn update_feedback(&mut self, editor: &Editor, cx: &UiContext<'_, Editor>) {
-        let Ok(recipe) = editor.positive_recipe(
-            editor.input(),
-            editor.document.project_snapshot().roll,
-            editor.photo_settings(),
-        ) else {
+        let Ok(recipe) = editor.positive_recipe(editor.input(), editor.photo_settings()) else {
             return;
         };
         let wanted = Request::new(&recipe);
@@ -172,11 +168,7 @@ mod tests {
                 .unwrap();
         }
         let recipe = editor
-            .positive_recipe(
-                editor.input(),
-                editor.document.project_snapshot().roll,
-                editor.photo_settings(),
-            )
+            .positive_recipe(editor.input(), editor.photo_settings())
             .unwrap();
         let state = State {
             request: Some(Request::new(&recipe)),
@@ -185,7 +177,7 @@ mod tests {
         assert!(state.repair(&recipe, &recipe.repairs[0]) == RepairFeedback::Failed);
         assert!(state.repair(&recipe, &recipe.repairs[1]) == RepairFeedback::Ready);
         let mut graded = recipe.clone();
-        graded.roll.exposure += 1.;
+        graded.baseline.exposure += 1.;
         assert!(state.repair(&graded, &graded.repairs[0]) == RepairFeedback::Failed);
         assert!(state.repair(&graded, &graded.repairs[1]) == RepairFeedback::Ready);
 

@@ -76,9 +76,9 @@ fn key(h: &mut Harness<'_, Editor>, key: egui::Key) {
 }
 
 #[test]
-fn neighboring_brush_strokes_keep_both_full_masks_and_undo_separately() {
+fn neighboring_dust_strokes_across_tabs_keep_full_masks_and_undo_separately() {
     tools::calibrated_harness(|mut h| {
-        stage(&mut h, "Photo");
+        stage(&mut h, "Conversion");
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
             .click();
         h.step();
@@ -87,6 +87,9 @@ fn neighboring_brush_strokes_keep_both_full_masks_and_undo_separately() {
         ready(&mut h, 1);
         let source = h.read(|e| e.document.visit.current_source.unwrap());
         let first = h.read(|e| e.dust_repairs(source).unwrap().repairs()[0].clone());
+        stage(&mut h, "Rendering");
+        h.read(|e| assert!(e.dusting()));
+        h.get_by_label("Brush size");
         click(&mut h, egui::pos2(114., 32.), egui::Modifiers::NONE);
         ready(&mut h, 2);
         h.read(|e| {
@@ -340,9 +343,23 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
         h.read(|editor| assert_ne!(editor.document.state.project, project));
         h.read(|editor| assert!(editor.document.dirty()));
         h.read(|editor| assert!(editor.test_pick().is_none()));
-        h.update(|editor| editor.document.project.roll.exposure = 0.3);
         h.update(|editor| {
-            editor.document.project.roll.wb = Balance {
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .exposure = 0.3
+        });
+        h.update(|editor| {
+            editor
+                .document
+                .project
+                .input
+                .film_baseline_mut()
+                .unwrap()
+                .wb = Balance {
                 warmth: 0.03,
                 tint: -0.02,
             }
@@ -358,8 +375,8 @@ fn dust_direct_cleanup_keeps_heals_and_source_routing_coherent_through_edits() {
             let shown = editor.document.visit.working_view.regional().unwrap();
             assert!(same_detail(editor, shown, &initial));
             assert_ne!(
-                shown.capture().recipe().unwrap().roll,
-                initial.capture().recipe().unwrap().roll
+                shown.capture().recipe().unwrap().baseline,
+                initial.capture().recipe().unwrap().baseline
             );
             assert_eq!(
                 shown.capture().recipe().unwrap().repairs,

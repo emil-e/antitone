@@ -1,4 +1,4 @@
-//! Roll and adjustment-layer grading, from scalar controls to image operations.
+//! Film baseline and adjustment layers, from scalar controls to image operations.
 
 mod contrast;
 mod scalar;
@@ -11,7 +11,7 @@ mod tonal_ranges;
     feature = "render"
 ))]
 pub use scalar::CONTRAST_RANGE;
-pub use scalar::{Grade, RollPipeline};
+pub use scalar::{BaselineTransform, Grade};
 pub use tonal_ranges::MAX_EV as MAX_TONAL_EV;
 #[cfg(feature = "gpu")]
 use tonal_ranges::{WIDTH as TONAL_WIDTH, encoded_grey};

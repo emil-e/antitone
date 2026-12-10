@@ -1,3 +1,4 @@
+use crate::editor::editing::ControlScope;
 use crate::editor::{
     Editor,
     ui::{self, SectionHeader},
@@ -59,7 +60,7 @@ impl Editor {
     }
 
     fn apply_texture_preset(&mut self, response: ui::ControlResponse, preset: GrainPreset) {
-        let Some(mut edit) = self.begin_control(response, false) else {
+        let Some(mut edit) = self.begin_control(response, ControlScope::Rendering) else {
             return;
         };
         edit.update(|project| {
@@ -140,7 +141,7 @@ impl Editor {
         response: ui::ControlResponse,
         write: impl FnOnce(&mut HalationSettings),
     ) {
-        let Some(mut edit) = self.begin_control(response, false) else {
+        let Some(mut edit) = self.begin_control(response, ControlScope::Rendering) else {
             return;
         };
         let result = edit.update(|project| {
@@ -230,7 +231,7 @@ impl Editor {
         response: ui::ControlResponse,
         write: impl FnOnce(&mut GrainSettings),
     ) {
-        let Some(mut edit) = self.begin_control(response, false) else {
+        let Some(mut edit) = self.begin_control(response, ControlScope::Rendering) else {
             return;
         };
         let result = edit.update(|project| {

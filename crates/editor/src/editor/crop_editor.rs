@@ -234,7 +234,7 @@ impl CropTool {
         angle_control(ui, &mut edit, composition, status);
         ui.add_space(ui::PARAMETER_GAP);
         guides_control(ui, &mut edit.guides);
-        ui.add_space(ui::PARAMETER_GAP);
+
         if reset {
             edit.draft = Crop::from_region(area);
             edit.ratio = None;

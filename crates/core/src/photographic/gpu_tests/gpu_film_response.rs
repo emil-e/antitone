@@ -9,7 +9,7 @@ use {
     crate::gpu::{parameters::ProcessingParameters, source::ProcessingSource},
     antitone::{
         color::Balance,
-        processing::{Calibration, Inversion, NegativeInput, Response, RollSettings},
+        processing::{Calibration, FilmBaseline, Inversion, NegativeInput, Response},
     },
 };
 
@@ -161,7 +161,7 @@ fn shaped_responses_recover_declared_positives_before_matrix_wb_and_exposure() {
                     balances[case / 13 % 4],
                 );
                 let exposure = [-2., -0.731234567, 0., 2.345678901, 3., 4.][case / 7 % 6];
-                let roll = RollSettings {
+                let roll = FilmBaseline {
                     wb: balances[case / 19 % 4],
                     exposure: exposure / 2.,
                 };
@@ -248,7 +248,7 @@ fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() 
         Balance::default(),
     );
     interpretation.parameters().unwrap();
-    ProcessingParameters::positive(interpretation, RollSettings::default(), DMat3::IDENTITY)
+    ProcessingParameters::positive(interpretation, FilmBaseline::default(), DMat3::IDENTITY)
         .unwrap();
     pollster::block_on(async {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -274,7 +274,7 @@ fn iso_speed_point_has_fixed_working_light_and_zero_light_stays_finite_on_gpu() 
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             interpretation,
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             DMat3::IDENTITY,
             [0, 0, 2, 1].into(),
@@ -338,7 +338,7 @@ fn gpu_strong_shoulder_reaches_the_transmission_tangent_before_its_pole() {
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             interpretation,
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             DMat3::IDENTITY,
             [0, 0, samples.len() as u32, 1].into(),
@@ -404,7 +404,7 @@ fn analytic_highlight_tail_and_camera_unit_scaling_reach_the_gpu_unchanged() {
             let grade = AuthoredPhotograph::new(
                 &device.limits(),
                 interpretation,
-                RollSettings::default(),
+                FilmBaseline::default(),
                 AdjustmentLayerSnapshot::new(vec![]).unwrap(),
                 DMat3::IDENTITY,
                 [0, 0, samples.len() as u32, 1].into(),
@@ -471,7 +471,7 @@ fn finite_gpu_density_survives_an_overflowing_light_ratio() {
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             interpretation,
-            RollSettings::default(),
+            FilmBaseline::default(),
             AdjustmentLayerSnapshot::new(vec![]).unwrap(),
             matrix,
             [0, 0, samples.len() as u32, 1].into(),
@@ -523,7 +523,7 @@ fn gpu_references_need_representable_arithmetic_not_a_decoder_precision_floor() 
         assert!(
             ProcessingParameters::positive(
                 interpretation,
-                RollSettings::default(),
+                FilmBaseline::default(),
                 DMat3::IDENTITY
             )
             .is_err()
@@ -543,7 +543,7 @@ fn shoulder_settings_prepare_without_a_source_precision_domain() {
         Balance::default(),
     );
     assert!(
-        ProcessingParameters::positive(interpretation, RollSettings::default(), DMat3::IDENTITY)
+        ProcessingParameters::positive(interpretation, FilmBaseline::default(), DMat3::IDENTITY)
             .is_ok()
     );
 }

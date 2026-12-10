@@ -8,10 +8,10 @@ use crate::photographic::graph::authoring::PhotographTaps;
 use crate::photographic::stages::flat_field::GpuFlatField;
 use crate::photographic::stages::interpretation::InputTransform;
 use crate::photographic::test_inputs::AuthoredPhotograph;
+use crate::processing::BaselineTransform;
 use crate::processing::Calibration;
 use crate::processing::InputPipeline;
 use crate::processing::InputSettings;
-use crate::processing::RollPipeline;
 use glam::{DMat3, DVec3};
 
 #[derive(Debug, PartialEq)]
@@ -206,7 +206,7 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     use crate::adjustment_layers::{
         AdjustmentLayer, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
     };
-    use crate::processing::RollSettings;
+    use crate::processing::FilmBaseline;
     let (device, _queue, _) = crate::photographic::test_support::render_context();
     let area = SourceRegion::from([0, 0, 2, 2]);
     let codes = Arc::new(Codes {
@@ -233,11 +233,11 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
         .unwrap();
         PhotographTaps::new(source(codes.clone()), None, &input, glam::DMat3::IDENTITY).unwrap()
     };
-    let original = make(&settings, RollSettings::default(), layers.clone());
+    let original = make(&settings, FilmBaseline::default(), layers.clone());
     for value in [
         &original.unrepaired,
         &original.neutral,
-        &original.roll,
+        &original.baseline,
         &original.graded,
     ] {
         assert!(
@@ -245,26 +245,26 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
             "each captured photographic value owns its identity"
         );
     }
-    let same = make(&settings, RollSettings::default(), layers.clone());
+    let same = make(&settings, FilmBaseline::default(), layers.clone());
     assert_eq!(original.graded.identity(), same.graded.identity());
     let exposed = make(
         &settings,
-        RollSettings {
+        FilmBaseline {
             exposure: 0.5,
             ..Default::default()
         },
         layers.clone(),
     );
     assert_eq!(original.neutral.identity(), exposed.neutral.identity());
-    assert_ne!(original.roll.identity(), exposed.roll.identity());
+    assert_ne!(original.baseline.identity(), exposed.baseline.identity());
     let mut changed_layer = layer;
     changed_layer.photo.exposure = -0.5;
     let changed = make(
         &settings,
-        RollSettings::default(),
+        FilmBaseline::default(),
         AdjustmentLayerSnapshot::new(vec![changed_layer]).unwrap(),
     );
-    assert_eq!(original.roll.identity(), changed.roll.identity());
+    assert_eq!(original.baseline.identity(), changed.baseline.identity());
     assert_ne!(original.graded.identity(), changed.graded.identity());
     let mut gamma = settings;
     if let InputSettings::Film {
@@ -274,7 +274,7 @@ fn photographic_identities_follow_captured_operations_not_physical_fusion() {
     {
         *gamma = 0.8;
     }
-    let interpreted = make(&gamma, RollSettings::default(), layers);
+    let interpreted = make(&gamma, FilmBaseline::default(), layers);
     assert_eq!(original.codes.identity(), interpreted.codes.identity());
     assert_ne!(original.neutral.identity(), interpreted.neutral.identity());
 }
@@ -522,7 +522,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
     let region = SourceRegion::from([area.x + 7, area.y + 9, 51, 35]);
     let matrix = super::test_support::matrix();
     let (roll, stack) = super::test_support::settings(crate::geometry::cell_region(area).unwrap());
-    let scalar_roll = RollPipeline::new(roll);
+    let scalar_roll = BaselineTransform::new(roll);
     let scalar_stack = AdjustmentLayerStack::new(stack.layers().to_vec()).unwrap();
     for settings in [
         InputSettings::Digital {},
@@ -602,7 +602,7 @@ fn camera_neutral_repair_roll_and_stack_remain_addressable_under_generic_composi
         for (root, expected) in [
             photo.unrepaired.clone(),
             photo.neutral.clone(),
-            photo.roll.clone(),
+            photo.baseline.clone(),
             photo.graded.clone(),
         ]
         .into_iter()

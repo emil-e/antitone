@@ -90,7 +90,15 @@ fn changed_looks_request_a_new_photograph_but_reuse_the_upstream_gpu_product() {
     );
 
     // Control: upstream changes must not inherit the downstream-only reuse above.
-    project.roll.exposure = 1.;
+    project.source_mut(id).unwrap().adjustment_layers = Some(
+        crate::project::AdjustmentLayers::with_global(
+            crate::adjustment_layers::AdjustmentLayerSettings {
+                exposure: 1.,
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
     let changed_recipe = super::fixture_recipe(&project, id);
     let changed =
         authoring::PhotographTaps::from_recipe(&device.limits(), codes, None, &changed_recipe)

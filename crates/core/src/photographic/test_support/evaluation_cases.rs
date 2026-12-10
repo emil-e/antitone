@@ -11,7 +11,7 @@ use crate::geometry::SourcePoint;
 use crate::gpu::submission::Queue;
 use crate::photographic::graph::test_support::{matrix, settings};
 use crate::photographic::stages::grading::Grading;
-use crate::processing::RollPipeline;
+use crate::processing::BaselineTransform;
 use crate::reconstruction::integration_tests::evaluation_boundaries::{
     reconstruct_scalar, reduced,
 };
@@ -118,7 +118,7 @@ fn chain(
 
 fn grade_scalar(values: Vec<DVec3>, domain: Domain, source_area: Rect) -> Vec<DVec3> {
     let (roll, snapshot) = settings(source_area);
-    let roll = RollPipeline::new(roll);
+    let roll = BaselineTransform::new(roll);
     let layers =
         crate::adjustment_layers::AdjustmentLayerStack::new(snapshot.layers().to_vec()).unwrap();
     values

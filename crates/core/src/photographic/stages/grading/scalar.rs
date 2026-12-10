@@ -1,8 +1,8 @@
 //! Signed photographic tone and colour in AP1.
 
 use super::{MAX_TONAL_EV, contrast, tonal_ranges};
-use crate::color::roll_wb_matrix;
-use crate::processing::RollSettings;
+use crate::color::film_wb_matrix;
+use crate::processing::FilmBaseline;
 use crate::{Error, adjustment_layers::AdjustmentLayerSettings, color::oklab};
 use glam::{DMat3, DVec3};
 use std::ops::RangeInclusive;
@@ -105,14 +105,14 @@ impl Grade {
 
 /// Shared photographic balance/exposure on an already interpreted working positive.
 #[derive(Debug, Clone)]
-pub struct RollPipeline {
+pub struct BaselineTransform {
     transform: DMat3,
 }
 
-impl RollPipeline {
-    pub fn new(roll: RollSettings) -> Self {
+impl BaselineTransform {
+    pub fn new(baseline: FilmBaseline) -> Self {
         Self {
-            transform: roll_wb_matrix(roll.wb) * roll.gain(),
+            transform: film_wb_matrix(baseline.wb) * baseline.gain(),
         }
     }
 

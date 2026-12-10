@@ -18,6 +18,8 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
         ..Default::default()
     };

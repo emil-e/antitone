@@ -41,7 +41,7 @@ mod tests {
     use crate::scan::DevelopedSource;
     use crate::{
         dust_repair::{RepairId, RepairMask, RepairOrigin},
-        processing::{Calibration, InputSettings, Pipeline, RollSettings},
+        processing::{Calibration, FilmBaseline, InputSettings, Pipeline},
     };
     use glam::DVec3;
 
@@ -124,7 +124,7 @@ mod tests {
         );
         let grade = Pipeline::new(
             InputSettings::Digital {},
-            RollSettings::default(),
+            FilmBaseline::default(),
             InputSettings::Digital {}
                 .positive_matrix(prepared.source.camera_to_ap1(), reference_ev)
                 .unwrap(),
@@ -134,7 +134,7 @@ mod tests {
             let rgb = DVec3::from_array(pixel.map(f64::from));
             assert_eq!(
                 grade
-                    .apply_roll(crate::processing::InvertedPixel { rgb })
+                    .apply_baseline(crate::processing::InvertedPixel { rgb })
                     .unwrap()
                     .rgb,
                 rgb

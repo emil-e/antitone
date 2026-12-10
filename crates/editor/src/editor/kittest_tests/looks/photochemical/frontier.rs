@@ -7,8 +7,8 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         h.enter(|e, _| {
             let mut edit = e.edit_project("Authored grade fixture").unwrap();
             edit.update(|project| {
-                project.roll.exposure = 0.35;
-                project.roll.wb = crate::color::Balance {
+                project.input.film_baseline_mut().unwrap().exposure = 0.35;
+                project.input.film_baseline_mut().unwrap().wb = crate::color::Balance {
                     warmth: 0.04,
                     tint: -0.02,
                 };
@@ -32,7 +32,10 @@ fn frontier_density_choices_render_export_and_reopen_without_regrading() {
         paint_until(&mut h, positive_ready);
         let before = h.read(|e| crate::editor::tests::project_for_save(&e.document.capture()));
         let assert_grade = |e: &Editor| {
-            assert_eq!(e.document.project.roll, before.roll);
+            assert_eq!(
+                e.document.project.input.film_baseline(),
+                before.input.film_baseline()
+            );
             assert_eq!(
                 crate::editor::tests::project_for_save(&e.document.capture()).sources,
                 before.sources
@@ -196,7 +199,7 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
             let mut edit = e.edit_project("Authored grade and LUT").unwrap();
             edit.update(|project| {
                 project.rendering.lut = Some(imported.clone());
-                project.roll.exposure = 0.35;
+                project.input.film_baseline_mut().unwrap().exposure = 0.35;
                 let layers = project.sources[0].adjustment_layers.as_mut().unwrap();
                 layers
                     .edit(layers.records()[0].id, |layer| {
@@ -212,7 +215,10 @@ fn frontier_colour_stock_controls_preserve_pairs_history_other_slots_and_saved_p
         let assert_state = |e: &Editor, negative, variant| {
             assert!(!e.dialogs.is_open());
             assert_eq!(e.document.project.input, before.input);
-            assert_eq!(e.document.project.roll, before.roll);
+            assert_eq!(
+                e.document.project.input.film_baseline(),
+                before.input.film_baseline()
+            );
             assert_eq!(
                 crate::editor::tests::project_for_save(&e.document.capture()).sources,
                 before.sources

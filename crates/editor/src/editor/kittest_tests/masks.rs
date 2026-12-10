@@ -146,7 +146,13 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
     workflow::calibrated_workflow(|mut harness, _, _directory| {
         harness.update(|editor| {
             let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
-            editor.document.project.orientation.turn_clockwise();
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .turn_clockwise();
             editor.photo_orientation_mut().flip_horizontal = true;
             *editor.photo_crop_mut() =
                 Some(Crop::from_region(area).straightened(area, 0.13).unwrap());
@@ -171,7 +177,6 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
                 let input = editor
                     .positive_recipe(
                         editor.document.project.input.clone(),
-                        editor.document.project.roll,
                         editor.photo_settings(),
                     )
                     .unwrap();
@@ -188,7 +193,6 @@ fn selected_linear_handles_preview_commit_and_cancel_individual_gestures_through
                 let preview = editor
                     .view_recipe(
                         editor.document.project.input.clone(),
-                        editor.document.project.roll,
                         editor.photo_settings(),
                     )
                     .unwrap();
@@ -317,7 +321,7 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
         for radial in [false, true] {
             let before = h.read(|editor| editor.document.state.project.clone());
             arm(&mut h, radial);
-            for name in ["Roll", "Rendering"] {
+            for name in ["Conversion", "Rendering"] {
                 stage(&mut h, name);
                 if name == "Rendering" {
                     assert!(

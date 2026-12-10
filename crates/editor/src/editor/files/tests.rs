@@ -265,7 +265,7 @@ fn numeric_save(route: SaveInput) {
         .save(&path, crate::project::Save::New)
         .unwrap();
     let id = editor.document.visit.current_source.unwrap();
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     for section in ["photo-white-balance", "photo-contrast", "photo-saturation"] {
         editor.preferences.sections.insert(section.into(), false);
     }
@@ -678,7 +678,13 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
         let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
         editor.set_dmin(Some(DVec3::splat(0.8)));
         editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
-        editor.document.project.roll.exposure = -0.25;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = -0.25;
         *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
             x: 20,
             y: 20,
@@ -714,7 +720,10 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
             expected.recipe.neutral.input.calibration().unwrap(),
             editor.calibration().unwrap()
         );
-        assert_eq!(expected.recipe.roll, editor.document.project.roll);
+        assert_eq!(
+            expected.recipe.baseline,
+            editor.document.project.input.film_baseline()
+        );
         assert_eq!(
             expected.recipe.grade.layers()[0].photo,
             editor.photo_settings()
@@ -853,8 +862,20 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                     ..AdjustmentLayerSettings::default()
                 }
             });
-            editor.document.project.orientation.flip_horizontal = true;
-            editor.document.project.orientation.turn_clockwise();
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .flip_horizontal = true;
+            editor
+                .document
+                .project
+                .input
+                .scan_orientation_mut()
+                .unwrap()
+                .turn_clockwise();
             editor.photo_orientation_mut().turn_clockwise();
             editor.photo_orientation_mut().flip_vertical = true;
             *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
@@ -866,7 +887,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             let crop = editor.photo_crop();
             let orientation = editor.photo_orientation();
             let grade = (
-                editor.document.project.roll,
+                editor.document.project.input.film_baseline(),
                 editor.photo_settings(),
                 editor.dmin(),
             );
@@ -907,7 +928,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             assert_eq!(editor.document.visit.current_source, Some(id));
             assert_eq!(
                 (
-                    editor.document.project.roll,
+                    editor.document.project.input.film_baseline(),
                     editor.photo_settings(),
                     editor.dmin(),
                 ),
@@ -926,7 +947,7 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
             assert_eq!(editor.photo_crop(), crop);
             assert_eq!(
                 (
-                    editor.document.project.roll,
+                    editor.document.project.input.film_baseline(),
                     editor.photo_settings(),
                     editor.dmin(),
                 ),
@@ -1013,9 +1034,15 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
             ..AdjustmentLayerSettings::default()
         }
     });
-    editor.document.project.roll.exposure = -0.23456789012345678;
+    editor
+        .document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = -0.23456789012345678;
     let photo = editor.photo_settings();
-    let roll = editor.document.project.roll;
+    let roll = editor.document.project.input.film_baseline();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("snapshot.antitone");
     with_application(editor, |app| {
@@ -1046,7 +1073,7 @@ fn save_snapshot_flushes_current_photo_and_retains_other_source_settings() {
                 .photo,
             AdjustmentLayerSettings::default()
         );
-        assert_eq!(snapshot.roll, roll);
+        assert_eq!(snapshot.input.film_baseline(), roll);
     });
 }
 

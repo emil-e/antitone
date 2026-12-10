@@ -5,7 +5,7 @@ use antitone::adjustment_layers::AdjustmentLayerSettings;
 use glam::{DMat3, DVec3};
 use {
     crate::gpu::{parameters::ProcessingParameters, source::ProcessingSource},
-    antitone::processing::{Calibration, RollSettings},
+    antitone::processing::{Calibration, FilmBaseline},
 };
 
 #[path = "../../../../../tests/support/gpu_headroom.rs"]
@@ -106,7 +106,7 @@ fn fractional_camera_values_survive_source_inspection_and_continuous_inversion()
         let calibration = Calibration {
             dmin: DVec3::splat(0.7),
         };
-        let roll = RollSettings::default();
+        let roll = FilmBaseline::default();
         let photo = AdjustmentLayerSettings {
             exposure: 4.,
             ..Default::default()
@@ -257,7 +257,7 @@ fn integer_values_preserve_output_bits_in_native_and_continuous_transport() {
             dmin: DVec3::splat(0.7),
         };
         let parameters =
-            ProcessingParameters::positive(calibration, RollSettings::default(), DMat3::IDENTITY)
+            ProcessingParameters::positive(calibration, FilmBaseline::default(), DMat3::IDENTITY)
                 .unwrap();
         assert_eq!(
             process(

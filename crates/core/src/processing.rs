@@ -3,11 +3,12 @@ use glam::{DMat3, DVec3};
 use crate::Error;
 use crate::color::Balance;
 use crate::flat_field::FlatFieldSettings;
+use crate::geometry::Orientation;
 
 mod film_noise;
 pub(crate) use crate::photographic::stages::interpretation::log_ratio;
 pub use crate::photographic::stages::{
-    grading::RollPipeline,
+    grading::BaselineTransform,
     interpretation::{InputPipeline, Inversion, InvertedPixel},
 };
 pub use film_noise::FilmNoiseReduction;
@@ -96,18 +97,22 @@ impl Calibration {
     }
 }
 
-/// Grading shared across a roll, applied to the positive after interpretation.
+/// Shared film-scan balance, applied to the working positive before photo grading.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
-pub struct RollSettings {
+pub struct FilmBaseline {
     #[cfg_attr(feature = "project", serde(default))]
     pub wb: Balance,
     #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub exposure: f64,
 }
 
-impl RollSettings {
+impl FilmBaseline {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
     pub(crate) fn gain(self) -> f64 {
         finite_or_zero(self.exposure)
             .clamp(-MAX_EXPOSURE, MAX_EXPOSURE)
@@ -120,7 +125,7 @@ pub(crate) fn finite_or_zero(value: f64) -> f64 {
     if value.is_finite() { value } else { 0. }
 }
 
-impl std::hash::Hash for RollSettings {
+impl std::hash::Hash for FilmBaseline {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.wb.hash(state);
         crate::float_hash::f64(self.exposure, state);
@@ -391,6 +396,16 @@ pub enum InputSettings {
         interpretation: FilmInterpretation,
         #[cfg_attr(
             feature = "project",
+            serde(default, skip_serializing_if = "FilmBaseline::is_default")
+        )]
+        baseline: FilmBaseline,
+        #[cfg_attr(
+            feature = "project",
+            serde(default, skip_serializing_if = "Orientation::is_identity")
+        )]
+        scan_orientation: Orientation,
+        #[cfg_attr(
+            feature = "project",
             serde(default, skip_serializing_if = "FilmNoiseReduction::is_default")
         )]
         noise_reduction: FilmNoiseReduction,
@@ -403,6 +418,50 @@ pub enum InputSettings {
 }
 
 impl InputSettings {
+    pub fn film(interpretation: impl Into<FilmInterpretation>) -> Self {
+        Self::Film {
+            interpretation: interpretation.into(),
+            baseline: FilmBaseline::default(),
+            scan_orientation: Orientation::default(),
+            noise_reduction: FilmNoiseReduction::default(),
+            flat_field: None,
+        }
+    }
+
+    /// The pre-photo baseline is neutral for a Digital input.
+    pub fn film_baseline(&self) -> FilmBaseline {
+        match self {
+            Self::Film { baseline, .. } => *baseline,
+            Self::Digital {} => FilmBaseline::default(),
+        }
+    }
+
+    pub fn film_baseline_mut(&mut self) -> Option<&mut FilmBaseline> {
+        match self {
+            Self::Film { baseline, .. } => Some(baseline),
+            Self::Digital {} => None,
+        }
+    }
+
+    /// Digital has no shared transform ahead of the individual photo orientation.
+    pub fn scan_orientation(&self) -> Orientation {
+        match self {
+            Self::Film {
+                scan_orientation, ..
+            } => *scan_orientation,
+            Self::Digital {} => Orientation::default(),
+        }
+    }
+
+    pub fn scan_orientation_mut(&mut self) -> Option<&mut Orientation> {
+        match self {
+            Self::Film {
+                scan_orientation, ..
+            } => Some(scan_orientation),
+            Self::Digital {} => None,
+        }
+    }
+
     pub fn flat_field(&self) -> Option<&FlatFieldSettings> {
         match self {
             Self::Film { flat_field, .. } => flat_field.as_ref(),
@@ -454,10 +513,14 @@ impl InputSettings {
         match self {
             Self::Film {
                 interpretation,
+                baseline,
+                scan_orientation,
                 noise_reduction,
                 flat_field,
             } => {
                 *interpretation != FilmInterpretation::default()
+                    || !baseline.is_default()
+                    || !scan_orientation.is_identity()
                     || !noise_reduction.is_default()
                     || flat_field.is_some()
             }
@@ -523,11 +586,7 @@ impl From<Calibration> for InputSettings {
 
 impl From<NegativeInput> for InputSettings {
     fn from(negative: NegativeInput) -> Self {
-        Self::Film {
-            interpretation: negative.into(),
-            noise_reduction: Default::default(),
-            flat_field: None,
-        }
+        Self::film(negative)
     }
 }
 
@@ -551,11 +610,7 @@ impl From<&InputSettings> for InputSettings {
 
 impl Default for InputSettings {
     fn default() -> Self {
-        Self::Film {
-            interpretation: FilmInterpretation::default(),
-            noise_reduction: Default::default(),
-            flat_field: None,
-        }
+        Self::film(FilmInterpretation::default())
     }
 }
 
@@ -568,31 +623,31 @@ pub fn exposure_multiplier(stops: f64) -> Result<f64, Error> {
     Ok(stops.exp2())
 }
 
-/// Scalar composition through Roll grading, without adjustment layers.
+/// Scalar composition through Baseline grading, without adjustment layers.
 #[derive(Debug, Clone)]
 pub struct Pipeline {
     input: InputPipeline,
-    roll: RollPipeline,
+    baseline: BaselineTransform,
 }
 
 impl Pipeline {
     pub fn new(
         input: impl Into<InputInterpretation>,
-        roll: RollSettings,
+        baseline: FilmBaseline,
         matrix: DMat3,
     ) -> Result<Self, Error> {
         Ok(Self {
             input: InputPipeline::new(input, matrix)?,
-            roll: RollPipeline::new(roll),
+            baseline: BaselineTransform::new(baseline),
         })
     }
 
     pub fn apply(&self, camera: DVec3) -> Result<InvertedPixel, Error> {
-        self.apply_roll(self.input.apply(camera)?)
+        self.apply_baseline(self.input.apply(camera)?)
     }
 
-    pub fn apply_roll(&self, mut positive: InvertedPixel) -> Result<InvertedPixel, Error> {
-        positive.rgb = self.roll.apply(positive.rgb)?;
+    pub fn apply_baseline(&self, mut positive: InvertedPixel) -> Result<InvertedPixel, Error> {
+        positive.rgb = self.baseline.apply(positive.rgb)?;
         Ok(positive)
     }
 }

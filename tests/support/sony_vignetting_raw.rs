@@ -206,6 +206,8 @@ fn headroom_measurements_compose_with_residual_flat_field() {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         },
         ..Default::default()
     };

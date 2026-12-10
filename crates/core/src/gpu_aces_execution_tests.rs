@@ -520,7 +520,7 @@ fn performance_input(
         let grade = AuthoredPhotograph::new(
             &device.limits(),
             calibration,
-            RollSettings::default(),
+            FilmBaseline::default(),
             edited("global-photographic", 0),
             raster.matrix,
             raster.area,

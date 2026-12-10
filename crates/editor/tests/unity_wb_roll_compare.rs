@@ -111,16 +111,16 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         "unity: dmin={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         un.calibration.dmin,
         un.gamma_balance,
-        unity.roll.wb,
-        unity.roll.exposure,
+        unity.baseline.wb,
+        unity.baseline.exposure,
         unity.photos.iter().map(|p| p.exposure).fold(0f64, f64::max)
     );
     println!(
         "as-shot: dmin={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         an.calibration.dmin,
         an.gamma_balance,
-        as_shot.roll.wb,
-        as_shot.roll.exposure,
+        as_shot.baseline.wb,
+        as_shot.baseline.exposure,
         as_shot
             .photos
             .iter()
@@ -142,7 +142,10 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         ])
         .and_then(|layers| {
             antitone::adjustment_layers::AdjustmentLayerPipeline::new(
-                un, unity.roll, layers, matrix,
+                un,
+                unity.baseline,
+                layers,
+                matrix,
             )
         })
         .unwrap();
@@ -152,7 +155,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
         .and_then(|layers| {
             antitone::adjustment_layers::AdjustmentLayerPipeline::new(
                 an,
-                as_shot.roll,
+                as_shot.baseline,
                 layers,
                 matrix,
             )

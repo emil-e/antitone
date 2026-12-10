@@ -11,9 +11,9 @@ pub(super) enum Action {
 }
 
 impl Editor {
-    pub(super) fn photo_tool_shelf(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
+    pub(super) fn photo_toolbar(&self, ui: &mut egui::Ui) -> Option<Action> {
         use ui::icons::Icon;
-        use ui::{ToolButton, ToolShelf};
+        use ui::{ToolBar, ToolButton};
 
         let cropping = self.cropping();
         let dusting = self.dusting();
@@ -31,7 +31,7 @@ impl Editor {
             .is_some_and(|set| !set.repairs().is_empty());
         let mut action = None;
 
-        ToolShelf::show(ui, |ui| {
+        ToolBar::show(ui, |ui| {
             for (candidate, button) in [
                 (
                     Action::TurnLeft,
@@ -119,9 +119,7 @@ impl Editor {
             }
         });
 
-        if let Some(action) = action {
-            self.apply_photo_action(action, cx);
-        }
+        action
     }
 
     pub(super) fn apply_photo_action(&mut self, action: Action, cx: &UiContext<'_, Self>) {

@@ -262,7 +262,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
             let composition = h.read(|editor| {
                 Composition::with_crop(
                     editor.document.visit.canvas.ready.as_ref().unwrap().area,
-                    editor.document.project.orientation,
+                    editor.document.project.input.scan_orientation(),
                     editor.photo_orientation(),
                     Some(crop),
                 )
@@ -291,7 +291,7 @@ fn representative_batch_preview_reuses_the_image_browses_freely_and_commits_only
 #[test]
 fn numeric_popup_disabled_and_hidden_artwork_input_cannot_accidentally_accept_or_edit_a_draft() {
     setup(|mut h, _directory| {
-        stage(&mut h, "Roll");
+        stage(&mut h, "Conversion");
         click_action(&mut h, "Auto-crop roll");
         wait_context(&mut h);
         let before = h.read(|editor| editor.document.state.project.clone());

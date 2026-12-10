@@ -110,11 +110,7 @@ pub(super) fn wait_settled(harness: &mut Harness<'_, Editor>) {
                     .with_inspection_correction(map)
             } else {
                 let mut recipe = e
-                    .view_recipe(
-                        e.document.project.input.clone(),
-                        e.document.project.roll,
-                        e.photo_settings(),
-                    )
+                    .view_recipe(e.document.project.input.clone(), e.photo_settings())
                     .unwrap();
                 if e.preview_bypasses_flat_field() {
                     recipe.neutral.correction = None;
@@ -520,7 +516,7 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
         let png = harness.render().unwrap();
         save_capture(&png, "workflow-native-p3-offscreen");
         let selected = harness.read(|editor| editor.document.visit.current_source);
-        stage(&mut harness, "Roll");
+        stage(&mut harness, "Conversion");
         harness.get_by_label("Pick Dmin (film base)").scroll_to_me();
         harness.try_run_realtime().unwrap();
         harness.get_by_label("Pick Dmin (film base)").click();
@@ -696,7 +692,6 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 editor
                     .view_recipe(
                         editor.document.project.input.clone(),
-                        editor.document.project.roll,
                         editor.photo_settings(),
                     )
                     .unwrap()
@@ -739,7 +734,6 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
             let mut bad = editor
                 .view_recipe(
                     editor.document.project.input.clone(),
-                    editor.document.project.roll,
                     editor.photo_settings(),
                 )
                 .unwrap();
@@ -768,11 +762,7 @@ fn physical_view_local_edits_use_current_input_and_clear_recovered_render_errors
                 .unwrap();
             assert!(same_detail(editor, shown, &initial));
             let expected = editor
-                .view_recipe(
-                    editor.input(),
-                    editor.document.project.roll,
-                    editor.photo_settings(),
-                )
+                .view_recipe(editor.input(), editor.photo_settings())
                 .unwrap();
             assert_eq!(shown.capture().recipe().unwrap().as_ref(), &expected);
         });
@@ -1162,7 +1152,7 @@ fn compact_scope_header_fits_and_disclosure_preserves_state_at_both_densities() 
                     }
                     assert!(trace.top() > heading.bottom());
                     let stage = harness
-                        .get_by_role_and_label(egui::accesskit::Role::Tab, "Roll")
+                        .get_by_role_and_label(egui::accesskit::Role::Tab, "Conversion")
                         .rect();
                     assert!(viewport.contains_rect(stage));
                     assert!(stage.top() >= plot_rect.bottom());

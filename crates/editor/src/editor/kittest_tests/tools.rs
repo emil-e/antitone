@@ -161,7 +161,12 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 // Cancel the documented +1 EV source-display baseline for the patch expectation.
                 e.source_exposure = -1.;
                 e.photo_orientation_mut().turn_clockwise();
-                e.document.project.orientation.flip_horizontal = true;
+                e.document
+                    .project
+                    .input
+                    .scan_orientation_mut()
+                    .unwrap()
+                    .flip_horizontal = true;
                 *e.photo_crop_mut() = Some(Crop {
                     center: [128., 96.],
                     size: [220, 140],
@@ -178,7 +183,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                 assert!(ready.proxy.size().into_iter().all(|edge| edge <= 2));
             });
             let (tab, label, kind) = if angle == 0. {
-                ("Roll", "Pick Dmin (film base)", PickerCase::Dmin)
+                ("Conversion", "Pick Dmin (film base)", PickerCase::Dmin)
             } else {
                 ("Photo", "Pick neutral for white balance", PickerCase::Wb)
             };
@@ -223,7 +228,7 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
                         .and_then(|layers| {
                             crate::adjustment_layers::AdjustmentLayerPipeline::new(
                                 e.document.project.input.clone(),
-                                e.document.project.roll,
+                                e.document.project.input.film_baseline(),
                                 layers,
                                 matrix,
                             )
@@ -308,7 +313,12 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
             harness.get_by_label("Scopes").click();
             harness.step();
             for (name, tab, label, kind) in [
-                ("dmin", "Roll", "Pick Dmin (film base)", PickerCase::Dmin),
+                (
+                    "dmin",
+                    "Conversion",
+                    "Pick Dmin (film base)",
+                    PickerCase::Dmin,
+                ),
                 (
                     "wb",
                     "Photo",
@@ -453,7 +463,13 @@ fn picker_drags_keep_press_origin_for_resize_move_and_new_selection() {
             calibrated_harness(|mut harness| {
                 if oriented {
                     harness.update(|editor| {
-                        editor.document.project.orientation.turn_clockwise();
+                        editor
+                            .document
+                            .project
+                            .input
+                            .scan_orientation_mut()
+                            .unwrap()
+                            .turn_clockwise();
                         editor.photo_orientation_mut().flip_horizontal = true;
                     });
                     harness.step();

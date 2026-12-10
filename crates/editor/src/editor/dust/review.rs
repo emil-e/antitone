@@ -127,11 +127,7 @@ impl Review {
             .clone()
             .ok_or("Missing display services")?;
         let recipe = editor
-            .positive_recipe(
-                editor.input(),
-                editor.document.project_snapshot().roll,
-                editor.photo_settings(),
-            )
+            .positive_recipe(editor.input(), editor.photo_settings())
             .map_err(|e| e.to_string())?;
         let search = editor.dust_search.clone();
         let phase = Rc::new(RefCell::new(Phase::Finding));
@@ -384,11 +380,7 @@ impl Review {
 
         let context = editor.capture_source_context()?;
         let recipe = editor
-            .positive_recipe(
-                editor.input(),
-                editor.document.project_snapshot().roll,
-                editor.photo_settings(),
-            )
+            .positive_recipe(editor.input(), editor.photo_settings())
             .map_err(|e| e.to_string())?;
         let snapshot = editor
             .document

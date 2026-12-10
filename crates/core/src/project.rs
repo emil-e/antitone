@@ -5,7 +5,7 @@ use crate::{
     crop::Crop,
     geometry::Orientation,
     photographic::stages::{grain::GrainSettings, halation::HalationSettings},
-    processing::{Calibration, InputSettings, RollSettings},
+    processing::{Calibration, InputSettings},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -20,7 +20,7 @@ pub use json::Save;
 pub(crate) use json::zero_number;
 mod lut;
 
-pub const SCHEMA_VERSION: u32 = 50;
+pub const SCHEMA_VERSION: u32 = 51;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaVersion;
@@ -210,11 +210,8 @@ pub struct Project {
     pub schema: SchemaVersion,
     /// Registered sources in custom filmstrip order.
     pub sources: Vec<Source>,
-    pub roll: RollSettings,
     /// Input mode and its accepted interpretation and scan settings.
     pub input: InputSettings,
-    #[serde(default, skip_serializing_if = "Orientation::is_identity")]
-    pub orientation: Orientation,
     pub rendering: Rendering,
 }
 
@@ -224,8 +221,6 @@ impl Default for Project {
             schema: SchemaVersion,
             sources: Vec::new(),
             input: InputSettings::default(),
-            roll: RollSettings::default(),
-            orientation: Orientation::default(),
             rendering: Rendering::default(),
         }
     }

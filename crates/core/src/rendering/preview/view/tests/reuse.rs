@@ -167,7 +167,7 @@ fn anonymous_supplied_values_with_equal_view_descriptions_do_not_alias_previous_
         let input = AuthoredPhotograph::new(
             &device.limits(),
             InputSettings::Digital {},
-            RollSettings {
+            FilmBaseline {
                 exposure: 1.,
                 ..Default::default()
             },

@@ -12,8 +12,7 @@ use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
-/// The captured recipe must exclude the Roll WB being replaced.
-pub(super) fn roll(
+pub(super) fn baseline(
     gpu: &GpuHandles,
     source: &Arc<DevelopedSource>,
     reference: Option<&ReferenceExposure>,
@@ -28,8 +27,8 @@ pub(super) fn roll(
     let input = input.with_acquired_reference(source, reference)?;
     let samples = Samples::new(gpu, source, field, coverage, cancelled)?;
 
-    let roll = samples.roll(&input)?;
-    crate::color::neutral_roll_wb(samples.mean(roll, cancelled)?)
+    let roll = samples.baseline(&input)?;
+    crate::color::neutral_film_wb(samples.mean(roll, cancelled)?)
 }
 
 pub(super) fn layer(

@@ -5,7 +5,7 @@ use crate::{
     dust_repair::Repair,
     flat_field::FlatField,
     geometry::{Composition, Orientation},
-    processing::{FilmNoiseReduction, InputInterpretation, RollSettings},
+    processing::{FilmBaseline, FilmNoiseReduction, InputInterpretation},
     project::{Project, Source, SourceId},
     source::Development,
 };
@@ -63,7 +63,8 @@ pub struct SourceRecipe {
 pub struct ImageRecipe {
     pub neutral: SourceRecipe,
     pub denoise: Option<FilmNoiseReduction>,
-    pub roll: RollSettings,
+    /// Captured pre-photo controls. Digital captures the neutral transform.
+    pub baseline: FilmBaseline,
     pub grade: AdjustmentLayerSnapshot,
     pub composition: Composition,
     pub grain: crate::photographic::stages::grain::GrainSettings,
@@ -244,11 +245,11 @@ impl Project {
                 correction: self.input.flat_field().map(|field| field.map.clone()),
             },
             denoise: self.input.noise_reduction(),
-            roll: self.roll,
+            baseline: self.input.film_baseline(),
             grade: source.grade_snapshot(),
             composition: Composition::with_crop(
                 active_area,
-                self.orientation,
+                self.input.scan_orientation(),
                 orientation,
                 source.crop,
             )?,

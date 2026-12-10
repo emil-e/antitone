@@ -145,7 +145,13 @@ mod tests {
         ));
         assert_eq!(prepared.gpu.field(), &first.map);
 
-        editor.document.project.roll.exposure = 0.5;
+        editor
+            .document
+            .project
+            .input
+            .film_baseline_mut()
+            .unwrap()
+            .exposure = 0.5;
         assert!(Arc::ptr_eq(
             &current,
             &pollster::block_on(editor.correction().acquire())

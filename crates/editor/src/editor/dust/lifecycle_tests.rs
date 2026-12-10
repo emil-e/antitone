@@ -34,7 +34,7 @@ fn editor() -> Editor {
     let mut editor = super::super::tests::fixture();
     super::super::tests::add_ready_fixture(&mut editor);
     editor.document.source = false;
-    editor.tab = 1;
+    editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let source = editor.document.visit.current_source.unwrap();
     let id = editor
         .document
@@ -72,10 +72,7 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
         })
         .unwrap();
     let before = e.document.project.clone();
-    let capture = |e: &Editor| {
-        e.positive_recipe(e.input(), e.document.project.roll, e.photo_settings())
-            .unwrap()
-    };
+    let capture = |e: &Editor| e.positive_recipe(e.input(), e.photo_settings()).unwrap();
     e.begin_dust_cleanup();
     let accepted = capture(&e);
     {
@@ -96,7 +93,6 @@ fn viewer_recipes_freeze_effective_dust_drafts_without_changing_accepted_or_othe
     let other_recipe = e
         .positive_recipe_for_source(
             e.input(),
-            e.document.project.roll,
             e.document.project.source(other).unwrap(),
             e.photo_settings(),
         )
@@ -537,13 +533,9 @@ fn film_and_grade_edits_preserve_authored_repairs_without_preparing_pixels() {
             assert!(e.document.project.rendering.grain.enabled);
             assert_eq!(e.dust_repairs(source).unwrap(), &repairs);
             assert_eq!(
-                e.positive_recipe(
-                    e.input(),
-                    e.document.project_snapshot().roll,
-                    e.photo_settings()
-                )
-                .unwrap()
-                .repairs,
+                e.positive_recipe(e.input(), e.photo_settings())
+                    .unwrap()
+                    .repairs,
                 repairs.repairs()
             );
         });
@@ -673,8 +665,13 @@ fn disconnected_supports_share_the_stored_translation_before_evaluation_and_afte
 fn repair_identity_excludes_roll_photo_grades_but_tracks_negative_interpretation() {
     let mut e = editor();
     let before = e.dust_signature().unwrap();
-    e.document.project.roll.exposure = 1.2;
-    e.document.project.roll.wb = Balance {
+    e.document
+        .project
+        .input
+        .film_baseline_mut()
+        .unwrap()
+        .exposure = 1.2;
+    e.document.project.input.film_baseline_mut().unwrap().wb = Balance {
         warmth: 0.1,
         tint: -0.1,
     };

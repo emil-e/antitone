@@ -6,7 +6,7 @@ use crate::{
         AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings, AdjustmentLayerSnapshot,
     },
     geometry::SourcePoint,
-    processing::RollSettings,
+    processing::FilmBaseline,
 };
 use glam::{DMat3, DVec3};
 
@@ -18,8 +18,8 @@ pub fn matrix() -> DMat3 {
     )
 }
 
-pub fn settings(area: CellRegion) -> (RollSettings, AdjustmentLayerSnapshot) {
-    let roll = RollSettings {
+pub fn settings(area: CellRegion) -> (FilmBaseline, AdjustmentLayerSnapshot) {
+    let roll = FilmBaseline {
         exposure: 0.15,
         ..Default::default()
     };

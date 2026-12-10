@@ -11,7 +11,7 @@ from different cameras.
 
 ## 2. Grade the photograph
 
-Open **Roll** and select **Digital**. Antitone starts from the camera's as-shot white
+Open **Conversion** and select **Digital**. Antitone starts from the camera's as-shot white
 balance and uses the embedded preview as a brightness reference when available.
 Select the photograph in the filmstrip and open **Photo**. Start with **Exposure**,
 then try **Warmth** and **Tint** or the white balance eyedropper on an area that should

@@ -488,6 +488,8 @@ mod tests {
             },
             noise_reduction: Default::default(),
             flat_field: None,
+            baseline: Default::default(),
+            scan_orientation: Default::default(),
         }
         .capabilities();
         assert!(!negative.grain);
