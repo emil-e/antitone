@@ -488,26 +488,25 @@ impl Editor {
     }
 }
 
+/// A control's edit owner and undo label, regardless of where it is displayed.
 #[derive(Clone, Copy)]
 pub(super) enum ControlScope {
-    Conversion,
-    Photo,
-    Rendering,
+    Project(&'static str),
+    CurrentPhoto(&'static str),
 }
 
 impl ControlScope {
     fn history_photo(self, editor: &Editor) -> Option<SourceId> {
         match self {
-            Self::Photo => editor.document.visit.current_source,
-            Self::Conversion | Self::Rendering => None,
+            Self::Project(_) => None,
+            Self::CurrentPhoto(_) => editor.document.visit.current_source,
         }
     }
 
     fn edit(self, editor: &mut Editor) -> Result<ProjectEdit, Error> {
         match self {
-            Self::Conversion => editor.edit_project("Conversion settings"),
-            Self::Photo => editor.edit_photo("Photo settings"),
-            Self::Rendering => editor.edit_project("Rendering settings"),
+            Self::Project(label) => editor.edit_project(label),
+            Self::CurrentPhoto(label) => editor.edit_photo(label),
         }
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{application::test_support::with_application, processing::Calibration};
 use crate::{
-    editor::{Document, auto_crop, history::Direction, photo_ui},
+    editor::{Document, auto_crop, history::Direction, photo_toolbar},
     project_fixtures::ProjectFixture,
 };
 use std::time::Duration;
@@ -272,7 +272,7 @@ fn gamma_calculation_does_not_reserve_tool_admission() {
         let solve = gate.next(app);
         app.enter(|editor, cx| {
             assert!(!editor.editing());
-            editor.apply_photo_action(photo_ui::Action::Crop, cx);
+            editor.apply_photo_action(photo_toolbar::Action::Crop, cx);
             assert!(
                 editor.cropping(),
                 "ordinary tool admission remains available"

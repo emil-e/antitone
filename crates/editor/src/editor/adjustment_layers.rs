@@ -203,7 +203,9 @@ impl Editor {
         let Target::Layer(layer) = self.adjustment_layer_target() else {
             return;
         };
-        let Some(mut edit) = self.begin_control(response, ControlScope::Photo) else {
+        let Some(mut edit) =
+            self.begin_control(response, ControlScope::CurrentPhoto("Photo settings"))
+        else {
             return;
         };
         if response.changed {
