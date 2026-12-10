@@ -114,7 +114,6 @@ fn gamma_edits_refresh_pixels_and_zero_retention_preserves_completed_frames() {
     let (editor, base) = fixture();
     let calibration = Calibration {
         dmin: DVec3::splat(0.75),
-        dmax: DVec3::splat(0.03),
     };
     let wanted = |gamma| {
         let recipe = recipe(

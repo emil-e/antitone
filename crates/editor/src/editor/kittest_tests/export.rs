@@ -11,7 +11,6 @@ fn fixture_editor(test: impl FnOnce(Harness<'_, Editor>, tempfile::TempDir)) {
         wait_opened_photo(&mut harness);
         harness.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.set_dmax(Some(DVec3::splat(0.02)));
             editor.document.set_target(OutputTarget::DisplayP3);
             *editor.photo_crop_mut() = Some(Crop {
                 center: [120., 100.],

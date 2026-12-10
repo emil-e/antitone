@@ -35,18 +35,17 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
         let input = h.read(|editor| editor.input());
         for (size, width, missing, suffix) in [
             (egui::vec2(1100., 800.), 315., true, "missing-normal"),
-            (egui::vec2(800., 600.), 270., false, "incompatible-narrow"),
+            (egui::vec2(800., 600.), 270., false, "invalid-narrow"),
         ] {
             set_layout(&mut h, size, width);
             h.update(|editor| {
                 editor.document.project.input = input.clone();
                 if let InputSettings::Film {
-                    interpretation:
-                        crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+                    interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                     ..
                 } = &mut editor.document.project.input
                 {
-                    *dmax = if missing { None } else { *dmin };
+                    *dmin = if missing { None } else { Some(DVec3::ZERO) };
                 }
                 editor.document.source = missing;
             });
@@ -118,7 +117,7 @@ fn controls_and_layers_remain_authorable_until_calibration_can_render() {
             h.try_run_realtime().unwrap();
             save_capture(&h.render().unwrap(), &format!("control-authoring-{suffix}"));
             h.enter(|editor, _| {
-                crate::editor::calibration::set_dmax(editor, input.calibration().unwrap().dmax)
+                crate::editor::calibration::set_dmin(editor, input.calibration().unwrap().dmin)
                     .unwrap();
             });
             if h.read(|editor| editor.document.source) {

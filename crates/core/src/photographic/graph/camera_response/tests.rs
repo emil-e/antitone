@@ -37,7 +37,6 @@ fn native_response_preserves_finite_zero_light_and_signed_values() {
     let negative = NegativeInput {
         calibration: Calibration {
             dmin: DVec3::splat(0.7),
-            dmax: DVec3::splat(0.14),
         },
         gamma: 0.125,
         response: Response::film(),
@@ -140,7 +139,6 @@ fn classifier_endpoint_applies_the_provisional_grade_then_srgb_without_a_rendere
     let negative = NegativeInput {
         calibration: Calibration {
             dmin: DVec3::splat(0.7),
-            dmax: DVec3::splat(0.14),
         },
         gamma: 0.65,
         response: Response::film(),
@@ -152,7 +150,7 @@ fn classifier_endpoint_applies_the_provisional_grade_then_srgb_without_a_rendere
         DVec3::new(0.40, 0.32, 0.22),
         DVec3::new(0.52, 0.62, 0.44),
     ];
-    let post = glam::DMat3::from_diagonal(DVec3::new(1.8, 1.2, 0.9));
+    let post = glam::DMat3::from_diagonal(DVec3::new(7.2, 4.8, 3.6));
     assert!(
         classifier_image(
             [2, 2],

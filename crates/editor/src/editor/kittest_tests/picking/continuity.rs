@@ -242,7 +242,6 @@ fn native_and_keyboard_history_keep_each_real_picker_and_its_selected_region() {
             set_layout(&mut h, size, width);
             for kind in [
                 PickerCase::Dmin,
-                PickerCase::Dmax,
                 PickerCase::Gamma,
                 PickerCase::RollWb,
                 PickerCase::Wb,

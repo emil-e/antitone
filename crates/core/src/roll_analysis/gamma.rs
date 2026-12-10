@@ -220,12 +220,14 @@ fn search(
 #[cfg(test)]
 fn fit(
     negative: NegativeInput,
+    density_spans: DVec3,
     matrices: &[DMat3],
     points: &[Vec<DVec3>],
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Option<Balance>, Error> {
     fit_with_model(
         negative,
+        density_spans,
         matrices,
         points,
         &mut super::model::ScalarReference,
@@ -235,6 +237,7 @@ fn fit(
 
 pub(super) fn fit_with_model(
     negative: NegativeInput,
+    density_spans: DVec3,
     matrices: &[DMat3],
     points: &[Vec<DVec3>],
     model: &mut impl ForwardModel,
@@ -247,8 +250,8 @@ pub(super) fn fit_with_model(
     let Some(bands) = bands(initial, matrices, points, model, cancelled)? else {
         return Ok(None);
     };
-    let spans = (negative.calibration.dmin / negative.calibration.dmax).ln();
-    let xy = opponent_coordinates((spans / (spans.x * spans.y * spans.z).cbrt()).ln());
+    let [x, y, z] = density_spans.to_array();
+    let xy = opponent_coordinates((density_spans / (x * y * z).cbrt()).ln());
     let seeds = [
         negative.gamma_balance,
         Balance::default(),
@@ -301,15 +304,20 @@ mod tests {
         processing::{Calibration, DEFAULT_GAMMA, NegativeInput, Response},
     };
 
-    fn forward(cal: Calibration, negative: NegativeInput, positive: DVec3) -> DVec3 {
+    fn forward(negative: NegativeInput, positive: DVec3) -> DVec3 {
+        use std::f64::consts::LN_10;
         let (toe, shoulder) = negative.response.shape().unwrap();
         let gammas = negative.channel_gammas().unwrap();
+        // Construct camera transmissions for the authored positive using the ISO speed point.
+        let speed_density = 0.15 * LN_10;
+        let speed_response = (toe * speed_density / (negative.gamma - 0.15 * shoulder))
+            .exp_m1()
+            .powf(1. / toe);
+        let divisor = speed_response * 6.942004590872447 / 0.18;
         DVec3::from_array(std::array::from_fn(|c| {
-            let span = (cal.dmin[c] / cal.dmax[c]).ln();
-            let anchor = toe * span / (gammas[c] - shoulder * span / std::f64::consts::LN_10);
-            let u = (positive[c].powf(toe) * anchor.exp_m1()).ln_1p();
-            let density = gammas[c] * u / (toe + shoulder * u / std::f64::consts::LN_10);
-            cal.dmin[c] * (-density).exp()
+            let u = (positive[c] * divisor).powf(toe).ln_1p();
+            let density = gammas[c] * u / (toe + shoulder * u / LN_10);
+            negative.calibration.dmin[c] * (-density).exp()
         }))
     }
 
@@ -330,10 +338,7 @@ mod tests {
     #[test]
     fn exact_revisited_candidates_reuse_their_loss_without_hiding_cancellation() {
         let negative = NegativeInput {
-            calibration: Calibration {
-                dmin: DVec3::ONE,
-                dmax: DVec3::splat(0.01),
-            },
+            calibration: Calibration { dmin: DVec3::ONE },
             response: Response {
                 toe: 1.,
                 shoulder: 0.,
@@ -425,10 +430,7 @@ mod tests {
             },
         ] {
             let negative = NegativeInput {
-                calibration: Calibration {
-                    dmin: DVec3::ONE,
-                    dmax: DVec3::splat(0.01),
-                },
+                calibration: Calibration { dmin: DVec3::ONE },
                 response: Response {
                     toe: 1.,
                     shoulder: 0.,
@@ -476,6 +478,7 @@ mod tests {
             let mut actual = Count(0);
             let fitted = fit_with_model(
                 negative,
+                DVec3::splat(2.),
                 &[DMat3::IDENTITY],
                 &points,
                 &mut actual,
@@ -495,12 +498,10 @@ mod tests {
 
     #[test]
     fn known_curves_recover_with_different_frame_colours_and_old_grades() {
-        let cal = Calibration {
-            dmin: DVec3::new(0.14, 0.098, 0.094),
-            dmax: DVec3::new(0.017, 0.0052, 0.0029),
-        };
+        let dmin = DVec3::new(0.14, 0.098, 0.094);
+        let spans = (dmin / DVec3::new(0.017, 0.0052, 0.0029)).ln();
         let truth = NegativeInput {
-            calibration: cal,
+            calibration: Calibration { dmin },
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             gamma_balance: Balance {
@@ -538,13 +539,7 @@ mod tests {
                 .map(|(wb, matrix)| {
                     let direction = matrix.inverse() * wb_matrix(wb).unwrap() * DVec3::ONE;
                     (0..90)
-                        .map(|i| {
-                            forward(
-                                cal,
-                                truth,
-                                direction * 2_f64.powf(-7. + i as f64 / 89. * 6.8),
-                            )
-                        })
+                        .map(|i| forward(truth, direction * 2_f64.powf(-7. + i as f64 / 89. * 6.8)))
                         .collect::<Vec<_>>()
                 })
                 .collect();
@@ -561,7 +556,7 @@ mod tests {
                     ..truth
                 },
             ] {
-                let fitted = fit(current, &matrices, &points, &mut || false)
+                let fitted = fit(current, spans, &matrices, &points, &mut || false)
                     .unwrap()
                     .unwrap();
                 assert!((fitted.warmth - truth.gamma_balance.warmth).abs() < 2e-6);
@@ -572,42 +567,37 @@ mod tests {
 
     #[test]
     fn out_of_range_span_start_does_not_abort_usable_current_and_zero_starts() {
-        let cal = Calibration {
-            dmin: DVec3::splat(0.5),
-            dmax: DVec3::new(0.1, 0.001, 0.00002),
-        };
-        let spans = (cal.dmin / cal.dmax).ln();
+        let dmin = DVec3::splat(0.5);
+        let spans = (dmin / DVec3::new(0.1, 0.001, 0.00002)).ln();
         let xy = opponent_coordinates((spans / (spans.x * spans.y * spans.z).cbrt()).ln());
         assert!(xy.abs().max_element() > 1.);
         let negative = NegativeInput {
-            calibration: cal,
+            calibration: Calibration { dmin },
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             gamma_balance: Balance::default(),
         };
         let points = vec![
             (0..90)
-                .map(|i| forward(cal, negative, DVec3::splat(0.1 + 0.8 * i as f64 / 89.)))
+                .map(|i| forward(negative, DVec3::splat(0.1 + 0.8 * i as f64 / 89.)))
                 .collect(),
         ];
-        let fitted = fit(negative, &[DMat3::IDENTITY], &points, &mut || false)
+        let fitted = fit(negative, spans, &[DMat3::IDENTITY], &points, &mut || false)
             .unwrap()
             .unwrap();
         assert!(fitted.warmth.abs().max(fitted.tint.abs()) < 2e-6);
         assert!(matches!(
-            fit(negative, &[-DMat3::IDENTITY], &points, &mut || false),
+            fit(negative, spans, &[-DMat3::IDENTITY], &points, &mut || false),
             Err(Error::UnusableSample("no usable gamma drift search start"))
         ));
     }
 
     #[test]
     fn opposite_scene_drifts_cancel_before_squaring_instead_of_forcing_each_frame_gray() {
-        let cal = Calibration {
-            dmin: DVec3::new(0.14, 0.098, 0.094),
-            dmax: DVec3::new(0.017, 0.0052, 0.0029),
-        };
         let negative = NegativeInput {
-            calibration: cal,
+            calibration: Calibration {
+                dmin: DVec3::new(0.14, 0.098, 0.094),
+            },
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             gamma_balance: Balance::default(),
@@ -622,7 +612,7 @@ mod tests {
                     })
                     .unwrap()
                         * DVec3::splat(level);
-                    vec![forward(cal, negative, mean)]
+                    vec![forward(negative, mean)]
                 })
             })
             .collect();

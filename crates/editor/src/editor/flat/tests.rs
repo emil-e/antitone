@@ -231,7 +231,6 @@ fn flat_support_uses_source_space_and_restores_rotated_composition_and_view() {
     let mut editor = Editor::state();
     super::super::tests::add_ready_fixture(&mut editor);
     editor.set_dmin(Some(DVec3::splat(0.2)));
-    editor.set_dmax(Some(DVec3::splat(0.01)));
     editor.document.source = false;
     editor.document.project.orientation.turn_clockwise();
     editor.document.project.orientation.flip_horizontal = true;
@@ -406,19 +405,6 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     )
                     .unwrap(),
                 ));
-                e.set_dmax(Some(
-                    crate::sampling::camera::reference(
-                        &scan,
-                        None,
-                        Rect {
-                            x: 80,
-                            y: 16,
-                            width: 32,
-                            height: 32,
-                        },
-                    )
-                    .unwrap(),
-                ));
                 let mut layers =
                     crate::project::AdjustmentLayers::with_global(AdjustmentLayerSettings {
                         exposure: 0.7,
@@ -445,11 +431,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     .unwrap()
                     .adjustment_layers = Some(layers);
                 e.select_adjustment_layer(adjustment_layers::Target::Layer(selected_layer));
-                (
-                    (e.dmin(), e.dmax()),
-                    e.document.state.project.clone(),
-                    selected_layer,
-                )
+                (e.dmin(), e.document.state.project.clone(), selected_layer)
             });
             app.enter(|e, cx| {
                 e.begin_flat_edit(root.join("bare-light.dng"), None, cx);
@@ -498,7 +480,7 @@ fn authored_reference_worker_cancels_applies_and_restores_without_reference_rere
                     e.document.state.project.source_ids().collect::<Vec<_>>(),
                     original.source_ids().collect::<Vec<_>>()
                 );
-                assert_eq!((e.dmin(), e.dmax()), rgb);
+                assert_eq!(e.dmin(), rgb);
                 assert_eq!(e.document.visit.current_source, selected);
                 let settings = e
                     .document

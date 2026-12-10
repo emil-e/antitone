@@ -688,19 +688,6 @@ fn correction_reset_preserves_a_completed_numeric_edit_and_finishes_without_anot
                 )
                 .unwrap(),
             ));
-            e.set_dmax(Some(
-                crate::sampling::camera::reference(
-                    &scan,
-                    None,
-                    Rect {
-                        x: 80,
-                        y: 16,
-                        width: 32,
-                        height: 32,
-                    },
-                )
-                .unwrap(),
-            ));
             e.scopes.visible = false;
         });
         // Native chooser interaction is not part of this offscreen case.
@@ -912,7 +899,6 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             )
         });
         harness.read(|editor| assert_eq!(editor.document.state.project.dmin(), before.dmin()));
-        harness.read(|editor| assert_eq!(editor.document.state.project.dmax(), before.dmax()));
         let settings = harness.read(|editor| {
             editor
                 .document
@@ -971,28 +957,13 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             .iter()
             .max_by(|a, b| a.1.element_sum().total_cmp(&b.1.element_sum()))
             .expect("usable corrected patches");
-        let dmax = *patches
-            .iter()
-            .filter(|p| (dmin.1 / p.1).min_element() > 1.00001)
-            .max_by(|a, b| {
-                (dmin.1 / a.1)
-                    .min_element()
-                    .total_cmp(&(dmin.1 / b.1).min_element())
-            })
-            .expect("ordered corrected RGB pair");
         pick_patch(&mut harness, "Pick Dmin (film base)", dmin.0);
         harness.read(|editor| {
             let actual = editor.dmin().expect("measured corrected camera RGB");
             assert!((actual - dmin.1).abs().max_element() / dmin.1.abs().max_element() < 2e-6);
         });
-        pick_patch(&mut harness, "Pick Dmax", dmax.0);
-        harness.read(|editor| {
-            let actual = editor.dmax().expect("measured corrected camera RGB");
-            assert!((actual - dmax.1).abs().max_element() / dmax.1.abs().max_element() < 2e-6);
-        });
-        let (editor_input, _roll) =
-            harness.read(|editor| (editor.input(), editor.document.project.roll));
-        let base = editor_input.calibration().unwrap().dmin;
+        let (base, before_gamma) =
+            harness.read(|editor| (editor.dmin().unwrap(), editor.document.project.roll));
         let (region, expected_gammas) = patches
             .iter()
             .find_map(|(region, rgb)| {
@@ -1017,6 +988,7 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
         harness.read(|editor| {
             let negative = editor.input().negative_input().unwrap();
             let actual = negative.channel_gammas().unwrap();
+            assert_eq!(editor.document.project.roll, before_gamma);
             assert!(
                 (actual - expected_gammas).abs().max_element() < 2e-6,
                 "{actual:?} != {expected_gammas:?}"

@@ -25,12 +25,11 @@ fn source() -> (Arc<DevelopedSource>, Calibration, AdjustmentLayerSnapshot) {
         None,
     )
     .unwrap();
-    // The authored fixture declares these uniform Dmin/Dmax cores. Calibrate the
+    // The authored fixture declares a uniform film-base core. Calibrate the
     // developed camera samples, not nominal sensor ratios: a tiny base mismatch
     // can disappear in f32 and is amplified by the film response and contrast.
     let calibration = Calibration {
         dmin: scan.pixel(24, 24).unwrap(),
-        dmax: scan.pixel(88, 24).unwrap(),
     };
     calibration.validate().unwrap();
     let grade =

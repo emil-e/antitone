@@ -24,7 +24,6 @@ fn document() -> crate::editor::document_scope::DocumentScope {
         )
         .unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     document.into()
 }
 
@@ -216,7 +215,6 @@ fn cached_proxy_finishes_repair_bearing_navigation_cards_without_a_developable_r
     // camera proxy is the only available image source.
     let mut document: crate::editor::document_scope::DocumentScope = tests::fixture().into();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     let id = document.project.sources[0].id;
     thumbnails = thumbnails.with_sources(document.cache.clone());
     thumbnails.seed(
@@ -628,7 +626,6 @@ fn cpu_look_charges_follow_node_allocations_not_equal_contents_or_wrapper_identi
     use crate::looks::{LookAsset, Lut3D};
     let mut document: crate::editor::document_scope::DocumentScope = tests::fixture().into();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     let asset = |lut| Arc::new(LookAsset::new("Shared".into(), lut));
     let lut = Arc::new(Lut3D::new(2, [-0.5; 3], [1.1; 3], vec![[0.4, 0.3, 0.2]; 8]).unwrap());
     document.project.rendering.lut = Some(asset(lut.clone()));
@@ -692,7 +689,6 @@ fn assert_document_cards_finish(show_selected: bool) {
     let mut document = Document::default();
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     let selected = document.project.sources[0].id;
     let mut editor = Editor::state();
     editor.document = editor.document.replacement(document);
@@ -788,7 +784,6 @@ fn authored_36_positive_cards_with_a_shared_full_size_look_survive_reverse_brows
     let mut document = Document::default();
     document.import(&paths).unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     // The production look grid is 129³. A constant authored LUT makes its resource
     // footprint realistic without bringing a built-in generator or photographs into this test.
     document.project.rendering.lut = Some(Arc::new(LookAsset::new(

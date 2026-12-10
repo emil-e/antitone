@@ -347,7 +347,6 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
         let negative = InputSettings::from(NegativeInput {
             calibration: Calibration {
                 dmin: DVec3::splat(0.8),
-                dmax: DVec3::splat(0.02),
             },
             response: Response {
                 toe: 1.,
@@ -429,7 +428,8 @@ fn one_photographic_grade_runs_on_independently_resolved_digital_and_negative_in
                                 f64::from(code[2]),
                             ) / 65535.;
                             let positive = if input.is_negative() {
-                                camera.map(|v| (0.8 / v - 1.) / (0.8 / 0.02 - 1.))
+                                let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
+                                camera.map(|v| (0.8 / v - 1.) / divisor)
                             } else {
                                 camera
                             };

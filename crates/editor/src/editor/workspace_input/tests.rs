@@ -154,7 +154,6 @@ fn an_unidentified_modal_owner_blocks_all_workspace_entry_routes_and_then_releas
 
     let mut editor = authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(crate::editor::DVec3::splat(0.8)));
-    editor.set_dmax(Some(crate::editor::DVec3::splat(0.02)));
     assert!(editor.document.project.input.ready());
     let available = |editor: &crate::editor::Editor, expected| {
         assert_eq!(editor.tool_start_available(), expected);

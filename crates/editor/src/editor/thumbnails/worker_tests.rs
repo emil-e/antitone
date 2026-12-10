@@ -96,7 +96,6 @@ fn retained_negative_pixels_do_not_skip_the_first_digital_exposure_binding() {
     let file = crate::raw_fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [1, 1, 1]);
     let mut document = Document::default();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     document.import(&[file.path().to_owned()]).unwrap();
     let id = document.project.sources[0].id;
     let source = document.project.source(id).unwrap().clone();

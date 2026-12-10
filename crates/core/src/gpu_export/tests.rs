@@ -90,7 +90,6 @@ fn renderer_exports_exact_rotated_tiff_and_both_exr_precisions_and_stops_safely(
         field: None,
         input: Calibration {
             dmin: DVec3::splat(0.8),
-            dmax: DVec3::splat(0.02),
         }
         .into(),
         roll: RollSettings::default(),

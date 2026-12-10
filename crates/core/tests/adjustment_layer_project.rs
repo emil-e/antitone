@@ -333,12 +333,10 @@ fn spatial_pipeline_uses_snapshot_and_full_source_pixel_centres() {
     let snapshot = project.source(id).unwrap().grade_snapshot();
     let calibration = Calibration {
         dmin: DVec3::splat(0.2),
-        dmax: DVec3::splat(0.02),
     };
     let input = InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative {
             dmin: Some(calibration.dmin),
-            dmax: Some(calibration.dmax),
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             gamma_balance: Default::default(),

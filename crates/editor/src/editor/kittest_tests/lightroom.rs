@@ -128,7 +128,6 @@ fn lightroom_new_roll_returns_rendered_photos_and_single_member_reopens_the_whol
         );
         h.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.set_dmax(Some(DVec3::splat(0.02)));
             editor.document.project.roll.exposure = 0.25;
             let ids = editor.document.project.source_ids().collect::<Vec<_>>();
             for (id, size) in ids.into_iter().zip([[16, 12], [20, 16]]) {
@@ -297,7 +296,6 @@ fn lightroom_send_failure_leaves_the_project_unsaved_and_publishes_no_receipt() 
                 )
             });
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.set_dmax(Some(DVec3::splat(0.02)));
             editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
                 center: [120., 100.],
                 size: [16, 16],

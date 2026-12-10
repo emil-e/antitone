@@ -441,7 +441,6 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
         editor.document.project.roll,
         editor.photo_settings(),
         editor.dmin(),
-        editor.dmax(),
         editor.photo_crop(),
     );
     let context = egui::Context::default();
@@ -470,7 +469,6 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax(),
             editor.photo_crop()
         ),
         grade
@@ -489,7 +487,6 @@ fn rendering_target_and_reset_preserve_grading_and_the_live_crop_draft() {
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax(),
             editor.photo_crop(),
         ),
         grade

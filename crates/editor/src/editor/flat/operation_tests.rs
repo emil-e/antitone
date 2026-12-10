@@ -26,7 +26,6 @@ fn editor_with_provider(provider: Arc<dyn SourceProvider>) -> Editor {
     let mut e = fixture();
     e.document = Document::default().into();
     e.set_dmin(None);
-    e.set_dmax(None);
     let (device, queue) = pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -162,13 +161,7 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
                 before.source_ids().collect::<Vec<_>>()
             );
             assert_eq!(e.document.visit.canvas.viewport.zoom, Some(1.375));
-            assert_eq!(
-                (
-                    e.document.state.project.dmin(),
-                    e.document.state.project.dmax()
-                ),
-                (before.dmin(), before.dmax())
-            );
+            assert_eq!(e.document.state.project.dmin(), before.dmin());
             assert_eq!(
                 e.document.visit.canvas.ready.as_ref().unwrap().path,
                 path("illuminated-patches.dng")
@@ -1286,13 +1279,7 @@ fn reference_button_and_enter_accept_and_return_without_post_draw_launchers_or_a
                     e.document.state.project.source_ids().collect::<Vec<_>>(),
                     before.source_ids().collect::<Vec<_>>()
                 );
-                assert_eq!(
-                    (
-                        e.document.state.project.dmin(),
-                        e.document.state.project.dmax()
-                    ),
-                    (before.dmin(), before.dmax())
-                );
+                assert_eq!(e.document.state.project.dmin(), before.dmin());
                 assert_eq!(
                     e.document.visit.canvas.ready.as_ref().unwrap().path,
                     path("illuminated-patches.dng")

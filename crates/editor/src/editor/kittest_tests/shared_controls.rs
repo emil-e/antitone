@@ -122,19 +122,19 @@ fn click(h: &mut Harness<'_, Editor>, label: &str) {
 }
 
 #[test]
-fn calibration_swatches_keep_the_measured_rgb_readouts() {
+fn film_base_swatch_preserves_measured_rgb_channel_order() {
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
         let role = egui::accesskit::Role::Button;
-        scroll_to_control(&mut h, role, "Pick Dmax");
-        assert_eq!(h.get_all_by_label("Not measured").count(), 2);
+        let picker = "Pick Dmin (film base)";
+        scroll_to_control(&mut h, role, picker);
+        assert_eq!(h.get_all_by_label("Not measured").count(), 1);
 
         h.update(|editor| {
             editor.load_input(
                 crate::processing::Calibration {
                     dmin: DVec3::new(0.125, 0.5, 0.0625),
-                    dmax: DVec3::new(0.0078125, 0.015625, 0.03125),
                 }
                 .into(),
             );
@@ -146,30 +146,18 @@ fn calibration_swatches_keep_the_measured_rgb_readouts() {
 
         let png = h.render().unwrap();
         let density = h.ctx.pixels_per_point();
-        for (picker, readout, [high, middle, low]) in [
-            (
-                "Pick Dmin (film base)",
-                "R 0.125000   G 0.500000   B 0.062500",
-                [1, 0, 2],
-            ),
-            (
-                "Pick Dmax",
-                "R 0.007812   G 0.015625   B 0.031250",
-                [2, 1, 0],
-            ),
-        ] {
-            let left = (h.get_by_label(readout).rect().left() * density) as u32;
-            let button = h.get_by_role_and_label(role, picker).rect();
-            let y = (button.center().y * density) as u32;
-            let right = (button.left() * density) as u32;
-            assert!(
-                (left..right).any(|x| {
-                    let rgb = png.get_pixel(x, y).0;
-                    rgb[high] > rgb[middle] && rgb[middle] > rgb[low]
-                }),
-                "missing {picker} swatch"
-            );
-        }
+        let readout = h.get_by_label("R 0.125000   G 0.500000   B 0.062500");
+        let left = (readout.rect().left() * density) as u32;
+        let button = h.get_by_role_and_label(role, picker).rect();
+        let y = (button.center().y * density) as u32;
+        let right = (button.left() * density) as u32;
+        assert!(
+            (left..right).any(|x| {
+                let [r, g, b, _] = png.get_pixel(x, y).0;
+                g > r && r > b
+            }),
+            "missing film base swatch"
+        );
         save_capture(&png, "calibration-swatches");
     });
 }

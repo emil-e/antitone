@@ -27,12 +27,13 @@ impl<'a> ResponseModel<'a> {
         }
     }
 
+    /// Form a zero-exposure proposal and a separate EV for the classifier preview.
     pub fn grade_anchors(
         &mut self,
         frames: &[FrameSamples<'_>],
         negative: NegativeInput,
         cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<Option<Proposal>, Error> {
+    ) -> Result<Option<(Proposal, f64)>, Error> {
         super::grade_anchors(frames, negative, self, cancelled)
     }
 

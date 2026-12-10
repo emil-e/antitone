@@ -4,7 +4,6 @@ fn calibrated(h: &mut Harness<'_, Editor>) {
     wait_for(h, |editor| !editor.interaction_blocked());
     h.update(|editor| {
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.02)));
         let current = editor.document.visit.current_source.unwrap();
         editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
             center: [120., 100.],

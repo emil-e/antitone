@@ -86,7 +86,6 @@ fn fixture_editor_gpu<R>(
         });
         harness.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-            editor.set_dmax(Some(DVec3::splat(128. / 4031.)));
             editor.document.source = false;
             editor.scopes.visible = true;
         });
@@ -1215,7 +1214,6 @@ fn measurement_pickers_keep_the_selected_look_without_reframing_the_photo() {
             set_layout(&mut h, size, width);
             for kind in [
                 PickerCase::Dmin,
-                PickerCase::Dmax,
                 PickerCase::Gamma,
                 PickerCase::RollWb,
                 PickerCase::Wb,

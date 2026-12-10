@@ -60,17 +60,6 @@ fn calibration(scan: &DevelopedSource, map: &FlatField) -> Calibration {
             },
         )
         .unwrap(),
-        dmax: measure_reference(
-            scan,
-            Some(map),
-            Rect {
-                x: 80,
-                y: 16,
-                width: 32,
-                height: 32,
-            },
-        )
-        .unwrap(),
     }
 }
 
@@ -195,8 +184,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         sample_camera_light(&scan, Some(&map), [32, 32]).unwrap(),
         before
     );
-    let anchors = calibration(&scan, &map);
-    assert_eq!((anchors).validate().unwrap(), anchors);
+    let calibration = calibration(&scan, &map).validate().unwrap();
 
     #[cfg(feature = "project")]
     {
@@ -214,8 +202,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         let mut project = Project {
             input: InputSettings::Film {
                 interpretation: antitone::processing::FilmInterpretation::Negative {
-                    dmin: Some(anchors.dmin),
-                    dmax: Some(anchors.dmax),
+                    dmin: Some(calibration.dmin),
                     response: Response::film(),
                     gamma: DEFAULT_GAMMA,
                     gamma_balance: Default::default(),
@@ -259,10 +246,7 @@ fn authored_bare_light_corrects_known_illumination_and_persists_the_measured_map
         project.save(&path, Save::New).unwrap();
         let reopened = Project::load(&path).unwrap();
         assert_eq!(reopened, project);
-        assert_eq!(
-            reopened.calibration().unwrap().unwrap(),
-            (anchors).validate().unwrap()
-        );
+        assert_eq!(reopened.calibration().unwrap().unwrap(), calibration);
         let restored = DevelopedSource::open(
             &fixture("illuminated-patches.dng"),
             reopened.acquisition_wb(),

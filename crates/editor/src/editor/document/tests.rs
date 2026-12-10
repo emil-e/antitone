@@ -923,13 +923,12 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
         [1., 0., 0., 0., 0.9, 0., 0., 0., 1.1],
     );
     for split in [false, true] {
-        for case in 0..6 {
+        for case in 0..5 {
             let mut document = Document::default();
             let crate::processing::InputSettings::Film {
                 interpretation:
                     crate::processing::FilmInterpretation::Negative {
                         dmin,
-                        dmax,
                         gamma,
                         gamma_balance: balance,
                         response,
@@ -942,16 +941,15 @@ fn mixed_matrix_import_preserves_authored_settings_in_each_batch_order() {
             };
             match case {
                 0 => *dmin = Some(glam::DVec3::splat(0.8)),
-                1 => *dmax = Some(glam::DVec3::splat(0.02)),
-                2 => *gamma = 0.9,
-                3 => balance.warmth = 0.1,
-                4 => {
+                1 => *gamma = 0.9,
+                2 => balance.warmth = 0.1,
+                3 => {
                     *response = crate::processing::Response {
                         toe: 3.,
                         shoulder: 0.,
                     }
                 }
-                5 => {
+                4 => {
                     let map = std::sync::Arc::new(
                         crate::flat_field::FlatField::from_nodes(
                             [0, 0, 64, 64],

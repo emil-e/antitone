@@ -24,7 +24,6 @@ fn project() -> Project {
         input: InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
                 dmin: Some(DVec3::splat(0.2)),
-                dmax: Some(DVec3::splat(0.01)),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
                 gamma_balance: Default::default(),

@@ -108,18 +108,16 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
     let un = unity.negative;
     let an = as_shot.negative;
     println!(
-        "unity: dmin={:?} dmax={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
+        "unity: dmin={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         un.calibration.dmin,
-        un.calibration.dmax,
         un.gamma_balance,
         unity.roll.wb,
         unity.roll.exposure,
         unity.photos.iter().map(|p| p.exposure).fold(0f64, f64::max)
     );
     println!(
-        "as-shot: dmin={:?} dmax={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
+        "as-shot: dmin={:?} gamma_balance={:?} roll_wb={:?} roll_ev={} max_photo_ev={}",
         an.calibration.dmin,
-        an.calibration.dmax,
         an.gamma_balance,
         as_shot.roll.wb,
         as_shot.roll.exposure,
@@ -129,11 +127,7 @@ fn unity_wb_roll_analysis_matches_as_shot_look() {
             .map(|p| p.exposure)
             .fold(0f64, f64::max)
     );
-    println!(
-        "dmin ratio={:?} dmax ratio={:?}",
-        an.calibration.dmin / un.calibration.dmin,
-        an.calibration.dmax / un.calibration.dmax
-    );
+    println!("dmin ratio={:?}", an.calibration.dmin / un.calibration.dmin);
 
     let mut luminance_ratio = Vec::new();
     let mut chroma_difference = Vec::new();

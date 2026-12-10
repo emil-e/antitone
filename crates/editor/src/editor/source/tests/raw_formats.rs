@@ -151,7 +151,6 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                 // Exercise inversion, not calibration quality of these scene photographs.
                 Calibration {
                     dmin: DVec3::splat(0.8),
-                    dmax: DVec3::splat(0.02),
                 }
                 .into()
             };

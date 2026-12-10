@@ -137,7 +137,6 @@ fn packed_and_continuous_camera_cells_share_conversion_grade_and_repair_boundari
                 InputSettings::Digital {},
                 InputSettings::negative(Calibration {
                     dmin: DVec3::splat(0.7),
-                    dmax: DVec3::splat(0.14),
                 }),
             ] {
                 let pipeline = Arc::new(

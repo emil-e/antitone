@@ -130,7 +130,6 @@ fn external_completion_keeps_newer_accepted_edits_instead_of_closing_over_them()
         wait_opened_photo(&mut h);
         h.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.set_dmax(Some(DVec3::splat(0.02)));
             editor.document.project.roll.exposure = 0.25;
             let current = editor.document.visit.current_source.unwrap();
             editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
@@ -210,7 +209,6 @@ fn external_edit_publication_never_saves_or_closes_the_project() {
             wait_for(&mut h, |editor| !editor.interaction_blocked());
             h.update(|editor| {
                 editor.set_dmin(Some(DVec3::splat(0.8)));
-                editor.set_dmax(Some(DVec3::splat(0.02)));
                 editor.document.project.roll.exposure = 0.5;
                 let current = editor.document.visit.current_source.unwrap();
                 editor.document.project.source_mut(current).unwrap().crop = Some(Crop {
@@ -301,7 +299,6 @@ fn external_session_import_history_and_departure(
         };
         h.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(0.8)));
-            editor.set_dmax(Some(DVec3::splat(0.02)));
         });
         h.step();
         let requested = h.read(|editor| {

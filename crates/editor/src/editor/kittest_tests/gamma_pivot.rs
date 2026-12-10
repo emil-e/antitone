@@ -172,14 +172,14 @@ fn gamma_pivot_is_on_by_default_and_can_be_bypassed_without_a_project_edit() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Roll");
         let before = h.read(|editor| editor.document.state.project.clone());
-        h.update(|editor| editor.set_dmax(None));
+        h.update(|editor| editor.set_dmin(None));
         h.step();
         assert!(
             h.get_by_role_and_label(egui::accesskit::Role::Button, "Hold midtone colour")
                 .accesskit_node()
                 .is_disabled()
         );
-        h.update(|editor| editor.set_dmax(before.dmax().map(DVec3::from_array)));
+        h.update(|editor| editor.set_dmin(before.dmin().map(DVec3::from_array)));
 
         enter_numeric(&mut h, "Gamma", "0.9");
         wait_gamma(&mut h);

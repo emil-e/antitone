@@ -29,7 +29,6 @@ fn filmstrip_frame(
 fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisition() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(None);
-    editor.set_dmax(None);
     let id = editor.document.project.sources[0].id;
     let source = editor.document.project.source(id).unwrap().clone();
     let map = Arc::new(
@@ -95,7 +94,6 @@ fn failed_map_preserves_source_thumbnail_paint_but_still_fails_precision_acquisi
 fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_correction() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(None);
-    editor.set_dmax(None);
     let id = editor.document.project.sources[0].id;
     let source = editor.document.project.source(id).unwrap().clone();
     let map = Arc::new(
@@ -174,7 +172,6 @@ fn camera_thumbnail_paint_requests_its_map_without_waiting_or_using_an_absent_co
 fn retiring_one_positive_thumbnail_keeps_the_captured_map_for_the_other() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(Some(glam::DVec3::splat(0.8)));
-    editor.set_dmax(Some(glam::DVec3::splat(0.02)));
     let id = editor.document.project.sources[0].id;
     let source = editor.document.project.source(id).unwrap().clone();
     let map = Arc::new(

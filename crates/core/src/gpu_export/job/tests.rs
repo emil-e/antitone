@@ -38,7 +38,6 @@ fn fixture(scan: &DevelopedSource) -> (Project, SourceId) {
         input: crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
                 dmin: Some(DVec3::splat(0.8)),
-                dmax: Some(DVec3::splat(0.02)),
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
                 gamma_balance: Default::default(),
@@ -124,7 +123,6 @@ fn calibrated_neutral_readout_matches_an_ordinary_finite_source_sample() {
     let (mut project, id) = fixture(&scan);
     project.input = InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.7),
-        dmax: DVec3::splat(0.14),
     });
     if let InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative { gamma, .. },

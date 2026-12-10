@@ -104,10 +104,9 @@ fn complete_private_roll_prepares_reviews_analyzes_and_round_trips() {
         assert_eq!(accepted.orientation, before.orientation);
         assert_eq!(accepted.input.flat_field(), before.input.flat_field());
         eprintln!(
-            "{name}: {} photos; Dmin {:?}; Dmax {:?}; Roll EV {}",
+            "{name}: {} photos; Dmin {:?}; Roll EV {}",
             count,
             accepted.dmin(),
-            accepted.dmax(),
             accepted.roll.exposure
         );
         let temp = tempfile::tempdir_in(

@@ -44,7 +44,7 @@ Undo/Redo restores accepted interpretation settings and correction. Reinterpreta
 
 ### Gamma colour pivot
 
-**Hold midtone colour** is on by default for a calibrated negative. The pin toggles compensation for future Gamma & Balance edits without changing the grade or history. Each gesture captures the selected photo when it first changes gamma; browsing does not change the grade or retarget a pending edit.
+**Hold midtone colour** is on by default for a calibrated negative. The pin toggles compensation for future manual gamma and balance adjustments without changing the grade or history. Each gesture captures the selected photo when it first changes gamma; browsing does not change the grade or retarget a pending edit.
 
 Manual gamma controls display their proposal while the shared GPU response runs off-thread. The photograph retains its accepted gamma/WB pair until the pivot publishes the captured gamma, balance and compensating Roll white balance together. The calculation survives browsing and tab changes; leaving the input mode retires it. Continuous adjustments share one history entry. Replay restores accepted values without compensating again. [Processing](processing.md#gamma-colour-pivot) owns the measurement and numerical model.
 
@@ -139,7 +139,7 @@ An [external edit session](../crates/editor/src/editor/external_edit.rs) attache
 
 Developed-source inspection uses the same automatically lens-corrected development as the positive, bypassing inversion and photographic grading. Negative's **Viewing WB** defaults to Daylight, with As shot available for comparison; Digital already develops as-shot. The exposure control adjusts brightness relative to the [source-display baseline](colour-and-output.md#source-inspection-has-its-own-exposure-convention). Both controls apply to the canvas and source-preview thumbnails; calibrated filmstrip cards retain their positive grade. These viewing choices are transient: calibration, fitting, grades and exports still use the underlying developed pixels.
 
-Source and positive caches have distinct identities: switching modes reacquires the appropriate source rather than grading an inverted positive as source light. Missing Negative anchors force source-only presentation. A manual Dmin or Dmax pick switches to the positive when it makes calibration usable. Re-picking an anchor while calibration is already usable preserves the chosen view. Digital is ready without anchors.
+Source and positive caches have distinct identities: switching modes reacquires the appropriate source rather than grading an inverted positive as source light. Negative shows the source until Dmin is available. The first usable Dmin pick switches to the positive; re-picking preserves the chosen view. Digital does not need film-base calibration.
 
 ## Immutable adjustment-layer routing
 

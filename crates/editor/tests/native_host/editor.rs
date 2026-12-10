@@ -12,7 +12,6 @@ pub(super) fn fixture_project(directory: &Path) -> host::Result<PathBuf> {
         input: antitone::processing::InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
                 dmin: Some(glam::DVec3::splat(3000. / 4031.)),
-                dmax: Some(glam::DVec3::splat(128. / 4031.)),
                 response: antitone::processing::Response::film(),
                 gamma: antitone::processing::DEFAULT_GAMMA,
                 gamma_balance: Default::default(),

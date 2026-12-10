@@ -11,7 +11,7 @@ mod film;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::{
     color::Balance,
-    processing::{Calibration, DEFAULT_GAMMA, InputSettings, Response},
+    processing::{DEFAULT_GAMMA, InputSettings, Response},
     project::*,
 };
 use glam::DVec3;
@@ -24,11 +24,6 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
                     0.16512039312008006,
                     0.13295850981449217,
                     0.11888115148085542,
-                )),
-                dmax: Some(DVec3::new(
-                    0.008358001578451848,
-                    0.003545242472549229,
-                    0.001551173905987176,
                 )),
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
@@ -55,7 +50,7 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
         }
     };
     let dmin_source_id = project.add_source(source("dmin.ARW")).unwrap();
-    let dmax_source_id = project.add_source(source("dmax.ARW")).unwrap();
+    let photo_id = project.add_source(source("photo.ARW")).unwrap();
     if let InputSettings::Film {
         interpretation:
             antitone::processing::FilmInterpretation::Negative {
@@ -88,7 +83,7 @@ fn fixture(directory: &std::path::Path) -> (Project, SourceId, SourceId) {
             }
         })
         .unwrap();
-    (project, dmin_source_id, dmax_source_id)
+    (project, dmin_source_id, photo_id)
 }
 
 #[test]
@@ -100,12 +95,12 @@ fn incomplete_calibration_still_validates_its_curve_controls() {
         if let InputSettings::Film {
             interpretation:
                 antitone::processing::FilmInterpretation::Negative {
-                    dmax, gamma: value, ..
+                    dmin, gamma: value, ..
                 },
             ..
         } = &mut project.input
         {
-            *dmax = None;
+            *dmin = None;
             *value = gamma;
         }
         assert_eq!(project.save(&path, Save::Replace).is_ok(), supported);
@@ -537,7 +532,6 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
     let numerical = (
         project.roll,
         calibration.dmin.to_array(),
-        calibration.dmax.to_array(),
         project
             .source(one)
             .unwrap()
@@ -568,7 +562,6 @@ fn shared_orientation_roundtrips_independent_edits_in_roll_then_photo_order() {
         (
             restored.roll,
             restored.calibration().unwrap().unwrap().dmin.to_array(),
-            restored.calibration().unwrap().unwrap().dmax.to_array(),
             restored
                 .source(one)
                 .unwrap()
@@ -755,12 +748,12 @@ fn rec2020_peak_presets_roundtrip_as_project_rendering_intent() {
 #[test]
 fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_sources() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut project, dmin_source_id, dmax_source_id) = fixture(dir.path());
+    let (mut project, dmin_source_id, photo_id) = fixture(dir.path());
     let calibration = project.calibration().unwrap().unwrap();
     let before = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(
             project
-                .source(dmax_source_id)
+                .source(photo_id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -787,14 +780,14 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
     let path = dir.path().join("roll.antitone.json");
     project.save(&path, Save::New).unwrap();
     std::fs::remove_file(dir.path().join("dmin.ARW")).unwrap();
-    std::fs::remove_file(dir.path().join("dmax.ARW")).unwrap();
+    std::fs::remove_file(dir.path().join("photo.ARW")).unwrap();
     let restored = Project::load(&path).unwrap();
     assert_eq!(restored, project);
     assert_eq!(restored.calibration().unwrap().unwrap(), calibration);
     let after = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
         antitone::adjustment_layers::AdjustmentLayer::global(
             restored
-                .source(dmax_source_id)
+                .source(photo_id)
                 .unwrap()
                 .adjustment_layers
                 .as_ref()
@@ -816,51 +809,35 @@ fn atomic_roundtrip_preserves_calibration_and_output_after_removal_and_missing_s
     .apply(DVec3::new(0.08, 0.04, 0.015), [0, 0])
     .unwrap();
     assert_eq!(after, before);
-    assert_eq!(
-        restored.source_ids().collect::<Vec<_>>(),
-        vec![dmax_source_id]
-    );
+    assert_eq!(restored.source_ids().collect::<Vec<_>>(), vec![photo_id]);
     assert!(serde_json::to_value(&restored).is_ok());
 }
 
 #[test]
-fn references_are_rgb_only_and_survive_removal_of_all_source_records() {
+fn dmin_is_rgb_only_and_survives_removal_of_all_source_records() {
     let dir = tempfile::tempdir().unwrap();
     let (mut project, _, _) = fixture(dir.path());
-    let calibration = project.calibration().unwrap();
+    let calibration = project.calibration().unwrap().unwrap();
+    let dmin = calibration.dmin.to_array();
     let mut value = serde_json::to_value(&project).unwrap();
-    assert_eq!(value["schema"], antitone::project::SCHEMA_VERSION);
+    assert_eq!(value["schema"], 50);
     assert!(value["sources"][0].get("fingerprint").is_none());
     assert_eq!(
         value["input"]["interpretation"]["dmin"],
-        serde_json::json!(project.calibration().unwrap().unwrap().dmin.to_array())
+        serde_json::json!(dmin)
     );
-    assert_eq!(
-        value["input"]["interpretation"]["dmax"],
-        serde_json::json!(project.calibration().unwrap().unwrap().dmax.to_array())
-    );
-    assert_eq!(
-        value["input"]["interpretation"]["dmin"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
-    assert_eq!(
-        value["input"]["interpretation"]["dmax"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
-    value["input"]["interpretation"]["dmin"] = serde_json::json!({"value": project.calibration().unwrap().unwrap().dmin.to_array(), "source": 1, "region": [0, 0, 32, 32]});
+    assert!(value["input"]["interpretation"].get("dmax").is_none());
+
+    value["input"]["interpretation"]["dmin"] =
+        serde_json::json!({"value": dmin, "source": 1, "region": [0, 0, 32, 32]});
     assert!(serde_json::from_value::<Project>(value).is_err());
+
     project.sources.clear();
-    serde_json::to_value(&project).unwrap();
-    assert_eq!(project.calibration().unwrap(), calibration);
     let path = dir.path().join("without-sources.antitone.json");
     project.save(&path, Save::New).unwrap();
-    assert_eq!(Project::load(&path).unwrap(), project);
+    let reopened = Project::load(&path).unwrap();
+    assert_eq!(reopened, project);
+    assert_eq!(reopened.calibration().unwrap(), Some(calibration));
 }
 
 #[test]
@@ -1081,51 +1058,51 @@ fn malformed_source_records_and_rgb_references_are_rejected() {
             .is_err()
     );
     for rgb in [[f64::NAN, 0.1, 0.1], [0., 0.1, 0.1], [-1e-8, 0.1, 0.1]] {
-        let mut partial = project.clone();
-        partial.input = InputSettings::Film {
-            interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: Some(DVec3::from_array(rgb)),
-                dmax: None,
-                response: Response::film(),
-                gamma: DEFAULT_GAMMA,
-                gamma_balance: Balance::default(),
-            },
-            noise_reduction: Default::default(),
-            flat_field: None,
-        };
-        assert!(partial.save(&path, Save::New).is_err());
+        let mut invalid = project.clone();
+        invalid.input = InputSettings::negative(antitone::processing::Calibration {
+            dmin: DVec3::from_array(rgb),
+        });
+        assert!(invalid.save(&path, Save::Replace).is_err());
+
+        let mut encoded = serde_json::to_value(&project).unwrap();
+        encoded["input"]["interpretation"]["dmin"] = serde_json::json!(rgb);
+        std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
+        assert!(Project::load(&path).is_err());
     }
     let mut uncalibrated = project.clone();
     if let InputSettings::Film {
-        interpretation: antitone::processing::FilmInterpretation::Negative { dmax, .. },
+        interpretation: antitone::processing::FilmInterpretation::Negative { dmin, .. },
         ..
     } = &mut uncalibrated.input
     {
-        *dmax = None;
+        *dmin = None;
     }
-    uncalibrated.save(&path, Save::New).unwrap();
+    uncalibrated.save(&path, Save::Replace).unwrap();
+    let reopened = Project::load(&path).unwrap();
+    assert_eq!(reopened, uncalibrated);
+    assert_eq!(reopened.calibration().unwrap(), None);
 }
 
 #[test]
-fn incompatible_reference_pairs_roundtrip_without_admitting_undefined_inversion() {
+fn schema_49_and_the_removed_dmax_field_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut project, _, _) = fixture(dir.path());
-    let path = dir.path().join("recalibration.antitone");
-    for (index, (dmin, dmax)) in [(0.1, 0.1), (0.1, 0.2), (0.1, 0.1 - 1e-9)]
-        .into_iter()
-        .enumerate()
-    {
-        let calibration = Calibration {
-            dmin: DVec3::splat(dmin),
-            dmax: DVec3::splat(dmax),
-        };
-        project.input = InputSettings::negative(calibration);
-        assert!(antitone::processing::Inversion::new(calibration).is_err());
-        project
-            .save(&path, if index == 0 { Save::New } else { Save::Replace })
-            .unwrap();
-        assert_eq!(Project::load(&path).unwrap(), project);
-    }
+    let (project, _, _) = fixture(dir.path());
+    let path = dir.path().join("old-negative.antitone");
+
+    let mut value = serde_json::to_value(&project).unwrap();
+    value["input"]["interpretation"]["dmax"] = serde_json::json!([0.01, 0.01, 0.01]);
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    let error = Project::load(&path).unwrap_err().to_string();
+    assert!(error.contains("unknown field `dmax`"), "{error}");
+
+    value["input"]["interpretation"]
+        .as_object_mut()
+        .unwrap()
+        .remove("dmax");
+    value["schema"] = 49.into();
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    let error = Project::load(&path).unwrap_err().to_string();
+    assert!(error.contains("unsupported project schema"), "{error}");
 }
 
 fn mixed_source(path: &str) -> Source {

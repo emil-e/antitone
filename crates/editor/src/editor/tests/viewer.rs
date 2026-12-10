@@ -131,12 +131,7 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
         assert!(fit.top() >= canvas.bottom());
         assert!(mode_switch.right() <= fit.left());
         let mut tool_fit = None;
-        for display in [
-            calibration::DMIN,
-            calibration::DMAX,
-            calibration::GAMMA,
-            white_balance::LAYER,
-        ] {
+        for display in [calibration::DMIN, calibration::GAMMA, white_balance::LAYER] {
             picking::preview(&mut editor, display);
             warm(&mut editor, &context, size);
             assert_eq!(
@@ -826,12 +821,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
 #[test]
 fn picker_bar_actions_preserve_cancel_and_measurement_transactions() {
     let size = egui::vec2(800., 600.);
-    for pick in [
-        PickerCase::Dmin,
-        PickerCase::Dmax,
-        PickerCase::Gamma,
-        PickerCase::Wb,
-    ] {
+    for pick in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
         let mut editor = fixture();
         add_ready_fixture(&mut editor);
         let _hold = crate::background::testing::pause();
@@ -1160,7 +1150,6 @@ fn source_inspection_is_hidden_outside_source_view_without_losing_its_value() {
 fn uncalibrated_view_remains_source_only_with_the_positive_toggle_disabled() {
     let mut editor = fixture();
     editor.set_dmin(None);
-    editor.set_dmax(None);
     editor.document.source = false;
     add_ready_fixture(&mut editor);
     let context = egui::Context::default();

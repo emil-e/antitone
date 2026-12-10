@@ -7,26 +7,27 @@ use crate::{
     source::validate_camera_matrix,
 };
 use glam::{DMat3, DVec3};
+use std::f64::consts::{LN_10, PI, SQRT_2};
+
+// Model the ISO 5800 speed point with one representative curve. A reflected
+// meter calibrated at K=12.5 and an ideal on-axis lens put a metered patch at
+// (pi/4)*K/S lux·s, versus sqrt(2)/S at the speed point.
+const SPEED_POINT_DENSITY: f64 = 0.15 * LN_10;
+const GRAY_TO_SPEED_EXPOSURE: f64 = (PI / 4.) * 12.5 / SQRT_2;
+const SCENE_MIDDLE_GRAY: f64 = 0.18;
 
 /// Validated coefficients used to prepare the GPU response.
 #[derive(Debug, Clone)]
 pub(crate) struct NegativeParameters {
-    base: DVec3,
-    gammas: DVec3,
-    anchor_exponents: DVec3,
-    pub(crate) anchor_logs: DVec3,
-    shape: (f64, f64),
+    pub(crate) base: DVec3,
+    pub(crate) gammas: DVec3,
+    pub(crate) log_divisor: f64,
+    pub(crate) shape: (f64, f64),
     pub(crate) tail: [[f64; 3]; 3],
 }
 
-/// Continue shoulder acceleration with constant slope before its rational denominator can vanish.
 fn response_exponent(density: f64, gamma: f64, toe: f64, shoulder: f64) -> f64 {
-    let h = shoulder / std::f64::consts::LN_10;
-    if h * density > gamma * 0.5 {
-        4. * toe * density / gamma - toe / h
-    } else {
-        toe * density / (gamma - h * density)
-    }
+    toe * density / (gamma - shoulder * density / LN_10)
 }
 
 impl NegativeInput {
@@ -36,44 +37,31 @@ impl NegativeInput {
         calibration.validate()?;
         let gammas = negative.channel_gammas()?;
         let (toe, shoulder) = negative.response.shape()?;
-        let anchor_exponents = DVec3::from_array(std::array::from_fn(|c| {
-            let density = log_ratio(calibration.dmin[c], calibration.dmax[c]);
-            response_exponent(density, gammas[c], toe, shoulder)
-        }));
-        if !anchor_exponents.is_finite() {
-            return Err(Error::NumericalOverflow);
-        }
-        let anchor_logs = anchor_exponents.map(log_abs_expm1);
+        let speed_point = response_exponent(SPEED_POINT_DENSITY, negative.gamma, toe, shoulder);
+        let log_divisor =
+            log_abs_expm1(speed_point) / toe + (GRAY_TO_SPEED_EXPOSURE / SCENE_MIDDLE_GRAY).ln();
         let tail = std::array::from_fn(|c| {
-            // Keep the ordinary response through sixteen stops above the white anchor.
-            // Below this transmission, its tangent in camera light reaches zero finitely.
-            let log_numerator = anchor_logs[c] + toe * 16. * std::f64::consts::LN_2;
+            // Above sixteen stops relative to unit working light, continue along
+            // the tangent in camera transmission so the response is finite at zero.
+            let log_numerator = toe * (log_divisor + 16. * std::f64::consts::LN_2);
             let exponent = if log_numerator > 50. {
                 log_numerator
             } else {
                 log_numerator.exp().ln_1p()
             };
-            let h = shoulder / std::f64::consts::LN_10;
-            let density = if h * exponent <= toe {
-                gammas[c] * exponent / (toe + h * exponent)
-            } else {
-                gammas[c] * (exponent + toe / h) / (4. * toe)
-            };
+            let h = shoulder / LN_10;
+            // Invert the rational response to locate the tail before the shoulder's pole.
+            let density = gammas[c] * exponent / (toe + h * exponent);
             let exponent = response_exponent(density, gammas[c], toe, shoulder);
-            let value = ((log_abs_expm1(exponent) - anchor_logs[c]) / toe).exp();
+            let value = (log_abs_expm1(exponent) / toe - log_divisor).exp();
             let denominator = gammas[c] - h * density;
-            let derivative = if denominator > gammas[c] * 0.5 {
-                gammas[c] / (denominator * denominator)
-            } else {
-                4. / gammas[c]
-            };
+            let derivative = gammas[c] / (denominator * denominator);
             [density, value, value * derivative / -(-exponent).exp_m1()]
         });
         Ok(NegativeParameters {
             base: calibration.dmin,
             gammas,
-            anchor_exponents,
-            anchor_logs,
+            log_divisor,
             shape: (toe, shoulder),
             tail,
         })
@@ -150,18 +138,12 @@ impl Inversion {
                 rgb[c] = value + slope * (1. - (join - l).exp());
                 continue;
             }
-            rgb[c] = if toe == 1.0 && shoulder == 0.0 {
-                // The general branch round-trips through log/exp; this setting is reachable
-                // and is the neutral toe/shoulder choice, so evaluate the ratio directly.
-                expm1_ratio(l / parameters.gammas[c], parameters.anchor_exponents[c])
+            let exponent = response_exponent(l, parameters.gammas[c], toe, shoulder);
+            rgb[c] = if exponent == 0. {
+                0.
             } else {
-                let a = response_exponent(l, parameters.gammas[c], toe, shoulder);
-                if a == 0.0 {
-                    0.0
-                } else {
-                    // Numerical continuation for above-base noise/reference overshoots, not film radiometry.
-                    a.signum() * ((log_abs_expm1(a) - parameters.anchor_logs[c]) / toe).exp()
-                }
+                // The signed response retains film-base noise and reference overshoots.
+                exponent.signum() * (log_abs_expm1(exponent) / toe - parameters.log_divisor).exp()
             };
             if !rgb[c].is_finite() {
                 return Err(Error::NumericalOverflow);
@@ -203,7 +185,7 @@ impl InputPipeline {
             ) => {
                 let negative = input.negative_input().ok_or(Error::InvalidCalibration {
                     channel: 0,
-                    reason: "measure Dmin and Dmax",
+                    reason: "measure Dmin",
                 })?;
                 Interpretation::Negative(Box::new(Inversion::for_camera(
                     negative,
@@ -241,17 +223,5 @@ pub fn log_ratio(a: f64, b: f64) -> f64 {
         relative.ln_1p()
     } else {
         a.ln() - b.ln()
-    }
-}
-
-fn expm1_ratio(a: f64, b: f64) -> f64 {
-    if a > 50.0 || b > 50.0 {
-        if a >= 0.0 {
-            (a - b).exp() * (-(-a).exp_m1()) / (-(-b).exp_m1())
-        } else {
-            a.exp_m1() * (-b).exp() / (-(-b).exp_m1())
-        }
-    } else {
-        a.exp_m1() / b.exp_m1()
     }
 }

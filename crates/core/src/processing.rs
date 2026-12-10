@@ -16,7 +16,6 @@ pub const DEFAULT_GAMMA: f64 = 0.60;
 pub const MIN_GAMMA: f64 = 0.1;
 pub const MAX_GAMMA: f64 = 3.0;
 pub const MAX_EXPOSURE: f64 = 16.0;
-pub const MIN_ANCHOR_LOG_SPAN: f64 = 1e-6;
 pub const DEFAULT_TOE: f64 = 2.5;
 pub const MIN_TOE: f64 = 1.0;
 pub const MAX_TOE: f64 = 4.0;
@@ -32,7 +31,7 @@ pub struct InputCapabilities {
     pub auto_crop: bool,
     /// A flat-field reference can correct the scan.
     pub flat_field: bool,
-    /// Dmin/Dmax (or equivalent film references) are measured by picks.
+    /// The film-base reference can be measured by a pick.
     pub calibration: bool,
     /// Global gamma and per-channel balance apply to interpretation.
     pub gamma_balance: bool,
@@ -43,7 +42,7 @@ pub struct InputCapabilities {
 }
 
 /// The interpretation curve's toe and shoulder. Toe 1 with no shoulder removes their
-/// shaping, leaving gamma's contrast between the anchors.
+/// shaping, leaving gamma to set contrast.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
@@ -53,7 +52,7 @@ pub struct Response {
 }
 
 impl Response {
-    /// The shared film prior over measured anchors: a default toe and no shoulder.
+    /// The shared film response prior: a default toe and no shoulder.
     pub const fn film() -> Self {
         Self {
             toe: DEFAULT_TOE,
@@ -75,32 +74,22 @@ impl Response {
     }
 }
 
-/// Linear native-camera RGB measurements, not optical densities.
-/// Dmin (film base) transmits more light than Dmax: dmin > dmax per channel.
+/// Film base (Dmin), measured as linear native-camera RGB rather than optical density.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "project", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "project", serde(deny_unknown_fields))]
 pub struct Calibration {
     pub dmin: DVec3,
-    pub dmax: DVec3,
 }
 
 impl Calibration {
     pub fn validate(self) -> Result<Self, Error> {
-        for c in 0..3 {
-            let dmin = self.dmin[c];
-            let dmax = self.dmax[c];
-            let reason = if !dmin.is_finite() || !dmax.is_finite() {
-                Some("references must be finite")
-            } else if dmax <= 0. || dmin <= dmax {
-                Some("require Dmin RGB > Dmax RGB > 0")
-            } else if log_ratio(dmin, dmax) < MIN_ANCHOR_LOG_SPAN {
-                Some("references are too close together")
-            } else {
-                None
-            };
-            if let Some(reason) = reason {
-                return Err(Error::InvalidCalibration { channel: c, reason });
+        for (channel, light) in self.dmin.to_array().into_iter().enumerate() {
+            if !light.is_finite() || light <= 0. {
+                return Err(Error::InvalidCalibration {
+                    channel,
+                    reason: "Dmin must be finite and positive",
+                });
             }
         }
         Ok(self)
@@ -124,7 +113,7 @@ impl std::hash::Hash for RollSettings {
     }
 }
 
-/// A negative scan's interpretation inputs: measured anchors and the response curve.
+/// A negative scan's interpretation inputs: measured film base and the response curve.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NegativeInput {
     pub calibration: Calibration,
@@ -134,7 +123,7 @@ pub struct NegativeInput {
 }
 
 impl From<Calibration> for NegativeInput {
-    /// The shared film prior over measured anchors (default response, gamma and neutral balance).
+    /// The shared film prior over a measured base (default response, gamma and neutral balance).
     fn from(calibration: Calibration) -> Self {
         Self {
             calibration,
@@ -173,10 +162,8 @@ fn negative_channel_gammas(
     serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)
 )]
 pub enum FilmInterpretation {
-    /// Dmin and Dmax are measured separately; both are needed for inversion.
     Negative {
         dmin: Option<DVec3>,
-        dmax: Option<DVec3>,
         response: Response,
         gamma: f64,
         gamma_balance: Balance,
@@ -191,7 +178,7 @@ pub enum InputInterpretation {
 }
 
 impl InputInterpretation {
-    /// Validate the response controls independently of measured anchors.
+    /// Validate the response controls independently of film-base availability.
     pub fn validate_controls(&self) -> Result<(), Error> {
         match *self {
             Self::Film(FilmInterpretation::Negative {
@@ -204,28 +191,21 @@ impl InputInterpretation {
         }
     }
 
-    /// A fresh negative interpretation over measured anchors, with the shared response prior.
+    /// A fresh negative interpretation over measured film base, with the shared response prior.
     pub fn negative(calibration: Calibration) -> Self {
         Self::Film(FilmInterpretation::Negative {
             dmin: Some(calibration.dmin),
-            dmax: Some(calibration.dmax),
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             gamma_balance: Balance::default(),
         })
     }
 
-    /// The complete calibration once both anchors are measured.
     pub fn calibration(&self) -> Option<Calibration> {
         match self {
             Self::Film(FilmInterpretation::Negative {
-                dmin: Some(dmin),
-                dmax: Some(dmax),
-                ..
-            }) => Some(Calibration {
-                dmin: *dmin,
-                dmax: *dmax,
-            }),
+                dmin: Some(dmin), ..
+            }) => Some(Calibration { dmin: *dmin }),
             _ => None,
         }
     }
@@ -319,9 +299,8 @@ impl InputInterpretation {
     /// The same input stage over a source-refined calibration (Digital ignores it).
     pub fn with_calibration(&self, calibration: Calibration) -> Self {
         let mut input = *self;
-        if let Self::Film(FilmInterpretation::Negative { dmin, dmax, .. }) = &mut input {
+        if let Self::Film(FilmInterpretation::Negative { dmin, .. }) = &mut input {
             *dmin = Some(calibration.dmin);
-            *dmax = Some(calibration.dmax);
         }
         input
     }
@@ -337,7 +316,6 @@ impl From<NegativeInput> for FilmInterpretation {
     fn from(negative: NegativeInput) -> Self {
         Self::Negative {
             dmin: Some(negative.calibration.dmin),
-            dmax: Some(negative.calibration.dmax),
             response: negative.response,
             gamma: negative.gamma,
             gamma_balance: negative.gamma_balance,
@@ -361,7 +339,6 @@ impl Default for FilmInterpretation {
     fn default() -> Self {
         Self::Negative {
             dmin: None,
-            dmax: None,
             response: Response::film(),
             gamma: DEFAULT_GAMMA,
             gamma_balance: Balance::default(),
@@ -506,11 +483,8 @@ impl InputSettings {
 
     pub fn with_calibration(&self, calibration: Calibration) -> Self {
         let mut input = self.clone();
-        if let Some(FilmInterpretation::Negative { dmin, dmax, .. }) =
-            input.film_interpretation_mut()
-        {
+        if let Some(FilmInterpretation::Negative { dmin, .. }) = input.film_interpretation_mut() {
             *dmin = Some(calibration.dmin);
-            *dmax = Some(calibration.dmax);
         }
         input
     }

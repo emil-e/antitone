@@ -60,6 +60,7 @@ pub(super) fn estimate(
     Ok(Some((wb, counts)))
 }
 
+/// Refine WB from classified sites without replacing the pre-classifier meter.
 #[cfg(all(
     feature = "gpu",
     feature = "raw",
@@ -145,22 +146,15 @@ pub(crate) fn semantic_refit(
         warmth: quantile(&mut warmth, 0.5).clamp(-1., 1.),
         tint: quantile(&mut tint, 0.5).clamp(-1., 1.),
     };
-    let Some((exposure, exposure_counts)) =
-        meter(&picture, negative, &matrices, wb, model, cancelled)?
-    else {
+    if cancelled() {
         return Ok(false);
-    };
-    for (stats, ((eligible, n), exposure_samples)) in proposal
-        .frames
-        .iter_mut()
-        .zip(counts.into_iter().zip(exposure_counts))
-    {
+    }
+    for (stats, (eligible, n)) in proposal.frames.iter_mut().zip(counts) {
         stats.balance_eligible = eligible;
         stats.balance_samples = n;
-        stats.exposure_samples = exposure_samples;
     }
-    proposal.roll = RollSettings { wb, exposure };
-    Ok(!cancelled())
+    proposal.roll.wb = wb;
+    Ok(true)
 }
 
 #[cfg(test)]

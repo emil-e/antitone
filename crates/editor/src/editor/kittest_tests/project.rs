@@ -303,19 +303,6 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                 )
                 .unwrap(),
             ));
-            e.set_dmax(Some(
-                crate::sampling::camera::reference(
-                    &scan,
-                    None,
-                    Rect {
-                        x: 80,
-                        y: 16,
-                        width: 32,
-                        height: 32,
-                    },
-                )
-                .unwrap(),
-            ));
             e.document.source = false;
         });
         let ids = harness.read(|editor| {

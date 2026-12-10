@@ -28,11 +28,13 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
         let source = Arc::new(source);
         let input = InputSettings::negative(Calibration {
             dmin: DVec3::splat(0.8),
-            dmax: DVec3::splat(0.2),
         });
+        // The codes represent 0.8 and 0.2 exactly. At default gamma/toe the
+        // response to one quarter of base light is the latter divided by the ISO scale.
+        let dense = (4_f64.powf(2.5 / 0.6) - 1.).powf(1. / 2.5) / 61.54473806190074;
         for (region, expected) in [
-            (area, 16. / 31.),
-            ([1508, 1012, 3000, 2000].into(), 8.25 / 15.5),
+            (area, dense * 16. / 31.),
+            ([1508, 1012, 3000, 2000].into(), dense * 8.25 / 15.5),
         ] {
             let composition = Composition::with_crop(
                 area,
@@ -55,7 +57,7 @@ fn resident_acquisition_inverts_before_fractional_coverage_with_rounded_proxy_di
             )
             .unwrap();
             let actual = read(&device, &queue, image.pixels());
-            // The two source values are the fixed 0/1 calibration anchors. Only area weights vary.
+            // Film base maps to zero; only the area weight of the dense patch varies.
             for value in &actual[0][..3] {
                 assert!(
                     (f64::from(*value) - expected).abs() < 2e-6,

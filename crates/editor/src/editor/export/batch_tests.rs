@@ -35,7 +35,6 @@ fn fixture() -> Editor {
             editor.status
         );
         editor.set_dmin(Some(glam::DVec3::splat(0.8)));
-        editor.set_dmax(Some(glam::DVec3::splat(0.02)));
 
         for (index, id) in editor
             .document

@@ -1,3 +1,6 @@
+#[path = "support/negative_response.rs"]
+mod negative_response;
+
 use antitone::Error;
 use antitone::adjustment_layers::AdjustmentLayerSettings;
 use antitone::color::{
@@ -10,9 +13,9 @@ use antitone::processing::{
 };
 use antitone::sampling::{mean, roll_neutral, weighted_mean, weighted_mean_iter, white_balance};
 use glam::{DMat3, DVec3};
+use negative_response::{GRAY_TO_SPEED_EXPOSURE, scan_for_positive};
 
-/// A negative interpretation over measured anchors. The response is the identity (toe 1, no
-/// shoulder) because these oracles express the plain anchored gamma formula.
+/// Toe 1 and no shoulder give a simple power-law response before normalization.
 fn neg(cal: Calibration, gamma: f64, balance: Balance) -> NegativeInput {
     NegativeInput {
         calibration: cal,
@@ -25,12 +28,11 @@ fn neg(cal: Calibration, gamma: f64, balance: Balance) -> NegativeInput {
     }
 }
 
-/// The same interpretation as a source input stage (owns the anchors).
+/// The same interpretation as a source input stage.
 fn inp(cal: Calibration, gamma: f64, balance: Balance) -> InputSettings {
     InputSettings::Film {
         interpretation: antitone::processing::FilmInterpretation::Negative {
             dmin: Some(cal.dmin),
-            dmax: Some(cal.dmax),
             response: Response {
                 toe: 1.,
                 shoulder: 0.,
@@ -44,15 +46,11 @@ fn inp(cal: Calibration, gamma: f64, balance: Balance) -> InputSettings {
 }
 
 #[test]
-fn curve_control_validation_is_independent_of_anchor_availability_and_compatibility() {
-    for anchors in [
-        (None, None),
-        (Some(DVec3::splat(0.1)), Some(DVec3::splat(0.2))),
-    ] {
+fn curve_control_validation_is_independent_of_dmin_availability_and_validity() {
+    for dmin in [None, Some(DVec3::splat(0.1)), Some(DVec3::ZERO)] {
         let input = InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
-                dmin: anchors.0,
-                dmax: anchors.1,
+                dmin,
                 response: Response::film(),
                 gamma: DEFAULT_GAMMA,
                 gamma_balance: Balance::default(),
@@ -82,8 +80,7 @@ fn curve_control_validation_is_independent_of_anchor_availability_and_compatibil
         ] {
             let invalid = InputSettings::Film {
                 interpretation: antitone::processing::FilmInterpretation::Negative {
-                    dmin: anchors.0,
-                    dmax: anchors.1,
+                    dmin,
                     response,
                     gamma,
                     gamma_balance: balance,
@@ -116,28 +113,22 @@ fn ungraded_positive_excludes_photographic_roll_controls_but_preserves_inversion
     let neutral =
         antitone::processing::InputPipeline::new(inp(cal, gamma, balance), matrix).unwrap();
     let reference = Inversion::new(neg(cal, gamma, balance)).unwrap();
-    let signed = DVec3::new(cal.dmin.x * 1.1, cal.dmax.y, cal.dmax.z);
-    for input in [signed, cal.dmin, cal.dmax, cal.dmax * 0.5] {
+    let signed = cal.dmin * DVec3::new(1.1, 0.2, 0.1);
+    let mid = cal.dmin * 0.25;
+    let deep = cal.dmin * 0.01;
+    for input in [signed, cal.dmin, mid, deep] {
         let actual = neutral.apply(input).unwrap();
         let inverted = reference.apply(input).unwrap();
         assert_eq!(actual.rgb, matrix * inverted.rgb);
-        assert_eq!(
-            actual,
-            antitone::processing::InputPipeline::new(inp(cal, gamma, balance), matrix)
-                .unwrap()
-                .apply(input)
-                .unwrap()
-        );
     }
     // The grade is wired separately and does reach the graded pipeline.
     let graded = Pipeline::new(inp(cal, gamma, balance), graded_roll, matrix).unwrap();
-    let mid = cal.dmax * 0.5;
     assert_ne!(
         graded.apply(mid).unwrap().rgb,
         neutral.apply(mid).unwrap().rgb
     );
     assert!(neutral.apply(signed).unwrap().rgb.min_element() < 0.);
-    assert!(neutral.apply(cal.dmax * 0.5).unwrap().rgb.max_element() > 1.);
+    assert!(neutral.apply(deep).unwrap().rgb.max_element() > 1.);
 }
 
 #[test]
@@ -150,8 +141,8 @@ fn negative_working_light_clamps_luminance_not_camera_records_or_channels() {
     let y = AP1_TO_XYZ.row(1);
     let matrix = DMat3::from_cols(-DVec3::Y, DVec3::new(-1., 1., 0.), DVec3::Z);
     let working = InputPipeline::new(negative, matrix).unwrap();
-    let red = DVec3::new(cal.dmax.x, cal.dmin.y, cal.dmin.z);
-    let green = DVec3::new(cal.dmin.x, cal.dmax.y, cal.dmin.z);
+    let red = scan_for_positive(negative, DVec3::X);
+    let green = scan_for_positive(negative, DVec3::Y);
     close_rgb(inversion.apply(red).unwrap().rgb, DVec3::X);
     assert_eq!(working.apply(red).unwrap().rgb, DVec3::ZERO);
     close_rgb(working.apply(green).unwrap().rgb, DVec3::new(-1., 1., 0.));
@@ -228,8 +219,8 @@ fn weighted_neutral_picks_match_repeated_full_resolution_pixels_not_bounding_box
     };
     let matrix = DMat3::from_diagonal(DVec3::new(0.8, 1.1, 1.3));
     let target = matrix.inverse() * DVec3::ONE;
-    let patch = [0.025, 0.09, 0.4]
-        .map(|v| scan_for_positive(cal, neg(cal, DEFAULT_GAMMA, correct), target * v));
+    let patch =
+        [0.025, 0.09, 0.4].map(|v| scan_for_positive(neg(cal, DEFAULT_GAMMA, correct), target * v));
     let weighted = [(patch[0], 0.5), (patch[1], 1.), (patch[2], 0.5)];
     let repeated = [patch[0], patch[1], patch[1], patch[2]];
     assert!((weighted_mean(&weighted).unwrap() - mean(&repeated).unwrap()).length() < 1e-15);
@@ -270,20 +261,7 @@ fn close_rgb(actual: DVec3, expected: DVec3) {
 fn calibration() -> Calibration {
     Calibration {
         dmin: DVec3::new(0.75, 0.48, 0.22),
-        dmax: DVec3::new(0.003, 0.006, 0.008),
     }
-}
-
-fn scan_for_positive(
-    calibration: Calibration,
-    interpretation: NegativeInput,
-    value: DVec3,
-) -> DVec3 {
-    let gamma = interpretation.channel_gammas().unwrap();
-    DVec3::from_array(std::array::from_fn(|c| {
-        let denominator = (calibration.dmin[c] / calibration.dmax[c]).powf(1.0 / gamma[c]) - 1.0;
-        calibration.dmin[c] / (1.0 + value[c] * denominator).powf(gamma[c])
-    }))
 }
 
 #[test]
@@ -295,7 +273,7 @@ fn roll_defaults_use_a_shared_gamma_of_point_six() {
 }
 
 #[test]
-fn anchors_hold_for_all_supported_global_gammas_and_balances() {
+fn gamma_balance_does_not_change_the_shared_iso_normalization() {
     let cal = calibration();
     for gamma in [0.1, 0.3, DEFAULT_GAMMA, 0.65, 1.0, 3.0] {
         for balance in [
@@ -309,9 +287,17 @@ fn anchors_hold_for_all_supported_global_gammas_and_balances() {
                 tint: -0.4,
             },
         ] {
-            let inversion = Inversion::new(neg(cal, gamma, balance)).unwrap();
+            let negative = neg(cal, gamma, balance);
+            let gammas = negative.channel_gammas().unwrap();
+            let inversion = Inversion::new(negative).unwrap();
             close_rgb(inversion.apply(cal.dmin).unwrap().rgb, DVec3::ZERO);
-            close_rgb(inversion.apply(cal.dmax).unwrap().rgb, DVec3::ONE);
+            // Compensating density by the channel gamma produces the same speed-point
+            // response in each channel. Its scale must still use the global gamma.
+            let balanced_speed_point = cal.dmin * gammas.map(|g| 10_f64.powf(-0.15 * g / gamma));
+            close_rgb(
+                inversion.apply(balanced_speed_point).unwrap().rgb,
+                DVec3::splat(0.18 / GRAY_TO_SPEED_EXPOSURE),
+            );
         }
     }
 }
@@ -321,14 +307,14 @@ fn matches_direct_formula_in_the_well_conditioned_domain() {
     let cal = calibration();
     let gamma = DEFAULT_GAMMA;
     let inversion = Inversion::new(neg(cal, gamma, Balance::default())).unwrap();
+    let divisor = (10_f64.powf(0.15 / gamma) - 1.) * GRAY_TO_SPEED_EXPOSURE / 0.18;
     for scan in [
         DVec3::new(0.05, 0.06, 0.04),
         DVec3::new(0.9, 0.55, 0.3),
         DVec3::splat(0.001),
     ] {
         let expected = DVec3::from_array(std::array::from_fn(|c| {
-            ((cal.dmin[c] / scan[c]).powf(1.0 / gamma) - 1.0)
-                / ((cal.dmin[c] / cal.dmax[c]).powf(1.0 / gamma) - 1.0)
+            ((cal.dmin[c] / scan[c]).powf(1.0 / gamma) - 1.0) / divisor
         }));
         close_rgb(inversion.apply(scan).unwrap().rgb, expected);
     }
@@ -339,7 +325,7 @@ fn preserves_negative_outputs_and_values_above_one() {
     let cal = calibration();
     let inversion = Inversion::new(neg(cal, DEFAULT_GAMMA, Balance::default())).unwrap();
     assert!(inversion.apply(cal.dmin * 1.1).unwrap().rgb.max_element() < 0.0);
-    assert!(inversion.apply(cal.dmax / 2.0).unwrap().rgb.min_element() > 1.0);
+    assert!(inversion.apply(cal.dmin * 0.01).unwrap().rgb.min_element() > 1.0);
 }
 
 #[test]
@@ -359,35 +345,17 @@ fn nonpositive_scan_inputs_use_the_zero_light_endpoint() {
 }
 
 #[test]
-fn invalid_references_and_parameters_are_not_repaired() {
+fn invalid_calibration_and_parameters_are_not_repaired() {
     let cal = calibration();
-    for invalid in [
-        Calibration {
-            dmin: DVec3::ZERO,
-            ..cal
-        },
-        Calibration {
-            dmax: DVec3::ZERO,
-            ..cal
-        },
-        Calibration {
-            dmax: DVec3::splat(f64::NAN),
-            ..cal
-        },
-        Calibration {
-            dmin: cal.dmax,
-            ..cal
-        },
-        Calibration {
-            dmax: DVec3::splat(-1e-8),
-            ..cal
-        },
-        Calibration {
-            dmax: cal.dmin * (1.0 - 1e-10),
-            ..cal
-        },
-    ] {
-        assert!(invalid.validate().is_err());
+    for light in [0., f64::NAN, f64::INFINITY, -1e-8] {
+        let invalid = Calibration {
+            dmin: DVec3::new(cal.dmin.x, light, cal.dmin.z),
+        };
+        assert!(matches!(
+            invalid.validate(),
+            Err(Error::InvalidCalibration { channel: 1, .. })
+        ));
+        assert!(Inversion::new(invalid).is_err());
     }
     for gamma in [0.0, -1.0, f64::NAN, 3.1] {
         assert!(Inversion::new(neg(cal, gamma, Balance::default())).is_err());
@@ -403,22 +371,17 @@ fn invalid_references_and_parameters_are_not_repaired() {
 }
 
 #[test]
-fn ratio_evaluation_avoids_overflow_when_the_result_is_finite() {
+fn extreme_ratios_underflow_or_overflow_to_finite_response_limits() {
     let cal = Calibration {
-        dmin: DVec3::splat(1e200),
-        dmax: DVec3::splat(1e-200),
+        dmin: DVec3::new(1e200, 1e-200, 1.),
     };
-    let inversion = Inversion::new(neg(cal, 1.0, Balance::default())).unwrap();
-    close_rgb(inversion.apply(cal.dmax).unwrap().rgb, DVec3::ONE);
+    let inversion = Inversion::new(neg(cal, 1., Balance::default())).unwrap();
+    let output = inversion.apply(DVec3::new(1e-200, 1e200, 1.)).unwrap().rgb;
+    let divisor = (10_f64.powf(0.15) - 1.) * GRAY_TO_SPEED_EXPOSURE / 0.18;
     close_rgb(
-        inversion.apply(DVec3::splat(1e-201)).unwrap().rgb,
-        DVec3::splat(10.0),
+        output,
+        DVec3::new(2. * 65536. + 1. / divisor, -1. / divisor, 0.),
     );
-    let extended = Inversion::new(neg(cal, 0.1, Balance::default()))
-        .unwrap()
-        .apply(DVec3::splat(1e-250))
-        .unwrap();
-    assert!(extended.rgb.is_finite() && extended.rgb.min_element() > 1.);
 }
 
 #[test]
@@ -545,7 +508,7 @@ fn roll_pick_solves_the_mean_of_inverted_full_resolution_pixels() {
         tint: -0.14,
     };
     let correct = neg(cal, DEFAULT_GAMMA, expected);
-    let patch = [0.025, 0.09, 0.4].map(|v| scan_for_positive(cal, correct, DVec3::splat(v)));
+    let patch = [0.025, 0.09, 0.4].map(|v| scan_for_positive(correct, DVec3::splat(v)));
     let initial = neg(
         cal,
         DEFAULT_GAMMA,
@@ -569,12 +532,12 @@ fn roll_pick_solves_the_mean_of_inverted_full_resolution_pixels() {
 }
 
 #[test]
-fn roll_pick_rejects_both_anchors_and_unusable_inputs_without_mutation() {
+fn roll_pick_rejects_dmin_and_unusable_inputs_without_mutation() {
     let cal = calibration();
     let interpretation = neg(cal, DEFAULT_GAMMA, Balance::default());
     for patch in [
         vec![cal.dmin],
-        vec![cal.dmax],
+        vec![cal.dmin * 1.1],
         vec![DVec3::splat(f64::NAN)],
         vec![],
     ] {
@@ -609,7 +572,7 @@ fn pipeline_maps_camera_positive_to_ap1_and_ap0_export_preserves_xyz() {
     let cal = calibration();
     let interpretation = neg(cal, DEFAULT_GAMMA, Balance::default());
     let original = DVec3::new(4.0, 0.03, 0.1);
-    let scan = scan_for_positive(cal, interpretation, original);
+    let scan = scan_for_positive(interpretation, original);
     let inverted = Inversion::new(interpretation).unwrap().apply(scan).unwrap();
     let processed = Pipeline::new(
         inp(cal, DEFAULT_GAMMA, Balance::default()),
@@ -642,7 +605,7 @@ fn moving_bradford_wb_to_ap1_preserves_the_xyz_operation() {
         ..AdjustmentLayerSettings::default()
     };
     let interpretation = neg(cal, DEFAULT_GAMMA, Balance::default());
-    let scan = scan_for_positive(cal, interpretation, DVec3::new(0.2, 0.5, 0.8));
+    let scan = scan_for_positive(interpretation, DVec3::new(0.2, 0.5, 0.8));
     let inverted = Inversion::new(interpretation).unwrap().apply(scan).unwrap();
     assert!((AP0_TO_XYZ * inverted.rgb).y > 0.);
     let processed = antitone::adjustment_layers::AdjustmentLayerSnapshot::new(vec![
@@ -694,7 +657,7 @@ fn photo_pick_uses_ap1_after_the_inversion_conversion() {
         tint: -0.17,
     };
     let cast_ap1 = wb_matrix(correction).unwrap().inverse() * DVec3::splat(0.2);
-    let scan = scan_for_positive(cal, interpretation, ap1_to_ap0() * cast_ap1);
+    let scan = scan_for_positive(interpretation, ap1_to_ap0() * cast_ap1);
     let before_wb = Pipeline::new(
         inp(cal, DEFAULT_GAMMA, Balance::default()),
         RollSettings::default(),

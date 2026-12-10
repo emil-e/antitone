@@ -122,7 +122,6 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     project.input = crate::processing::InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative {
             dmin: Some(DVec3::ONE),
-            dmax: Some(DVec3::splat(0.125)),
             response: crate::processing::Response {
                 toe: 1.,
                 shoulder: 0.,
@@ -149,8 +148,9 @@ fn a_gamma_question_is_an_independent_intent_evaluated_by_the_same_graph() {
     let second = graph(&question);
     assert!(!first.same_definition(&second));
     for (image, gamma) in [(first, 1_f64), (second, 2_f64)] {
-        let native = [0.25_f64, 0.5, 0.75]
-            .map(|sample| ((1. / sample).powf(1. / gamma) - 1.) / (8_f64.powf(1. / gamma) - 1.));
+        let divisor = (10_f64.powf(0.15 / gamma) - 1.) * 6.942004590872447 / 0.18;
+        let native =
+            [0.25_f64, 0.5, 0.75].map(|sample| ((1. / sample).powf(1. / gamma) - 1.) / divisor);
         let expected = [native[0] * 1.2, native[1] * 0.8, native[2] * 0.4];
         for pixel in read(&renderer, &queue, image) {
             for channel in 0..3 {

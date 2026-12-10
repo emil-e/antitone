@@ -120,7 +120,6 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
     for (angle, inspection) in [(0., true), (2.5, true), (0., false), (2.5, false)] {
         let mut editor = super::super::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
         editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-        editor.set_dmax(Some(DVec3::splat(128. / 4031.)));
         editor.document.source = inspection;
         editor.auto_crop_margin = 0.;
         // Declared frame measurements isolate the displayed geometry from detector discovery.

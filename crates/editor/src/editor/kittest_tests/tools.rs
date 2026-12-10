@@ -20,7 +20,6 @@ pub(super) fn calibrated_harness_with_thumbnails<R>(
         });
         harness.update(|editor| {
             editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-            editor.set_dmax(Some(DVec3::splat(128. / 4031.)));
             editor.set_gamma(0.75);
             editor.set_test_photo_settings(|photo| photo.exposure = 0.5);
             editor.set_test_photo_settings(|photo| {
@@ -158,7 +157,6 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             });
             h.update(|e| {
                 e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-                e.set_dmax(Some(DVec3::splat(128. / 4031.)));
                 e.document.source = angle == 0.;
                 // Cancel the documented +1 EV source-display baseline for the patch expectation.
                 e.source_exposure = -1.;
@@ -586,7 +584,6 @@ fn flat_reference_support_fits_both_layouts_and_widgets_cancel_or_apply() {
             )
         });
         harness.read(|editor| assert_eq!(editor.document.state.project.dmin(), before.dmin()));
-        harness.read(|editor| assert_eq!(editor.document.state.project.dmax(), before.dmax()));
         harness.read(|editor| assert!(editor.preference_store.is_none()));
     });
 }

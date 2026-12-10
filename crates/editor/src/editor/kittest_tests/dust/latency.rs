@@ -90,7 +90,6 @@ fn profile_dust_pointer_to_gpu_display() {
     });
     h.update(|e| {
         e.set_dmin(Some(DVec3::splat(0.8)));
-        e.set_dmax(Some(DVec3::splat(0.02)));
         e.document.source = false;
         if large {
             let area = e.selected_area().unwrap();

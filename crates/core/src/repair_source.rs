@@ -57,7 +57,6 @@ mod tests {
         };
         let negative: InputSettings = Calibration {
             dmin: DVec3::splat(0.2),
-            dmax: DVec3::splat(0.01),
         }
         .into();
         let before = evaluate(

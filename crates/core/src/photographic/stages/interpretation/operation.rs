@@ -39,19 +39,15 @@ impl Hash for Interpretation {
                 if let InputInterpretation::Film(
                     crate::processing::FilmInterpretation::Negative {
                         dmin,
-                        dmax,
                         response,
                         gamma,
                         gamma_balance: balance,
-                        ..
                     },
                 ) = program.input()
                 {
-                    for anchor in [dmin, dmax] {
-                        anchor.is_some().hash(state);
-                        for channel in anchor.into_iter().flat_map(|value| value.to_array()) {
-                            hash_f64(channel, state);
-                        }
+                    dmin.is_some().hash(state);
+                    for channel in dmin.into_iter().flat_map(|value| value.to_array()) {
+                        hash_f64(channel, state);
                     }
                     for control in [
                         response.toe,

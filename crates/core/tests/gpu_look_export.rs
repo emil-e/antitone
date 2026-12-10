@@ -63,7 +63,6 @@ fn fixture() -> (
     .unwrap();
     let calibration = Calibration {
         dmin: DVec3::splat(3000. / 4031.),
-        dmax: DVec3::splat(128. / 4031.),
     };
     let grade =
         AdjustmentLayerSnapshot::new(vec![antitone::adjustment_layers::AdjustmentLayer::global(

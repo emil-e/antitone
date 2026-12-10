@@ -167,10 +167,7 @@ mod tests {
     #[test]
     fn supported_narrow_shadows_move_black_but_specks_and_excluded_patches_do_not() {
         let base = DVec3::new(0.42, 0.3, 0.14);
-        let negative = NegativeInput::from(Calibration {
-            dmin: base,
-            dmax: base * 0.1,
-        });
+        let negative = NegativeInput::from(Calibration { dmin: base });
         let dimensions = [16, 16];
         let mut pixels = [base * 0.8; 256];
         // A very transmissive one-site scratch, isolated dust, and a border leak.

@@ -677,7 +677,6 @@ fn export_replace_decision_dispatches_the_staged_format_and_current_accepted_gra
     ] {
         let mut editor = super::super::tests::authored_fixture(&["patches.dng"]);
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.02)));
         editor.set_test_photo_settings(|photo| photo.exposure = 1.25);
         editor.document.project.roll.exposure = -0.25;
         *editor.photo_crop_mut() = Some(Crop::from_region(Rect {
@@ -835,7 +834,6 @@ fn fixture() -> Editor {
         .unwrap();
     editor.document.visit.current_source = Some(editor.document.state.project.sources[0].id);
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-    editor.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
     editor
 }
 
@@ -871,7 +869,6 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                 editor.document.project.roll,
                 editor.photo_settings(),
                 editor.dmin(),
-                editor.dmax(),
             );
             assert_eq!(
                 editor
@@ -913,7 +910,6 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                     editor.document.project.roll,
                     editor.photo_settings(),
                     editor.dmin(),
-                    editor.dmax()
                 ),
                 grade
             );
@@ -933,7 +929,6 @@ fn orientation_is_source_owned_and_restored_without_changing_grade_on_load() {
                     editor.document.project.roll,
                     editor.photo_settings(),
                     editor.dmin(),
-                    editor.dmax()
                 ),
                 grade
             );

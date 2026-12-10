@@ -5,7 +5,7 @@ pub(super) fn depart(harness: &mut Harness<'_, Editor>, keyboard: bool) {
     if keyboard {
         harness.key_press(egui::Key::ArrowLeft);
     } else {
-        harness.get_by_label("dmax.dng").click();
+        harness.get_by_label("second-patches.dng").click();
     }
     harness.step();
     harness.read(|editor| {
@@ -76,7 +76,6 @@ fn filmstrip_and_arrows_retire_real_picker_callers_without_measuring_or_acceptin
             set_layout(&mut harness, size, width);
             for kind in [
                 PickerCase::Dmin,
-                PickerCase::Dmax,
                 PickerCase::Gamma,
                 PickerCase::RollWb,
                 PickerCase::Wb,
@@ -166,7 +165,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                         .path
                         .file_name()
                         .unwrap(),
-                    "dmax.dng"
+                    "second-patches.dng"
                 );
             });
             save_capture(

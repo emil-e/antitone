@@ -77,7 +77,6 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
             .collect();
         let base = Calibration {
             dmin: DVec3::new(0.28, 0.23, 0.25),
-            dmax: DVec3::new(0.01, 0.005, 0.001),
         };
         let calibration = (base).validate().unwrap();
         let mut cases = vec![(
@@ -94,7 +93,6 @@ fn corrected_viewer_shares_the_field_and_matches_both_cpu_output_targets() {
             let input = InputSettings::Film {
                 interpretation: antitone::processing::FilmInterpretation::Negative {
                     dmin: Some(calibration.dmin),
-                    dmax: Some(calibration.dmax),
                     response,
                     gamma: DEFAULT_GAMMA,
                     gamma_balance: Balance::default(),
@@ -223,12 +221,10 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
         assert!(working.iter().any(|p| p.max_element() > 1.));
         let calibration = Calibration {
             dmin: DVec3::new(0.2, 0.15, 0.1),
-            dmax: DVec3::new(0.008, 0.005, 0.002),
         };
         let input = InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
                 dmin: Some(calibration.dmin),
-                dmax: Some(calibration.dmax),
                 response: Response::film(),
                 gamma: 0.65,
                 gamma_balance: Balance {
@@ -275,7 +271,6 @@ fn reusable_gpu_viewer_matches_cpu_targets_and_extended_srgb_presentation() {
             let settings = InputSettings::Film {
                 interpretation: antitone::processing::FilmInterpretation::Negative {
                     dmin: Some(calibration.dmin),
-                    dmax: Some(calibration.dmax),
                     response,
                     gamma: 0.65,
                     gamma_balance: Balance {

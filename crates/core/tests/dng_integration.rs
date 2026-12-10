@@ -384,7 +384,6 @@ fn large_corner_gain_keeps_picture_samples_usable() {
     );
     let interpretation = antitone::processing::Inversion::new(antitone::processing::Calibration {
         dmin: DVec3::splat(0.7),
-        dmax: DVec3::splat(0.001),
     })
     .unwrap();
     assert!(interpretation.apply(pixel).unwrap().rgb.is_finite());

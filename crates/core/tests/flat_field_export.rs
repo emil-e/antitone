@@ -33,7 +33,7 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
     )
     .unwrap();
     let a = scan.area();
-    // Diagnostic anchors exercise signed/HDR export, not photographic film calibration.
+    // This diagnostic base exercises signed/HDR export rather than calibrating the film.
     let dmin = antitone::sampling::camera::reference(
         &scan,
         Some(&map),
@@ -45,12 +45,7 @@ fn corrected_full_size_tiff_and_ap0_exr_reopen() {
         },
     )
     .unwrap();
-    let calibration = (Calibration {
-        dmin,
-        dmax: dmin * 0.1,
-    })
-    .validate()
-    .unwrap();
+    let calibration = Calibration { dmin }.validate().unwrap();
     let roll = RollSettings {
         exposure: 2.,
         ..RollSettings::default()

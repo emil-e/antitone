@@ -30,12 +30,14 @@ fn imported_roll<R>(
     test: impl FnOnce(Harness<'_, Editor>, Rc<RefCell<FloatCapture>>, tempfile::TempDir) -> R,
 ) -> R {
     let directory = tempfile::tempdir().unwrap();
-    let dmax = directory.path().join("dmax.dng");
+    let second_patches = directory.path().join("second-patches.dng");
     let photo = directory.path().join("working-photo.dng");
-    std::fs::copy(fixture("patches.dng"), &dmax).unwrap();
+    std::fs::copy(fixture("patches.dng"), &second_patches).unwrap();
     std::fs::copy(fixture("roll-0.dng"), &photo).unwrap();
     editor_harness(|mut harness, capture| {
-        harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng"), dmax, photo], cx));
+        harness.enter(|editor, cx| {
+            editor.add_raws(vec![fixture("patches.dng"), second_patches, photo], cx)
+        });
         wait_opened_photo(&mut harness);
         test(harness, capture, directory)
     })
@@ -51,7 +53,6 @@ pub(super) fn calibrated_workflow<R>(
             let mut edit = editor.edit_project("Fixture grade").unwrap();
             edit.update(|project| {
                 project.set_dmin(Some([3000. / 4031.; 3]));
-                project.set_dmax(Some([128. / 4031.; 3]));
                 project.set_gamma(0.75);
                 let layers = project
                     .source_mut(id)
@@ -261,93 +262,71 @@ fn calibration_grade_source_inspection_and_native_pixel_picker_exit_use_widgets(
             )
         });
         harness.read(|editor| assert!(editor.calibration().is_none()));
-        for (name, action, point, expected) in [
-            (
-                "patches.dng",
-                "Pick Dmin (film base)",
-                egui::pos2(32., 32.),
-                3000.,
-            ),
-            ("dmax.dng", "Pick Dmax", egui::pos2(96., 32.), 128.),
-        ] {
-            harness.get_by_label(name).click();
+        let name = "patches.dng";
+        let action = "Pick Dmin (film base)";
+        let point = egui::pos2(32., 32.);
+        harness.get_by_label(name).click();
+        harness.step();
+        wait_for(&mut harness, |e| !e.document.visit.source.pending());
+        harness.read(|editor| {
+            assert_eq!(
+                editor
+                    .document
+                    .visit
+                    .canvas
+                    .ready
+                    .as_ref()
+                    .unwrap()
+                    .path
+                    .file_name()
+                    .unwrap(),
+                name
+            )
+        });
+        if !harness.read(|editor| editor.document.source) {
+            harness.get_by_label("View source").click();
             harness.step();
-            wait_for(&mut harness, |e| !e.document.visit.source.pending());
-            harness.read(|editor| {
-                assert_eq!(
-                    editor
-                        .document
-                        .visit
-                        .canvas
-                        .ready
-                        .as_ref()
-                        .unwrap()
-                        .path
-                        .file_name()
-                        .unwrap(),
-                    name
-                )
-            });
-            if !harness.read(|editor| editor.document.source) {
-                harness.get_by_label("View source").click();
-                harness.step();
-            }
-            harness.get_by_label(action).scroll_to_me();
-            harness.try_run_realtime().unwrap();
-            harness.get_by_label(action).click();
-            harness.step();
-            wait_for(&mut harness, |editor| editor.test_pick().is_some());
-            assert!(harness.get_by_label("Apply").accesskit_node().is_disabled());
-            // Keep the support inside the uniform swatch, including the demosaicer's
-            // neighbours: the authored 32-pixel ramps can influence selection edges.
-            let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
-            let first = layout.screen_point(point - egui::vec2(8., 8.));
-            let last = layout.screen_point(point + egui::vec2(8., 8.));
-            harness.hover_at(first);
-            harness.event(egui::Event::PointerButton {
-                pos: first,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-            harness.hover_at(last);
-            harness.step();
-            harness.event(egui::Event::PointerButton {
-                pos: last,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-            harness.get_by_label("Apply").click();
-            harness.step();
-            wait_for(&mut harness, |e| {
-                let measured = if expected == 3000. {
-                    e.dmin()
-                } else {
-                    e.dmax()
-                };
-                measured.is_some() && !e.interaction_blocked() && !e.document.visit.source.pending()
-            });
-            harness.read(|editor| assert!(editor.test_pick().is_none()));
-            let measured = harness.read(|editor| {
-                if expected == 3000. {
-                    editor.dmin()
-                } else {
-                    editor.dmax()
-                }
-                .unwrap()
-            });
-            assert!(
-                (measured - DVec3::splat(expected / 4031.))
-                    .abs()
-                    .max_element()
-                    <= 2. / 65535.,
-                "{name}: measured={measured:?} expected={}",
-                expected / 4031.
-            );
         }
+        harness.get_by_label(action).scroll_to_me();
+        harness.try_run_realtime().unwrap();
+        harness.get_by_label(action).click();
+        harness.step();
+        wait_for(&mut harness, |editor| editor.test_pick().is_some());
+        assert!(harness.get_by_label("Apply").accesskit_node().is_disabled());
+        // Keep the support inside the uniform swatch, including the demosaicer's
+        // neighbours: the authored 32-pixel ramps can influence selection edges.
+        let layout = harness.read(|editor| editor.active_canvas().last_layout.unwrap().0);
+        let first = layout.screen_point(point - egui::vec2(8., 8.));
+        let last = layout.screen_point(point + egui::vec2(8., 8.));
+        harness.hover_at(first);
+        harness.event(egui::Event::PointerButton {
+            pos: first,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        harness.hover_at(last);
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: last,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        harness.get_by_label("Apply").click();
+        harness.step();
+        wait_for(&mut harness, |editor| {
+            editor.dmin().is_some()
+                && !editor.interaction_blocked()
+                && !editor.document.visit.source.pending()
+        });
+        let measured = harness.read(|editor| {
+            assert!(editor.test_pick().is_none());
+            editor.dmin().unwrap()
+        });
+        assert!((measured - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);
         harness.read(|editor| {
             assert!(editor.calibration().is_some());
             assert!(!editor.document.source);

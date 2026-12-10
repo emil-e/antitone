@@ -92,7 +92,6 @@ mod tests {
             field: None,
             input: Calibration {
                 dmin: DVec3::splat(0.8),
-                dmax: DVec3::splat(0.02),
             }
             .into(),
             roll: RollSettings::default(),

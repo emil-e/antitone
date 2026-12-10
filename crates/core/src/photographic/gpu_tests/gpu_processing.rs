@@ -84,10 +84,8 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
             .unwrap();
         let fixture = CameraFixture::new(&device).await.unwrap();
         let base = DVec3::new(40000., 45000., 50000.);
-        let dense = DVec3::new(5000., 7000., 9000.);
         let calibration = Calibration {
             dmin: base / 65535.,
-            dmax: dense / 65535.,
         };
         let interpretation = NegativeInput {
             response: Response {
@@ -146,15 +144,15 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                         let camera = DVec3::new(code[0] as f64, code[1] as f64, code[2] as f64);
                         let native = if input.is_negative() {
                             // Gamma-one, unshaped inversion is an elementary ratio in code units.
-                            let denominator = base / dense - DVec3::ONE;
-                            let join = base / (DVec3::ONE + 65536. * denominator);
+                            let divisor = (10_f64.powf(0.15) - 1.) * 6.942004590872447 / 0.18;
+                            let join = base / (1. + 65536. * divisor);
                             DVec3::from_array(std::array::from_fn(|c| {
                                 if camera[c] <= join[c] {
                                     65536.
-                                        + (65536. + 1. / denominator[c])
+                                        + (65536. + 1. / divisor)
                                             * (1. - camera[c].max(0.) / join[c])
                                 } else {
-                                    (base[c] / camera[c] - 1.) / denominator[c]
+                                    (base[c] / camera[c] - 1.) / divisor
                                 }
                             }))
                         } else {
@@ -229,7 +227,6 @@ fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() 
     let base = 0.5_f32;
     let calibration = Calibration {
         dmin: DVec3::splat(f64::from(base) + 2_f64.powi(-28)),
-        dmax: DVec3::splat(0.03125),
     };
     // The f64 inputs differ but share the GPU's represented film-base value.
     // Check its zero anchor and signed neighbours rather than f64 agreement here.
@@ -570,7 +567,6 @@ fn grade_test(@builtin(global_invocation_id) id: vec3u) {
 fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
     let cal = Calibration {
         dmin: DVec3::splat(0.5),
-        dmax: DVec3::splat(0.01),
     };
     let extreme = negative(cal, 0.1, Balance::default());
     let limits = wgpu::Limits::default();
@@ -616,10 +612,7 @@ fn valid_creative_controls_do_not_require_a_conservative_range_proof() {
 
 #[test]
 fn extreme_finite_response_and_grade_controls_remain_packable_for_gpu_execution() {
-    let cal = Calibration {
-        dmin: DVec3::ONE,
-        dmax: DVec3::splat(0.01),
-    };
+    let cal = Calibration { dmin: DVec3::ONE };
     let interpretation = negative(
         cal,
         0.1,

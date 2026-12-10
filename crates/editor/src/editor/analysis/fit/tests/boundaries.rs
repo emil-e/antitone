@@ -91,7 +91,7 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
         let mut proposal = proposal(&fit);
         match case {
             0 => proposal.negative.gamma_balance.warmth = f64::NAN,
-            1 => proposal.negative.calibration.dmax = proposal.negative.calibration.dmin,
+            1 => proposal.negative.calibration.dmin = DVec3::ZERO,
             2 => {
                 proposal.photos.pop();
             }
@@ -101,7 +101,7 @@ fn malformed_proposals_fail_at_the_fitting_boundary_without_modifying_captured_s
             4 => {
                 proposal.photos.last_mut().unwrap().contrast = f64::NAN;
             }
-            5 => proposal.negative.calibration.dmax = DVec3::splat(f64::NAN),
+            5 => proposal.negative.calibration.dmin = DVec3::splat(f64::NAN),
             _ => unreachable!(),
         }
         assert!(

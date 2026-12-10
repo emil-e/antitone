@@ -21,7 +21,6 @@ fn noise_reduction_follows_the_negative_roll_and_input_history() {
             editor.apply_input(
                 InputSettings::negative(crate::processing::Calibration {
                     dmin: glam::DVec3::splat(0.8),
-                    dmax: glam::DVec3::splat(0.1),
                 }),
                 cx,
             );

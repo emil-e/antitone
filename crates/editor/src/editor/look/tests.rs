@@ -23,7 +23,6 @@ pub(super) fn editor_with_limits(limits: wgpu::Limits) -> (Editor, source_loadin
     let mut e = fixture();
     e.document = Document::default().into();
     e.set_dmin(None);
-    e.set_dmax(None);
     let (device, queue) = pollster::block_on(async {
         let instance = crate::gpu::instance();
         let adapter = instance.request_adapter(&Default::default()).await.unwrap();

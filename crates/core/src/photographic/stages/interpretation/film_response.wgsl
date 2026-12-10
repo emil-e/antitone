@@ -5,9 +5,7 @@ const STAGE_DIGITAL: u32 = 2u;
 fn invert_negative(scan: vec3f) -> vec3f {
     var rgb: vec3f;
     for(var c = 0u; c < 3u; c++) {
-        if scan[c] == parameters.dmax[c] && scan[c] > 0.0 {
-            rgb[c] = photographic_exp(parameters.anchor.w);
-        } else if scan[c] <= 0.0 {
+        if scan[c] <= 0.0 {
             rgb[c] = parameters.tail[c].y + parameters.tail[c].z;
         } else {
             let ratio = scan[c] / parameters.dmin[c];
@@ -39,18 +37,14 @@ fn invert_film(density: f32, c: u32) -> f32 {
         return tail.y + tail.z * (1.0 - exp(tail.x - density));
     }
     let beta = parameters.shape.x;
-    let gamma = parameters.gamma_mode[c];
+    let gamma = parameters.gamma[c];
     let h = parameters.shape.y / 2.302585092994046;
-    var a: f32;
-    if h * density > gamma * 0.5 {
-        a = 4.0 * beta * density / gamma - beta / h;
-    } else {
-        a = beta * density / (gamma - h * density);
-    }
+    let a = beta * density / (gamma - h * density);
     if a == 0.0 {
         return 0.0;
     }
+    let log_divisor = parameters.shape.z;
     return sign(a) * photographic_exp(
-            (response_log_abs_expm1(a) - parameters.anchor[c]) / beta + parameters.anchor.w,
+            response_log_abs_expm1(a) / beta - log_divisor + parameters.log_roll_gain,
         );
 }

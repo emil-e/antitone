@@ -345,7 +345,6 @@ fn negative_detail_denoises_after_reconstruction_and_export_before_it() {
         InputSettings::Digital {},
         InputSettings::negative(crate::processing::Calibration {
             dmin: DVec3::splat(0.8),
-            dmax: DVec3::splat(0.1),
         }),
     ] {
         project.input = input;
@@ -421,7 +420,6 @@ fn detail_denoise_keeps_its_source_lattice_across_effect_edits_and_integer_pans(
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let (mut project, id) = project(InputSettings::negative(crate::processing::Calibration {
         dmin: DVec3::splat(0.8),
-        dmax: DVec3::splat(0.1),
     }));
     let InputSettings::Film {
         noise_reduction, ..

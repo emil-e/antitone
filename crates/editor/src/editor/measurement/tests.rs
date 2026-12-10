@@ -123,17 +123,6 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             height: 32,
         });
         let expected = crate::sampling::camera::reference_coverage(&scan, None, region).unwrap();
-        let dark = crate::sampling::camera::reference(
-            &scan,
-            None,
-            Rect {
-                x: 80,
-                y: 16,
-                width: 32,
-                height: 32,
-            },
-        )
-        .unwrap();
         let lease = Arc::downgrade(&scan);
         let mut editor = Editor::state();
         editor.gpu = Some(GpuHandles {
@@ -147,7 +136,6 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
                 .unwrap(),
         );
         editor.set_dmin(Some(expected * 1.05));
-        editor.set_dmax(Some(dark));
         editor.document.visit.canvas.ready = Some(ready);
 
         editor.document.cache.set_budget(0);

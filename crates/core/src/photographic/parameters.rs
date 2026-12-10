@@ -13,15 +13,15 @@ use glam::{DMat3, DVec3, Vec4};
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ProcessingParameters {
     pub(crate) dmin: Vec4,
-    pub(crate) dmax: Vec4,
-    pub(crate) gamma_mode: Vec4,
-    pub(crate) anchor: Vec4,
+    pub(crate) gamma: Vec4,
     pub(crate) post: [Vec4; 3],
+    /// Toe, Shoulder, log of the ISO divisor, padding.
     pub(crate) shape: Vec4,
     pub(crate) tail: [Vec4; 3],
     /// Named input stage for the shader; `STAGE_SOURCE` also means "not graded".
     pub(crate) stage: u32,
-    _stage_padding: [u32; 3],
+    pub(crate) log_roll_gain: f32,
+    _padding: [u32; 2],
 }
 
 pub(crate) const STAGE_SOURCE: u32 = 0;
@@ -43,10 +43,9 @@ impl ProcessingParameters {
     pub(crate) fn photographic(roll: RollSettings) -> Result<Self, Error> {
         let post = CameraMatrix::new(roll_wb_matrix(roll.wb)?)?;
         let gain = exposure_multiplier(roll.exposure)?;
-        let anchor = packed_constants(DVec3::ZERO, gain.ln())?;
         Ok(Self {
             post: post.columns,
-            anchor,
+            log_roll_gain: gain.ln() as f32,
             stage: STAGE_DIGITAL,
             ..Self::zeroed()
         })
@@ -55,9 +54,6 @@ impl ProcessingParameters {
     pub fn source() -> Self {
         Self {
             dmin: Vec4::ZERO,
-            dmax: Vec4::ZERO,
-            gamma_mode: Vec4::ZERO,
-            anchor: Vec4::ZERO,
             post: matrix_columns(DMat3::IDENTITY),
             tail: [Vec4::ZERO; 3],
             ..Self::zeroed()
@@ -97,14 +93,10 @@ impl ProcessingParameters {
         let response = negative.parameters()?;
         let gain = exposure_multiplier(roll.exposure)?;
         let matrix = roll_wb_matrix(roll.wb)?;
-        let (toe, shoulder) = negative.response.shape()?;
-        let reference = packed_constants(negative.calibration.dmin, 0.)?;
-        let dmax = packed_constants(negative.calibration.dmax, 0.)?;
-        if (0..3).any(|channel| reference[channel] <= dmax[channel]) {
-            return Err(Error::Gpu("film anchors coincide after f32 packing".into()));
-        }
-        let gamma = packed_constants(negative.channel_gammas()?, 0.)?;
-        let anchor = packed_constants(response.anchor_logs, gain.ln())?;
+        let (toe, shoulder) = response.shape;
+        let reference = packed_constants(response.base, 0.)?;
+        let gamma = packed_constants(response.gammas, 0.)?;
+        let shape = Vec4::new(toe as f32, shoulder as f32, response.log_divisor as f32, 0.);
         let mut tail = [Vec4::ZERO; 3];
         for (output, &[density, value, slope]) in tail.iter_mut().zip(&response.tail) {
             *output = packed_constants(DVec3::new(density, value * gain, slope * gain), 0.)?;
@@ -112,20 +104,18 @@ impl ProcessingParameters {
         let post = CameraMatrix::new(matrix)?;
         let result = Self {
             dmin: reference,
-            dmax,
-            gamma_mode: gamma,
-            shape: Vec4::new(toe as f32, shoulder as f32, 0., 0.),
+            gamma,
+            shape,
             tail,
-            anchor,
             post: post.columns,
             stage: STAGE_NEGATIVE,
-            _stage_padding: [0; 3],
+            log_roll_gain: gain.ln() as f32,
+            _padding: [0; 2],
         };
         // GPU arithmetic may flush subnormal references to zero before division/logarithms.
         if !result.dmin.is_finite()
             || result.dmin.truncate().min_element() < f32::MIN_POSITIVE
-            || !result.gamma_mode.is_finite()
-            || !result.anchor.is_finite()
+            || !result.gamma.is_finite()
             || result.post.iter().any(|v| !v.is_finite())
             || !result.shape.is_finite()
         {
@@ -163,7 +153,7 @@ impl ProcessingParameters {
             ) => {
                 let negative = input.negative_input().ok_or(Error::InvalidCalibration {
                     channel: 0,
-                    reason: "measure Dmin and Dmax",
+                    reason: "measure Dmin",
                 })?;
                 Self::positive(negative, roll, camera_to_ap1)
             }

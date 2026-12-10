@@ -32,7 +32,6 @@ fn authored_directions(directions: &[DVec3]) -> AuthoredRoll {
     let negative = NegativeInput {
         calibration: Calibration {
             dmin: DVec3::splat(0.5),
-            dmax: DVec3::splat(0.03),
         },
         response: Response {
             toe: 1.,
@@ -56,18 +55,9 @@ fn authored_directions(directions: &[DVec3]) -> AuthoredRoll {
                 direction * (0.04 + 0.6 * ((x * 0.09).sin() * (y * 0.11).cos() + 1.) / 2.)
             })
             .collect();
-        // Analytic inverse of the toe=1, shoulder=0 response, not an image
-        // recorded from the estimator. All three channels share known scene light.
-        let gammas = negative.channel_gammas().unwrap();
-        let span = (negative.calibration.dmin / negative.calibration.dmax).ln();
         let raw: Vec<_> = shades
             .iter()
-            .map(|p| {
-                DVec3::from_array(std::array::from_fn(|c| {
-                    negative.calibration.dmin[c]
-                        * (1. + p[c] * (span[c] / gammas[c]).exp_m1()).powf(-gammas[c])
-                }))
-            })
+            .map(|&p| film_transmission(negative, p))
             .collect();
         let indices: Vec<_> = (0..512).map(|i| (2 * i + 1) * raw.len() / 1024).collect();
         pictures.push(indices.iter().map(|&i| raw[i]).collect());
@@ -77,31 +67,45 @@ fn authored_directions(directions: &[DVec3]) -> AuthoredRoll {
     (negative, images, pictures, positives)
 }
 
-fn seed(negative: NegativeInput, count: usize) -> Proposal {
-    Proposal {
-        negative: NegativeInput {
-            gamma_balance: Balance::default(),
-            ..negative
-        },
-        roll: RollSettings {
-            exposure: 0.,
-            wb: Balance {
-                warmth: 0.6,
-                tint: -0.3,
+fn film_transmission(negative: NegativeInput, positive: DVec3) -> DVec3 {
+    // Analytic inverse for toe=1 and shoulder=0. At transmission 10^-0.15,
+    // a neutral channel maps to 0.18 / 6.942004590872447 at zero EV.
+    let gammas = negative.channel_gammas().unwrap();
+    let divisor =
+        (0.15 * std::f64::consts::LN_10 / negative.gamma).exp_m1() * 6.942004590872447 / 0.18;
+    DVec3::from_array(std::array::from_fn(|c| {
+        negative.calibration.dmin[c] * (1. + positive[c] * divisor).powf(-gammas[c])
+    }))
+}
+
+fn seed(negative: NegativeInput, count: usize) -> SeedEstimate {
+    SeedEstimate {
+        proposal: Proposal {
+            negative: NegativeInput {
+                gamma_balance: Balance::default(),
+                ..negative
             },
+            roll: RollSettings {
+                exposure: 0.,
+                wb: Balance {
+                    warmth: 0.6,
+                    tint: -0.3,
+                },
+            },
+            photos: vec![AdjustmentLayerSettings::default(); count],
+            frames: vec![
+                FrameStatistics {
+                    film_samples: 512,
+                    picture_samples: 512,
+                    balance_eligible: 512,
+                    balance_samples: 512,
+                    exposure_samples: 512,
+                    grayness: None
+                };
+                count
+            ],
         },
-        photos: vec![AdjustmentLayerSettings::default(); count],
-        frames: vec![
-            FrameStatistics {
-                film_samples: 512,
-                picture_samples: 512,
-                balance_eligible: 512,
-                balance_samples: 512,
-                exposure_samples: 512,
-                grayness: None
-            };
-            count
-        ],
+        density_spans: DVec3::splat(2.),
     }
 }
 
@@ -182,8 +186,6 @@ fn gamma_selection_uses_defined_colour_evidence_without_dropping_a_coloured_phot
         * DMat3::from_cols(DVec3::X, DVec3::new(0., 1., -0.2), DVec3::Z);
     let cones = crate::color::ap1_to_cones() * matrix;
     let size = images[0].size;
-    let gammas = truth.channel_gammas().unwrap();
-    let span = (truth.calibration.dmin / truth.calibration.dmax).ln();
     for (i, camera) in images[0].camera.iter_mut().enumerate() {
         let x = (i % size[0]) as f64;
         let y = (i / size[0]) as f64;
@@ -194,11 +196,7 @@ fn gamma_selection_uses_defined_colour_evidence_without_dropping_a_coloured_phot
         } else {
             DVec3::new(1. + 0.04 * (y * 0.27).sin(), 1., 1.)
         };
-        let positive = direction * level;
-        *camera = DVec3::from_array(std::array::from_fn(|c| {
-            truth.calibration.dmin[c]
-                * (1. + positive[c] * (span[c] / gammas[c]).exp_m1()).powf(-gammas[c])
-        }));
+        *camera = film_transmission(truth, direction * level);
     }
     pictures[0] = images[0].camera.iter().step_by(24).copied().collect();
     let native: Vec<_> = images[0]
@@ -242,13 +240,13 @@ fn gamma_selection_uses_defined_colour_evidence_without_dropping_a_coloured_phot
         })
         .collect();
     let refs: Vec<_> = images.iter().collect();
-    let mut proposal = seed(truth, images.len());
-    proposal.negative = truth;
+    let mut seed = seed(truth, images.len());
+    seed.proposal.negative = truth;
     let mut model = Captured {
         raster_samples: images[0].camera.len(),
         gamma: Vec::new(),
     };
-    let result = refine(&frames, &refs, proposal, &mut model, &mut || false)
+    let result = refine(&frames, &refs, seed, &mut model, &mut || false)
         .unwrap()
         .unwrap();
     assert_eq!(result.frames.len(), 2);

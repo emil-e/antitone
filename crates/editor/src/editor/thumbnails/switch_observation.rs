@@ -193,7 +193,6 @@ fn workload(
         gpu_bytes: 16 * cache_limits::MIB,
     });
     editor.set_dmin(Some(DVec3::new(0.28, 0.20, 0.14)));
-    editor.set_dmax(Some(DVec3::new(0.028, 0.020, 0.014)));
 
     editor.initialize_viewer(device, queue);
     let services = source::Services::fixture_with_provider(backend, device, queue, &renderers);

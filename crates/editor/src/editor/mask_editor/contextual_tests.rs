@@ -33,12 +33,11 @@ fn gradient_refinement_does_not_require_an_executable_image() {
             let source = editor.document.visit.current_source.unwrap();
             if bad_calibration {
                 if let InputSettings::Film {
-                    interpretation:
-                        crate::processing::FilmInterpretation::Negative { dmin, dmax, .. },
+                    interpretation: crate::processing::FilmInterpretation::Negative { dmin, .. },
                     ..
                 } = &mut editor.document.project.input
                 {
-                    *dmax = *dmin;
+                    *dmin = Some(DVec3::ZERO);
                 }
             } else {
                 let layers = editor

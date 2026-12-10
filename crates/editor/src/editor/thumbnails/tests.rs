@@ -322,7 +322,6 @@ fn failed_thumbnail_entries_charge_owned_diagnostics_to_the_optional_cache() {
 fn correction_changes_image_identity_without_invalidating_unconverted_raw_proxies() {
     let mut document = fixture();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     let id = document.project.sources[0].id;
     let plain = key(&document, id);
     let source = document.project.source(id).unwrap();
@@ -570,7 +569,6 @@ fn unavailable_source_parameters_cannot_fall_back_to_a_calibrated_positive() {
     let mut editor = Editor::state();
     *editor.document = fixture();
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-    editor.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
 
     let source = editor
         .document
@@ -627,7 +625,6 @@ fn thumbnail_grades_follow_roll_and_layers_without_inspection_gain_or_redecode()
             .unwrap();
     assert!(editor.thumbnail_request(&source).unwrap() == canvas);
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-    editor.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
     let recipe = |editor: &Editor, id| {
         editor
             .thumbnail_recipe(id)
@@ -714,7 +711,6 @@ fn uncalibrated_thumbnails_share_inspection_ev_without_changing_grade_or_cache_i
     let mut editor = super::super::tests::fixture();
     *editor.document = fixture();
     editor.set_dmin(None);
-    editor.set_dmax(None);
     let id = editor.document.state.project.sources[0].id;
     let other = editor.document.state.project.sources[1].id;
     editor.document.visit.current_source = Some(id);
@@ -1308,7 +1304,6 @@ fn finish_submission(
 fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_product() {
     let (mut editor, requests) = eager_prefetch_fixture();
     editor.document.state.project.set_dmin(Some([0.8; 3]));
-    editor.document.state.project.set_dmax(Some([0.02; 3]));
     editor
         .document
         .thumbnails
@@ -1355,7 +1350,6 @@ fn offscreen_positive_demand_stays_cpu_only_without_space_for_its_complete_produ
 fn offscreen_card_renders_after_its_cpu_pass_when_retention_space_returns() {
     let (mut editor, requests) = eager_prefetch_fixture();
     editor.document.state.project.set_dmin(Some([0.8; 3]));
-    editor.document.state.project.set_dmax(Some([0.02; 3]));
     editor
         .document
         .thumbnails
@@ -2042,7 +2036,6 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
         document.project.input = crate::processing::InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
                 dmin: None,
-                dmax: None,
                 response: crate::processing::Response::film(),
                 gamma: crate::processing::DEFAULT_GAMMA,
                 gamma_balance: Default::default(),
@@ -2078,7 +2071,6 @@ fn disk_worker_reuses_camera_pixels_for_resident_and_graded_cards() {
             1
         );
         document.project.set_dmin(Some([0.8; 3]));
-        document.project.set_dmax(Some([0.02; 3]));
         let mut positive = Thumbnails::with_disk(
             device.clone(),
             queue.clone(),

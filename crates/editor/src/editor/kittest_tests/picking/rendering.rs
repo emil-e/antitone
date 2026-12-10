@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn completing_initial_calibration_automatically_paints_the_positive() {
+fn film_base_alone_paints_the_positive_and_enables_gamma_picker() {
     editor_harness(|mut h, _| {
         h.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
         wait_opened_photo(&mut h);
@@ -9,66 +9,54 @@ fn completing_initial_calibration_automatically_paints_the_positive() {
             assert!(editor.calibration().is_none());
             assert!(editor.document.source);
         });
-        for (kind, point, expected) in [
-            (PickerCase::Dmax, egui::pos2(96., 32.), 128.),
-            (PickerCase::Dmin, egui::pos2(32., 32.), 3000.),
-        ] {
-            open(&mut h, kind);
-            let layout = h.read(|editor| editor.active_canvas().last_layout.unwrap().0);
-            if kind == PickerCase::Dmax {
-                // Keep the dense patch inside the uniform swatch and away from its ramps.
-                drag(
-                    &mut h,
-                    layout.screen_point(point - egui::vec2(8., 8.)),
-                    layout.screen_point(point + egui::vec2(8., 8.)),
-                );
-                h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply")
-                    .click();
-                h.step();
-            } else {
-                let point = layout.screen_point(point);
-                masks::pointer(&mut h, point, true);
-                masks::pointer(&mut h, point, false);
-            }
-            wait_for(&mut h, |editor| {
-                let measured = if kind == PickerCase::Dmin {
-                    editor.dmin()
-                } else {
-                    editor.dmax()
-                };
-                measured.is_some() && !editor.measurement_pending() && !editor.interaction_blocked()
-            });
-            workflow::wait_settled(&mut h);
-            h.render().unwrap();
-            h.read(|editor| {
-                let measured = if kind == PickerCase::Dmin {
-                    editor.dmin()
-                } else {
-                    editor.dmax()
-                }
-                .unwrap();
-                assert!(
-                    (measured - DVec3::splat(expected / 4031.))
-                        .abs()
-                        .max_element()
-                        <= 2. / 65535.
-                );
-                let waiting_for_dmin = kind == PickerCase::Dmax;
-                assert!(editor.test_pick().is_none());
-                assert_eq!(editor.canvas_inspection(), waiting_for_dmin);
-                assert_eq!(
-                    editor
-                        .canvas_frame
-                        .displayed
-                        .as_ref()
-                        .unwrap()
-                        .view()
-                        .capture()
-                        .is_inspection(),
-                    waiting_for_dmin
-                );
-            });
-        }
+        let role = egui::accesskit::Role::Button;
+        scroll_to_control(&mut h, role, "Gamma & balance");
+        assert!(
+            h.get_by_role_and_label(role, calibration::GAMMA_PICK_LABEL)
+                .accesskit_node()
+                .is_disabled()
+        );
+
+        open(&mut h, PickerCase::Dmin);
+        let point = h.read(|editor| {
+            editor
+                .active_canvas()
+                .last_layout
+                .unwrap()
+                .0
+                .screen_point(egui::pos2(32., 32.))
+        });
+        masks::pointer(&mut h, point, true);
+        masks::pointer(&mut h, point, false);
+        wait_for(&mut h, |editor| {
+            editor.dmin().is_some()
+                && !editor.measurement_pending()
+                && !editor.interaction_blocked()
+        });
+        workflow::wait_settled(&mut h);
+        h.render().unwrap();
+        h.read(|editor| {
+            let measured = editor.dmin().unwrap();
+            assert!((measured - DVec3::splat(3000. / 4031.)).abs().max_element() <= 2. / 65535.);
+            assert!(editor.test_pick().is_none());
+            assert!(!editor.canvas_inspection());
+            assert!(
+                !editor
+                    .canvas_frame
+                    .displayed
+                    .as_ref()
+                    .unwrap()
+                    .view()
+                    .capture()
+                    .is_inspection()
+            );
+        });
+        scroll_to_control(&mut h, role, calibration::GAMMA_PICK_LABEL);
+        assert!(
+            !h.get_by_role_and_label(role, calibration::GAMMA_PICK_LABEL)
+                .accesskit_node()
+                .is_disabled()
+        );
     });
 }
 
@@ -143,7 +131,6 @@ fn picker_preserves_display_and_manual_source_navigation() {
             for source in [false, true] {
                 for kind in [
                     PickerCase::Dmin,
-                    PickerCase::Dmax,
                     PickerCase::Gamma,
                     PickerCase::RollWb,
                     PickerCase::Wb,

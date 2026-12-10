@@ -456,7 +456,6 @@ fn save_open_preserves_the_grade_and_uses_current_lens_development() {
         input: antitone::processing::InputSettings::Film {
             interpretation: antitone::processing::FilmInterpretation::Negative {
                 dmin: Some(DVec3::splat(0.7)),
-                dmax: Some(DVec3::splat(0.01)),
                 response: antitone::processing::Response::film(),
                 gamma: antitone::processing::DEFAULT_GAMMA,
                 gamma_balance: Default::default(),
@@ -572,7 +571,6 @@ fn corrected_tiff_and_ap0_exr_match_scalar_original_samples_with_and_without_fla
             .map(|map| Arc::new(GpuFlatField::new(&device, map).unwrap()));
         let calibration = Calibration {
             dmin: DVec3::splat(0.7),
-            dmax: DVec3::splat(0.01),
         };
         let roll = RollSettings::default();
         let grade = AdjustmentLayerSnapshot::new(

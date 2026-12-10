@@ -12,6 +12,7 @@ use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
+/// The captured recipe must exclude the Roll WB being replaced.
 pub(super) fn roll(
     gpu: &GpuHandles,
     source: &Arc<DevelopedSource>,
@@ -27,16 +28,7 @@ pub(super) fn roll(
     let input = input.with_acquired_reference(source, reference)?;
     let samples = Samples::new(gpu, source, field, coverage, cancelled)?;
 
-    roll_from_samples(&samples, &input, cancelled)
-}
-
-/// The captured recipe must exclude the Roll WB being replaced.
-pub(in crate::editor) fn roll_from_samples(
-    samples: &Samples<'_>,
-    input: &crate::image_recipe::ImageRecipe,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Balance, Error> {
-    let roll = samples.roll(input)?;
+    let roll = samples.roll(&input)?;
     crate::color::neutral_roll_wb(samples.mean(roll, cancelled)?)
 }
 

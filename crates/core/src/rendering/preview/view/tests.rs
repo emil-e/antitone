@@ -86,7 +86,6 @@ fn scan() -> Arc<DevelopedSource> {
 fn calibration() -> Calibration {
     Calibration {
         dmin: DVec3::new(0.19, 0.14, 0.12),
-        dmax: DVec3::new(0.008, 0.004, 0.002),
     }
 }
 
@@ -95,7 +94,6 @@ pub(super) fn negative(gamma: f64) -> InputSettings {
     InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative {
             dmin: Some(calibration.dmin),
-            dmax: Some(calibration.dmax),
             response: crate::processing::Response::film(),
             gamma,
             gamma_balance: crate::color::Balance::default(),
@@ -320,8 +318,9 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             .unwrap();
             let original = read(&device, &queue, source.pixels());
             assert!(original.iter().all(|p| (p[3] as u32 & 8) != 0));
+            // Pick an exposure away from waveform bins' f32 transfer boundaries.
             let photo = AdjustmentLayerSettings {
-                exposure: 0.7,
+                exposure: 0.75,
                 wb: Balance {
                     warmth: 0.2,
                     tint: -0.1,
@@ -391,7 +390,6 @@ fn physical_view_acquisition_and_publication_preserve_original_reference_and_tar
             assert_eq!(original, read(&device, &queue, source.pixels()));
             let changed_cal = Calibration {
                 dmin: cal.dmin * 1.01,
-                ..cal
             };
             let changed_input = processing_input(&device, changed_cal, roll, photo, &scan);
             assert!(

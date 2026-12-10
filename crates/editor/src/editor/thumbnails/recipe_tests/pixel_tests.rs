@@ -116,7 +116,6 @@ fn navigation_reuses_retained_camera_arguments_for_native_and_downstream_edits()
         .push(alternate);
     let mut document: crate::editor::document_scope::DocumentScope = fixture.into();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     let id = document.project.sources[0].id;
     document
         .exposure_slot(&document.initialization, id)

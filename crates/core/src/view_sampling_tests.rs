@@ -66,7 +66,6 @@ fn synthetic(kind: &str) -> Source {
     };
     let calibration = Calibration {
         dmin: DVec3::new(0.19, 0.14, 0.12),
-        dmax: DVec3::new(0.008, 0.004, 0.002),
     };
     let mut camera = Vec::new();
     for y in 0..area.height {

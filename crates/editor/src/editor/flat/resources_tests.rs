@@ -12,7 +12,6 @@ use std::time::Duration;
 fn fixture() -> Editor {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.set_dmax(Some(DVec3::splat(0.02)));
     let id = editor.document.project.sources[0].id;
     let source = editor.document.project.source(id).unwrap();
     let map = Arc::new(

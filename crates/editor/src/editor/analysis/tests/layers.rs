@@ -42,7 +42,6 @@ fn proposal(document: &Document) -> roll_analysis::Proposal {
     roll_analysis::Proposal {
         negative: crate::processing::NegativeInput::from(crate::processing::Calibration {
             dmin: DVec3::new(0.8, 0.4, 0.2),
-            dmax: DVec3::new(0.04, 0.02, 0.01),
         }),
         roll: document.project.roll,
         photos: vec![
@@ -96,7 +95,7 @@ fn photo_initialization_replaces_only_analyzed_layers_and_retains_id_history() {
     let fitted = analyzed.negative;
     let candidate = proposed_document(&editor.document, analyzed).unwrap();
     assert_eq!(editor.document.state.project, before);
-    assert_eq!(candidate.project.roll.exposure, 0.5);
+    assert_eq!(candidate.project.roll.exposure, 0.);
     let negative = candidate.project.input.negative_input().unwrap();
     assert_eq!(negative.calibration, fitted.calibration);
     assert_eq!(negative.gamma_balance, fitted.gamma_balance);

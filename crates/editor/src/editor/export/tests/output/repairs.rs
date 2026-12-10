@@ -44,7 +44,6 @@ fn edge_border(area: Rect) -> RepairMask {
 fn film_mtf_with_a_failed_repair_outside_the_crop_exports_unrepaired_pixels() {
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
-    editor.set_dmax(Some(DVec3::splat(0.02)));
     let id = editor.document.visit.current_source.unwrap();
     let area = editor.document.state.fixture_area(id);
     let area = Rect {
@@ -153,7 +152,6 @@ fn cold_reopened_exports_apply_successful_heals_and_leave_failed_targets_unchang
             },
         );
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.02)));
         let nodes = (0..8)
             .map(|i| {
                 [

@@ -66,10 +66,9 @@ fn supplied_m9_editor_import_save_open_and_bounded_exports() {
                 .uses_sdk()
         );
         editor.set_dmin(Some(DVec3::splat(0.75)));
-        editor.set_dmax(Some(DVec3::splat(0.01)));
         editor.document.project.roll = RollSettings::default();
         // Exercise the real full-resolution source while keeping generated files tiny.
-        // These declared anchors are plumbing inputs, not a grade of this camera photograph.
+        // The declared film base is a plumbing input, not a grade of this camera photograph.
         *editor.photo_crop_mut() = Some(crate::crop::Crop {
             center: [1024., 1024.],
             size: [32, 32],
@@ -152,7 +151,6 @@ fn authored_gpu_export_worker_preserves_snapshots_files_and_operation_identity_w
             editor.status
         );
         editor.set_dmin(Some(DVec3::splat(3000. / 4031.)));
-        editor.set_dmax(Some(DVec3::splat(128. / 4031.)));
         editor.document.project.roll = RollSettings::default();
         editor.set_test_photo_settings(|photo| {
             *photo = AdjustmentLayerSettings {
@@ -287,7 +285,6 @@ fn authored_production_worker_keeps_captured_repairs_look_and_destination_safe_o
             },
         );
         editor.set_dmin(Some(DVec3::splat(0.8)));
-        editor.set_dmax(Some(DVec3::splat(0.02)));
         editor.document.project.roll = RollSettings::default();
         let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
         *editor.photo_crop_mut() = Some(Crop {

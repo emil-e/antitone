@@ -68,7 +68,6 @@ impl Editor {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum PickerCase {
     Dmin,
-    Dmax,
     Gamma,
     RollWb,
     Wb,
@@ -78,7 +77,6 @@ impl PickerCase {
     pub(super) fn display(self) -> picking::Display {
         match self {
             Self::Dmin => calibration::DMIN,
-            Self::Dmax => calibration::DMAX,
             Self::Gamma => calibration::GAMMA,
             Self::RollWb => white_balance::ROLL,
             Self::Wb => white_balance::LAYER,
@@ -93,7 +91,6 @@ impl Editor {
         }
         let task = match case {
             PickerCase::Dmin => cx.spawn(calibration::pick_dmin),
-            PickerCase::Dmax => cx.spawn(calibration::pick_dmax),
             PickerCase::Gamma => cx.spawn(calibration::pick_gamma),
             PickerCase::RollWb => cx.spawn(white_balance::pick_roll),
             PickerCase::Wb => cx.spawn(white_balance::pick_layer),
@@ -159,7 +156,6 @@ pub(super) fn with_registered_photo(editor: &mut Editor) {
 pub(super) fn fixture() -> Editor {
     let mut editor = Editor::state();
     editor.set_dmin(Some(DVec3::new(0.2, 0.15, 0.1)));
-    editor.set_dmax(Some(DVec3::new(0.008, 0.005, 0.002)));
     editor
 }
 
@@ -478,12 +474,7 @@ fn every_picker_preserves_precise_edge_navigation_and_orientation_on_entry() {
         editor.photo_orientation(),
     );
     let grade = (editor.document.project.roll, editor.photo_settings());
-    for kind in [
-        PickerCase::Dmin,
-        PickerCase::Dmax,
-        PickerCase::Gamma,
-        PickerCase::Wb,
-    ] {
+    for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
         editor.preview_picker(kind);
         assert_eq!(editor.document.visit.canvas.viewport, precise);
         assert_eq!(
@@ -901,7 +892,6 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax(),
             editor.document.source,
             editor.document.target(),
         );
@@ -947,7 +937,6 @@ fn tab_clicks_show_only_the_selected_scope_without_changing_view_or_crop_draft()
                     editor.document.project.roll,
                     editor.photo_settings(),
                     editor.dmin(),
-                    editor.dmax(),
                     editor.document.source,
                     editor.document.target()
                 ),
@@ -1159,12 +1148,7 @@ fn picker_toolbar_layout_does_not_rescale_a_fitted_composition() {
     editor.started = true;
     editor.document.source = false;
     let context = egui::Context::default();
-    for kind in [
-        PickerCase::Gamma,
-        PickerCase::Wb,
-        PickerCase::Dmin,
-        PickerCase::Dmax,
-    ] {
+    for kind in [PickerCase::Gamma, PickerCase::Wb, PickerCase::Dmin] {
         for _ in 0..3 {
             app_frame(&mut editor, &context, vec![]);
         }
@@ -1256,7 +1240,6 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
         editor.document.project.roll,
         editor.photo_settings(),
         editor.dmin(),
-        editor.dmax(),
     );
     editor.document.visit.canvas.viewport.zoom = Some(2.);
     let viewport = editor.document.visit.canvas.viewport;
@@ -1294,7 +1277,6 @@ fn crop_draft_cancel_and_apply_are_transactional_and_source_owned() {
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax()
         ),
         grade
     );
@@ -1322,7 +1304,6 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
         editor.document.project.roll,
         editor.photo_settings(),
         editor.dmin(),
-        editor.dmax(),
     );
     editor.begin_crop();
     let area = editor.document.visit.canvas.ready.as_ref().unwrap().area;
@@ -1349,7 +1330,6 @@ fn straightened_drafts_and_picks_are_transactional_and_measure_canvas_coverage()
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax()
         )
     );
     let composition = Composition::with_crop(
@@ -1435,14 +1415,8 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
         editor.document.project.roll,
         editor.photo_settings(),
         editor.dmin(),
-        editor.dmax(),
     );
-    for kind in [
-        PickerCase::Dmin,
-        PickerCase::Dmax,
-        PickerCase::Gamma,
-        PickerCase::Wb,
-    ] {
+    for kind in [PickerCase::Dmin, PickerCase::Gamma, PickerCase::Wb] {
         editor.document.visit.canvas.last_layout = Some((original, 2.));
         editor.preview_picker(kind);
         let measuring = editor.canvas_composition(area);
@@ -1461,7 +1435,6 @@ fn cropped_pickers_preserve_the_current_image_and_source_anchor() {
                 editor.document.project.roll,
                 editor.photo_settings(),
                 editor.dmin(),
-                editor.dmax()
             ),
             state
         );
@@ -1684,7 +1657,6 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
         editor.document.project.roll,
         editor.photo_settings(),
         editor.dmin(),
-        editor.dmax(),
     );
     let context = egui::Context::default();
     for label in [
@@ -1737,7 +1709,6 @@ fn orientation_buttons_transform_displayed_photo_and_preserve_crop_and_other_sco
                 editor.document.project.roll,
                 editor.photo_settings(),
                 editor.dmin(),
-                editor.dmax()
             ),
             unchanged
         );
@@ -1772,7 +1743,6 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax(),
         );
         for label in ["Flip horizontal", "Flip vertical"] {
             let before = (
@@ -1846,7 +1816,6 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
                 editor.document.project.roll,
                 editor.photo_settings(),
                 editor.dmin(),
-                editor.dmax()
             ),
             unchanged
         );
@@ -1874,7 +1843,6 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
         editor.document.project.roll,
         editor.photo_settings(),
         editor.dmin(),
-        editor.dmax(),
     );
     let context = egui::Context::default();
     for _ in 0..3 {
@@ -1916,7 +1884,6 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax()
         ),
         unchanged
     );
@@ -1968,7 +1935,6 @@ fn roll_turn_controls_preserve_photo_crop_and_grade_and_are_disabled_during_pick
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax()
         ),
         unchanged
     );
@@ -2044,7 +2010,6 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
         editor.document.project.roll,
         editor.photo_settings(),
         editor.dmin(),
-        editor.dmax(),
     );
     let context = egui::Context::default();
     let orientation = editor.photo_orientation();
@@ -2062,7 +2027,6 @@ fn contextual_crop_reset_preserves_orientation_grade_and_accepted_state_until_ap
             editor.document.project.roll,
             editor.photo_settings(),
             editor.dmin(),
-            editor.dmax()
         ),
         grade
     );
@@ -2135,7 +2099,7 @@ fn repicking_uses_current_selection_and_starts_without_a_rectangle() {
     assert_eq!(editor.dmin(), Some(value));
     editor.document.state.project.sources.clear();
     assert!(editor.calibration().is_some());
-    editor.preview_picker(PickerCase::Dmax);
+    editor.preview_picker(PickerCase::Dmin);
     assert!(editor.test_pick_region().is_none());
     assert!(!editor.measurement_pending());
 }
@@ -2386,22 +2350,18 @@ fn section_expansion_is_scope_specific_and_does_not_change_project_state() {
 }
 
 #[test]
-fn collapsed_calibration_keeps_missing_measurements_visible() {
+fn collapsed_calibration_keeps_film_base_status_visible() {
     let context = egui::Context::default();
     let mut editor = fixture();
     editor.set_dmin(None);
-    editor.set_dmax(None);
     click_section_header(&mut editor, &context, "Calibration");
     let text = controls_frame(&mut editor, &context, 315., vec![]);
-    assert!(
-        text.iter()
-            .any(|(label, _)| label == "Dmin + Dmax not measured")
-    );
-    assert!(!text.iter().any(|(label, _)| label == "Pick Dmax"));
+    assert!(text.iter().any(|(label, _)| label == "Dmin not measured"));
+    assert!(!text.iter().any(|(label, _)| label == "Dmin (film base)"));
     editor.set_dmin(Some(glam::DVec3::splat(0.2)));
     let text = controls_frame(&mut editor, &context, 315., vec![]);
-    assert!(text.iter().any(|(label, _)| label == "Dmax not measured"));
-    assert!(!text.iter().any(|(label, _)| label == "Pick Dmax"));
+    assert!(text.iter().any(|(label, _)| label == "Dmin measured"));
+    assert!(!text.iter().any(|(label, _)| label == "Dmin (film base)"));
 }
 
 #[test]
@@ -2473,7 +2433,7 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
             ..AdjustmentLayerSettings::default()
         }
     });
-    let calibration = (editor.dmin(), editor.dmax());
+    let calibration = editor.dmin();
     let photo = editor.photo_settings();
     let shape = crate::processing::Response {
         toe: 3.,
@@ -2518,7 +2478,7 @@ fn section_and_color_resets_preserve_calibration_and_other_edit_scopes() {
     click_section_reset(&mut editor, &context, "Exposure");
     assert_eq!(editor.photo_settings().exposure, 0.);
     assert_eq!(editor.document.project.roll, roll);
-    assert_eq!((editor.dmin(), editor.dmax()), calibration);
+    assert_eq!(editor.dmin(), calibration);
 }
 
 #[test]
@@ -2549,7 +2509,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
     });
     let photo = editor.photo_settings();
     let roll = editor.document.project.roll;
-    let calibration = (editor.dmin(), editor.dmax());
+    let calibration = editor.dmin();
     editor.set_test_busy(true);
     click_section_reset(&mut editor, &context, "Tone");
     assert_eq!(editor.photo_settings(), photo);
@@ -2577,7 +2537,7 @@ fn photographic_section_resets_are_scoped_and_disabled_while_busy() {
         }
     );
     assert_eq!(editor.document.project.roll, roll);
-    assert_eq!((editor.dmin(), editor.dmax()), calibration);
+    assert_eq!(editor.dmin(), calibration);
 }
 
 #[test]
@@ -2607,7 +2567,6 @@ fn digital_can_be_selected_after_an_empty_negative_import_failure() {
     let negative = InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative {
             dmin: None,
-            dmax: None,
             response: crate::processing::Response::film(),
             gamma: crate::processing::DEFAULT_GAMMA,
             gamma_balance: Balance::default(),

@@ -33,7 +33,6 @@ fn cold_editor(limits: wgpu::Limits) -> (Editor, Arc<Mutex<Vec<PathBuf>>>) {
         }))
         .unwrap();
     document.project.set_dmin(Some([0.8; 3]));
-    document.project.set_dmax(Some([0.02; 3]));
     for source in document.project.sources.iter_mut() {
         source.crop = Some(crate::crop::Crop {
             center: [200., 200.],

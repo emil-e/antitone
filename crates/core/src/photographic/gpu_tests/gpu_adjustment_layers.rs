@@ -41,7 +41,6 @@ fn context() -> (wgpu::Device, crate::gpu::submission::Queue, CameraFixture) {
 fn calibration() -> Calibration {
     Calibration {
         dmin: DVec3::new(0.19, 0.14, 0.12),
-        dmax: DVec3::new(0.008, 0.004, 0.002),
     }
 }
 
@@ -463,7 +462,6 @@ fn tightened_global_local_bounds_admit_photographic_stacks_with_independent_pixe
         let input = InputSettings::Film {
             interpretation: crate::processing::FilmInterpretation::Negative {
                 dmin: Some(calibration().dmin),
-                dmax: Some(calibration().dmax),
                 response: Response::film(),
                 gamma,
                 gamma_balance: Balance::default(),
@@ -975,7 +973,6 @@ fn full_and_fractional_weights_apply_exposure_contrast_and_saturation() {
     let input = InputSettings::Film {
         interpretation: crate::processing::FilmInterpretation::Negative {
             dmin: Some(calibration().dmin),
-            dmax: Some(calibration().dmax),
             response: Response::film(),
             gamma: 0.65,
             gamma_balance: Balance::default(),
