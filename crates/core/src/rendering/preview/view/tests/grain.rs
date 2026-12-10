@@ -223,6 +223,51 @@ fn render_probe(
     read(device, queue, rendered.product.as_ref().unwrap().pixels())
 }
 
+#[test]
+fn grain_amount_and_colour_render_at_endpoints_with_image_mtf_retained() {
+    pollster::block_on(async {
+        let (device, queue, renderer, kernels) = context().await;
+        let base = ProbeConfig {
+            side: 24,
+            impulse: true,
+            ..Default::default()
+        };
+        let render = |enabled, amount, colour, has_grain| {
+            let view = configured_probe(
+                &device,
+                &renderer,
+                &kernels,
+                ProbeConfig {
+                    enabled,
+                    amount,
+                    colour,
+                    ..base
+                },
+                17,
+            );
+            assert_eq!(cached_field(&view).is_some(), has_grain);
+            view.ensure_submitted(&device, &queue, &|| {});
+            read(&device, &queue, view.product.as_ref().unwrap().pixels())
+        };
+
+        let clean = render(false, 0., 0., false);
+        let mtf = render(true, 0., 0., false);
+        let center = base.side / 2 * (base.side + 1);
+        assert!(mtf[center][1] < clean[center][1]);
+        assert!(mtf[center + 1][1] > clean[center + 1][1]);
+        assert_eq!(render(true, -1., 0.5, false), mtf);
+        assert_eq!(render(true, f64::NAN, 1., false), mtf);
+
+        let monochrome = render(true, 0.20, 0., true);
+        let colour = render(true, 0.20, 1., true);
+        assert_ne!(monochrome, mtf);
+        assert_ne!(monochrome, colour);
+        assert_eq!(render(true, f64::MAX, -1., true), monochrome);
+        assert_eq!(render(true, 0.20, f64::INFINITY, true), monochrome);
+        assert_eq!(render(true, f64::MAX, f64::MAX, true), colour);
+    });
+}
+
 fn gradient_bandwidth(values: &[f64]) -> f64 {
     let mean = values.iter().sum::<f64>() / values.len() as f64;
     let mut energy = 0.;

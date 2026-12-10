@@ -37,6 +37,69 @@ pub(super) fn painted(harness: &mut Harness<'_, Editor>) {
     }
 }
 
+#[test]
+fn out_of_range_grain_controls_reopen_render_and_remain_editable() {
+    use crate::{
+        processing::InputSettings,
+        project::{Project, Save, Source},
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("texture.antitone");
+    let mut project = Project {
+        input: InputSettings::Digital {},
+        ..Default::default()
+    };
+    project
+        .add_source(Source::new(fixture("roll-0.dng")))
+        .unwrap();
+    project.rendering.grain = GrainSettings {
+        enabled: true,
+        amount: 0.3,
+        colour: -0.5,
+        ..Default::default()
+    };
+    project.save(&path, Save::New).unwrap();
+
+    editor_harness(|mut h, _| {
+        open_project(&mut h, path);
+        wait_opened_photo(&mut h);
+        h.read(|editor| assert!(!editor.dialogs.is_open(), "{}", editor.status));
+        if h.read(|editor| editor.document.source) {
+            h.get_by_label("View source").click();
+            h.step();
+        }
+        painted(&mut h);
+        stage(&mut h, "Rendering");
+        h.read(|editor| {
+            assert_eq!(
+                editor.document.project.rendering.grain,
+                project.rendering.grain
+            );
+            assert!(!editor.document.dirty());
+            assert!(editor.preview_failure_status().is_none());
+        });
+
+        enter_numeric(&mut h, "Amount", "0.07");
+        h.read(|editor| assert_eq!(editor.document.project.rendering.grain.colour, -0.5));
+        enter_numeric(&mut h, "Colour", "0.7");
+        painted(&mut h);
+        h.read(|editor| {
+            let grain = editor.document.project.rendering.grain;
+            assert_eq!(
+                grain,
+                GrainSettings {
+                    amount: 0.07,
+                    colour: 0.7,
+                    ..project.rendering.grain
+                }
+            );
+            assert!(editor.document.dirty());
+            assert!(editor.preview_failure_status().is_none());
+        });
+    });
+}
+
 fn select_preset(h: &mut Harness<'_, Editor>, label: &str) {
     h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Preset")
         .scroll_to_me();

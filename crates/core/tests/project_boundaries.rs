@@ -130,6 +130,9 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
     gamma_balance.tint = 0.375;
     expected.rendering.halation.enabled = true;
     expected.rendering.halation.strength = 0.;
+    expected.rendering.grain.enabled = true;
+    expected.rendering.grain.amount = 0.;
+    expected.rendering.grain.colour = 0.;
 
     let mut wire = serde_json::to_value(&expected).unwrap();
     for field in [
@@ -139,6 +142,8 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
         "/sources/0/adjustment_layers/0/adjustment/photo/wb/tint",
         "/input/noise_reduction/luminance",
         "/rendering/halation/strength",
+        "/rendering/grain/amount",
+        "/rendering/grain/colour",
     ] {
         *wire.pointer_mut(field).unwrap() = serde_json::Value::Null;
     }
@@ -156,6 +161,8 @@ fn null_adjustments_load_as_zero_and_nonfinite_adjustments_save_as_zero() {
     };
     noise_reduction.luminance = f64::NEG_INFINITY;
     in_memory.rendering.halation.strength = f64::NAN;
+    in_memory.rendering.grain.amount = f64::INFINITY;
+    in_memory.rendering.grain.colour = f64::NAN;
     in_memory.save(&path, Save::Replace).unwrap();
     let written: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -225,7 +232,7 @@ fn invalid_records_cannot_replace_a_saved_project() {
         {
             let mut p = project.clone();
             p.rendering.grain.enabled = true;
-            p.rendering.grain.amount = 0.21;
+            p.rendering.grain.size = 0.;
             p
         },
         {

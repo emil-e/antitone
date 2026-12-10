@@ -282,7 +282,7 @@ mod tests {
     fn halation_edits_check_halation_without_checking_grain() {
         let mut editor = crate::editor::tests::fixture();
         editor.document.project.rendering.grain.enabled = true;
-        editor.document.project.rendering.grain.amount = grain::MAX_AMOUNT + 1.;
+        editor.document.project.rendering.grain.image_sigma = grain::MAX_SIZE + 1.;
 
         editor.halation_control(response("strength"), |halation| halation.strength = 0.25);
         assert_eq!(editor.document.project.rendering.halation.strength, 0.25);
