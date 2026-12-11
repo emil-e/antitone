@@ -1,7 +1,7 @@
 # Photo controls
 
-**Photo** contains adjustment layers for the active photograph. The toolbar next to
-the Antitone wordmark is available on every tab. Use its **Turn left / right** and
+**Photo** contains adjustment layers for the active photograph. The photo toolbar at
+the right of the viewer bar is available on every tab. Use its **Turn left / right** and
 **Flip horizontal / vertical** to change one photograph, or
 [Scan geometry](conversion.md#scan-geometry) to orient all film scans together.
 
@@ -72,7 +72,8 @@ current aspect ratio and **Option / Alt** to resize from the centre.
   angle; the crop section reset clears the crop and angle.
 - **Thirds guides** show a composition grid. **Fit crop** fits the current crop
   in the viewer.
-- **Apply** accepts the crop; **Cancel** discards the draft.
+- In the drawer above the inspector tabs, **Apply** accepts the crop and **Cancel**
+  discards the draft.
 
 ### Auto-crop
 
@@ -98,7 +99,7 @@ detail for dust, so review the suggestions before creating repairs.
 2. Click a colour patch to inspect that spot at **100%**. The patch can be lighter
    or darker than the photo to make dust easier to see. Rings show where to look,
    not the area that will be healed. Hold **H** to hide them while inspecting.
-3. Uncheck anything you want to keep. Click **Create N repairs** below the viewer
+3. Uncheck anything you want to keep. Click **Create N repairs** in the drawer header
    to repair the checked suggestions currently shown. **Cancel** leaves the photo
    unchanged. If a location can't be repaired, the status message tells you.
 

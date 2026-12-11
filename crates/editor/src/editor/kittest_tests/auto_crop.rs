@@ -192,10 +192,7 @@ fn assert_lifecycle(h: &Harness<'_, Editor>, size: egui::Vec2) {
             .get_by_role_and_label(egui::accesskit::Role::Button, label)
             .rect();
         assert!(
-            rect.left() >= canvas.left()
-                && rect.right() <= canvas.right()
-                && rect.top() >= canvas.bottom()
-                && rect.bottom() <= size.y,
+            rect.left() >= canvas.right() && rect.right() <= size.x && rect.bottom() <= size.y,
             "{label}: {rect:?}, {canvas:?}"
         );
     }
@@ -391,6 +388,31 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
 }
 
 #[test]
+fn drawer_apply_commits_the_typed_crop_angle_without_enter() {
+    setup(|mut h, _| {
+        stage(&mut h, "Photo");
+        click_action(&mut h, "Crop & straighten");
+        let angle = egui::accesskit::Role::SpinButton;
+        scroll_to_control(&mut h, angle, "Angle");
+        h.get_by_role_and_label(angle, "Angle").click();
+        h.step();
+        assert!(h.ctx.text_edit_focused());
+        h.event(egui::Event::Text("7.5".into()));
+        h.step();
+        h.read(|editor| assert_eq!(editor.document.crop_edit().unwrap().draft.angle, 0.));
+
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply")
+            .click();
+        h.step();
+        h.read(|editor| {
+            assert!(editor.document.crop_edit().is_none());
+            let degrees = editor.photo_crop().unwrap().angle.to_degrees().abs();
+            assert!((degrees - 7.5).abs() < 1e-6, "accepted {degrees}°");
+        });
+    });
+}
+
+#[test]
 fn photo_auto_crop_initializes_the_normal_crop_draft_at_both_layouts() {
     for (name, size, width) in [
         ("normal", egui::vec2(1100., 800.), 315.),
@@ -490,7 +512,7 @@ fn closing_the_drawer_returns_the_tabs_to_normal_scope_spacing() {
 }
 
 #[test]
-fn scopes_stay_fixed_while_the_drawer_and_tabs_scroll_together() {
+fn scopes_and_tool_actions_stay_fixed_while_drawer_contents_and_tabs_scroll() {
     use egui::accesskit::Role;
 
     setup(|mut h, _| {
@@ -499,9 +521,36 @@ fn scopes_stay_fixed_while_the_drawer_and_tabs_scroll_together() {
         click_action(&mut h, "Crop & straighten");
         let before = h.read(|editor| editor.document.crop_edit().unwrap().draft);
         let scopes = h.get_by_label("Scopes").rect();
+        let apply = h.get_by_role_and_label(Role::Button, "Apply").rect();
+        let cancel = h.get_by_role_and_label(Role::Button, "Cancel").rect();
         let launch = h.get_by_role_and_label(Role::Button, "Auto-crop").rect();
         let tab = h.get_by_role_and_label(Role::Tab, "Photo").rect();
-        assert!(scopes.bottom() < launch.top() && launch.bottom() < tab.top());
+        assert!(scopes.bottom() < apply.top() && apply.bottom() < launch.top());
+        assert!(launch.bottom() < tab.top());
+
+        let surface_around = |controls| {
+            h.output()
+                .shapes
+                .iter()
+                .filter_map(|shape| {
+                    let egui::Shape::Rect(rect) = &shape.shape else {
+                        return None;
+                    };
+                    (rect.fill != egui::Color32::TRANSPARENT && rect.rect.contains_rect(controls))
+                        .then_some((rect.rect.intersect(shape.clip_rect), rect.fill))
+                })
+                .min_by(|(a, _), (b, _)| a.area().total_cmp(&b.area()))
+                .expect("tool background")
+        };
+        let (header, header_fill) = surface_around(apply.union(cancel));
+        let angle = h.get_by_role_and_label(Role::SpinButton, "Angle").rect();
+        let (body, body_fill) = surface_around(launch.union(angle));
+        assert_eq!(header_fill, body_fill);
+        assert_eq!(header.x_range(), body.x_range());
+        assert!(
+            (header.bottom() - body.top()).abs() <= 0.5,
+            "{header:?} vs {body:?}"
+        );
 
         h.event(egui::Event::PointerMoved(launch.center()));
         h.event(egui::Event::MouseWheel {
@@ -514,6 +563,11 @@ fn scopes_stay_fixed_while_the_drawer_and_tabs_scroll_together() {
         let launch_after = h.get_by_role_and_label(Role::Button, "Auto-crop").rect();
         let tab_after = h.get_by_role_and_label(Role::Tab, "Photo").rect();
         assert_eq!(h.get_by_label("Scopes").rect(), scopes);
+        assert_eq!(h.get_by_role_and_label(Role::Button, "Apply").rect(), apply);
+        assert_eq!(
+            h.get_by_role_and_label(Role::Button, "Cancel").rect(),
+            cancel
+        );
         assert!(
             tab_after.top() < tab.top(),
             "scrolling over the drawer moves the tabs"
@@ -544,15 +598,22 @@ fn photo_auto_crop_drawer_updates_only_its_draft_and_dust_can_switch_directly_to
             });
             click_action(&mut h, "Dust repair");
             h.read(|editor| assert!(editor.dusting()));
-            click_action(&mut h, "Crop & straighten");
-            h.read(|editor| {
-                assert!(editor.cropping());
+            scroll_to_control(&mut h, egui::accesskit::Role::Button, "Crop & straighten");
+            h.get_by_label("Crop & straighten").click();
+            h.step();
+            let before = h.read(|editor| {
                 assert!(!editor.dusting());
+                let edit = editor.document.crop_edit().unwrap();
+                assert!(
+                    edit.layout.is_some(),
+                    "replacement tool paints on the click pass"
+                );
+                edit.draft
             });
-            let before = h.read(|editor| editor.document.crop_edit().unwrap().draft);
             let state = h.read(|editor| editor.document.crop_state().unwrap());
             let weak = std::rc::Rc::downgrade(&state);
             drop(state);
+            scroll_to_control(&mut h, egui::accesskit::Role::Button, "Auto-crop");
             click_action(&mut h, "Auto-crop");
             wait_for(&mut h, |editor| !editor.document.crop_auto_crop_pending());
             let expected = margin::expected_crop(&h, id, h.read(|editor| editor.auto_crop_margin));

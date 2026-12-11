@@ -106,6 +106,7 @@ impl Editor {
                 .is_some_and(|id| self.document.project.source(id).is_ok())
     }
 
+    #[cfg(test)]
     pub(super) fn finish_pick(&mut self, cx: &UiContext<'_, Self>) {
         if self.document.analysis_review().is_some() {
             self.status = "Analysis review cancelled; grade unchanged".into();
@@ -115,6 +116,7 @@ impl Editor {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn apply_pick(&mut self, cx: &UiContext<'_, Self>) {
         if self.current_tool().is_some() {
             self.dispatch_tool(tool::Action::Primary, cx);
@@ -192,6 +194,7 @@ impl tool::Tool for PickTool {
                 .unwrap_or("Click to measure a patch, or drag a rectangle and choose Apply. Drag its edges or corners to resize."),
             navigation_help: None,
             fit_label: "Fit",
+            inspection: Default::default(),
         }
     }
 
@@ -202,57 +205,51 @@ impl tool::Tool for PickTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         let mut patch = None;
-        let layout = viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::photograph_controls,
-            |tool, surface, editor, cx| {
-                let mut canvas = surface.selected()?;
-                let composition = tool.composition(canvas.composition);
-                let rect = canvas.response.rect;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout =
-                    |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-                let mut response = canvas.response.clone();
-                navigation::consume_primary(&mut response);
-                let (layout, panning) = {
-                    let viewport = tool.viewport(editor);
-                    let layout = canvas.layout(viewport, relayout);
-                    navigation::navigate_view(viewport, canvas.ui, &response, layout, relayout)
-                };
-                let space = canvas.ui.input(|input| input.key_down(egui::Key::Space));
-                if canvas.ui.is_enabled() && !editor.interaction_blocked() && !panning && !space {
-                    patch = tool.select(canvas.ui, canvas.response, layout);
-                    if patch.is_none()
-                        && (canvas.response.hovered() || canvas.response.dragged())
-                        && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
-                    {
-                        let state = tool.state.borrow();
-                        canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
-                            layout,
-                            point,
-                            state.region,
-                            state.drag,
-                            canvas.response.dragged_by(egui::PointerButton::Primary),
-                        ));
-                    }
-                }
-                if !canvas
-                    .ui
-                    .input(|input| input.pointer.button_down(egui::PointerButton::Primary))
-                {
-                    tool.state.borrow_mut().drag = None;
-                }
-                canvas.paint_image(editor, layout, false, cx);
+        let layout = viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+            let mut canvas = surface.selected()?;
+            let composition = tool.composition(canvas.composition);
+            let rect = canvas.response.rect;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout =
+                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
+            let mut response = canvas.response.clone();
+            navigation::consume_primary(&mut response);
+            let (layout, panning) = {
+                let viewport = tool.viewport(editor);
+                let layout = canvas.layout(viewport, relayout);
+                navigation::navigate_view(viewport, canvas.ui, &response, layout, relayout)
+            };
+            let space = canvas.ui.input(|input| input.key_down(egui::Key::Space));
+            if canvas.ui.is_enabled() && !editor.interaction_blocked() && !panning && !space {
+                patch = tool.select(canvas.ui, canvas.response, layout);
                 if patch.is_none()
-                    && let Some(region) = tool.state.borrow().region
+                    && (canvas.response.hovered() || canvas.response.dragged())
+                    && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
                 {
-                    paint_selection(canvas.ui, layout, region);
+                    let state = tool.state.borrow();
+                    canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
+                        layout,
+                        point,
+                        state.region,
+                        state.drag,
+                        canvas.response.dragged_by(egui::PointerButton::Primary),
+                    ));
                 }
-                Some(layout)
-            },
-        );
+            }
+            if !canvas
+                .ui
+                .input(|input| input.pointer.button_down(egui::PointerButton::Primary))
+            {
+                tool.state.borrow_mut().drag = None;
+            }
+            canvas.paint_image(editor, layout, false, cx);
+            if patch.is_none()
+                && let Some(region) = tool.state.borrow().region
+            {
+                paint_selection(canvas.ui, layout, region);
+            }
+            Some(layout)
+        });
 
         if let Some(patch) = patch {
             self.submit(patch, editor);

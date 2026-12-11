@@ -164,6 +164,7 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
                 .click();
             harness.step();
             harness.read(|editor| assert!(editor.cropping()));
+            scroll_to_control(&mut harness, egui::accesskit::Role::Button, "Cancel");
             harness.get_by_label("Cancel").click();
             harness.try_run_realtime().unwrap();
             harness.read(|editor| {

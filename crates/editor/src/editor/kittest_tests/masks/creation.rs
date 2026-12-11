@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn creation_has_a_compact_hint_and_viewer_identity_with_cancel_and_no_apply_step() {
+fn creation_has_a_compact_drawer_with_cancel_and_no_apply_step() {
     workflow::calibrated_workflow(|mut h, _, _directory| {
         for (size, width, name) in [
             (egui::vec2(1100., 800.), 315., "normal"),
@@ -42,10 +42,10 @@ fn creation_has_a_compact_hint_and_viewer_identity_with_cancel_and_no_apply_step
                     h.query_by_label(title).is_none(),
                     "no duplicate inspector tool heading"
                 );
-                let viewer = h.get_by_label(&format!("Active tool: {title}")).rect();
+                let identity = h.get_by_label(&format!("Active tool: {title}")).rect();
                 assert!(
-                    viewer.center().x >= canvas.left() && viewer.center().x <= canvas.right(),
-                    "viewer names the active mode"
+                    identity.left() >= canvas.right() && identity.bottom() <= hint.top(),
+                    "the drawer names the mode above its hint"
                 );
                 let cancel = h.get_by_role_and_label(egui::accesskit::Role::Button, "Cancel");
                 assert!(!cancel.accesskit_node().is_disabled());

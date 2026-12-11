@@ -3,7 +3,7 @@ use crate::editor::{
     ui::icons::Icon,
     ui::{CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, ToolBar, ToolButton, ToolGroup, ToolIdentity},
 };
-use egui::{Context, FullOutput, Ui};
+use egui::{Context, FullOutput};
 
 fn group(title: &str, busy: bool, apply_enabled: bool) -> ToolGroup<'_> {
     ToolGroup {
@@ -448,121 +448,36 @@ fn group_preserves_tab_order_and_blocks_actions_when_it_becomes_busy() {
     assert!(!restored.dismiss.clicked() && !restored.primary.unwrap().clicked());
 }
 
-fn reset_header(ui: &mut Ui, enabled: Option<bool>, help: &str) -> bool {
-    enabled.is_some_and(|enabled| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            crate::editor::ui::icons::button(ui, Icon::Reset, enabled, "Reset draft", help)
-                .clicked()
-        })
-        .inner
-    })
-}
-
 #[test]
-fn inspector_titles_resets_and_body_actions_fit_and_expose_supplied_availability() {
-    for scale in [1., 2.] {
-        for width in [315., 270.] {
-            for enabled in [true, false] {
-                for reset in [None, Some(false), Some(true)] {
-                    let context = Context::default();
-                    context.set_pixels_per_point(scale);
-                    frame(&context, width, enabled, vec![], |_| ());
-                    let title = if reset.is_none() {
-                        "Auto-crop"
-                    } else {
-                        "Crop & straighten"
-                    };
-                    let render = || {
-                        frame(&context, width, enabled, vec![], |ui| {
-                            ui.push_id("inspector", |ui| {
-                                ui.vertical(|ui| {
-                                    ToolIdentity {
-                                        icon: Icon::Crop,
-                                        title,
-                                    }
-                                    .inspector(
-                                        ui,
-                                        |ui| reset_header(ui, reset, "Reset this draft."),
-                                        |ui: &mut Ui, reset_clicked| {
-                                            assert!(!reset_clicked);
-                                            ui.button("Body action")
-                                        },
-                                    )
-                                })
-                                .inner
-                            })
-                            .inner
-                        })
-                    };
-                    let (before, _) = render();
-                    let (after, output) = render();
-                    assert_eq!(after.rect, before.rect);
-                    assert_eq!(after.id, before.id);
-                    assert_eq!(after.enabled(), enabled);
-                    let title_node = node(&output, title);
-                    assert_eq!(title_node.role(), egui::accesskit::Role::Label);
-                    assert_icon_before_title(&output, title_node);
-                    let title_bounds = title_node.bounds().unwrap();
-                    let has_reset = output
-                        .platform_output
-                        .accesskit_update
-                        .as_ref()
-                        .unwrap()
-                        .nodes
-                        .iter()
-                        .any(|(_, node)| node.label() == Some("Reset draft"));
-                    assert_eq!(has_reset, reset.is_some());
-                    assert!(title_bounds.y1 <= f64::from(after.rect.top()));
-                    if let Some(reset_enabled) = reset {
-                        let reset_node = node(&output, "Reset draft");
-                        assert_eq!(reset_node.is_disabled(), !enabled || !reset_enabled);
-                        let reset_bounds = reset_node.bounds().unwrap();
-                        assert!(title_bounds.x1 <= reset_bounds.x0);
-                        assert!(reset_bounds.y1 <= f64::from(after.rect.top()));
-                    }
+fn docked_actions_fit_beside_the_tool_identity_and_respect_availability() {
+    for width in [270., 315.] {
+        for (title, primary, dismiss) in [
+            ("Find dust", Some("Create 124 repairs"), "Cancel"),
+            ("Analyze", Some("Analyze roll"), "Cancel"),
+            ("Dust cleanup", None, "Done"),
+        ] {
+            for busy in [false, true] {
+                let context = Context::default();
+                let (actions, output) = frame(&context, width, true, vec![], |ui| {
+                    group(title, busy, !busy).drawer_actions(ui, primary, dismiss, None)
+                });
+                let name = format!(
+                    "Active tool: {title}{}",
+                    if busy { " · Working" } else { "" }
+                );
+                let identity = node(&output, &name).bounds().unwrap();
+                assert!(
+                    identity.width() > 0. && identity.x1 <= f64::from(actions.dismiss.rect.left())
+                );
+                assert_eq!(actions.dismiss.enabled(), !busy);
+                assert!(actions.dismiss.rect.right() <= width);
+                assert_eq!(primary.is_some(), actions.primary.is_some());
+                if let Some(action) = actions.primary {
+                    assert_eq!(action.enabled(), !busy);
+                    assert!(actions.dismiss.rect.right() <= action.rect.left());
+                    assert!(action.rect.right() <= width);
                 }
             }
         }
     }
-}
-
-#[test]
-fn inspector_header_result_reaches_body_without_owning_state_or_reset_scope() {
-    let context = Context::default();
-    let (response, _) = frame(&context, 315., true, vec![], |ui| {
-        ToolIdentity {
-            icon: Icon::Crop,
-            title: "Crop & straighten",
-        }
-        .inspector(
-            ui,
-            |ui| ui.button("Caller header"),
-            |ui, response| {
-                ui.label("Caller body");
-                response
-            },
-        )
-    });
-    assert!(!response.clicked());
-    let render = |events| {
-        frame(&context, 315., true, events, |ui| {
-            ToolIdentity {
-                icon: Icon::Crop,
-                title: "Crop & straighten",
-            }
-            .inspector(
-                ui,
-                |ui| reset_header(ui, Some(true), "Reset crop and angle."),
-                |_, reset| reset,
-            )
-        })
-    };
-    let (_, output) = render(vec![]);
-    let bounds = node(&output, "Reset draft").bounds().unwrap();
-    let position = egui::pos2(
-        ((bounds.x0 + bounds.x1) / 2.) as f32,
-        ((bounds.y0 + bounds.y1) / 2.) as f32,
-    );
-    render(pointer(position, true));
-    assert!(render(pointer(position, false)).0);
 }

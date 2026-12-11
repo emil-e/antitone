@@ -358,6 +358,7 @@ fn viewer_tools_use_widget_drafts_cancel_and_apply_at_both_layouts() {
                 harness.step();
                 harness.read(|editor| assert!(editor.test_pick().is_none()));
                 harness.read(|editor| assert_eq!(editor.document.state.project, before));
+                scroll_to_control(&mut harness, egui::accesskit::Role::Button, label);
                 harness.get_by_label(label).click();
                 harness.step();
                 wait_for(&mut harness, |editor| editor.test_pick().is_some());

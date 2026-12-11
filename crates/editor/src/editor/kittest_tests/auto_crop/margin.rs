@@ -22,6 +22,36 @@ pub(super) fn expected_crop(h: &Harness<'_, Editor>, source: SourceId, percent: 
 }
 
 #[test]
+fn drawer_apply_commits_the_typed_crop_margin_without_enter() {
+    setup(|mut h, _| {
+        stage(&mut h, "Conversion");
+        click_action(&mut h, "Auto-crop roll");
+        overlay::wait_context(&mut h);
+        let source = h.read(|editor| editor.document.visit.current_source.unwrap());
+        let expected = expected_crop(&h, source, 3.5);
+        let initial = h.read(|editor| editor.auto_crop_preview(source));
+        assert_ne!(initial, Some(Some(expected)));
+
+        let margin = egui::accesskit::Role::SpinButton;
+        scroll_to_control(&mut h, margin, "Margin");
+        h.get_by_role_and_label(margin, "Margin").click();
+        h.step();
+        assert!(h.ctx.text_edit_focused());
+        h.event(egui::Event::Text("3.5".into()));
+        h.step();
+        h.read(|editor| assert_eq!(editor.auto_crop_preview(source), initial));
+
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Apply")
+            .click();
+        h.step();
+        h.read(|editor| {
+            assert!(!editor.document.auto_crop.reviewing());
+            assert_eq!(editor.photo_crop(), Some(expected));
+        });
+    });
+}
+
+#[test]
 fn live_slider_and_precise_numeric_drafts_preserve_the_background_and_zero_restores_originals() {
     for (name, size, width) in [
         ("normal", egui::vec2(1100., 800.), 315.),

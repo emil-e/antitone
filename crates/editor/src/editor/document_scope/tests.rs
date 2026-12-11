@@ -25,6 +25,7 @@ impl crate::editor::tool::Tool for OwnedInteraction {
             },
             actions: crate::editor::tool::Actions::Cancel,
             fit_label: "Fit",
+            inspection: Default::default(),
             warning: None,
             help: "",
             navigation_help: None,

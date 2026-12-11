@@ -45,7 +45,13 @@ fn proxy_then_rendering(repaired: bool) {
             .click();
         h.step();
         h.read(|editor| {
-            assert!(editor.cropping());
+            assert!(
+                editor
+                    .document
+                    .crop_edit()
+                    .is_some_and(|edit| edit.layout.is_some()),
+                "the toolbar opens Crop before the canvas paints"
+            );
             assert!(
                 editor.canvas_frame.displayed.is_some(),
                 "paint temporary feedback"

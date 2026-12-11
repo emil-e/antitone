@@ -16,6 +16,7 @@ impl Tool for AroundCanvas {
             },
             actions: Actions::Done,
             fit_label: "Fit",
+            inspection: Default::default(),
             warning: None,
             help: "",
             navigation_help: None,
@@ -34,37 +35,31 @@ impl Tool for AroundCanvas {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::photograph_controls,
-            |tool, surface, editor, _cx| {
-                let canvas = surface.selected()?;
-                let trace = tool.trace.clone();
-                let call_shared = tool.call_shared;
-                let rect = canvas.response.rect;
-                let composition = canvas.composition;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout =
-                    |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-                let viewport = tool.viewport(editor);
-                let mut layout = canvas.layout(viewport, relayout);
-                trace.borrow_mut().push(("before", layout.scale));
-                if call_shared {
-                    layout = crate::editor::navigation::navigate_view(
-                        viewport,
-                        canvas.ui,
-                        canvas.response,
-                        layout,
-                        relayout,
-                    )
-                    .0;
-                }
-                trace.borrow_mut().push(("after", layout.scale));
-                Some(layout)
-            },
-        )
+        viewer.show(self, editor, cx, |tool, surface, editor, _cx| {
+            let canvas = surface.selected()?;
+            let trace = tool.trace.clone();
+            let call_shared = tool.call_shared;
+            let rect = canvas.response.rect;
+            let composition = canvas.composition;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout =
+                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
+            let viewport = tool.viewport(editor);
+            let mut layout = canvas.layout(viewport, relayout);
+            trace.borrow_mut().push(("before", layout.scale));
+            if call_shared {
+                layout = crate::editor::navigation::navigate_view(
+                    viewport,
+                    canvas.ui,
+                    canvas.response,
+                    layout,
+                    relayout,
+                )
+                .0;
+            }
+            trace.borrow_mut().push(("after", layout.scale));
+            Some(layout)
+        })
     }
 
     fn action(&mut self, _action: Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
@@ -122,10 +117,10 @@ fn tool_composes_layout_and_wraps_or_omits_navigation_with_its_chosen_viewport()
                         })
                     };
                     render(vec![]);
-                    render(vec![]);
+                    let image = render(vec![]).canvas;
                     trace.borrow_mut().clear();
                     let result = render(vec![
-                        egui::Event::PointerMoved(canvas.center()),
+                        egui::Event::PointerMoved(image.center()),
                         egui::Event::Zoom(2.),
                     ]);
                     let expected = if call_shared && enabled { 2. } else { 1. };

@@ -38,6 +38,7 @@ impl Tool for Probe {
             },
             actions: Actions::Done,
             fit_label: "Fit",
+            inspection: Default::default(),
             warning: None,
             help: "",
             navigation_help: None,
@@ -53,37 +54,25 @@ impl Tool for Probe {
         if !self.show_drawer {
             return;
         }
-        ui::ToolIdentity {
-            icon: ui::icons::Icon::Pick,
-            title: "Reference bounds",
+        let reset = ui::icons::row(ui, |ui| {
+            ui.weak("4 regions");
+            self.reset.is_some_and(|enabled| {
+                ui::icons::button(
+                    ui,
+                    ui::icons::Icon::Reset,
+                    enabled,
+                    "Reset reference bounds",
+                    "Reset reference bounds.",
+                )
+                .clicked()
+            })
+        })
+        .inner;
+        ui.label("Probe body");
+        if reset {
+            self.actions.set(self.actions.get() + 1);
+            editor.status = "Probe draft reset".into();
         }
-        .inspector(
-            ui,
-            |ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let reset = self.reset.is_some_and(|enabled| {
-                        ui::icons::button(
-                            ui,
-                            ui::icons::Icon::Reset,
-                            enabled,
-                            "Reset reference bounds",
-                            "Reset reference bounds.",
-                        )
-                        .clicked()
-                    });
-                    ui.weak("4 regions");
-                    reset
-                })
-                .inner
-            },
-            |ui, reset| {
-                ui.label("Probe body");
-                if reset {
-                    self.actions.set(self.actions.get() + 1);
-                    editor.status = "Probe draft reset".into();
-                }
-            },
-        );
     }
 
     fn action(&mut self, _action: Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
@@ -102,10 +91,11 @@ fn empty_hosted_drawer_leaves_the_inspector_cursor_in_place() {
     egui::__run_test_ui(|ui| {
         ui::inspector_spacing(ui);
         let before = ui.next_widget_position();
-        editor.hosted_drawer(ui, &UiContext::render_only(), true, 8.);
+        let panel_painter = ui.painter().clone();
+        editor.hosted_drawer(ui, &UiContext::render_only(), true, &panel_painter);
         assert_eq!(ui.next_widget_position(), before);
         editor.end_tool();
-        editor.hosted_drawer(ui, &UiContext::render_only(), true, 8.);
+        editor.hosted_drawer(ui, &UiContext::render_only(), true, &panel_painter);
         assert_eq!(ui.next_widget_position(), before);
     });
 }
@@ -122,6 +112,7 @@ fn tool_composes_its_drawer_and_handles_enabled_header_actions() {
             assert!(editor.activate_tool(Placement::Photo, Box::new(probe)));
             crate::application::test_support::with_application(editor, |app| {
                 let context = egui::Context::default();
+                ui::configure_fonts(&context);
                 context.enable_accesskit();
                 let render = |events| {
                     app.enter(|editor, cx| {
@@ -135,7 +126,12 @@ fn tool_composes_its_drawer_and_handles_enabled_header_actions() {
                                 ..Default::default()
                             },
                             |ui| {
-                                editor.hosted_drawer(ui, cx, enabled, 8.);
+                                let action = editor.hosted_drawer_header(ui);
+                                let panel_painter = ui.painter().clone();
+                                editor.hosted_drawer(ui, cx, enabled, &panel_painter);
+                                if let Some(action) = action {
+                                    editor.dispatch_tool(action, cx);
+                                }
                             },
                         );
                         output.textures_delta.clear();
@@ -154,7 +150,7 @@ fn tool_composes_its_drawer_and_handles_enabled_header_actions() {
                     nodes
                         .iter()
                         .any(|(_, node)| node.role() == egui::accesskit::Role::Label
-                            && node.label().or_else(|| node.value()) == Some("Reference bounds"))
+                            && node.label().or_else(|| node.value()) == Some("Active tool: Probe"))
                 );
                 assert!(
                     nodes
@@ -219,6 +215,7 @@ impl Tool for ShortcutProbe {
             },
             actions: self.actions.clone(),
             fit_label: "Fit",
+            inspection: Default::default(),
             warning: None,
             help: "",
             navigation_help: None,
@@ -299,6 +296,7 @@ impl Tool for Candidate {
             },
             actions: Actions::Confirm("Accept".into()),
             fit_label: "Fit",
+            inspection: Default::default(),
             warning: None,
             help: "",
             navigation_help: None,

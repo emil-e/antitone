@@ -48,13 +48,12 @@ fn brand_assets_have_the_expected_sizes_and_self_contained_wordmarks() {
 }
 
 #[test]
-fn header_actions_stay_at_the_right_edge_without_overlapping_photo_tools() {
+fn external_actions_stay_at_the_right_edge_of_the_header() {
     for scale in [1., 2.] {
         for width in [640., 1100.] {
             for enabled in [false, true] {
                 let context = Context::default();
                 let mut action = None;
-                let mut toolbar = None;
                 let mut input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 200.))),
                     ..Default::default()
@@ -66,20 +65,13 @@ fn header_actions_stay_at_the_right_edge_without_overlapping_photo_tools() {
                     .native_pixels_per_point = Some(scale);
                 let mut output = context.run_ui(input, |ui| {
                     configure_branding(ui);
-                    app_header(
-                        ui,
-                        |ui| {
-                            let editor = crate::editor::Editor::state();
-                            toolbar = Some(ui.scope(|ui| editor.photo_toolbar(ui)).response.rect);
-                        },
-                        |ui| {
-                            let right = ui.max_rect().right();
-                            let response = TextAction::new("Send to Lightroom")
-                                .enabled(enabled)
-                                .show(ui);
-                            action = Some((response.rect, response.enabled(), right));
-                        },
-                    );
+                    app_header(ui, |ui| {
+                        let right = ui.max_rect().right();
+                        let response = TextAction::new("Send to Lightroom")
+                            .enabled(enabled)
+                            .show(ui);
+                        action = Some((response.rect, response.enabled(), right));
+                    });
                 });
                 output.textures_delta.clear();
                 let (rect, actual_enabled, right) = action.unwrap();
@@ -89,17 +81,13 @@ fn header_actions_stay_at_the_right_edge_without_overlapping_photo_tools() {
                     "action must hug the header's trailing edge"
                 );
                 assert!(rect.left() > 0. && rect.right() <= width);
-                assert!(
-                    toolbar.unwrap().right() < rect.left(),
-                    "photo toolbar must not overlap the action"
-                );
             }
         }
     }
 }
 
 #[test]
-fn wordmark_is_visible_without_taking_keyboard_focus_from_tools() {
+fn wordmark_is_visible_without_taking_keyboard_focus_from_header_actions() {
     for scale in [1., 2.] {
         for width in [320., 720., 1100.] {
             let context = Context::default();
@@ -123,13 +111,9 @@ fn wordmark_is_visible_without_taking_keyboard_focus_from_tools() {
                     let surface = ui.visuals().panel_fill;
                     assert!(surface.r().abs_diff(surface.g()) <= 4);
                     assert!(surface.g().abs_diff(surface.b()) <= 4);
-                    app_header(
-                        ui,
-                        |ui| {
-                            buttons = Some([ui.button("Crop"), ui.button("Dust")]);
-                        },
-                        |_| {},
-                    );
+                    app_header(ui, |ui| {
+                        buttons = Some([ui.button("Return"), ui.button("Options")]);
+                    });
                 });
                 output.textures_delta.clear();
                 output

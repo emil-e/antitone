@@ -96,6 +96,7 @@ impl tool::Tool for MaskTool {
             },
             navigation_help: None,
             fit_label: "Fit",
+            inspection: Default::default(),
         }
     }
 
@@ -131,106 +132,100 @@ impl tool::Tool for MaskTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         let current = self.refresh(editor);
-        viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::photograph_controls,
-            |tool, surface, editor, cx| {
-                if !current {
-                    tool.edit.borrow_mut().cancel_gesture();
-                    return surface.photograph(editor, cx);
+        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+            if !current {
+                tool.edit.borrow_mut().cancel_gesture();
+                return surface.photograph(editor, cx);
+            }
+            let mut canvas = surface.selected()?;
+            let (pressed, released, down, space, origin, point) = canvas.ui.input(|input| {
+                (
+                    input.pointer.button_pressed(egui::PointerButton::Primary),
+                    input.pointer.button_released(egui::PointerButton::Primary),
+                    input.pointer.button_down(egui::PointerButton::Primary),
+                    input.key_down(egui::Key::Space),
+                    input.pointer.press_origin(),
+                    input.pointer.interact_pos(),
+                )
+            });
+            let active = editor.inspector_tab == crate::editor::ui::InspectorTab::Photo
+                && !editor.document.source;
+            let allowed = active && canvas.ui.is_enabled() && !editor.interaction_blocked();
+            let captured = tool.edit.borrow().dragging();
+            if captured && (!allowed || !down && !released) {
+                tool.edit.borrow_mut().cancel_gesture();
+                editor.status = "Mask gesture cancelled".into();
+            }
+            let captured = tool.edit.borrow().dragging();
+            let rect = canvas.response.rect;
+            let composition = canvas.composition;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout =
+                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
+            let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, relayout);
+            let interested = allowed && {
+                let edit = tool.edit.borrow();
+                captured
+                    || edit.creating()
+                    || origin.filter(|_| down).or(point).is_some_and(|point| {
+                        editor
+                            .selected_mask()
+                            .is_some_and(|layer| hits(layer.mask, layout, point))
+                    })
+            };
+            let (layout, panning) = {
+                let mut response = canvas.response.clone();
+                if interested {
+                    navigation::consume_primary(&mut response);
                 }
-                let mut canvas = surface.selected()?;
-                let (pressed, released, down, space, origin, point) = canvas.ui.input(|input| {
-                    (
-                        input.pointer.button_pressed(egui::PointerButton::Primary),
-                        input.pointer.button_released(egui::PointerButton::Primary),
-                        input.pointer.button_down(egui::PointerButton::Primary),
-                        input.key_down(egui::Key::Space),
-                        input.pointer.press_origin(),
-                        input.pointer.interact_pos(),
-                    )
-                });
-                let active = editor.inspector_tab == crate::editor::ui::InspectorTab::Photo
-                    && !editor.document.source;
-                let allowed = active && canvas.ui.is_enabled() && !editor.interaction_blocked();
-                let captured = tool.edit.borrow().dragging();
-                if captured && (!allowed || !down && !released) {
-                    tool.edit.borrow_mut().cancel_gesture();
-                    editor.status = "Mask gesture cancelled".into();
-                }
-                let captured = tool.edit.borrow().dragging();
-                let rect = canvas.response.rect;
-                let composition = canvas.composition;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout =
-                    |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-                let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, relayout);
-                let interested = allowed && {
-                    let edit = tool.edit.borrow();
-                    captured
-                        || edit.creating()
-                        || origin.filter(|_| down).or(point).is_some_and(|point| {
-                            editor
-                                .selected_mask()
-                                .is_some_and(|layer| hits(layer.mask, layout, point))
-                        })
-                };
-                let (layout, panning) = {
-                    let mut response = canvas.response.clone();
-                    if interested {
-                        navigation::consume_primary(&mut response);
-                    }
-                    navigation::navigate_view(
-                        &mut editor.active_canvas_mut().viewport,
-                        canvas.ui,
-                        &response,
+                navigation::navigate_view(
+                    &mut editor.active_canvas_mut().viewport,
+                    canvas.ui,
+                    &response,
+                    layout,
+                    relayout,
+                )
+            };
+            if allowed && !panning {
+                if pressed
+                    && !space
+                    && interested
+                    && canvas.response.is_pointer_button_down_on()
+                    && let Some(origin) = origin.filter(|point| layout.canvas.contains(*point))
+                {
+                    let mut edit = tool.edit.borrow_mut();
+                    edit.begin_drag(
                         layout,
-                        relayout,
-                    )
-                };
-                if allowed && !panning {
-                    if pressed
-                        && !space
-                        && interested
-                        && canvas.response.is_pointer_button_down_on()
-                        && let Some(origin) = origin.filter(|point| layout.canvas.contains(*point))
-                    {
-                        let mut edit = tool.edit.borrow_mut();
-                        edit.begin_drag(
-                            layout,
-                            origin,
-                            editor.selected_mask().map(|layer| layer.mask),
-                        );
-                        edit.error = None;
-                    }
-                    if let Some(point) = point {
-                        let mut edit = tool.edit.borrow_mut();
-                        if edit.dragging() {
-                            edit.update(layout, point);
-                            canvas.ui.ctx().request_repaint();
-                        }
-                    }
-                    if released && tool.edit.borrow().dragging() {
-                        tool.finish(editor);
-                    }
-                }
-                canvas.paint_image(editor, layout, false, cx);
-                if active {
-                    tool.edit.borrow().paint(
-                        canvas.ui,
-                        layout,
-                        editor.selected_mask(),
-                        editor.document.visit.adjustment_layers.show_coverage,
+                        origin,
+                        editor.selected_mask().map(|layer| layer.mask),
                     );
-                    if interested && !panning && !space && canvas.response.hovered() {
-                        canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+                    edit.error = None;
+                }
+                if let Some(point) = point {
+                    let mut edit = tool.edit.borrow_mut();
+                    if edit.dragging() {
+                        edit.update(layout, point);
+                        canvas.ui.ctx().request_repaint();
                     }
                 }
-                Some(layout)
-            },
-        )
+                if released && tool.edit.borrow().dragging() {
+                    tool.finish(editor);
+                }
+            }
+            canvas.paint_image(editor, layout, false, cx);
+            if active {
+                tool.edit.borrow().paint(
+                    canvas.ui,
+                    layout,
+                    editor.selected_mask(),
+                    editor.document.visit.adjustment_layers.show_coverage,
+                );
+                if interested && !panning && !space && canvas.response.hovered() {
+                    canvas.ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+                }
+            }
+            Some(layout)
+        })
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {

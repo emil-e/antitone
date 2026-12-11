@@ -4,6 +4,10 @@ Use **Single Photo** to inspect and edit one image, and **Lightbox** to browse t
 project as a grid. The view switch is below the image; both modes are also in the
 **View** menu. Double-click a Lightbox thumbnail to open it in Single Photo.
 
+The photo toolbar sits at the right of the viewer bar. In a narrow window, look
+under **Photo orientation** for the turn and flip commands. Active tools put
+**Apply**, **Cancel** or **Done** at the top of the drawer, above the inspector tabs.
+
 ## Navigation
 
 - **Fit** fits the image to the viewer. Click the zoom percentage or use
@@ -18,8 +22,8 @@ project as a grid. The view switch is below the image; both modes are also in th
 ## Fullscreen
 
 Press **F**, use the fullscreen button, or choose **View → Photo Inspection**.
-The active tool stays usable. Move the pointer near the bottom or press **Tab** to
-reveal the floating viewer bar when it fades. Press **F** or **Escape** to exit
+The active tool stays usable, with its actions in the floating viewer bar. Move
+the pointer near the bottom or press **Tab** to reveal it when it fades. Press **F** or **Escape** to exit
 fullscreen without applying or cancelling an active draft.
 
 ## Source inspection

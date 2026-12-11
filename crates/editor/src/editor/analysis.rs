@@ -355,6 +355,11 @@ impl tool::Tool for AnalyzeTool {
             help: "Drag to draw or move the picture area; drag its edges or corners to resize.\nAnalyze uses the available samples and applies a shared grade to the whole roll.",
             navigation_help: None,
             fit_label: "Fit",
+            inspection: if self.review.is_some() {
+                viewer_ui::Inspection::Source
+            } else {
+                viewer_ui::Inspection::Photograph
+            },
         }
     }
     fn composition(&self, normal: Composition) -> Composition {
@@ -378,67 +383,57 @@ impl tool::Tool for AnalyzeTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         if self.review.is_none() {
-            return viewer.show(
-                self,
-                editor,
-                cx,
-                Editor::photograph_controls,
-                |_, surface, editor, cx| surface.photograph(editor, cx),
-            );
+            return viewer.show(self, editor, cx, |_, surface, editor, cx| {
+                surface.photograph(editor, cx)
+            });
         }
-        viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::source_controls,
-            |tool, surface, editor, cx| {
-                let mut canvas = surface.selected()?;
-                let composition = tool.composition(canvas.composition);
-                let rect = canvas.response.rect;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout =
-                    |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-                let mut response = canvas.response.clone();
-                navigation::consume_primary(&mut response);
-                let viewport = tool.viewport(editor);
-                let layout = canvas.layout(viewport, relayout);
-                let (layout, panning) =
-                    navigation::navigate_view(viewport, canvas.ui, &response, layout, relayout);
-                if canvas.ui.is_enabled()
-                    && !editor.interaction_blocked()
-                    && !panning
-                    && !canvas.ui.input(|input| input.key_down(egui::Key::Space))
+        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+            let mut canvas = surface.selected()?;
+            let composition = tool.composition(canvas.composition);
+            let rect = canvas.response.rect;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout =
+                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
+            let mut response = canvas.response.clone();
+            navigation::consume_primary(&mut response);
+            let viewport = tool.viewport(editor);
+            let layout = canvas.layout(viewport, relayout);
+            let (layout, panning) =
+                navigation::navigate_view(viewport, canvas.ui, &response, layout, relayout);
+            if canvas.ui.is_enabled()
+                && !editor.interaction_blocked()
+                && !panning
+                && !canvas.ui.input(|input| input.key_down(egui::Key::Space))
+            {
+                tool.select(canvas.ui, canvas.response, layout, editor);
+                if (canvas.response.hovered() || canvas.response.dragged())
+                    && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
                 {
-                    tool.select(canvas.ui, canvas.response, layout, editor);
-                    if (canvas.response.hovered() || canvas.response.dragged())
-                        && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
-                    {
-                        let dragging = canvas.response.dragged_by(egui::PointerButton::Primary);
-                        let region = editor
-                            .document
-                            .visit
-                            .current_source
-                            .and_then(|id| tool.selected_region(id));
-                        canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
-                            layout,
-                            point,
-                            region,
-                            editor.document.visit.analysis_view.drag,
-                            dragging,
-                        ));
-                    }
+                    let dragging = canvas.response.dragged_by(egui::PointerButton::Primary);
+                    let region = editor
+                        .document
+                        .visit
+                        .current_source
+                        .and_then(|id| tool.selected_region(id));
+                    canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
+                        layout,
+                        point,
+                        region,
+                        editor.document.visit.analysis_view.drag,
+                        dragging,
+                    ));
                 }
-                if !canvas
-                    .ui
-                    .input(|input| input.pointer.button_down(egui::PointerButton::Primary))
-                {
-                    editor.document.visit.analysis_view.drag = None;
-                }
-                canvas.paint_source_sample(editor, layout, cx);
-                tool.paint_review_areas(editor, canvas.ui, layout, layout.canvas);
-                Some(layout)
-            },
-        )
+            }
+            if !canvas
+                .ui
+                .input(|input| input.pointer.button_down(egui::PointerButton::Primary))
+            {
+                editor.document.visit.analysis_view.drag = None;
+            }
+            canvas.paint_source_sample(editor, layout, cx);
+            tool.paint_review_areas(editor, canvas.ui, layout, layout.canvas);
+            Some(layout)
+        })
     }
     fn roll_preview(&self, editor: &Editor) -> tool::RollPreview {
         let mut preview = tool::RollPreview::default();
@@ -562,6 +557,7 @@ impl DocumentScope {
             self.hosted_tool = tool::Slot::Empty;
         }
     }
+    #[cfg(test)]
     pub fn analysis_review(&self) -> Option<&Review> {
         self.analyze_tool()?.review.as_ref()
     }

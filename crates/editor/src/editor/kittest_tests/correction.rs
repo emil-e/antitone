@@ -1113,7 +1113,17 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
             .click();
         harness.step();
         set_layout(&mut harness, egui::vec2(600., 600.), 315.);
-        harness.get_by_label("100%").click();
+        use egui::accesskit::Role;
+        harness.step();
+        if harness.query_by_label("100%").is_some() {
+            scroll_to_control(&mut harness, Role::Button, "100%");
+            harness.get_by_label("100%").click();
+        } else {
+            scroll_to_control(&mut harness, Role::Button, "Viewer help");
+            harness.get_by_label("Viewer help").click();
+            scroll_to_control(&mut harness, Role::Button, "Zoom to 100%");
+            harness.get_by_label("Zoom to 100%").click();
+        }
         harness.step();
         harness.read(|editor| assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.)));
         show_bypass(&mut harness);

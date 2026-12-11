@@ -28,7 +28,6 @@ pub(super) enum Zoom {
 pub(super) struct Viewer<'a> {
     pub ui: &'a mut egui::Ui,
     zoom: Option<Zoom>,
-    fullscreen: bool,
 }
 
 impl Viewer<'_> {
@@ -37,7 +36,6 @@ impl Viewer<'_> {
         tool: &mut T,
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
-        controls: impl FnOnce(&mut Editor, &mut egui::Ui, bool),
         paint: impl FnOnce(
             &mut T,
             &mut Surface<'_>,
@@ -45,26 +43,7 @@ impl Viewer<'_> {
             &UiContext<'_, Editor>,
         ) -> Option<CanvasLayout>,
     ) -> Option<CanvasLayout> {
-        let (toggle_fullscreen, bar) = editor
-            .viewer_bar_frame(self.ui, false, |editor, ui, fullscreen| {
-                editor.photo_bar(ui, fullscreen, false, controls)
-            })
-            .unwrap_or_default();
-        self.fullscreen |= toggle_fullscreen;
-        if bar.fit {
-            tool.viewport(editor).fit();
-        }
-        if let Some(action) = bar.action {
-            tool.action(action, editor, cx);
-        }
-        if !editor.has_hosted_tool() {
-            let fullscreen = editor.fullscreen.is_some();
-            ui::viewer_surface(self.ui, fullscreen, |ui| {
-                editor.viewer_canvas(ui, bar.zoom.or(self.zoom), cx)
-            });
-            return None;
-        }
-        let zoom = bar.zoom.or(self.zoom);
+        let zoom = self.zoom;
         let fullscreen = editor.fullscreen.is_some();
         editor.canvas_frame = Frame::default();
         ui::viewer_surface(self.ui, fullscreen, |ui| {
@@ -373,80 +352,30 @@ impl Editor {
         menu_zoom: Option<Zoom>,
         cx: &UiContext<'_, Self>,
     ) -> super::thumbnails::ThumbnailProvider {
+        use viewer_ui::Mode;
+
         self.canvas_frame.original_requested = false;
-        let demand = if self.has_hosted_tool() {
-            let zoom = menu_zoom.or_else(|| self.photo_zoom_shortcut(ui));
-            let mut viewer = Viewer {
-                ui,
-                zoom,
-                fullscreen: false,
-            };
-            self.with_current_tool(|tool, editor| tool.canvas(&mut viewer, editor, cx));
-            if viewer.fullscreen {
-                self.toggle_fullscreen(viewer.ui.ctx());
+        let bar_zoom = self.show_viewer_bar(ui, cx);
+        let fullscreen = self.fullscreen.is_some();
+        let demand = match self.document.viewer_mode {
+            Mode::Lightbox => ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx)),
+            Mode::Photo => {
+                let zoom = bar_zoom
+                    .or(menu_zoom)
+                    .or_else(|| self.photo_zoom_shortcut(ui));
+                if self.has_hosted_tool() {
+                    let mut viewer = Viewer { ui, zoom };
+                    self.with_current_tool(|tool, editor| tool.canvas(&mut viewer, editor, cx));
+                } else {
+                    ui::viewer_surface(ui, fullscreen, |ui| self.viewer_canvas(ui, zoom, cx));
+                }
+                super::thumbnails::ThumbnailProvider::default()
             }
-            super::thumbnails::ThumbnailProvider::default()
-        } else {
-            self.show_unhosted_view(ui, menu_zoom, cx)
         };
         if !self.canvas_frame.original_requested {
             self.observe_original(None);
         }
         demand
-    }
-
-    fn show_unhosted_view(
-        &mut self,
-        ui: &mut egui::Ui,
-        menu_zoom: Option<Zoom>,
-        cx: &UiContext<'_, Self>,
-    ) -> super::thumbnails::ThumbnailProvider {
-        use viewer_ui::Mode;
-
-        let show_mode_switch = !self.picking();
-        let bar =
-            self.viewer_bar_frame(ui, show_mode_switch, |editor, ui, fullscreen| match editor
-                .document
-                .viewer_mode
-            {
-                Mode::Lightbox => (editor.lightbox_bar(ui, fullscreen), None),
-                Mode::Photo => {
-                    let (toggle_fullscreen, bar) = editor.photo_bar(
-                        ui,
-                        fullscreen,
-                        show_mode_switch,
-                        Self::photograph_controls,
-                    );
-                    (toggle_fullscreen, Some(bar))
-                }
-            });
-        let (toggle_fullscreen, photo_bar) = bar.unwrap_or_default();
-        if toggle_fullscreen {
-            self.toggle_fullscreen(ui.ctx());
-        }
-
-        let fullscreen = self.fullscreen.is_some();
-        match self.document.viewer_mode {
-            Mode::Lightbox => ui::viewer_surface(ui, fullscreen, |ui| self.show_lightbox(ui, cx)),
-            Mode::Photo => {
-                let bar = photo_bar.unwrap_or_default();
-                if bar.fit {
-                    self.document.visit.canvas.viewport.fit();
-                }
-                if let Some(action) = bar.action {
-                    match action {
-                        tool::Action::Primary => self.apply_pick(cx),
-                        tool::Action::Dismiss => self.finish_pick(cx),
-                    }
-                }
-                let zoom = bar
-                    .zoom
-                    .or(menu_zoom)
-                    .or_else(|| self.photo_zoom_shortcut(ui));
-                ui::viewer_surface(ui, fullscreen, |ui| self.viewer_canvas(ui, zoom, cx));
-                super::thumbnails::ThumbnailProvider::default()
-            }
-        }
     }
 
     #[cfg(test)]
@@ -469,7 +398,6 @@ impl Editor {
         let mut viewer = Viewer {
             ui: &mut child,
             zoom: zoom_action,
-            fullscreen: false,
         };
         self.with_current_tool(|tool, editor| tool.canvas(&mut viewer, editor, cx))
             .flatten()

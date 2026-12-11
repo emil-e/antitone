@@ -157,6 +157,7 @@ impl tool::Tool for AutoCropTool {
             help: "Drag an edge or corner for the shared inward margin; Space-drag / middle-drag pans.\nBrowsing is optional and never retargets the proposals · H hides artwork.",
             navigation_help: None,
             fit_label: "Fit",
+            inspection: Default::default(),
         }
     }
 
@@ -213,58 +214,52 @@ impl tool::Tool for AutoCropTool {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::photograph_controls,
-            |tool, surface, editor, cx| {
-                let mut canvas = surface.selected()?;
-                let reviewing = tool.review.borrow().is_some();
-                let composition = tool.composition(canvas.composition);
-                let rect = canvas.response.rect;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout =
-                    |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-                let layout = canvas.layout(tool.viewport(editor), relayout);
-                let (claimed, cursor) = tool
-                    .review
-                    .borrow_mut()
-                    .as_mut()
-                    .map_or((false, None), |draft| {
-                        draft.margin_interaction(editor, canvas.ui, canvas.response, layout)
-                    });
-                let mut response = canvas.response.clone();
-                if reviewing {
-                    navigation::consume_primary(&mut response);
+        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+            let mut canvas = surface.selected()?;
+            let reviewing = tool.review.borrow().is_some();
+            let composition = tool.composition(canvas.composition);
+            let rect = canvas.response.rect;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout =
+                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
+            let layout = canvas.layout(tool.viewport(editor), relayout);
+            let (claimed, cursor) = tool
+                .review
+                .borrow_mut()
+                .as_mut()
+                .map_or((false, None), |draft| {
+                    draft.margin_interaction(editor, canvas.ui, canvas.response, layout)
+                });
+            let mut response = canvas.response.clone();
+            if reviewing {
+                navigation::consume_primary(&mut response);
+            }
+            let layout = if claimed {
+                layout
+            } else {
+                navigation::navigate_view(
+                    tool.viewport(editor),
+                    canvas.ui,
+                    &response,
+                    layout,
+                    relayout,
+                )
+                .0
+            };
+            if let Some(cursor) = cursor {
+                canvas.ui.ctx().set_cursor_icon(cursor);
+            }
+            canvas.paint_image(editor, layout, false, cx);
+            if let Some(draft) = tool.review.borrow().as_ref() {
+                let inputs = review_inputs(editor);
+                if draft.artwork_visible(canvas.ui)
+                    && let Some(outline) = draft.outline(&inputs, layout)
+                {
+                    crop_editor::paint_outline(canvas.ui, layout.canvas, outline, false, 64);
                 }
-                let layout = if claimed {
-                    layout
-                } else {
-                    navigation::navigate_view(
-                        tool.viewport(editor),
-                        canvas.ui,
-                        &response,
-                        layout,
-                        relayout,
-                    )
-                    .0
-                };
-                if let Some(cursor) = cursor {
-                    canvas.ui.ctx().set_cursor_icon(cursor);
-                }
-                canvas.paint_image(editor, layout, false, cx);
-                if let Some(draft) = tool.review.borrow().as_ref() {
-                    let inputs = review_inputs(editor);
-                    if draft.artwork_visible(canvas.ui)
-                        && let Some(outline) = draft.outline(&inputs, layout)
-                    {
-                        crop_editor::paint_outline(canvas.ui, layout.canvas, outline, false, 64);
-                    }
-                }
-                Some(layout)
-            },
-        )
+            }
+            Some(layout)
+        })
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
@@ -339,36 +334,23 @@ impl Draft {
         let mut show = self.show_outline;
         let mut margin = editor.auto_crop_margin;
         let editable = !editor.interaction_blocked() && self.valid(&review_inputs(editor));
-        ui::ToolIdentity {
-            icon: ui::icons::Icon::BatchCrop,
-            title: "Auto-crop",
+        ui.add(egui::Label::new(&scope).truncate())
+            .on_hover_text(&self.summary);
+        if !self.entries.is_empty() {
+            ui.add_enabled_ui(editable, |ui| {
+                ui::ParameterRow::new(
+                    "crop-margin",
+                    "Margin",
+                    0.0..=crate::auto_crop::MAX_MARGIN_PERCENT,
+                )
+                .default_value(crate::auto_crop::DEFAULT_MARGIN_PERCENT)
+                .unit("%")
+                .help("Trim each edge by a percentage of the detected frame's shorter side.")
+                .show(ui, &mut margin);
+                ui.checkbox(&mut show, "Show crop outline")
+                    .on_hover_text("Hold H to hide the artwork temporarily.");
+            });
         }
-        .inspector(
-            ui,
-            |ui| {
-                ui.add(egui::Label::new(&scope).truncate())
-                    .on_hover_text(&self.summary);
-            },
-            |ui, _| {
-                if !self.entries.is_empty() {
-                    ui.add_enabled_ui(editable, |ui| {
-                        ui::ParameterRow::new(
-                            "crop-margin",
-                            "Margin",
-                            0.0..=crate::auto_crop::MAX_MARGIN_PERCENT,
-                        )
-                        .default_value(crate::auto_crop::DEFAULT_MARGIN_PERCENT)
-                        .unit("%")
-                        .help(
-                            "Trim each edge by a percentage of the detected frame's shorter side.",
-                        )
-                        .show(ui, &mut margin);
-                        ui.checkbox(&mut show, "Show crop outline")
-                            .on_hover_text("Hold H to hide the artwork temporarily.");
-                    });
-                }
-            },
-        );
         self.show_outline = show;
         if margin != editor.auto_crop_margin {
             self.adjust_margin(editor, margin);

@@ -646,6 +646,7 @@ impl tool::Tool for DustTool {
             help: "Draw for a new heal · click an outline to select another heal.\nShift-drag adds to selected · Option-drag removes · Delete removes selected.\nDrag the source outline to move it · release commits changes · H hides outlines.",
             navigation_help: Some("Scroll changes brush size · Cmd/Ctrl-scroll or pinch zooms"),
             fit_label: "Fit",
+            inspection: Default::default(),
         }
     }
 
@@ -665,71 +666,66 @@ impl tool::Tool for DustTool {
             && editor.selected_area().is_some()
             && self.donor().is_none()
             && (repair_count > 0 || searching);
-        ui::ToolIdentity {
-            icon: ui::icons::Icon::Dust,
-            title: "Dust repair"
-        }.inspector(
-            ui,
-            |ui| ui
-                .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let reset = ui::icons::button(
-                        ui,
-                        ui::icons::Icon::Reset,
-                        reset_enabled,
-                        "Reset dust repairs",
-                        "Reset dust repairs to defaults."
-                    ).clicked();
-                    ui.weak(format!("{repair_count} repairs"));
-                    reset
-                }).inner,
-            |ui, reset| {
-                ui.horizontal(|ui| {
-                    ui.label("Brush size")
-                        .on_hover_text("Diameter in source pixels.");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.weak(format!("{} px", editor.document.visit.dust.brush_size));
-                    });
-                });
-                ui.scope(|ui| {
-                    ui.spacing_mut().slider_width = ui.available_width();
-                    ui.add(
-                        egui::Slider::new(&mut editor.document.visit.dust.brush_size, 1..=128)
-                            .show_value(false)
-                            .step_by(1.),
-                    );
-                });
-                ui.checkbox(
-                    &mut self.interaction.edit.borrow_mut().show_masks,
-                    "Show repair outlines",
+        let reset = ui::icons::row(ui, |ui| {
+            ui.weak(format!("{repair_count} repairs"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui::icons::button(
+                    ui,
+                    ui::Icon::Reset,
+                    reset_enabled,
+                    "Reset dust repairs",
+                    "Reset dust repairs to defaults.",
                 )
-                .on_hover_text("Hold H for a momentary unobstructed preview.");
-                let rejected = self.mask_draft().is_some_and(|draft| draft.rejected);
-                let guidance = egui::RichText::new(if rejected {
-                    "Stroke too large · release to discard it and use smaller repairs."
-                } else if editor.selected_dust_repair().is_some() {
-                    "Draw for a new heal · Shift adds to selected · Option removes · drag its source."
-                } else {
-                    "Draw for a new heal · click an outline to select it · Delete removes selected."
-                });
-                ui.small(if rejected {
-                    guidance.color(ui.visuals().error_fg_color)
-                } else {
-                    guidance
-                });
-                if searching {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.weak("Finding donor…");
-                    });
-                } else if repair_count == 0 {
-                    ui.small("Manual masks only · automatic proposals are not wired yet");
-                }
-                if reset {
-                    editor.reset_dust_repairs(source);
-                    editor.status = "Dust repairs reset".into();
-                }
-            },
-        );
+                .clicked()
+            })
+            .inner
+        })
+        .inner;
+        ui.horizontal(|ui| {
+            ui.label("Brush size")
+                .on_hover_text("Diameter in source pixels.");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.weak(format!("{} px", editor.document.visit.dust.brush_size));
+            });
+        });
+        ui.scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.add(
+                egui::Slider::new(&mut editor.document.visit.dust.brush_size, 1..=128)
+                    .show_value(false)
+                    .step_by(1.),
+            );
+        });
+        ui.checkbox(
+            &mut self.interaction.edit.borrow_mut().show_masks,
+            "Show repair outlines",
+        )
+        .on_hover_text("Hold H for a momentary unobstructed preview.");
+        let rejected = self.mask_draft().is_some_and(|draft| draft.rejected);
+        let guidance = egui::RichText::new(if rejected {
+            "Stroke too large · release to discard it and use smaller repairs."
+        } else if editor.selected_dust_repair().is_some() {
+            "Draw for a new heal · Shift adds to selected · Option removes · drag its source."
+        } else {
+            "Draw for a new heal · click an outline to select it · Delete removes selected."
+        });
+        ui.small(if rejected {
+            guidance.color(ui.visuals().error_fg_color)
+        } else {
+            guidance
+        });
+        if searching {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak("Finding donor…");
+            });
+        } else if repair_count == 0 {
+            ui.small("Manual masks only · automatic proposals are not wired yet");
+        }
+        if reset {
+            editor.reset_dust_repairs(source);
+            editor.status = "Dust repairs reset".into();
+        }
     }
 
     fn canvas(
@@ -739,60 +735,55 @@ impl tool::Tool for DustTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<crate::viewport::CanvasLayout> {
         self.update_feedback(editor, cx);
-        viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::photograph_controls,
-            |tool, surface, editor, cx| {
-                let mut canvas = surface.selected()?;
-                let rect = canvas.response.rect;
-                let composition = canvas.composition;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout =
-                    |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-                let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, relayout);
-                if canvas.ui.is_enabled() {
-                    tool.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
-                }
-                let mut response = canvas.response.clone();
-                navigation::consume_primary(&mut response);
-                let (layout, panning) = navigation::navigate_view(
-                    &mut editor.active_canvas_mut().viewport,
-                    canvas.ui,
-                    &response,
-                    layout,
-                    relayout,
-                );
-                let canvas_pointer =
-                    canvas.response.hovered() || canvas.response.is_pointer_button_down_on();
-                canvas.ui.add_enabled_ui(!panning, |ui| {
-                    tool.dust_interaction(editor, ui, canvas.response, layout, cx);
+        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+            let mut canvas = surface.selected()?;
+            let rect = canvas.response.rect;
+            let composition = canvas.composition;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout =
+                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
+            let layout = canvas.layout(&mut editor.active_canvas_mut().viewport, relayout);
+            if canvas.ui.is_enabled() {
+                tool.adjust_dust_brush_from_scroll(editor, canvas.ui, layout);
+            }
+            let mut response = canvas.response.clone();
+            navigation::consume_primary(&mut response);
+            let (layout, panning) = navigation::navigate_view(
+                &mut editor.active_canvas_mut().viewport,
+                canvas.ui,
+                &response,
+                layout,
+                relayout,
+            );
+            let canvas_pointer =
+                canvas.response.hovered() || canvas.response.is_pointer_button_down_on();
+            canvas.ui.add_enabled_ui(!panning, |ui| {
+                tool.dust_interaction(editor, ui, canvas.response, layout, cx);
+            });
+            let ready = canvas.paint_image(editor, layout, false, cx);
+            tool.paint_dust(editor, canvas.ui, layout, canvas_pointer);
+            if canvas_pointer
+                && canvas.ui.is_enabled()
+                && ready
+                && !panning
+                && !editor.document.source
+            {
+                let (point, modifying, space) = canvas.ui.input(|input| {
+                    (
+                        input.pointer.hover_pos(),
+                        input.modifiers.alt || input.modifiers.shift,
+                        input.key_down(egui::Key::Space),
+                    )
                 });
-                let ready = canvas.paint_image(editor, layout, false, cx);
-                tool.paint_dust(editor, canvas.ui, layout, canvas_pointer);
-                if canvas_pointer
-                    && canvas.ui.is_enabled()
-                    && ready
-                    && !panning
-                    && !editor.document.source
-                {
-                    let (point, modifying, space) = canvas.ui.input(|input| {
-                        (
-                            input.pointer.hover_pos(),
-                            input.modifiers.alt || input.modifiers.shift,
-                            input.key_down(egui::Key::Space),
-                        )
-                    });
-                    if !space && point.is_some_and(|point| layout.image.contains(point)) {
-                        canvas.ui.ctx().set_cursor_icon(
-                            tool.dust_canvas_cursor(editor, layout, point, modifying),
-                        );
-                    }
+                if !space && point.is_some_and(|point| layout.image.contains(point)) {
+                    canvas
+                        .ui
+                        .ctx()
+                        .set_cursor_icon(tool.dust_canvas_cursor(editor, layout, point, modifying));
                 }
-                Some(layout)
-            },
-        )
+            }
+            Some(layout)
+        })
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {

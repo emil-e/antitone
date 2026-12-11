@@ -39,7 +39,7 @@ impl Editor {
 
         let was_dirty = self.document.dirty();
         self.disable_blocked_workspace(ui);
-        let return_requested = self.fullscreen.is_none() && self.workspace_header(ui, cx);
+        let return_requested = self.fullscreen.is_none() && self.workspace_header(ui);
         if return_requested
             || command.is_some_and(|command| !self.menu_targets_text(command.action))
         {
@@ -129,18 +129,8 @@ impl Editor {
         }
     }
 
-    pub(super) fn workspace_header(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) -> bool {
-        let mut return_requested = false;
-        let mut photo_action = None;
-        ui::app_header(
-            ui,
-            |ui| photo_action = self.photo_toolbar(ui),
-            |ui| return_requested = self.external_return_button(ui),
-        );
-        if let Some(action) = photo_action {
-            self.apply_photo_action(action, cx);
-        }
-        return_requested
+    pub(super) fn workspace_header(&self, ui: &mut egui::Ui) -> bool {
+        ui::app_header(ui, |ui| self.external_return_button(ui))
     }
 
     fn workspace_status(&self, ui: &mut egui::Ui) {
@@ -211,13 +201,31 @@ impl Editor {
             None
         };
 
+        let drawer_action = if self.has_hosted_tool() {
+            if show_scopes {
+                ui.add_space(8.);
+            }
+            // The action header sits flush against the scrolling end of the drawer.
+            let gap = ui.spacing().item_spacing.y;
+            ui.spacing_mut().item_spacing.y = 0.;
+            let action = self.hosted_drawer_header(ui);
+            ui.spacing_mut().item_spacing.y = gap;
+            action
+        } else {
+            None
+        };
+        let drawer_painter = ui.painter().with_clip_rect(ui.available_rect_before_wrap());
         egui::ScrollArea::vertical()
             .id_salt("inspector")
             .show(ui, |ui| {
                 let drawer_enabled =
                     self.document.hosted_tool.occupied() || !self.interaction_blocked();
-                let drawer_gap = if show_scopes { 8. } else { 0. };
-                self.hosted_drawer(ui, cx, drawer_enabled, drawer_gap);
+                self.hosted_drawer(ui, cx, drawer_enabled, &drawer_painter);
+                // The drawer can commit a typed value when the action button takes focus.
+                if let Some(action) = drawer_action {
+                    self.dispatch_tool(action, cx);
+                    ui.ctx().request_repaint();
+                }
 
                 let previous_tab = self.inspector_tab;
                 ui::inspector_tabs(ui, &mut self.inspector_tab);
