@@ -12,11 +12,17 @@ Keep changes focused and preserve unrelated work. Explain consequential choices 
 
 Organize files and functions around coherent responsibilities, using conventional module layout. Keep related behavior understandable together and separate genuinely independent concerns. Extraction should reduce what a reader must understand, not merely shorten a file or distribute an operation across more places. Reuse shared behavior where its contract fits, without forcing superficially similar code into one abstraction.
 
-Correctness and simplicity are joint design goals. Prefer the simplest useful baseline; justify additional machinery with an observed need or plausible failure in supported inputs or reachable states. Validate where uncertainty enters. Prefer sound calculations and representations to layers of guards around a poorly suited design. Relationships already guaranteed by construction or an earlier boundary should not need repeated downstream validation. Preserve checks that protect genuine numerical, compatibility or safety constraints.
+Correctness and simplicity are joint design goals. Prefer the simplest useful baseline; justify additional machinery with an observed need or plausible failure in supported inputs or reachable states.
 
 Readability requires manual layout as well as automated formatting. Inspect complete touched functions, including macro bodies and embedded shader/source strings. Separate declarations and logical phases with blank lines. Expand dense branches, macros and multi-step expressions so the sequence and purpose are apparent; use named intermediates where they clarify intent. Name values by role outside conventional mathematics. Passing a formatter is a baseline, not evidence that this inspection is complete.
 
 Keep tools with an ongoing contributor/build/diagnostic role; retire obsolete paths and completed study scaffolding, recording lasting knowledge in its owning guide. Preserve useful rationale and meaningful test protection when simplifying; fewer lines, files or assertions are not improvements by themselves.
+
+### Validation and failure handling
+
+Name the concrete failure a check prevents and where that protection belongs. Prefer sound calculations and representations to layers of guards. Check uncertain inputs at their boundary rather than rechecking guarantees already established. Prefer carrying out the operation to running a separate preflight unless checking first avoids meaningful work or side effects.
+
+Distinguish accepting input from being ready to use it. Preserve usable data and check readiness at the operation that needs it. Handle a simple fallback once where it can still give a useful result without misrepresenting what happened. When the operation cannot deliver its result, report the failure there. Keep checks that protect genuine numerical, compatibility or safety constraints, and justify additional recovery logic with a concrete need.
 
 ### Comments and documentation
 
