@@ -366,6 +366,11 @@ fn invalid_calibration_and_parameters_are_not_repaired() {
     for gamma in [0.0, -1.0, f64::NAN, 3.1] {
         assert!(Inversion::new(neg(cal, gamma, Balance::default())).is_err());
     }
+    let mut invalid_response = NegativeInput::from(cal);
+    invalid_response.response.toe = f64::NAN;
+    assert!(invalid_response.channel_gammas().is_err());
+    assert!(Inversion::new(invalid_response).is_err());
+
     assert!(exposure_multiplier(f64::INFINITY).is_err());
     assert!(
         wb_matrix(Balance {

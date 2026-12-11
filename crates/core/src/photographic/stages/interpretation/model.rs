@@ -3,7 +3,7 @@
 use crate::{
     Error,
     color::AP1_TO_XYZ,
-    processing::{InputInterpretation, NegativeInput},
+    processing::{InputInterpretation, NegativeInput, Response, negative_response_controls},
     source::validate_camera_matrix,
 };
 use glam::{DMat3, DVec3};
@@ -22,7 +22,7 @@ pub(crate) struct NegativeParameters {
     pub(crate) base: DVec3,
     pub(crate) gammas: DVec3,
     pub(crate) log_divisor: f64,
-    pub(crate) shape: (f64, f64),
+    pub(crate) shape: Response,
     pub(crate) tail: [[f64; 3]; 3],
 }
 
@@ -35,8 +35,9 @@ impl NegativeInput {
         let negative = self;
         let calibration = negative.calibration;
         calibration.validate()?;
-        let gammas = negative.channel_gammas()?;
-        let (toe, shoulder) = negative.response.shape()?;
+        let (shape, gammas) =
+            negative_response_controls(negative.response, negative.gamma, negative.gamma_balance)?;
+        let Response { toe, shoulder } = shape;
         let speed_point = response_exponent(SPEED_POINT_DENSITY, negative.gamma, toe, shoulder);
         let log_divisor =
             log_abs_expm1(speed_point) / toe + (GRAY_TO_SPEED_EXPOSURE / SCENE_MIDDLE_GRAY).ln();
@@ -62,7 +63,7 @@ impl NegativeInput {
             base: calibration.dmin,
             gammas,
             log_divisor,
-            shape: (toe, shoulder),
+            shape,
             tail,
         })
     }
@@ -123,7 +124,7 @@ impl Inversion {
     pub fn apply(&self, scan: DVec3) -> Result<InvertedPixel, Error> {
         let mut rgb = DVec3::ZERO;
         let parameters = &self.parameters;
-        let (toe, shoulder) = parameters.shape;
+        let Response { toe, shoulder } = parameters.shape;
         for c in 0..3 {
             if !scan[c].is_finite() {
                 return Err(Error::NonFinitePixel { channel: c });

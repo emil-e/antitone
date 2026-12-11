@@ -15,11 +15,11 @@ pub(super) fn validate_camera_range(
     } else {
         1.
     };
+    // The full-source gain is at least one, so this also bounds the unscaled matrix.
     crate::photographic::parameters::CameraMatrix::new(matrix * source_gain)?;
     if let Some(field) = field {
         field.validate_matrix(matrix, source_gain)?;
     }
-    crate::photographic::parameters::CameraMatrix::new(matrix)?;
     Ok(())
 }
 
