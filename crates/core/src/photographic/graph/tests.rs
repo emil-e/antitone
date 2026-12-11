@@ -382,6 +382,15 @@ fn neutral_readout_bounds_extreme_samples_and_keeps_representable_hdr() {
 }
 
 #[test]
+fn camera_range_includes_continuous_source_headroom() {
+    // These coefficients fit in f32, but not after applying the continuous source gain.
+    let large = DMat3::from_diagonal(DVec3::splat(f64::from(f32::MAX) / 2.));
+    assert!(validate_camera_range(large, None, false).is_ok());
+    assert!(validate_camera_range(large, None, true).is_err());
+    assert!(validate_camera_range(DMat3::IDENTITY, None, true).is_ok());
+}
+
+#[test]
 fn camera_light_uses_original_coordinates_and_shared_correction_before_interpretation() {
     let (device, queue, renderer) = crate::photographic::test_support::render_context();
     let area = SourceRegion::from([11, 17, 13, 9]);

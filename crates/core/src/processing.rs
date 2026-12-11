@@ -155,22 +155,23 @@ impl From<Calibration> for NegativeInput {
 
 impl NegativeInput {
     pub fn channel_gammas(self) -> Result<DVec3, Error> {
-        negative_channel_gammas(self.response, self.gamma, self.gamma_balance)
+        negative_response_controls(self.response, self.gamma, self.gamma_balance)
+            .map(|(_, gammas)| gammas)
     }
 }
 
-fn negative_channel_gammas(
+pub(crate) fn negative_response_controls(
     response: Response,
     gamma: f64,
     gamma_balance: Balance,
-) -> Result<DVec3, Error> {
+) -> Result<(Response, DVec3), Error> {
     response.shape()?;
     if !gamma.is_finite() || !(MIN_GAMMA..=MAX_GAMMA).contains(&gamma) {
         return Err(Error::InvalidParameter(
             "global gamma must be within 0.1..3",
         ));
     }
-    Ok(gamma_balance.offsets()?.exp() * gamma)
+    Ok((response, gamma_balance.offsets()?.exp() * gamma))
 }
 
 /// Controls that interpret camera light transmitted through film.
@@ -216,7 +217,7 @@ impl InputInterpretation {
                 gamma,
                 gamma_balance,
                 ..
-            }) => negative_channel_gammas(response, gamma, gamma_balance).map(|_| ()),
+            }) => negative_response_controls(response, gamma, gamma_balance).map(|_| ()),
             Self::Digital => Ok(()),
         }
     }

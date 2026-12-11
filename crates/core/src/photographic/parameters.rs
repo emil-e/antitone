@@ -93,10 +93,14 @@ impl ProcessingParameters {
         let response = negative.parameters()?;
         let gain = baseline.gain();
         let matrix = film_wb_matrix(baseline.wb);
-        let (toe, shoulder) = response.shape;
         let reference = packed_constants(response.base, 0.)?;
         let gamma = packed_constants(response.gammas, 0.)?;
-        let shape = Vec4::new(toe as f32, shoulder as f32, response.log_divisor as f32, 0.);
+        let shape = Vec4::new(
+            response.shape.toe as f32,
+            response.shape.shoulder as f32,
+            response.log_divisor as f32,
+            0.,
+        );
         let mut tail = [Vec4::ZERO; 3];
         for (output, &[density, value, slope]) in tail.iter_mut().zip(&response.tail) {
             *output = packed_constants(DVec3::new(density, value * gain, slope * gain), 0.)?;
