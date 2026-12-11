@@ -1,7 +1,11 @@
-//! Current-photo commands in the workspace header, independent of the inspector tab.
+//! Current-photo commands in the viewer bar, independent of the inspector tab.
 
-use super::{Editor, UiContext, tool, ui};
+use super::{
+    Editor, UiContext, tool,
+    ui::{self, ToolBar},
+};
 
+#[derive(Clone, Copy)]
 pub(super) enum Action {
     TurnLeft,
     TurnRight,
@@ -12,10 +16,54 @@ pub(super) enum Action {
     FindDust,
 }
 
+const GROUP_GAP: f32 = 6.;
+
+#[derive(Clone, Copy)]
+pub(super) enum Layout {
+    Full,
+    Compact,
+}
+
+impl Layout {
+    pub(super) fn width(self) -> f32 {
+        ToolBar::width(match self {
+            Self::Full => 7,
+            Self::Compact => 4,
+        }) + GROUP_GAP
+    }
+}
+
+const ORIENTATION_COMMANDS: [(Action, ui::Icon, &str, &str); 4] = [
+    (
+        Action::TurnLeft,
+        ui::Icon::TurnLeft,
+        "Turn left",
+        "Turn the displayed photo 90° left.",
+    ),
+    (
+        Action::TurnRight,
+        ui::Icon::TurnRight,
+        "Turn right",
+        "Turn the displayed photo 90° right.",
+    ),
+    (
+        Action::FlipHorizontal,
+        ui::Icon::FlipHorizontal,
+        "Flip horizontal",
+        "Flip the displayed photo left/right.",
+    ),
+    (
+        Action::FlipVertical,
+        ui::Icon::FlipVertical,
+        "Flip vertical",
+        "Flip the displayed photo top/bottom.",
+    ),
+];
+
 impl Editor {
-    pub(super) fn photo_toolbar(&self, ui: &mut egui::Ui) -> Option<Action> {
+    pub(super) fn photo_toolbar(&self, ui: &mut egui::Ui, layout: Layout) -> Option<Action> {
+        use ui::ToolButton;
         use ui::icons::Icon;
-        use ui::{ToolBar, ToolButton};
 
         let cropping = self.cropping();
         let dusting = self.dusting();
@@ -34,45 +82,40 @@ impl Editor {
         let mut action = None;
 
         ToolBar::show(ui, |ui| {
-            for (candidate, button) in [
-                (
-                    Action::TurnLeft,
-                    ToolButton::command(
-                        Icon::TurnLeft,
-                        "Turn left",
-                        "Turn the displayed photo 90° left.",
-                    ),
-                ),
-                (
-                    Action::TurnRight,
-                    ToolButton::command(
+            match layout {
+                Layout::Full => {
+                    for (candidate, icon, name, help) in ORIENTATION_COMMANDS {
+                        if ToolButton::command(icon, name, help)
+                            .enabled(commands_enabled)
+                            .show(ui)
+                            .clicked()
+                        {
+                            action = Some(candidate);
+                        }
+                    }
+                }
+                Layout::Compact => {
+                    let orientation = ToolButton::command(
                         Icon::TurnRight,
-                        "Turn right",
-                        "Turn the displayed photo 90° right.",
-                    ),
-                ),
-                (
-                    Action::FlipHorizontal,
-                    ToolButton::command(
-                        Icon::FlipHorizontal,
-                        "Flip horizontal",
-                        "Flip the displayed photo left/right.",
-                    ),
-                ),
-                (
-                    Action::FlipVertical,
-                    ToolButton::command(
-                        Icon::FlipVertical,
-                        "Flip vertical",
-                        "Flip the displayed photo top/bottom.",
-                    ),
-                ),
-            ] {
-                if button.enabled(commands_enabled).show(ui).clicked() {
-                    action = Some(candidate);
+                        "Photo orientation",
+                        "Turn or flip this photograph.",
+                    )
+                    .enabled(commands_enabled)
+                    .show(ui);
+                    egui::Popup::from_toggle_button_response(&orientation).show(|ui| {
+                        for (candidate, _, name, _) in ORIENTATION_COMMANDS {
+                            if ui
+                                .add_enabled(commands_enabled, egui::Button::new(name))
+                                .clicked()
+                            {
+                                action = Some(candidate);
+                                ui.close();
+                            }
+                        }
+                    });
                 }
             }
-            ui.separator();
+            ui.add_space(GROUP_GAP);
             if ToolButton::tool(
                 Icon::Crop,
                 "Crop & straighten",

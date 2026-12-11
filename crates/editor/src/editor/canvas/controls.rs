@@ -8,11 +8,18 @@ pub(in crate::editor) enum Mode {
     Lightbox,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(in crate::editor) enum Inspection {
+    #[default]
+    Photograph,
+    Source,
+}
+
 #[derive(Default)]
-pub(in crate::editor) struct PhotoBar {
-    pub zoom: Option<Zoom>,
-    pub fit: bool,
-    pub action: Option<tool::Action>,
+struct PhotoBar {
+    zoom: Option<Zoom>,
+    fit: bool,
+    action: Option<tool::Action>,
 }
 
 pub(in crate::editor) fn menu_zoom(action: crate::platform::menu::Action) -> Option<Zoom> {
@@ -130,39 +137,90 @@ impl Editor {
         None
     }
 
-    fn viewer_warning(&self) -> Option<String> {
-        self.document
-            .visit
-            .current_source
-            .and_then(|id| self.source_tool_warning(id))
-    }
-
-    pub(in crate::editor) fn viewer_bar_frame<R>(
+    pub(super) fn show_viewer_bar(
         &mut self,
         ui: &mut egui::Ui,
-        show_mode_switch: bool,
-        contents: impl FnOnce(&mut Self, &mut egui::Ui, bool) -> R,
-    ) -> Option<R> {
+        cx: &UiContext<'_, Self>,
+    ) -> Option<Zoom> {
+        let hosted = self.current_tool().map(|tool| tool.presentation());
+        let show_mode_switch = hosted.is_none() && !self.picking();
         let fullscreen = self.fullscreen.is_some();
+        // Below this width even the condensed toolbar crowds source and navigation controls.
+        const STACK_BELOW: f32 = 380.;
+        let stacked = !fullscreen && ui.available_width() < STACK_BELOW;
         let bar = if fullscreen {
             ui::ViewerBar::Overlay
         } else {
-            ui::ViewerBar::Docked
+            ui::ViewerBar::Docked { stacked }
         };
 
-        bar.show(ui, |ui| {
+        let ((toggle_fullscreen, bar), toolbar) = bar.show(ui, |ui| {
             if fullscreen && let Some(view) = self.activities.view() {
                 view.compact(ui);
             }
-            ui.spacing_mut().item_spacing.x = ui::VIEWER_ITEM_GAP;
-            ui::icons::row(ui, |ui| {
-                if show_mode_switch {
-                    self.view_mode_switch(ui);
+            let mut action = None;
+            let (mut navigation, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), ui::CONTROL_HEIGHT),
+                egui::Sense::hover(),
+            );
+            if !fullscreen {
+                // Protect navigation on narrow viewers; collapse only the orientation group.
+                let full = photo_toolbar::Layout::Full;
+                let layout = if navigation.width() >= full.width() + 300. {
+                    full
+                } else {
+                    photo_toolbar::Layout::Compact
+                };
+                let mut toolbar = navigation;
+                toolbar.min.x = toolbar.max.x - layout.width();
+                if stacked {
+                    toolbar = toolbar.translate(egui::vec2(0., ui::CONTROL_HEIGHT));
+                } else {
+                    navigation.max.x = toolbar.min.x - ui::VIEWER_ITEM_GAP;
                 }
-                contents(self, ui, fullscreen)
-            })
-            .inner
-        })
+                toolbar.min.y += (ui::CONTROL_HEIGHT - ui::INSPECTOR_ROW_HEIGHT) * 0.5;
+                let mut toolbar = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("photo-toolbar")
+                        .max_rect(toolbar),
+                );
+                action = self.photo_toolbar(&mut toolbar, layout);
+            }
+            let mut navigation = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("viewer-navigation")
+                    .max_rect(navigation)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            navigation.spacing_mut().item_spacing.x = ui::VIEWER_ITEM_GAP;
+            if show_mode_switch {
+                self.view_mode_switch(&mut navigation);
+            }
+            let view_controls = match self.document.viewer_mode {
+                Mode::Lightbox => (
+                    self.lightbox_bar(&mut navigation, fullscreen),
+                    PhotoBar::default(),
+                ),
+                Mode::Photo => self.photo_bar(&mut navigation, fullscreen, hosted.as_ref()),
+            };
+            (view_controls, action)
+        })?;
+
+        if bar.fit {
+            self.with_tool_viewport(Viewport::fit);
+        }
+        if toggle_fullscreen {
+            self.toggle_fullscreen(ui.ctx());
+        }
+        if let Some(action) = bar.action {
+            self.dispatch_tool(action, cx);
+            ui.ctx().request_repaint();
+        }
+        if let Some(action) = toolbar {
+            self.apply_photo_action(action, cx);
+            ui.ctx().request_repaint();
+        }
+        bar.zoom
     }
 
     fn view_mode_switch(&mut self, ui: &mut egui::Ui) {
@@ -183,55 +241,42 @@ impl Editor {
         self.set_view_mode(mode);
     }
 
-    pub(in crate::editor) fn photo_bar(
+    fn photo_bar(
         &mut self,
         ui: &mut egui::Ui,
         fullscreen: bool,
-        show_mode_switch: bool,
-        controls: impl FnOnce(&mut Self, &mut egui::Ui, bool),
+        hosted: Option<&tool::Presentation>,
     ) -> (bool, PhotoBar) {
         use ui::icons::Icon;
-        use ui::{TextAction, ToolGroup, ToolIdentity, VIEWER_ITEM_GAP};
+        use ui::{TextAction, VIEWER_ITEM_GAP};
 
         let mut zoom_action = None;
         let mut fit = false;
-        let hosted = self.current_tool().map(|tool| tool.presentation());
-        let fit_label = hosted.as_ref().map_or("Fit", |tool| tool.fit_label);
-        let primary = hosted.as_ref().and_then(|tool| tool.actions.primary());
-        let primary_label = primary.map(|primary| primary.label.as_ref());
-        let tool = hosted
-            .as_ref()
-            .map(|tool| (tool.identity.icon, tool.identity.title));
+        let fit_label = hosted.map_or("Fit", |tool| tool.fit_label);
+        let primary_label = hosted
+            .and_then(|tool| tool.actions.primary())
+            .map(|primary| primary.label.as_ref());
 
         let mut cancel = false;
         let mut apply = false;
         let navigating = self.canvas_frame.layout.is_some() && !self.interaction_blocked();
 
-        let tool_group = tool.map(|(icon, title)| ToolGroup {
-            identity: ToolIdentity { icon, title },
-            busy: self.interaction_blocked(),
-            cancel_enabled: !self.interaction_blocked(),
-            apply_enabled: !self.interaction_blocked()
-                && primary.is_some_and(|primary| primary.enabled),
-        });
+        let tool_group = hosted
+            .filter(|_| fullscreen)
+            .map(|tool| tool.controls(self.interaction_blocked()));
 
-        let warning = hosted
-            .as_ref()
-            .and_then(|tool| tool.warning.clone())
-            .or_else(|| self.viewer_warning());
+        let warning = hosted.and_then(|tool| tool.warning.as_deref());
         let visit = &self.document.visit;
         let working = &visit.working_view;
         let view_pending = visit.source.pending()
             || (working.error.is_none() && (working.updating || visit.canvas.preview.pending()));
 
         const SPINNER_SIZE: f32 = 16.;
-        let trailing_width = ui::CONTROL_HEIGHT
-            + VIEWER_ITEM_GAP
-            + if let Some((group, tool)) = tool_group.zip(hosted.as_ref()) {
-                group.width_actions(ui, primary_label, tool.actions.dismiss_label())
-            } else {
-                SPINNER_SIZE
-            };
+        let trailing_width = if let Some((group, tool)) = tool_group.zip(hosted) {
+            group.width_actions(ui, primary_label, tool.actions.dismiss_label())
+        } else {
+            SPINNER_SIZE
+        };
         let layout = self.canvas_frame.layout.map(|(layout, _)| layout);
         let zoom = layout.map_or("—".into(), |layout| {
             format!("{:.0}%", 100. * layout.scale * ui.ctx().pixels_per_point())
@@ -247,17 +292,16 @@ impl Editor {
         let readout_slot = zoom_button.width(ui) + VIEWER_ITEM_GAP;
         let divider = 6.;
         let divider_slot = divider + VIEWER_ITEM_GAP;
-        let compact = tool_group
-            .zip(hosted.as_ref())
-            .is_some_and(|(group, tool)| {
-                let actions =
-                    group.minimum_width_actions(ui, primary_label, tool.actions.dismiss_label());
-                ui.available_width() < actions + 5. * icon_slot + readout_slot + divider_slot
-            });
-        let navigation_width = 6. * icon_slot + readout_slot + divider_slot;
-        let show_zoom_steps = !compact
-            && ((!show_mode_switch && tool.is_none())
-                || ui.available_width() >= trailing_width + navigation_width);
+        let minimum_trailing_width =
+            tool_group
+                .zip(hosted)
+                .map_or(SPINNER_SIZE, |(group, tool)| {
+                    group.minimum_width_actions(ui, primary_label, tool.actions.dismiss_label())
+                });
+        let navigation_width = 5. * icon_slot + readout_slot + divider_slot;
+        let compact = ui.available_width() < minimum_trailing_width + navigation_width;
+        let show_zoom_steps =
+            !compact && ui.available_width() >= trailing_width + navigation_width + 2. * icon_slot;
         if compact {
             // Reclaim the gaps, not the padding or hit targets, in the tight layout.
             ui.spacing_mut().item_spacing.x = VIEWER_ITEM_GAP - 1.;
@@ -290,12 +334,15 @@ impl Editor {
         if !compact {
             ui.add(egui::Separator::default().spacing(divider));
         }
-        let controls_width =
-            (ui.available_width() - trailing_width - ui::CONTROL_HEIGHT - 2. * VIEWER_ITEM_GAP)
-                .max(0.);
-        ui.allocate_ui(egui::vec2(controls_width, ui::CONTROL_HEIGHT), |ui| {
-            controls(self, ui, navigating)
-        });
+        let controls_width = (ui.available_width() - trailing_width - icon_slot).max(0.);
+        let inspection = hosted.map_or(Inspection::Photograph, |tool| tool.inspection);
+        ui.allocate_ui(
+            egui::vec2(controls_width, ui::CONTROL_HEIGHT),
+            |ui| match inspection {
+                Inspection::Photograph => self.photograph_controls(ui, navigating),
+                Inspection::Source => self.source_controls(ui, navigating),
+            },
+        );
         let help = ui::icons::button(
             ui,
             Icon::Help,
@@ -331,7 +378,7 @@ impl Editor {
                 ui.small("Z: Fit / 100% · F: Fullscreen");
                 ui.small("Click image: Fit / 100% outside canvas tools");
                 ui.small("Zoomed drag pans · Space-drag / middle-drag always pans");
-                if !fullscreen && tool.is_none() {
+                if !fullscreen && hosted.is_none() {
                     ui.separator();
                     ui.label(egui::RichText::new("Filmstrip selection").strong());
                     ui.small("Cmd-click toggles selection · Shift-click selects a range");
@@ -340,7 +387,7 @@ impl Editor {
                 if fullscreen {
                     ui.small("F or Escape: return to the workspace");
                 }
-                if let Some(tool) = &hosted {
+                if let Some(tool) = hosted {
                     ui.separator();
                     ui.small(tool.help);
                     if let Some((_, label)) = tool.actions.enter() {
@@ -352,14 +399,9 @@ impl Editor {
                 }
             });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some((group, tool)) = tool_group.zip(hosted.as_ref()) {
+            if let Some((group, tool)) = tool_group.zip(hosted) {
                 let actions = group
-                    .show_actions(
-                        ui,
-                        primary_label,
-                        tool.actions.dismiss_label(),
-                        warning.as_deref(),
-                    )
+                    .show_actions(ui, primary_label, tool.actions.dismiss_label(), warning)
                     .inner;
                 cancel = actions.dismiss.clicked();
                 apply = actions.primary.is_some_and(|response| response.clicked());
@@ -403,7 +445,7 @@ impl Editor {
         ui::icons::button(ui, icon, self.fullscreen_available(), name, help).clicked()
     }
 
-    pub(in crate::editor) fn photograph_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
+    fn photograph_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
         let inspecting = navigating && self.input().ready();
         let correction = self.correction();
         let correction_ready = self.preview_bypasses_flat_field()
@@ -427,7 +469,7 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn source_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
+    fn source_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
         let inspection_id = ui.make_persistent_id("source-inspection-popup");
         let exposure = format!("Source {:+.2} EV", self.source_exposure);
         let inspection = ui::icons::button(

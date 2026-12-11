@@ -19,9 +19,15 @@ const TOOL_CONTROL_PADDING: i8 = 8;
 pub(in crate::editor) struct ToolBar;
 
 impl ToolBar {
+    const GAP: f32 = 4.;
+
+    pub(in crate::editor) const fn width(buttons: usize) -> f32 {
+        buttons as f32 * INSPECTOR_ROW_HEIGHT + buttons.saturating_sub(1) as f32 * Self::GAP
+    }
+
     pub(in crate::editor) fn show<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
         icons::row_at(ui, INSPECTOR_ROW_HEIGHT, |ui| {
-            ui.spacing_mut().item_spacing.x = 4.;
+            ui.spacing_mut().item_spacing.x = Self::GAP;
             ui.spacing_mut().interact_size.y = INSPECTOR_ROW_HEIGHT;
             contents(ui)
         })
@@ -145,10 +151,6 @@ pub(in crate::editor) struct ToolIdentity<'a> {
 }
 
 impl ToolIdentity<'_> {
-    fn icon(self, ui: &mut Ui, busy: bool) {
-        self.icon_warned(ui, busy, None);
-    }
-
     fn icon_warned(self, ui: &mut Ui, busy: bool, warning: Option<&str>) {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::splat(TOOL_ICON_SIZE), egui::Sense::hover());
@@ -164,32 +166,9 @@ impl ToolIdentity<'_> {
     fn viewer_title(self) -> egui::RichText {
         instrument_label(self.title, 12.).strong()
     }
-
-    /// Owns the drawer surface and its edge padding. Callers lay out contents inside it.
-    pub(in crate::editor) fn inspector<H, R>(
-        self,
-        ui: &mut Ui,
-        header: impl FnOnce(&mut Ui) -> H,
-        contents: impl FnOnce(&mut Ui, H) -> R,
-    ) -> R {
-        egui::Frame::NONE
-            .fill(active_tool_fill(ui))
-            .inner_margin(TOOL_FRAME_MARGIN)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let header = icons::row(ui, |ui| {
-                    self.icon(ui, false);
-                    ui.strong(self.title);
-                    header(ui)
-                })
-                .inner;
-                contents(ui, header)
-            })
-            .inner
-    }
 }
 
-/// Viewer transaction presentation; availability and dispatch remain caller-owned.
+/// Active-tool controls shared by the docked drawer and fullscreen viewer.
 #[derive(Clone, Copy)]
 pub(in crate::editor) struct ToolGroup<'a> {
     pub(in crate::editor) identity: ToolIdentity<'a>,
@@ -243,6 +222,10 @@ fn tool_identity_badge(
             .inner
         })
         .inner;
+    describe_tool(&label, identity, busy);
+}
+
+fn describe_tool(label: &Response, identity: ToolIdentity<'_>, busy: bool) {
     label.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Label,
@@ -256,7 +239,88 @@ fn tool_identity_badge(
     });
 }
 
+fn drawer_surface() -> egui::Frame {
+    egui::Frame::NONE.inner_margin(TOOL_FRAME_MARGIN)
+}
+
+pub(in crate::editor) fn drawer_body<R>(
+    ui: &mut Ui,
+    panel_painter: &egui::Painter,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    // Match the fixed header's width behind the scrollbar gutter without widening
+    // the scrolling controls or painting over the pinned header.
+    let bounds = egui::Rect::from_x_y_ranges(
+        panel_painter.clip_rect().x_range(),
+        ui.clip_rect().y_range(),
+    );
+    let painter = panel_painter.with_clip_rect(bounds);
+    let background = painter.add(egui::Shape::Noop);
+    let mut frame = drawer_surface().begin(ui);
+    let drawer = &mut frame.content_ui;
+    let result = contents(drawer);
+    if drawer.min_rect().height() > 0. {
+        drawer.set_min_width(drawer.max_rect().width());
+        let mut rect = frame.end(ui).rect;
+        rect.max.x = bounds.right();
+        painter.set(
+            background,
+            egui::Shape::rect_filled(rect, 0., active_tool_fill(ui)),
+        );
+    }
+    result
+}
+
 impl ToolGroup<'_> {
+    pub(in crate::editor) fn drawer_actions(
+        self,
+        ui: &mut Ui,
+        primary: Option<&str>,
+        dismiss: &'static str,
+        warning: Option<&str>,
+    ) -> RoleActions {
+        let header = drawer_surface().fill(active_tool_fill(ui)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.x = 4.;
+            let gap = ui.spacing().item_spacing.x;
+            let dismiss = self
+                .dismiss(dismiss, primary.is_some())
+                .horizontal_padding(6.);
+            let primary = primary.map(|label| self.apply(label).horizontal_padding(6.));
+            let actions_width =
+                dismiss.width(ui) + primary.as_ref().map_or(0., |action| action.width(ui) + gap);
+            icons::row(ui, |ui| {
+                let identity_width = (ui.available_width() - actions_width - gap).max(0.);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(identity_width, CONTROL_HEIGHT),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(identity_width);
+                        self.identity.icon_warned(ui, self.busy, warning);
+                        let label = ui.add(
+                            egui::Label::new(egui::RichText::new(self.identity.title).strong())
+                                .truncate(),
+                        );
+                        describe_tool(&label, self.identity, self.busy);
+                    },
+                );
+                RoleActions {
+                    dismiss: dismiss.show(ui),
+                    primary: primary.map(|action| action.show(ui)),
+                }
+            })
+            .inner
+        });
+        let rect = header.response.rect;
+        let pixel = ui.ctx().pixels_per_point().recip();
+        ui.painter().hline(
+            rect.shrink(f32::from(TOOL_FRAME_MARGIN)).x_range(),
+            rect.bottom() - pixel * 0.5,
+            egui::Stroke::new(pixel, ui.visuals().widgets.noninteractive.bg_stroke.color),
+        );
+        header.inner
+    }
+
     fn apply(self, label: &str) -> TextAction<'_> {
         TextAction::new(label)
             .enabled(self.apply_enabled)

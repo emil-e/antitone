@@ -21,7 +21,7 @@ struct OverlayState {
 
 #[derive(Clone, Copy)]
 pub enum ViewerBar {
-    Docked,
+    Docked { stacked: bool },
     Overlay,
 }
 
@@ -36,9 +36,11 @@ impl ViewerBar {
 
     pub fn show<R>(self, ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
         match self {
-            Self::Docked => Some(
+            Self::Docked { stacked } => Some(
                 egui::Panel::bottom("viewer-bar")
-                    .exact_size(VIEWER_BAR_HEIGHT)
+                    .exact_size(
+                        VIEWER_BAR_HEIGHT + if stacked { super::CONTROL_HEIGHT } else { 0. },
+                    )
                     .show_separator_line(false)
                     .frame(egui::Frame::side_top_panel(ui.style()).fill(surface()))
                     .show(ui, contents)

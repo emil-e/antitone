@@ -1,6 +1,52 @@
 use super::*;
 
 #[test]
+fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
+    use egui::accesskit::Role;
+
+    editor_harness(|mut h, _| {
+        h.enter(|editor, cx| editor.add_raws(vec![fixture("dust-pair.dng")], cx));
+        wait_opened_photo(&mut h);
+        h.update(|editor| editor.set_dmin(Some(DVec3::splat(0.8))));
+        set_layout(&mut h, egui::vec2(800., 600.), 270.);
+        let before = h.read(|editor| editor.document.state.project.clone());
+        let launch = h.get_by_role_and_label(Role::Button, "Find dust");
+        let toolbar = launch.rect();
+        let fit = h.get_by_label("Fit").rect();
+        assert!(toolbar.left() > fit.right() && toolbar.center().y == fit.center().y);
+        launch.click();
+        h.step();
+        wait_for_with_timeout(&mut h, Duration::from_secs(30), |editor| {
+            editor.finding_dust() && editor.status == "Review the suggested locations"
+        });
+        scroll_to_control(&mut h, Role::Slider, "Sensitivity");
+        let track = h.get_by_role_and_label(Role::Slider, "Sensitivity").rect();
+        drag(
+            &mut h,
+            track.center(),
+            track.right_center() - egui::vec2(1., 0.),
+        );
+        h.get_by_label("#1");
+        let header = h.get_by_label("Active tool: Find dust").rect();
+        let cancel = h.get_by_role_and_label(Role::Button, "Cancel");
+        assert!(header.left() >= toolbar.right() && header.bottom() < track.top());
+        assert!(h.ctx.content_rect().contains_rect(cancel.rect()));
+        assert!(!cancel.accesskit_node().is_disabled());
+        assert_eq!(
+            h.get_by_role_and_label(Role::Button, "Find dust").rect(),
+            toolbar
+        );
+        save_capture(&h.render().unwrap(), "viewer-toolbar-find-dust-narrow");
+        h.get_by_role_and_label(Role::Button, "Cancel").click();
+        h.step();
+        h.read(|editor| {
+            assert!(!editor.finding_dust());
+            assert_eq!(editor.document.state.project, before);
+        });
+    });
+}
+
+#[test]
 #[ignore = "requires a private ANTITONE_DUST_TEST_RAW with several findings"]
 fn private_find_dust_review_and_repaired_canvas() {
     let raw = PathBuf::from(std::env::var_os("ANTITONE_DUST_TEST_RAW").unwrap());

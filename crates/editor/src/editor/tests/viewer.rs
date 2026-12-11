@@ -192,7 +192,7 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
 }
 
 #[test]
-fn picker_identity_and_actions_fit_the_viewer_bar_outside_the_owning_tab() {
+fn picker_identity_and_actions_fit_the_drawer_outside_the_owning_tab() {
     let size = egui::vec2(700., 600.);
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
@@ -205,7 +205,7 @@ fn picker_identity_and_actions_fit_the_viewer_bar_outside_the_owning_tab() {
 }
 
 fn assert_tool_actions_fit(output: &egui::FullOutput, context: &egui::Context, identity: &str) {
-    let bar = egui::containers::panel::PanelState::load(context, egui::Id::new("viewer-bar"))
+    let inspector = egui::containers::panel::PanelState::load(context, egui::Id::new("controls"))
         .unwrap()
         .outer_rect;
     let identity = accessible_value_rect(output, identity);
@@ -228,8 +228,8 @@ fn assert_tool_actions_fit(output: &egui::FullOutput, context: &egui::Context, i
     let apply = button("Apply");
     for region in [identity, cancel, apply] {
         assert!(
-            region.is_positive() && bar.contains_rect(region),
-            "{region:?} outside {bar:?}"
+            region.is_positive() && inspector.contains_rect(region),
+            "{region:?} outside {inspector:?}"
         );
     }
     assert!(identity.right() <= cancel.left() && cancel.right() <= apply.left());
@@ -398,7 +398,7 @@ fn bar_inspector_and_help_own_pointer_drag_wheel_and_escape_before_the_canvas() 
 
 #[test]
 fn compact_viewer_keeps_zoom_to_actual_pixels_available_in_help() {
-    let size = egui::vec2(700., 600.);
+    let size = egui::vec2(550., 600.);
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.preview_picker(PickerCase::Wb);
@@ -478,7 +478,7 @@ fn bottom_crop_handles_are_unobstructed_without_reframing_or_docking() {
         let text = labels(&mut editor, &context, size, vec![]);
         for name in ["Apply", "Cancel"] {
             assert!(
-                text.iter().find(|(s, _)| s == name).unwrap().1.top() >= layout.canvas.bottom()
+                text.iter().find(|(s, _)| s == name).unwrap().1.left() >= layout.canvas.right()
             );
         }
         assert_eq!(editor.document.visit.canvas.viewport, viewport);
@@ -765,7 +765,11 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         let (section, drawer, identity) = if cropping {
             ("photo-composition", "Aspect", "Active tool: Crop")
         } else {
-            ("roll-flat-field", "Flat-field", "Active tool: Flat-field")
+            (
+                "roll-flat-field",
+                "Dmin stays unchanged; re-pick it after applying correction.",
+                "Active tool: Flat-field",
+            )
         };
         editor.preferences.sections.insert(section.into(), false);
         if cropping {
@@ -1191,13 +1195,13 @@ fn uncalibrated_view_remains_source_only_with_the_positive_toggle_disabled() {
 }
 
 #[test]
-fn photo_tool_shelf_keeps_replacement_tools_available_during_a_crop() {
+fn photo_toolbar_keeps_replacement_tools_available_during_a_crop() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     editor.begin_crop();
     let context = egui::Context::default();
-    let size = egui::vec2(800., 600.);
+    let size = egui::vec2(1100., 800.);
     warm(&mut editor, &context, size);
     let output = frame(&mut editor, &context, size, vec![]);
     let nodes = output.platform_output.accesskit_update.unwrap().nodes;

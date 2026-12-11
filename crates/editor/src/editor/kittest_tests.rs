@@ -869,6 +869,11 @@ fn dmin_picker_cancels_or_measures_on_click_release_and_paints_source() {
             assert!(editor.test_pick().is_none());
             assert_eq!(editor.document.state.project, project);
         });
+        scroll_to_control(
+            &mut harness,
+            egui::accesskit::Role::Button,
+            "Pick Dmin (film base)",
+        );
         harness.get_by_label("Pick Dmin (film base)").click();
         harness.step();
         wait_for(&mut harness, |editor| editor.test_pick().is_some());
@@ -1292,6 +1297,44 @@ fn unfinished_editor_operation_fails_at_wait_deadline() {
 }
 
 #[test]
+fn tight_viewer_keeps_orientation_and_navigation_reachable() {
+    use egui::accesskit::Role;
+
+    tools::calibrated_harness(|mut h| {
+        set_layout(&mut h, egui::vec2(760., 600.), 360.);
+        let before = h.read(|editor| editor.photo_orientation());
+        let mut expected = before;
+        expected.turn_clockwise();
+        assert!(
+            h.query_by_role_and_label(Role::Button, "Turn left")
+                .is_none()
+        );
+        scroll_to_control(&mut h, Role::Button, "Photo orientation");
+        h.get_by_role_and_label(Role::Button, "Photo orientation")
+            .click();
+        scroll_to_control(&mut h, Role::Button, "Turn right");
+        h.get_by_role_and_label(Role::Button, "Turn right").click();
+        h.step();
+        h.read(|editor| assert_eq!(editor.photo_orientation(), expected));
+
+        set_layout(&mut h, egui::vec2(600., 600.), 315.);
+        let fit = h.get_by_role_and_label(Role::Button, "Fit").rect();
+        let source = h.get_by_label("View source").rect();
+        let crop = h
+            .get_by_role_and_label(Role::Button, "Crop & straighten")
+            .rect();
+        assert!(fit.right() <= source.left() && crop.top() >= source.bottom());
+        scroll_to_control(&mut h, Role::Button, "Crop & straighten");
+        h.get_by_role_and_label(Role::Button, "Crop & straighten")
+            .click();
+        scroll_to_control(&mut h, Role::Button, "Cancel");
+        h.get_by_role_and_label(Role::Button, "Cancel").click();
+        h.step();
+        h.read(|editor| assert!(!editor.cropping()));
+    });
+}
+
+#[test]
 fn stage_actions_remain_reachable_in_the_normal_and_narrow_workspace() {
     tools::calibrated_harness(|mut harness| {
         use egui::accesskit::Role;
@@ -1324,7 +1367,8 @@ fn stage_actions_remain_reachable_in_the_normal_and_narrow_workspace() {
                     .get_by_role_and_label(Role::Button, "Crop & straighten")
                     .rect();
                 assert!(toolbar.right() < inspector.left());
-                assert!(toolbar.bottom() <= tab.rect().top());
+                let fit = harness.get_by_label("Fit").rect();
+                assert!(toolbar.left() > fit.right() && toolbar.center().y == fit.center().y);
                 if name == "Conversion" {
                     let label = "Pick Dmin (film base)";
                     scroll_to_control(&mut harness, Role::Button, label);

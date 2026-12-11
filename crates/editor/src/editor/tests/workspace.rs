@@ -500,7 +500,7 @@ fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes()
 }
 
 #[test]
-fn crop_inspector_keeps_the_shared_tool_shelf_without_owning_transaction_controls() {
+fn crop_inspector_provides_draft_transaction_controls() {
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
@@ -519,7 +519,11 @@ fn crop_inspector_keeps_the_shared_tool_shelf_without_owning_transaction_control
         ] {
             assert!(labels.iter().any(|(s, _)| s == action));
         }
-        assert!(!labels.iter().any(|(s, _)| s == "Apply" || s == "Cancel"));
+        let tabs = labels.iter().find(|(s, _)| s == "Photo").unwrap().1;
+        for action in ["Apply", "Cancel"] {
+            let rect = labels.iter().find(|(s, _)| s == action).unwrap().1;
+            assert!(rect.bottom() < tabs.top());
+        }
         assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
     }
 }

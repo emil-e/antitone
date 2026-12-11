@@ -72,6 +72,22 @@ pub(super) struct Presentation {
     pub help: &'static str,
     pub navigation_help: Option<&'static str>,
     pub fit_label: &'static str,
+    pub inspection: viewer_ui::Inspection,
+}
+
+impl Presentation {
+    pub(super) fn controls(&self, blocked: bool) -> ui::ToolGroup<'_> {
+        ui::ToolGroup {
+            identity: self.identity,
+            busy: blocked,
+            cancel_enabled: !blocked,
+            apply_enabled: !blocked
+                && self
+                    .actions
+                    .primary()
+                    .is_some_and(|primary| primary.enabled),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -99,31 +115,20 @@ pub(super) trait Tool: Any {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::photograph_controls,
-            |tool, surface, editor, cx| {
-                let mut canvas = surface.selected()?;
-                let composition = tool.composition(canvas.composition);
-                let rect = canvas.response.rect;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout =
-                    |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-                let viewport = tool.viewport(editor);
-                let layout = canvas.layout(viewport, relayout);
-                let (layout, _) = navigation::navigate_view(
-                    viewport,
-                    canvas.ui,
-                    canvas.response,
-                    layout,
-                    relayout,
-                );
-                canvas.paint_image(editor, layout, false, cx);
-                Some(layout)
-            },
-        )
+        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+            let mut canvas = surface.selected()?;
+            let composition = tool.composition(canvas.composition);
+            let rect = canvas.response.rect;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout =
+                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
+            let viewport = tool.viewport(editor);
+            let layout = canvas.layout(viewport, relayout);
+            let (layout, _) =
+                navigation::navigate_view(viewport, canvas.ui, canvas.response, layout, relayout);
+            canvas.paint_image(editor, layout, false, cx);
+            Some(layout)
+        })
     }
     /// Tool-specific input may consume keys before the host's standard actions.
     fn shortcuts(&mut self, _ui: &mut egui::Ui, _editor: &mut Editor) {}
@@ -323,33 +328,44 @@ impl Editor {
         self.dispatch_tool(action, &UiContext::render_only());
     }
 
+    pub(super) fn hosted_drawer_header(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let info = self.current_tool()?;
+        let tool = info.presentation();
+        let actions = ui
+            .push_id(("hosted-drawer-header", info.kind), |ui| {
+                tool.controls(self.interaction_blocked()).drawer_actions(
+                    ui,
+                    tool.actions.primary().map(|primary| primary.label.as_ref()),
+                    tool.actions.dismiss_label(),
+                    tool.warning.as_deref(),
+                )
+            })
+            .inner;
+        if actions.dismiss.clicked() {
+            Some(Action::Dismiss)
+        } else if actions.primary.is_some_and(|response| response.clicked()) {
+            Some(Action::Primary)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn hosted_drawer(
         &mut self,
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
         enabled: bool,
-        leading_gap: f32,
+        panel_painter: &egui::Painter,
     ) {
         self.with_current_tool(|tool, editor| {
-            let mut rect = ui.available_rect_before_wrap();
-            rect.min.y += leading_gap;
-            rect.max.y = rect.max.y.max(rect.min.y);
-            let mut drawer = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt(("hosted-drawer", (*tool).type_id()))
-                    .max_rect(rect),
-            );
-            if !enabled {
-                drawer.disable();
-            }
-
-            tool.drawer(&mut drawer, editor, cx);
-
-            // Some tools have no drawer. Even the gap belongs to a visible drawer.
-            let bounds = drawer.min_rect();
-            if bounds.height() > 0. {
-                ui.advance_cursor_after_rect(bounds);
-            }
+            ui::drawer_body(ui, panel_painter, |drawer| {
+                if !enabled {
+                    drawer.disable();
+                }
+                drawer.push_id(("hosted-drawer", (*tool).type_id()), |ui| {
+                    tool.drawer(ui, editor, cx);
+                });
+            });
         });
     }
 }

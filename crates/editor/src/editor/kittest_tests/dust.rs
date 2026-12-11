@@ -628,11 +628,9 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
             .click();
         h.try_run_realtime().unwrap();
-        let shelf = h
-            .get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
-            .rect();
+        let drawer = h.get_by_label("Active tool: Dust cleanup").rect();
         let brush = h.get_by_label("Brush size").rect();
-        assert!(brush.top() > shelf.bottom() && brush.bottom() < h.ctx.content_rect().bottom());
+        assert!(brush.top() > drawer.bottom() && brush.bottom() < h.ctx.content_rect().bottom());
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);
         let source = h.read(|editor| editor.document.visit.current_source.unwrap());

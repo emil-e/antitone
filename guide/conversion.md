@@ -46,7 +46,7 @@ as set. **Undo** restores the calibration.
 ## Scan geometry
 
 Expand **Scan geometry** to turn or flip all film scans together. **Reset scan orientation**
-clears the shared transform. Use the toolbar next to the Antitone wordmark to turn
+clears the shared transform. Use the toolbar at the right of the viewer bar to turn
 or flip one photograph.
 
 **Auto-crop roll** proposes crops and angles for all frames. See

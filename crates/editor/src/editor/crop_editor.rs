@@ -724,6 +724,7 @@ impl tool::Tool for CropTool {
             help: "Drag inside to move the image, edges/corners to resize, outside to straighten. Option/Alt resizes from center; Shift keeps the current aspect ratio. Combine both modifiers.",
             navigation_help: None,
             fit_label: "Fit crop",
+            inspection: Default::default(),
         }
     }
 
@@ -740,33 +741,27 @@ impl tool::Tool for CropTool {
         if std::mem::take(&mut self.edit.borrow_mut().reveal_controls) {
             ui.scroll_to_cursor(Some(egui::Align::Min));
         }
-        ui::ToolIdentity {
-            icon: ui::icons::Icon::Crop,
-            title: "Crop & straighten",
-        }
-        .inspector(
-            ui,
-            |ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let (propose, reset) = ui::icons::row(ui, |ui| {
+            let propose = ui::TextAction::new("Auto-crop").show(ui).clicked();
+            let reset = ui
+                .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui::icons::button(
                         ui,
-                        ui::icons::Icon::Reset,
+                        ui::Icon::Reset,
                         true,
                         "Reset draft",
                         "Reset crop and angle.",
                     )
                     .clicked()
                 })
-                .inner
-            },
-            |ui, reset| {
-                let propose = ui::TextAction::new("Auto-crop").show(ui).clicked();
-                self.controls(ui, reset, &mut editor.status);
-                if propose && let Some(photo) = editor.document.visit.current_source {
-                    self.request_auto_crop(editor, photo, cx);
-                }
-            },
-        );
+                .inner;
+            (propose, reset)
+        })
+        .inner;
+        self.controls(ui, reset, &mut editor.status);
+        if propose && let Some(photo) = editor.document.visit.current_source {
+            self.request_auto_crop(editor, photo, cx);
+        }
     }
     fn canvas(
         &mut self,
@@ -774,58 +769,52 @@ impl tool::Tool for CropTool {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<crate::viewport::CanvasLayout> {
-        viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::photograph_controls,
-            |tool, surface, editor, cx| {
-                let mut canvas = surface.selected()?;
-                tool.edit.borrow_mut().base = canvas.composition;
-                let composition = tool::Tool::composition(tool, canvas.composition);
-                let (dragging, refit) = {
-                    let mut edit = tool.edit.borrow_mut();
-                    (edit.drag.is_some(), std::mem::take(&mut edit.refit))
-                };
-                if refit {
-                    tool.viewport.fit();
-                }
-                let rect = canvas.response.rect;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout = |viewport: &mut Viewport| {
-                    let mut layout = viewport.layout_crop(crop_canvas(rect), composition, ppp);
-                    layout.canvas = rect;
-                    layout
-                };
-                let mut layout = canvas.layout(&mut tool.viewport, relayout);
-                let mut response = canvas.response.clone();
-                navigation::consume_primary(&mut response);
-                let panning = if dragging {
-                    false
-                } else {
-                    let result = navigation::navigate_view(
-                        &mut tool.viewport,
-                        canvas.ui,
-                        &response,
-                        layout,
-                        relayout,
-                    );
-                    layout = result.0;
-                    result.1
-                };
-                let ready = canvas.paint_image(editor, layout, true, cx);
-                let interactive = ready
-                    && !panning
-                    && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
-                canvas.ui.add_enabled_ui(interactive, |ui| {
-                    let layout = tool.interact(ui, canvas.response, layout, &mut editor.status);
-                    tool.rotation_cursor(ui, canvas.response, layout);
-                });
-                // Geometry edits stage the next pass; this contour matches the painted image.
-                tool.paint(canvas.ui, layout);
-                Some(layout)
-            },
-        )
+        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+            let mut canvas = surface.selected()?;
+            tool.edit.borrow_mut().base = canvas.composition;
+            let composition = tool::Tool::composition(tool, canvas.composition);
+            let (dragging, refit) = {
+                let mut edit = tool.edit.borrow_mut();
+                (edit.drag.is_some(), std::mem::take(&mut edit.refit))
+            };
+            if refit {
+                tool.viewport.fit();
+            }
+            let rect = canvas.response.rect;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout = |viewport: &mut Viewport| {
+                let mut layout = viewport.layout_crop(crop_canvas(rect), composition, ppp);
+                layout.canvas = rect;
+                layout
+            };
+            let mut layout = canvas.layout(&mut tool.viewport, relayout);
+            let mut response = canvas.response.clone();
+            navigation::consume_primary(&mut response);
+            let panning = if dragging {
+                false
+            } else {
+                let result = navigation::navigate_view(
+                    &mut tool.viewport,
+                    canvas.ui,
+                    &response,
+                    layout,
+                    relayout,
+                );
+                layout = result.0;
+                result.1
+            };
+            let ready = canvas.paint_image(editor, layout, true, cx);
+            let interactive = ready
+                && !panning
+                && (dragging || !canvas.ui.input(|input| input.key_down(egui::Key::Space)));
+            canvas.ui.add_enabled_ui(interactive, |ui| {
+                let layout = tool.interact(ui, canvas.response, layout, &mut editor.status);
+                tool.rotation_cursor(ui, canvas.response, layout);
+            });
+            // Geometry edits stage the next pass; this contour matches the painted image.
+            tool.paint(canvas.ui, layout);
+            Some(layout)
+        })
     }
     fn action(&mut self, action: tool::Action, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         match action {

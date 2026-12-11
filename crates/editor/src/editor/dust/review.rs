@@ -219,124 +219,114 @@ impl Review {
             ui.label("Framing changed. Close Find dust and search again.");
             return;
         }
-        ui::ToolIdentity {
-            icon: ui::icons::Icon::FindDust,
-            title: "Find dust",
-        }
-        .inspector(
-            ui,
-            |_| (),
-            |ui, ()| match &mut *self.phase.borrow_mut() {
-                Phase::Finding => {
-                    ui.weak("Searching this photograph…");
-                }
-                Phase::Choosing(Choosing { candidates, .. }) => {
-                    ui.small(if cfg!(target_os = "macos") {
-                        "Click an outline to select it. Option-click to uncheck."
-                    } else {
-                        "Click an outline to select it. Alt-click to uncheck."
-                    });
-                    ui::ParameterRow::new("dust-sensitivity", "Sensitivity", 0.0..=100.0)
-                        .default_value(50.)
-                        .step(1.)
-                        .decimals(0)
-                        .help("Higher sensitivity includes weaker spots. Strand suggestions stay visible.")
-                        .show(ui, &mut self.sensitivity);
-                    ui.checkbox(&mut self.outlines, "Show location outlines");
-                    let indices: Vec<_> = visible_indices(candidates, self.sensitivity).collect();
-                    let visible = indices.len();
-                    ui.horizontal(|ui| {
-                        ui.label(format!(
-                            "{visible} suggestion{}",
-                            if visible == 1 { "" } else { "s" }
-                        ));
-                        if visible > 0 && ui.small_button("Uncheck all").clicked() {
-                            for &i in &indices {
-                                candidates[i].checked = false;
-                            }
+        match &mut *self.phase.borrow_mut() {
+            Phase::Finding => {
+                ui.weak("Searching this photograph…");
+            }
+            Phase::Choosing(Choosing { candidates, .. }) => {
+                ui.small(if cfg!(target_os = "macos") {
+                    "Click an outline to select it. Option-click to uncheck."
+                } else {
+                    "Click an outline to select it. Alt-click to uncheck."
+                });
+                ui::ParameterRow::new("dust-sensitivity", "Sensitivity", 0.0..=100.0)
+                .default_value(50.)
+                .step(1.)
+                .decimals(0)
+                .help("Higher sensitivity includes weaker spots. Strand suggestions stay visible.")
+                .show(ui, &mut self.sensitivity);
+                ui.checkbox(&mut self.outlines, "Show location outlines");
+                let indices: Vec<_> = visible_indices(candidates, self.sensitivity).collect();
+                let visible = indices.len();
+                ui.horizontal(|ui| {
+                    ui.label(format!(
+                        "{visible} suggestion{}",
+                        if visible == 1 { "" } else { "s" }
+                    ));
+                    if visible > 0 && ui.small_button("Uncheck all").clicked() {
+                        for &i in &indices {
+                            candidates[i].checked = false;
                         }
-                    });
-                    let width = ui.available_width();
-                    let cols = ((width / 112.) as usize).clamp(1, visible.max(1));
-                    let side = ((width - ui.spacing().item_spacing.x * (cols - 1) as f32)
-                        / cols as f32)
-                        .floor();
-                    for (row, group) in indices.chunks(cols).enumerate() {
-                        ui.horizontal_top(|ui| {
-                            for (col, &i) in group.iter().enumerate() {
-                                let rank = row * cols + col + 1;
-                                let candidate = &mut candidates[i];
-                                let point = candidate.suggestion.point;
-                                let card = ui.allocate_ui_with_layout(
-                                    egui::vec2(side, 0.),
-                                    egui::Layout::top_down(egui::Align::Min),
-                                    |ui| {
-                                        ui.set_width(side);
-                                        let check =
-                                            ui.checkbox(&mut candidate.checked, format!("#{rank}"));
-                                        if candidate.suggestion.members.len() > 1 {
-                                            check.on_hover_text(format!(
-                                                "{} locations grouped into one repair suggestion.",
-                                                candidate.suggestion.members.len()
-                                            ));
-                                        }
-                                        let Some(Ok(texture)) = &candidate.thumbnail else {
-                                            let (rect, response) = ui.allocate_exact_size(
-                                                egui::Vec2::splat(side),
-                                                egui::Sense::click(),
-                                            );
-                                            if ui.is_rect_visible(rect) {
-                                                if let Some(Err(message)) = &candidate.thumbnail {
-                                                    ui.painter().text(
-                                                        rect.center(),
-                                                        egui::Align2::CENTER_CENTER,
-                                                        "Preview unavailable",
-                                                        egui::FontId::default(),
-                                                        ui.visuals().weak_text_color(),
-                                                    );
-                                                    response.clone().on_hover_text(message);
-                                                } else {
-                                                    needed.push((i, point));
-                                                    ui.put(rect, egui::Spinner::new());
-                                                }
-                                            }
-                                            if response.clicked() {
-                                                self.inspect = Some(point);
-                                                self.selected = Some(point);
-                                            }
-                                            return;
-                                        };
-                                        let image = egui::Image::new((
-                                            texture.id(),
+                    }
+                });
+                let width = ui.available_width();
+                let cols = ((width / 112.) as usize).clamp(1, visible.max(1));
+                let side = ((width - ui.spacing().item_spacing.x * (cols - 1) as f32)
+                    / cols as f32)
+                    .floor();
+                for (row, group) in indices.chunks(cols).enumerate() {
+                    ui.horizontal_top(|ui| {
+                        for (col, &i) in group.iter().enumerate() {
+                            let rank = row * cols + col + 1;
+                            let candidate = &mut candidates[i];
+                            let point = candidate.suggestion.point;
+                            let card = ui.allocate_ui_with_layout(
+                                egui::vec2(side, 0.),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.set_width(side);
+                                    let check =
+                                        ui.checkbox(&mut candidate.checked, format!("#{rank}"));
+                                    if candidate.suggestion.members.len() > 1 {
+                                        check.on_hover_text(format!(
+                                            "{} locations grouped into one repair suggestion.",
+                                            candidate.suggestion.members.len()
+                                        ));
+                                    }
+                                    let Some(Ok(texture)) = &candidate.thumbnail else {
+                                        let (rect, response) = ui.allocate_exact_size(
                                             egui::Vec2::splat(side),
-                                        ))
-                                        .alt_text(format!("Inspect candidate {rank}"));
-                                        if ui.add(image.sense(egui::Sense::click())).clicked() {
+                                            egui::Sense::click(),
+                                        );
+                                        if ui.is_rect_visible(rect) {
+                                            if let Some(Err(message)) = &candidate.thumbnail {
+                                                ui.painter().text(
+                                                    rect.center(),
+                                                    egui::Align2::CENTER_CENTER,
+                                                    "Preview unavailable",
+                                                    egui::FontId::default(),
+                                                    ui.visuals().weak_text_color(),
+                                                );
+                                                response.clone().on_hover_text(message);
+                                            } else {
+                                                needed.push((i, point));
+                                                ui.put(rect, egui::Spinner::new());
+                                            }
+                                        }
+                                        if response.clicked() {
                                             self.inspect = Some(point);
                                             self.selected = Some(point);
                                         }
-                                    },
-                                );
-                                if self.selected == Some(point) {
-                                    ui.painter().rect_stroke(
-                                        card.response.rect,
-                                        2.,
-                                        (2., ui.visuals().selection.stroke.color),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    if std::mem::take(&mut self.reveal_selected) {
-                                        card.response.scroll_to_me(None);
+                                        return;
+                                    };
+                                    let image =
+                                        egui::Image::new((texture.id(), egui::Vec2::splat(side)))
+                                            .alt_text(format!("Inspect candidate {rank}"));
+                                    if ui.add(image.sense(egui::Sense::click())).clicked() {
+                                        self.inspect = Some(point);
+                                        self.selected = Some(point);
                                     }
+                                },
+                            );
+                            if self.selected == Some(point) {
+                                ui.painter().rect_stroke(
+                                    card.response.rect,
+                                    2.,
+                                    (2., ui.visuals().selection.stroke.color),
+                                    egui::StrokeKind::Inside,
+                                );
+                                if std::mem::take(&mut self.reveal_selected) {
+                                    card.response.scroll_to_me(None);
                                 }
                             }
-                        });
-                    }
+                        }
+                    });
                 }
-                Phase::Finished(message) => {
-                    ui.label(message.as_str());
-                }
-            },
-        );
+            }
+            Phase::Finished(message) => {
+                ui.label(message.as_str());
+            }
+        }
         self.request_patches(needed, ui.ctx(), cx);
     }
 

@@ -244,6 +244,7 @@ impl tool::Tool for FlatTool {
             help: "Select the illuminated area, excluding the holder and including the image centre.",
             navigation_help: None,
             fit_label: "Fit",
+            inspection: viewer_ui::Inspection::Source,
         }
     }
 
@@ -252,13 +253,17 @@ impl tool::Tool for FlatTool {
     }
 
     fn drawer(&mut self, ui: &mut egui::Ui, _editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
-        ui::ToolIdentity { icon: ui::icons::Icon::Crop, title: "Flat-field" }.inspector(ui, |_| false, |ui, _| {
-            if let Some(ready) = self.state.borrow().view.ready.as_ref() {
-                ui.add(egui::Label::new(ready.path.file_name().unwrap_or_default().to_string_lossy()).truncate()).on_hover_text(ready.path.display().to_string());
-            }
-            ui.small("Select the illuminated area, excluding the holder and including the image centre.");
-            ui.small("Dmin stays unchanged; re-pick it after applying correction.");
-        });
+        if let Some(ready) = self.state.borrow().view.ready.as_ref() {
+            ui.add(
+                egui::Label::new(ready.path.file_name().unwrap_or_default().to_string_lossy())
+                    .truncate(),
+            )
+            .on_hover_text(ready.path.display().to_string());
+        }
+        ui.small(
+            "Select the illuminated area, excluding the holder and including the image centre.",
+        );
+        ui.small("Dmin stays unchanged; re-pick it after applying correction.");
     }
 
     fn canvas(
@@ -267,94 +272,85 @@ impl tool::Tool for FlatTool {
         editor: &mut Editor,
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
-        viewer.show(
-            self,
-            editor,
-            cx,
-            Editor::source_controls,
-            |tool, surface, editor, cx| {
-                let (area, proxy) = tool
-                    .state
-                    .borrow()
-                    .view
-                    .ready
-                    .as_ref()
-                    .map(|ready| (ready.area, ready.proxy.clone()))?;
-                let composition = Composition::new(area, Default::default(), Default::default())
-                    .expect("prepared source area");
-                let mut canvas = surface.image(composition, proxy);
-                let rect = canvas.response.rect;
-                let ppp = canvas.ui.ctx().pixels_per_point();
-                let relayout =
-                    |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-                let mut response = canvas.response.clone();
-                navigation::consume_primary(&mut response);
-                let viewport = tool.viewport(editor);
-                let layout = canvas.layout(viewport, relayout);
-                let (layout, panning) =
-                    navigation::navigate_view(viewport, canvas.ui, &response, layout, relayout);
-                let services = tool.state.borrow().services.clone();
-                tool.state.borrow_mut().view.paint(
-                    &mut canvas,
-                    layout,
-                    editor,
-                    services.as_ref(),
-                    cx,
-                );
-                let selecting = !editor.interaction_blocked()
-                    && canvas.ui.is_enabled()
-                    && !panning
-                    && !canvas.ui.input(|input| input.key_down(egui::Key::Space));
-                if selecting {
-                    let mut state = tool.state.borrow_mut();
-                    if canvas.response.clicked_by(egui::PointerButton::Primary)
-                        && let Some(point) = canvas
-                            .response
-                            .interact_pointer_pos()
-                            .filter(|point| layout.image.contains(*point))
-                    {
-                        state.region = Some(layout.pick_patch(point, 32));
-                    }
-                    if canvas
+        viewer.show(self, editor, cx, |tool, surface, editor, cx| {
+            let (area, proxy) = tool
+                .state
+                .borrow()
+                .view
+                .ready
+                .as_ref()
+                .map(|ready| (ready.area, ready.proxy.clone()))?;
+            let composition = Composition::new(area, Default::default(), Default::default())
+                .expect("prepared source area");
+            let mut canvas = surface.image(composition, proxy);
+            let rect = canvas.response.rect;
+            let ppp = canvas.ui.ctx().pixels_per_point();
+            let relayout =
+                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
+            let mut response = canvas.response.clone();
+            navigation::consume_primary(&mut response);
+            let viewport = tool.viewport(editor);
+            let layout = canvas.layout(viewport, relayout);
+            let (layout, panning) =
+                navigation::navigate_view(viewport, canvas.ui, &response, layout, relayout);
+            let services = tool.state.borrow().services.clone();
+            tool.state
+                .borrow_mut()
+                .view
+                .paint(&mut canvas, layout, editor, services.as_ref(), cx);
+            let selecting = !editor.interaction_blocked()
+                && canvas.ui.is_enabled()
+                && !panning
+                && !canvas.ui.input(|input| input.key_down(egui::Key::Space));
+            if selecting {
+                let mut state = tool.state.borrow_mut();
+                if canvas.response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(point) = canvas
                         .response
-                        .drag_started_by(egui::PointerButton::Primary)
-                    {
-                        tool.drag = canvas
-                            .ui
-                            .input(|input| input.pointer.press_origin())
-                            .filter(|point| layout.image.contains(*point))
-                            .map(|point| PickDrag::begin(layout, point, state.region));
-                    }
-                    if canvas.response.dragged_by(egui::PointerButton::Primary)
-                        && let (Some(drag), Some(point)) =
-                            (tool.drag, canvas.response.interact_pointer_pos())
-                    {
-                        state.region = Some(drag.update(layout, point));
-                    }
-                    if (canvas.response.hovered() || canvas.response.dragged())
-                        && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
-                    {
-                        canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
-                            layout,
-                            point,
-                            state.region,
-                            tool.drag,
-                            canvas.response.dragged_by(egui::PointerButton::Primary),
-                        ));
-                    }
-                }
-                if !canvas
-                    .ui
-                    .input(|input| input.pointer.button_down(egui::PointerButton::Primary))
+                        .interact_pointer_pos()
+                        .filter(|point| layout.image.contains(*point))
                 {
-                    tool.drag = None;
+                    state.region = Some(layout.pick_patch(point, 32));
                 }
-                if let Some(region) = tool.state.borrow().region {
-                    picking::paint_selection(canvas.ui, layout, region);
+                if canvas
+                    .response
+                    .drag_started_by(egui::PointerButton::Primary)
+                {
+                    tool.drag = canvas
+                        .ui
+                        .input(|input| input.pointer.press_origin())
+                        .filter(|point| layout.image.contains(*point))
+                        .map(|point| PickDrag::begin(layout, point, state.region));
                 }
-                Some(layout)
-            },
-        )
+                if canvas.response.dragged_by(egui::PointerButton::Primary)
+                    && let (Some(drag), Some(point)) =
+                        (tool.drag, canvas.response.interact_pointer_pos())
+                {
+                    state.region = Some(drag.update(layout, point));
+                }
+                if (canvas.response.hovered() || canvas.response.dragged())
+                    && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
+                {
+                    canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
+                        layout,
+                        point,
+                        state.region,
+                        tool.drag,
+                        canvas.response.dragged_by(egui::PointerButton::Primary),
+                    ));
+                }
+            }
+            if !canvas
+                .ui
+                .input(|input| input.pointer.button_down(egui::PointerButton::Primary))
+            {
+                tool.drag = None;
+            }
+            if let Some(region) = tool.state.borrow().region {
+                picking::paint_selection(canvas.ui, layout, region);
+            }
+            Some(layout)
+        })
     }
 
     fn action(&mut self, action: tool::Action, editor: &mut Editor, cx: &UiContext<'_, Editor>) {

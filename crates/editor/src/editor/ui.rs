@@ -50,7 +50,7 @@ pub(super) use theme::{
 };
 
 mod tools;
-pub(super) use tools::{ToolBar, ToolButton, ToolGroup, ToolIdentity};
+pub(super) use tools::{ToolBar, ToolButton, ToolGroup, ToolIdentity, drawer_body};
 
 mod viewer;
 pub(super) use viewer::{VIEWER_ITEM_GAP, ViewerBar, viewer_surface};
@@ -86,11 +86,9 @@ mod tests {
                     let action = TextAction::new("Apply").primary().show(ui);
                     let mut selected = super::InspectorTab::Photo;
                     super::inspector_tabs(ui, &mut selected);
-                    let tool_body = super::ToolIdentity {
-                        icon: super::Icon::Pick,
-                        title: "Dmin",
-                    }
-                    .inspector(ui, |_| (), |ui, ()| ui.label("Tool details"));
+                    let panel_painter =
+                        ui.painter().with_clip_rect(ui.available_rect_before_wrap());
+                    let tool_body = drawer_body(ui, &panel_painter, |ui| ui.label("Tool details"));
                     let layout = super::ContactSheetLayout::new(100., false);
                     let (id, cell) = ui.allocate_space(layout.size());
                     let card =

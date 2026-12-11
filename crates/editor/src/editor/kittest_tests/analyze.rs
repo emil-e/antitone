@@ -662,18 +662,8 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             for rect in [apply.rect(), cancel.rect()] {
                 harness.read(|editor| {
                     assert!(
-                        rect.min.x >= 0.
-                            && rect.max.x
-                                <= editor
-                                    .document
-                                    .visit
-                                    .canvas
-                                    .last_layout
-                                    .unwrap()
-                                    .0
-                                    .canvas
-                                    .max
-                                    .x
+                        rect.min.x >= editor.canvas_frame.layout.unwrap().0.canvas.right()
+                            && rect.max.x <= size.x
                             && rect.max.y <= size.y,
                         "{layout}: {rect:?}"
                     )

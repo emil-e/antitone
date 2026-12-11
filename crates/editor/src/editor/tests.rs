@@ -798,19 +798,19 @@ fn crop_drawer_and_photo_toolbar_are_independent_of_inspector_tab() {
             let text = controls_frame_sized(&mut editor, &context, width, 600., vec![]);
             let tabs = text.iter().find(|(s, _)| s == "Conversion").unwrap().1;
             let toolbar = text.iter().find(|(s, _)| s == "Turn left").unwrap().1;
-            assert!(toolbar.bottom() < tabs.top());
-            for label in ["Aspect", "Angle", "Thirds guides", "Reset draft"] {
+            assert!(toolbar.top() > tabs.bottom());
+            for label in [
+                "Cancel",
+                "Apply",
+                "Aspect",
+                "Angle",
+                "Thirds guides",
+                "Reset draft",
+            ] {
                 assert!(
-                    text.iter().any(|(s, rect)| {
-                        s == label && toolbar.bottom() < rect.top() && rect.bottom() <= tabs.top()
-                    }),
+                    text.iter()
+                        .any(|(s, rect)| s == label && rect.bottom() <= tabs.top()),
                     "{label} belongs to the drawer above the tabs"
-                );
-            }
-            for label in ["Cancel", "Apply"] {
-                assert!(
-                    !text.iter().any(|(s, _)| s == label),
-                    "{label} belongs to the viewer bar"
                 );
             }
             let guides = text.iter().find(|(s, _)| s == "Thirds guides").unwrap().1;
@@ -1867,7 +1867,7 @@ fn flip_buttons_are_repeatable_scoped_actions_and_disabled_when_busy_or_picking(
             .1;
         assert!(
             text.iter()
-                .any(|(label, rect)| label == "Flip horizontal" && rect.top() < tabs.top())
+                .any(|(label, rect)| label == "Flip horizontal" && rect.top() > tabs.bottom())
         );
         editor.inspector_tab = crate::editor::ui::InspectorTab::Conversion;
         click_section_button(
@@ -2305,7 +2305,12 @@ fn controls_frame_sized(
         },
         |ui| {
             let cx = UiContext::render_only();
-            editor.workspace_header(ui, &cx);
+            editor.workspace_header(ui);
+            egui::Panel::bottom("fixture-toolbar").show(ui, |ui| {
+                if let Some(action) = editor.photo_toolbar(ui, photo_toolbar::Layout::Full) {
+                    editor.apply_photo_action(action, &cx);
+                }
+            });
             egui::CentralPanel::default().show(ui, |ui| editor.inspector_contents(ui, &cx));
         },
     );
@@ -2519,7 +2524,7 @@ fn collapsed_calibration_keeps_film_base_status_visible() {
 }
 
 #[test]
-fn crop_draft_controls_expand_below_the_fixed_photo_toolbar() {
+fn crop_draft_controls_are_present_only_while_crop_is_active() {
     let context = egui::Context::default();
     let mut editor = fixture();
     add_ready_fixture(&mut editor);
