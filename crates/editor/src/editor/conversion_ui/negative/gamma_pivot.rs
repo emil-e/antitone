@@ -1,4 +1,4 @@
-use crate::editor::editing::ControlScope;
+use super::super::CONTROL_SCOPE;
 use crate::{
     Error,
     color::Balance,
@@ -190,7 +190,7 @@ impl Editor {
         if let Some(gesture) = self.document.gamma_pivot.gesture(response) {
             return gesture.initial;
         }
-        let initial = self.control_initial(response, ControlScope::Conversion);
+        let initial = self.control_initial(response, CONTROL_SCOPE);
         (
             initial.input.interpretation(),
             initial.input.film_baseline().wb,

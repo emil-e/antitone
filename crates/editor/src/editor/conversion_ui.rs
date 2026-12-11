@@ -8,6 +8,8 @@ use crate::processing::{FilmBaseline, FilmNoiseReduction, InputSettings};
 mod geometry;
 pub(super) mod negative;
 
+const CONTROL_SCOPE: ControlScope = ControlScope::Project("Conversion settings");
+
 impl Editor {
     pub(super) fn conversion_controls(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         ui.push_id("conversion", |ui| {
@@ -64,7 +66,7 @@ impl Editor {
         response: ui::ControlResponse,
         write: impl FnOnce(&mut FilmBaseline),
     ) {
-        let Some(mut edit) = self.begin_control(response, ControlScope::Conversion) else {
+        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
             return;
         };
         let result = edit.update(|project| {
@@ -227,7 +229,7 @@ fn edit_noise_reduction(
     response: ui::ControlResponse,
     write: impl FnOnce(&mut FilmNoiseReduction),
 ) {
-    let Some(mut edit) = editor.begin_control(response, ControlScope::Conversion) else {
+    let Some(mut edit) = editor.begin_control(response, CONTROL_SCOPE) else {
         return;
     };
     let result = edit.update(|project| {

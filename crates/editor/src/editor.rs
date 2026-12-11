@@ -60,6 +60,7 @@ use files::Transition;
 mod dialogs;
 
 mod activity;
+mod workspace;
 mod workspace_input;
 #[cfg(test)]
 use activity::Reporter as ActivityReporter;
@@ -83,7 +84,7 @@ use working_view::WorkingView;
 mod selected_preview;
 use selected_preview::{SelectionPaint, SelectionTiming};
 mod scopes;
-use scopes::{Scopes, Slot as ScopeSlot};
+use scopes::Scopes;
 mod analysis;
 
 #[doc(hidden)]
@@ -125,7 +126,7 @@ mod measurement;
 mod memory;
 mod output;
 mod photo_scope;
-mod photo_ui;
+mod photo_toolbar;
 mod picking;
 mod rendering_ui;
 mod save;
@@ -614,65 +615,6 @@ impl Editor {
     fn load_input(&mut self, input: InputSettings) {
         self.document.project.input = input;
     }
-
-    fn show_inspector(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) -> Option<ScopeSlot> {
-        if self.fullscreen.is_some() {
-            return None;
-        }
-        // The fixed name column and balance wheel set the useful minimum width.
-        egui::Panel::right("controls")
-            .default_size(360.)
-            .min_size(270.)
-            .show(ui, |ui| self.inspector_contents(ui, cx))
-            .inner
-    }
-
-    fn inspector_contents(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-    ) -> Option<ScopeSlot> {
-        ui::inspector_spacing(ui);
-        // The inspector column width is authoritative; content must not widen the panel.
-        let inspector_width = ui.available_width();
-        ui.set_width(inspector_width);
-        ui::restore_expansion(ui.ctx(), self.preferences.sections.clone());
-        let show_scopes = !self.showing_lightbox();
-        let scope_slot = if show_scopes {
-            self.scope_panel(ui)
-        } else {
-            None
-        };
-
-        egui::ScrollArea::vertical()
-            .id_salt("inspector")
-            .show(ui, |ui| {
-                let drawer_enabled =
-                    self.document.hosted_tool.occupied() || !self.interaction_blocked();
-                let drawer_gap = if show_scopes { 8. } else { 0. };
-                self.hosted_drawer(ui, cx, drawer_enabled, drawer_gap);
-
-                let previous_tab = self.inspector_tab;
-                ui::inspector_tabs(ui, &mut self.inspector_tab);
-                if self.inspector_tab != previous_tab {
-                    ui.ctx().request_repaint();
-                }
-
-                ui.push_id(self.inspector_tab, |ui| {
-                    use ui::InspectorTab::{Conversion, Photo, Rendering};
-                    match self.inspector_tab {
-                        Conversion => self.conversion_controls(ui, cx),
-                        Photo => self.adjustment_layer_controls(ui, cx),
-                        Rendering => self.rendering_controls(ui, cx),
-                    }
-                });
-            });
-
-        self.preferences.sections = ui::collect_expansion(ui.ctx());
-        self.preferences.scopes_visible = self.scopes.visible;
-        self.preferences.scope_height_ratio = self.scopes.height_ratio;
-        scope_slot
-    }
 }
 
 impl host::App for Editor {
@@ -770,185 +712,5 @@ impl host::App for Editor {
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         self.draw_ui(ui, cx);
-    }
-}
-
-impl Editor {
-    fn draw_ui(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
-        let context = ui.ctx().clone();
-        self.activities.set_context(&context);
-        self.workspace_input.set_context(&context);
-        if self.allow_close {
-            context.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
-        }
-        if !self.started {
-            self.started = true;
-            ui::configure_branding(ui);
-            ui::configure_fonts(&context);
-            // Named font families become available at the start of the next pass.
-            context.request_discard("Initialize editor typography");
-            return;
-        }
-
-        // Egui can close a popup or clear focus before later handlers see the same Escape.
-        let popup_was_open = egui::Popup::is_any_open(&context);
-        let text_focus_id = ui.id().with("editor-text-focus");
-        let text_was_focused =
-            context.data(|data| data.get_temp::<bool>(text_focus_id).unwrap_or(false));
-        let panel_escape_available = !popup_was_open
-            && !(self.menus.text_focused && ui.input(|input| input.key_pressed(egui::Key::Escape)));
-
-        self.refresh_canvas_preview();
-        self.update_fullscreen(&context);
-        let command = self.take_menu_command(ui);
-        if self.interaction_blocked() {
-            context.request_repaint_after(Duration::from_millis(50));
-        }
-        self.workspace_shortcuts(ui, cx, popup_was_open, text_was_focused);
-
-        let was_dirty = self.document.dirty();
-        self.disable_blocked_workspace(ui);
-        let return_requested = self.fullscreen.is_none() && self.workspace_header(ui, cx);
-        if return_requested
-            || command.is_some_and(|command| !self.menu_targets_text(command.action))
-        {
-            ui::surrender_keyboard_focus(&context);
-        }
-
-        self.workspace_status(ui);
-        let strip_demand = self.show_filmstrip(ui, cx);
-        if self.dialogs.is_open() {
-            ui.disable();
-        }
-        let scope_slot = self.show_inspector(ui, cx);
-        self.correction_feedback();
-        if !self.input().ready() {
-            self.document.source = true;
-        }
-        let menu_zoom = command.and_then(|command| viewer_ui::menu_zoom(command.action));
-        let mut demand = self.show_viewer(ui, menu_zoom, cx);
-        demand.append(strip_demand);
-        demand.publish_demand(self, &context, cx);
-        let text_focused = context.text_edit_focused();
-        context.data_mut(|data| data.insert_temp(text_focus_id, text_focused));
-        self.paint_scope(scope_slot);
-        if self.document.dirty() != was_dirty {
-            context.request_repaint();
-        }
-
-        self.application_panel(&context, panel_escape_available);
-        // A workspace control may have opened a dialog or started a transaction.
-        if command.is_none_or(|command| self.menu_command_available(command)) {
-            if return_requested && !command.is_some_and(menu::Command::is_file) {
-                self.queue_external_return(cx);
-            } else if let Some(command) = command {
-                self.run_menu_command(command, &context, cx);
-            }
-        }
-        self.show_document_overlays(&context, cx, !popup_was_open);
-
-        if self.allow_close {
-            context.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        self.menus.text_focused = context.text_edit_focused();
-        self.menus.history_input_blocked =
-            egui::Popup::is_any_open(&context) || ui.input(|input| input.pointer.any_down());
-    }
-
-    fn workspace_shortcuts(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-        popup_was_open: bool,
-        text_was_focused: bool,
-    ) {
-        let workspace_available = !self.workspace_input.is_blocked();
-        if self
-            .document
-            .roll_order
-            .handle_drag_shortcuts(ui.ctx(), workspace_available)
-        {
-            return;
-        }
-
-        let fullscreen_shortcut_available = !popup_was_open && self.menus.panel.is_none();
-        self.fullscreen_shortcuts(ui, text_was_focused, fullscreen_shortcut_available);
-        if !self.workspace_input.shortcuts_allowed(ui.ctx())
-            || (text_was_focused && ui.input(|input| input.key_pressed(egui::Key::Escape)))
-        {
-            return;
-        }
-
-        if ui.memory(|memory| {
-            memory
-                .focused()
-                .is_none_or(|id| Some(id) == self.canvas_frame.input_id)
-        }) {
-            self.select_active_shortcut(ui.ctx());
-            self.tool_shortcuts(ui, cx);
-            if !self.showing_lightbox() {
-                self.roll_navigation_shortcut(ui.ctx(), cx);
-            }
-        }
-    }
-
-    pub(super) fn disable_blocked_workspace(&self, ui: &mut egui::Ui) {
-        if self.workspace_input.is_blocked() {
-            ui.disable();
-        }
-    }
-
-    fn workspace_header(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) -> bool {
-        let mut return_requested = false;
-        let mut photo_action = None;
-        ui::app_header(
-            ui,
-            |ui| photo_action = self.photo_toolbar(ui),
-            |ui| return_requested = self.external_return_button(ui),
-        );
-        if let Some(action) = photo_action {
-            self.apply_photo_action(action, cx);
-        }
-        return_requested
-    }
-
-    fn workspace_status(&self, ui: &mut egui::Ui) {
-        egui::Panel::bottom("status")
-            .exact_size(ui::ACTIVITY_BAR_HEIGHT)
-            .show(ui, |ui| {
-                if let Some(view) = self.activities.view() {
-                    view.compact(ui);
-                } else if let Some((status, error)) = self.preview_failure_status() {
-                    status.compact(ui).on_hover_text(error.to_string());
-                } else {
-                    ui.add(egui::Label::new(&self.status).truncate())
-                        .on_hover_text(&self.status);
-                }
-            });
-    }
-
-    fn show_document_overlays(
-        &mut self,
-        context: &egui::Context,
-        cx: &UiContext<'_, Self>,
-        escape_available: bool,
-    ) {
-        if self.dialogs.is_open() {
-            self.dialogs.paint(context, escape_available);
-            return;
-        }
-
-        self.export_dialogs(context, escape_available, cx);
-        if self.dialogs.is_open() {
-            // The export form submitted a decision after the dialog check.
-            context.request_repaint();
-        } else {
-            self.activities.modal(
-                context,
-                egui::Id::new("working-document"),
-                escape_available && !self.menus.text_focused,
-            );
-        }
     }
 }

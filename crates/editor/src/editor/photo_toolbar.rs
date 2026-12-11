@@ -1,4 +1,6 @@
-use super::*;
+//! Current-photo commands in the workspace header, independent of the inspector tab.
+
+use super::{Editor, UiContext, tool, ui};
 
 pub(super) enum Action {
     TurnLeft,

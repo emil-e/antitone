@@ -635,7 +635,7 @@ fn ordinary_photo_orientation_and_crop_acceptance_share_geometry_history() {
     let mut editor = Editor::state();
     super::super::tests::add_ready_fixture(&mut editor);
     let before = editor.photo_orientation();
-    editor.apply_photo_action(photo_ui::Action::TurnRight, &UiContext::render_only());
+    editor.apply_photo_action(photo_toolbar::Action::TurnRight, &UiContext::render_only());
     assert_ne!(editor.photo_orientation(), before);
     assert_eq!(
         editor.history_label(history::Direction::Undo),

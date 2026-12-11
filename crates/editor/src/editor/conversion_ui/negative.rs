@@ -1,4 +1,4 @@
-use crate::editor::editing::ControlScope;
+use super::CONTROL_SCOPE;
 use crate::{
     application::UiContext,
     color::Balance,
@@ -127,7 +127,7 @@ impl Editor {
         let Some((starting_input, starting_wb)) = self.prepare_gamma_control(response) else {
             return;
         };
-        let Some(mut edit) = self.begin_control(response, ControlScope::Conversion) else {
+        let Some(mut edit) = self.begin_control(response, CONTROL_SCOPE) else {
             return;
         };
         let accepted = self.document.project.input.interpretation();
@@ -223,7 +223,7 @@ impl Editor {
         edit: ui::ControlResponse,
         write: impl FnOnce(&mut Response),
     ) {
-        let Some(mut draft) = self.begin_control(edit, ControlScope::Conversion) else {
+        let Some(mut draft) = self.begin_control(edit, CONTROL_SCOPE) else {
             return;
         };
         draft.update(|project| {
