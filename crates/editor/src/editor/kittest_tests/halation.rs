@@ -18,7 +18,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
         .add_source(Source::new(fixture("roll-0.dng")))
         .unwrap();
     project.rendering.grain = GrainSettings {
-        amount: 0.3,
+        size: 0.12,
         ..Default::default()
     };
     project.rendering.halation = HalationSettings {
@@ -40,7 +40,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
 
         let checkbox = egui::accesskit::Role::CheckBox;
         for (toggle, reason, field, value) in [
-            ("Enable", "film emulation amount", "Amount", "0.07"),
+            ("Enable", "film emulation size", "Size", "0.05"),
             ("Enable halation", "halation size", "Core size", "0.100"),
         ] {
             let before = h.read(|editor| editor.document.project.rendering.clone());
@@ -66,7 +66,7 @@ fn reopened_inactive_texture_is_usable_and_can_be_repaired_before_enabling() {
         h.read(|editor| {
             let rendering = &editor.document.project.rendering;
             assert!(rendering.grain.enabled && rendering.halation.enabled);
-            assert_eq!(rendering.grain.amount, 0.07);
+            assert_eq!(rendering.grain.size, 0.05);
             assert_eq!(rendering.halation.size, 0.1);
             assert_eq!(rendering.halation.strength, 1.25);
             assert!(editor.preview_failure_status().is_none());

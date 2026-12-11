@@ -7,7 +7,7 @@ use super::super::halation::{self, HalationSettings};
 #[cfg(test)]
 use super::GRAIN_BASIS;
 use super::GrainParameters;
-use crate::Error;
+use crate::{Error, processing::finite_or_zero};
 
 pub const DEFAULT_SIZE: f64 = 0.040;
 pub const DEFAULT_IMAGE_SIGMA: f64 = 0.040;
@@ -32,12 +32,14 @@ pub const GRAIN_SCALE: f64 = 1.375;
 pub struct GrainSettings {
     pub enabled: bool,
     /// Green log-light RMS before pixel integration; averaging reduces visible variance.
+    #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub amount: f64,
     /// Grain basis scale as a percentage of the cropped frame's shorter side.
     pub size: f64,
     /// Image-response sigma in crop-relative units, resized together with the grain basis.
     pub image_sigma: f64,
     /// Monochrome at zero, fitted scan colour at 0.5, and stronger chroma above it.
+    #[cfg_attr(feature = "project", serde(with = "crate::project::zero_number"))]
     pub colour: f64,
 }
 
@@ -142,24 +144,15 @@ impl GrainSettings {
         *self == Self::default()
     }
 
-    /// Inactive controls need finite stored values, not usable rendering parameters.
+    /// Inactive sizes need only be finite for persistence.
     pub fn validate(self) -> Result<(), Error> {
-        if !self.amount.is_finite()
-            || !self.size.is_finite()
-            || !self.image_sigma.is_finite()
-            || !self.colour.is_finite()
-        {
+        if !self.size.is_finite() || !self.image_sigma.is_finite() {
             return Err(Error::InvalidParameter(
-                "film emulation settings must be finite",
+                "film emulation sizes must be finite",
             ));
         }
         if !self.enabled {
             return Ok(());
-        }
-        if !(MIN_AMOUNT..=MAX_AMOUNT).contains(&self.amount) {
-            return Err(Error::InvalidParameter(
-                "film emulation amount must be within 0..=0.20",
-            ));
         }
         if !(MIN_SIZE..=MAX_SIZE).contains(&self.size) {
             return Err(Error::InvalidParameter(
@@ -169,11 +162,6 @@ impl GrainSettings {
         if !(MIN_SIZE..=MAX_SIZE).contains(&self.image_sigma) {
             return Err(Error::InvalidParameter(
                 "film image sigma outside supported range",
-            ));
-        }
-        if !(MIN_COLOUR..=MAX_COLOUR).contains(&self.colour) {
-            return Err(Error::InvalidParameter(
-                "film emulation colour must be within 0..=1",
             ));
         }
         Ok(())
@@ -212,8 +200,8 @@ impl GrainSettings {
             frame_extent,
             grain_size,
             image_mtf_sigma,
-            amplitude: self.amount,
-            colour: self.colour,
+            amplitude: finite_or_zero(self.amount).clamp(MIN_AMOUNT, MAX_AMOUNT),
+            colour: finite_or_zero(self.colour).clamp(MIN_COLOUR, MAX_COLOUR),
         }))
     }
 }
@@ -440,18 +428,19 @@ mod tests {
     }
 
     #[test]
-    fn active_grain_rejects_nonfinite_and_out_of_range_values() {
+    fn active_grain_rejects_nonfinite_and_out_of_range_sizes_even_without_grain() {
         let base = GrainSettings {
             enabled: true,
+            amount: 0.,
             ..Default::default()
         };
         for settings in [
             GrainSettings {
-                amount: f64::NAN,
+                size: f64::NAN,
                 ..base
             },
             GrainSettings {
-                amount: MAX_AMOUNT + 1e-9,
+                image_sigma: f64::INFINITY,
                 ..base
             },
             GrainSettings {
@@ -463,11 +452,11 @@ mod tests {
                 ..base
             },
             GrainSettings {
-                colour: MAX_COLOUR + 1e-9,
+                image_sigma: MAX_SIZE + 1e-9,
                 ..base
             },
         ] {
-            assert!(settings.validate().is_err());
+            assert!(settings.parameters([6000; 2]).is_err());
         }
     }
 

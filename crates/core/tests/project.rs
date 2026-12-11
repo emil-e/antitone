@@ -346,15 +346,13 @@ mod grain {
     }
 
     #[test]
-    fn inactive_grain_retains_out_of_range_values_but_active_grain_rejects_them() {
+    fn inactive_grain_retains_out_of_range_sizes_until_enabled() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("grain.antitone");
         let project = Project::default();
         for (key, value) in [
             ("image_sigma", serde_json::json!(0.)),
             ("size", serde_json::json!(0.)),
-            ("amount", serde_json::json!(0.21)),
-            ("colour", serde_json::json!(-0.1)),
         ] {
             let mut wire = serde_json::to_value(&project).unwrap();
             wire["rendering"]["grain"] = serde_json::to_value(GrainSettings::default()).unwrap();
@@ -375,6 +373,25 @@ mod grain {
     }
 
     #[test]
+    fn grain_amount_and_colour_roundtrip_beyond_their_rendering_ranges() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("grain.antitone");
+        for enabled in [false, true] {
+            for (amount, colour) in [(-0.1, 1.25), (0.25, -0.5)] {
+                let mut project = Project::default();
+                project.rendering.grain = GrainSettings {
+                    enabled,
+                    amount,
+                    colour,
+                    ..Default::default()
+                };
+                project.save(&path, Save::Replace).unwrap();
+                assert_eq!(Project::load(&path).unwrap(), project);
+            }
+        }
+    }
+
+    #[test]
     fn malformed_grain_fields_reject_even_when_disabled() {
         let mut project = Project::default();
         project.rendering.grain = GrainPreset::ThirtyFiveMm.settings();
@@ -383,7 +400,7 @@ mod grain {
         let path = directory.path().join("invalid-grain.antitone");
         for (key, bad_value) in [
             ("extra", serde_json::json!(1)),
-            ("amount", serde_json::Value::Null),
+            ("amount", serde_json::json!("strong")),
         ] {
             let mut bad = value.clone();
             bad["rendering"]["grain"]["enabled"] = false.into();
@@ -403,7 +420,7 @@ mod grain {
             );
         }
         project.rendering.grain.enabled = false;
-        project.rendering.grain.amount = f64::NAN;
+        project.rendering.grain.image_sigma = f64::NAN;
         assert!(project.save(&path, Save::Replace).is_err());
     }
 }

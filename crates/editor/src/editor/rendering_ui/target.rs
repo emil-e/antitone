@@ -112,7 +112,7 @@ mod tests {
         // Inject invalid settings so a texture check would reject the target edit.
         let rendering = &mut editor.document.project.rendering;
         rendering.grain.enabled = true;
-        rendering.grain.amount = grain::MAX_AMOUNT + 1.;
+        rendering.grain.size = grain::MAX_SIZE + 1.;
         rendering.halation.enabled = true;
         rendering.halation.size = halation::MAX_SIZE + 1.;
         let mut expected = editor.document.project.rendering.clone();
