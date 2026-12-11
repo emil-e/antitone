@@ -38,7 +38,7 @@ Use available hardware autonomously within agreed work; the machine may be in co
 
 ## Follow contributor guidance
 
-Follow the [development guide](docs/development.md) for engineering standards, documentation conventions and proportionate checks before handoff. Use the relevant [processing](docs/processing.md), [colour/output](docs/colour-and-output.md) and [project compatibility](docs/projects.md) guides to understand the boundaries being changed, not to treat their implementation choices as immutable requirements.
+Follow the [development guide](docs/development.md) for engineering standards, including [validation and failure handling](docs/development.md#validation-and-failure-handling), documentation conventions and proportionate checks before handoff. Use the relevant [processing](docs/processing.md), [colour/output](docs/colour-and-output.md) and [project compatibility](docs/projects.md) guides to understand the boundaries being changed, not to treat their implementation choices as immutable requirements.
 
 Before editing any guide or README, including the root `README.md`, follow the [documentation skill](.pi/skills/documentation/SKILL.md) — including documentation updates made while finishing a coding task.
 
