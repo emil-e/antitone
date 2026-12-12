@@ -86,6 +86,42 @@ pub(in crate::editor) fn labelled_row_at<R>(
     })
 }
 
+pub(in crate::editor) enum ChoiceLabel<'a> {
+    Name(&'a str),
+    LabelledBy(egui::Id),
+}
+
+/// A choice control for an existing row. The caller owns layout and the choices.
+pub(in crate::editor) fn choice_field<R>(
+    ui: &mut Ui,
+    id: &str,
+    label: ChoiceLabel<'_>,
+    selected: &str,
+    width: f32,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    let mut response = egui::ComboBox::from_id_salt(id)
+        .width(width.min(ui.available_width()))
+        .truncate()
+        .selected_text(selected)
+        .show_ui(ui, contents);
+    match label {
+        ChoiceLabel::Name(name) => response.response.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(
+                egui::WidgetType::ComboBox,
+                response.response.enabled(),
+                name,
+            );
+            info.current_text_value = Some(selected.into());
+            info
+        }),
+        ChoiceLabel::LabelledBy(id) => {
+            response.response = response.response.labelled_by(id);
+        }
+    }
+    response
+}
+
 /// A full-width inspector selection; the enclosing section supplies its visible heading.
 pub(in crate::editor) fn inspector_dropdown<R>(
     ui: &mut Ui,
@@ -94,26 +130,12 @@ pub(in crate::editor) fn inspector_dropdown<R>(
     selected: &str,
     contents: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<Option<R>> {
-    let response = ui
-        .scope(|ui| {
-            ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
-            egui::ComboBox::from_id_salt(id)
-                .width(ui.available_width())
-                .truncate()
-                .selected_text(selected)
-                .show_ui(ui, contents)
-        })
-        .inner;
-    response.response.widget_info(|| {
-        let mut info = egui::WidgetInfo::labeled(
-            egui::WidgetType::ComboBox,
-            response.response.enabled(),
-            name,
-        );
-        info.current_text_value = Some(selected.into());
-        info
-    });
-    response
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
+        let width = ui.available_width();
+        choice_field(ui, id, ChoiceLabel::Name(name), selected, width, contents)
+    })
+    .inner
 }
 
 /// Full-width selector with its own visible label inside a multi-control section.

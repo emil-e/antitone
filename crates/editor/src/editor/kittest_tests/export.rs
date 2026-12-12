@@ -181,6 +181,13 @@ fn hdr_tiff_uses_the_project_peak_even_when_the_preview_is_sdr() {
             Some("Rec.2020 PQ · 2000 nit")
         );
         choose(&mut harness, "Format", "JPEG");
+        assert_eq!(
+            harness
+                .get_by_role_and_label(role, "Format")
+                .value()
+                .as_deref(),
+            Some("JPEG")
+        );
         assert_eq!(target_value(&harness).as_deref(), Some("Display P3"));
         choose(&mut harness, "Format", "TIFF");
         assert_eq!(

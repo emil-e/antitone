@@ -23,8 +23,8 @@ pub(super) use icons::Icon;
 
 mod inspector;
 pub(super) use inspector::{
-    INSPECTOR_ROW_HEIGHT, InspectorTab, PARAMETER_GAP, PARAMETER_NUMERIC_WIDTH,
-    PARAMETER_SLIDER_HEIGHT, SectionBody, SectionHeader, SectionLead, SectionTool,
+    ChoiceLabel, INSPECTOR_ROW_HEIGHT, InspectorTab, PARAMETER_GAP, PARAMETER_NUMERIC_WIDTH,
+    PARAMETER_SLIDER_HEIGHT, SectionBody, SectionHeader, SectionLead, SectionTool, choice_field,
     collect_expansion, draggable_icon_row, input_selector, inspector_dropdown, inspector_row,
     inspector_spacing, inspector_tabs, labelled_inspector_dropdown, labelled_row, labelled_row_at,
     restore_expansion, section, section_disclosure, section_mixed, section_parameters,
@@ -37,7 +37,7 @@ pub(super) use interaction::{
 };
 
 mod parameter;
-pub(super) use parameter::ParameterRow;
+pub(super) use parameter::{DEFAULT_EXPOSURE, ParameterRow};
 
 mod progress;
 pub(super) use progress::{ACTIVITY_BAR_HEIGHT, Progress, ProgressContent, spinner};

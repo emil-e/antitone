@@ -365,7 +365,7 @@ fn aspect_control(ui: &mut egui::Ui, edit: &mut CropEdit, composition: Compositi
     let full = edit.base.cropped(Crop::from_region(area)).unwrap();
     let size = composition.size();
     let previous_ratio = edit.ratio;
-    ui::inspector_row(ui, "Aspect", |ui, _| {
+    ui::inspector_row(ui, "Aspect", |ui, label| {
         if ui::icons::button_at(
             ui,
             Icon::Swap,
@@ -378,10 +378,13 @@ fn aspect_control(ui: &mut egui::Ui, edit: &mut CropEdit, composition: Compositi
         {
             edit.ratio = edit.ratio.map(|r| 1. / r);
         }
-        egui::ComboBox::from_id_salt("crop-aspect")
-            .width(96.)
-            .selected_text(aspect_label(edit.ratio))
-            .show_ui(ui, |ui| {
+        ui::choice_field(
+            ui,
+            "crop-aspect",
+            ui::ChoiceLabel::LabelledBy(label),
+            &aspect_label(edit.ratio),
+            96.,
+            |ui| {
                 for (label, ratio) in [
                     ("Free", None),
                     ("Current", Some(f64::from(size[0]) / f64::from(size[1]))),
@@ -397,7 +400,8 @@ fn aspect_control(ui: &mut egui::Ui, edit: &mut CropEdit, composition: Compositi
                 ] {
                     ui.selectable_value(&mut edit.ratio, ratio, label);
                 }
-            });
+            },
+        );
     });
     if edit.ratio != previous_ratio
         && let Some(ratio) = edit.ratio

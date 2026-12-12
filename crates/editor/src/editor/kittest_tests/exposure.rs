@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn shared_exposure_control_keeps_film_photo_and_source_edits_separate() {
+    use egui::accesskit::Role;
+
+    tools::calibrated_harness(|mut h| {
+        stage(&mut h, "Conversion");
+        scroll_to_control(&mut h, Role::Button, "Exposure");
+        h.get_by_role_and_label(Role::Button, "Exposure").click();
+        h.step();
+        workflow::enter_numeric(&mut h, "Exposure", "-4.25");
+        h.read(|editor| assert_eq!(editor.input().film_baseline().exposure, -4.25));
+
+        stage(&mut h, "Photo");
+        workflow::enter_numeric(&mut h, "Exposure", "5.125");
+        h.read(|editor| {
+            assert_eq!(editor.photo_settings().exposure, 5.125);
+            assert_eq!(editor.input().film_baseline().exposure, -4.25);
+            assert_eq!(editor.source_exposure, 0.);
+        });
+        let accepted = h.read(|editor| editor.document.state.project.clone());
+
+        h.get_by_label("View source").click();
+        h.step();
+        // The popup and Photo both have an Exposure control.
+        h.key_press(egui::Key::F);
+        h.step();
+        h.get_by_role_and_label(Role::Button, "Source inspection")
+            .click();
+        h.step();
+        h.step();
+        workflow::enter_numeric(&mut h, "Exposure", "6.5");
+        h.read(|editor| {
+            assert_eq!(editor.source_exposure, 6.5);
+            assert_eq!(editor.document.state.project, accepted);
+        });
+    });
+}
+
+#[test]
 fn matched_reference_reaches_selected_canvas_and_navigation_at_zero_manual_exposure() {
     assert_matched_reference_in_views(false);
 }

@@ -98,27 +98,28 @@ fn output(ui: &mut egui::Ui, draft: &mut Draft) {
 
 fn format(ui: &mut egui::Ui, draft: &mut Draft) {
     ui::labelled_row(ui, "Format", None, |ui, label| {
-        egui::ComboBox::from_id_salt("export-format")
-            .width(ui.available_width().min(240.))
-            .truncate()
-            .selected_text(match draft.kind {
-                Kind::Tiff => "TIFF",
-                Kind::Jpeg => "JPEG",
-                Kind::Exr => "EXR",
-            })
-            .show_ui(ui, |ui| {
-                for (kind, label) in [
-                    (Kind::Tiff, "TIFF"),
-                    (Kind::Jpeg, "JPEG"),
-                    (Kind::Exr, "EXR"),
-                ] {
-                    if ui.selectable_value(&mut draft.kind, kind, label).changed() {
+        let name = |kind| match kind {
+            Kind::Tiff => "TIFF",
+            Kind::Jpeg => "JPEG",
+            Kind::Exr => "EXR",
+        };
+        ui::choice_field(
+            ui,
+            "export-format",
+            ui::ChoiceLabel::LabelledBy(label),
+            name(draft.kind),
+            240.,
+            |ui| {
+                for kind in [Kind::Tiff, Kind::Jpeg, Kind::Exr] {
+                    if ui
+                        .selectable_value(&mut draft.kind, kind, name(kind))
+                        .changed()
+                    {
                         draft.error = None;
                     }
                 }
-            })
-            .response
-            .labelled_by(label);
+            },
+        );
     });
 }
 

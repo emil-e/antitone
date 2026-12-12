@@ -100,28 +100,14 @@ impl Editor {
             "Exposure",
             SectionHeader {
                 summary: &format!("{:+.2} EV", exposure),
-                changed: exposure != 0.,
-                reset: Some(exposure != 0. && editable),
+                changed: exposure != ui::DEFAULT_EXPOSURE,
+                reset: Some(exposure != ui::DEFAULT_EXPOSURE && editable),
                 tool: None,
                 default_open: Some(false),
             },
             |ui| {
                 ui.add_enabled_ui(editable, |ui| {
-                    let response = ui::ParameterRow::new(
-                        "exposure",
-                        "Exposure",
-                        -crate::processing::MAX_EXPOSURE..=crate::processing::MAX_EXPOSURE,
-                    )
-                    .default_value(0.)
-                    .slider_range(-3.0..=3.0)
-                    .step(0.05)
-                    .speed(0.01)
-                    .unit("EV")
-                    .slider_help(
-                        "Slider: ±3 EV; type a value for up to ±16 EV. Shift-drag for finer steps.",
-                    )
-                    .show(ui, &mut exposure)
-                    .edit;
+                    let response = ui::ParameterRow::exposure().show(ui, &mut exposure).edit;
                     self.film_baseline_control(response, |baseline| baseline.exposure = exposure);
                 });
             },
@@ -129,7 +115,7 @@ impl Editor {
         if action.reset {
             self.film_baseline_control(
                 ui::ControlResponse::action(ui.make_persistent_id("reset-roll-exposure"), true),
-                |baseline| baseline.exposure = 0.,
+                |baseline| baseline.exposure = ui::DEFAULT_EXPOSURE,
             );
         }
     }
