@@ -57,7 +57,7 @@ fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<PanelAction> {
         let recent_width = width - start_width - COLUMN_GAP;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = COLUMN_GAP;
-            let start = column(ui, start_width, |ui| start_actions(ui));
+            let start = column(ui, start_width, start_actions);
             let resume = column(ui, recent_width, |ui| recent_projects(ui, recent));
             (start, resume)
         })
