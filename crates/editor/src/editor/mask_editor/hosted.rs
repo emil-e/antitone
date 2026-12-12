@@ -79,7 +79,16 @@ impl MaskTool {
                 editor.status = format!("Mask rejected: {error}");
                 let mut edit = self.edit.borrow_mut();
                 edit.cancel_gesture();
-                edit.error = Some(error.to_string());
+                edit.error = Some(match error {
+                    Error::InvalidParameter("mask geometry changed") => {
+                        "The gradient changed during the drag. Adjust it again.".into()
+                    }
+                    Error::InvalidParameter("unknown adjustment-layer ID") => {
+                        "This gradient was removed.".into()
+                    }
+                    Error::InvalidParameter(reason) => format!("Gradient not applied: {reason}."),
+                    _ => "Could not apply the gradient.".into(),
+                });
             }
         }
         self.refresh(editor);
@@ -97,12 +106,14 @@ impl tool::Tool for MaskTool {
                 tool::Actions::Done
             },
             warning: edit.error.clone(),
-            help: editing_blocker(editor).unwrap_or_else(|| {
-                match (edit.creating(), edit.kind) {
-                    (true, Kind::Linear) => "The drag sets the fade direction. Release to create the layer and keep editing.",
-                    (true, Kind::Radial) => "Start at the centre and drag outward. Release to create the layer and keep editing.",
-                    (false, kind) => kind.help(),
+            help: editing_blocker(editor).unwrap_or_else(|| match (edit.creating(), edit.kind) {
+                (true, Kind::Linear) => {
+                    "Drag from full effect toward the fade. Release to create the layer."
                 }
+                (true, Kind::Radial) => {
+                    "Drag outward from the centre. Release to create the layer."
+                }
+                (false, kind) => kind.help(),
             }),
             navigation_help: None,
             fit_label: "Fit",
@@ -122,12 +133,6 @@ impl tool::Tool for MaskTool {
                 Kind::Linear => "Drag to draw a linear gradient.",
                 Kind::Radial => "Drag to draw a radial gradient.",
             });
-        }
-        if let Some(error) = &edit.error {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                format!("Mask not accepted: {error}"),
-            );
         }
     }
 

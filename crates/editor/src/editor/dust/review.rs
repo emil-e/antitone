@@ -224,7 +224,6 @@ impl Review {
     fn show_candidates(&mut self, ui: &mut egui::Ui, editor: &Editor, cx: &UiContext<'_, Editor>) {
         let mut needed = Vec::new();
         if !self.same_frame(editor) {
-            ui.label("Framing changed. Close Find dust and search again.");
             return;
         }
         match &mut *self.phase.borrow_mut() {
@@ -232,17 +231,13 @@ impl Review {
                 ui.weak("Searching this photograph…");
             }
             Phase::Choosing(Choosing { candidates, .. }) => {
-                ui.small(if cfg!(target_os = "macos") {
-                    "Click an outline to select it. Option-click to uncheck."
-                } else {
-                    "Click an outline to select it. Alt-click to uncheck."
-                });
+                ui.small("Check the spots you want to repair.");
                 ui::ParameterRow::new("dust-sensitivity", "Sensitivity", 0.0..=100.0)
-                .default_value(50.)
-                .step(1.)
-                .decimals(0)
-                .help("Higher sensitivity includes weaker spots. Strand suggestions stay visible.")
-                .show(ui, &mut self.sensitivity);
+                    .default_value(50.)
+                    .step(1.)
+                    .decimals(0)
+                    .help("Raise sensitivity to include fainter spots.")
+                    .show(ui, &mut self.sensitivity);
                 ui.checkbox(&mut self.outlines, "Show location outlines");
                 let indices: Vec<_> = visible_indices(candidates, self.sensitivity).collect();
                 let visible = indices.len();
@@ -251,7 +246,12 @@ impl Review {
                         "{visible} suggestion{}",
                         if visible == 1 { "" } else { "s" }
                     ));
-                    if visible > 0 && ui.small_button("Uncheck all").clicked() {
+                    let any_checked = indices.iter().any(|&i| candidates[i].checked);
+                    if ui::InspectorAction::new("Uncheck all", "Uncheck visible suggestions.")
+                        .enabled(any_checked)
+                        .show(ui)
+                        .clicked()
+                    {
                         for &i in &indices {
                             candidates[i].checked = false;
                         }

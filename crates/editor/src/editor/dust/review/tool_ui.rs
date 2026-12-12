@@ -3,23 +3,30 @@ use super::*;
 impl tool::Tool for Review {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
         let calibrated = editor.input().ready();
+        let same_frame = self.same_frame(editor);
+        let phase = self.phase.borrow();
         tool::Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::FindDust,
                 title: "Find dust",
             },
-            actions: if let Phase::Choosing(choice) = &*self.phase.borrow() {
+            actions: if let Phase::Choosing(choice) = &*phase {
                 let n = Self::checked(&choice.candidates, self.sensitivity).count();
                 tool::Actions::Confirm(tool::Primary {
                     label: format!("Create {n} repair{}", if n == 1 { "" } else { "s" }).into(),
-                    enabled: n > 0 && calibrated && self.same_frame(editor),
+                    enabled: n > 0 && calibrated && same_frame,
                 })
             } else {
                 tool::Actions::Cancel
             },
-            warning: (!calibrated && matches!(*self.phase.borrow(), Phase::Choosing(_)))
-                .then(|| "Measure the film base before creating repairs".into()),
-            help: "Select a patch to inspect it at 100%. Click an outline to reveal its patch without moving the view. Unchecked suggestions stay out of the repair batch. Hold H to hide outlines.",
+            warning: if !same_frame {
+                Some("Framing changed. Cancel and run Find dust again.".into())
+            } else if !calibrated && matches!(*phase, Phase::Choosing(_)) {
+                Some("Measure the film base before creating repairs.".into())
+            } else {
+                None
+            },
+            help: "Click a thumbnail to inspect it at 100%. Click an outline to find its thumbnail, or Option/Alt-click to uncheck it. Hold H to hide outlines.",
             navigation_help: None,
             fit_label: "Fit",
             inspection: Default::default(),

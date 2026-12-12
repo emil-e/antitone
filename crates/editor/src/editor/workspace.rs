@@ -215,33 +215,35 @@ impl Editor {
             None
         };
         let drawer_painter = ui.painter().with_clip_rect(ui.available_rect_before_wrap());
-        egui::ScrollArea::vertical()
-            .id_salt("inspector")
-            .show(ui, |ui| {
-                let drawer_enabled =
-                    self.document.hosted_tool.occupied() || !self.interaction_blocked();
-                self.hosted_drawer(ui, cx, drawer_enabled, &drawer_painter);
-                // The drawer can commit a typed value when the action button takes focus.
-                if let Some(action) = drawer_action {
-                    self.dispatch_tool(action, cx);
-                    ui.ctx().request_repaint();
-                }
+        let mut scroll = egui::ScrollArea::vertical().id_salt("inspector");
+        if self.take_drawer_reveal() {
+            scroll = scroll.vertical_scroll_offset(0.);
+        }
+        scroll.show(ui, |ui| {
+            let drawer_enabled =
+                self.document.hosted_tool.occupied() || !self.interaction_blocked();
+            self.hosted_drawer(ui, cx, drawer_enabled, &drawer_painter);
+            // The drawer can commit a typed value when the action button takes focus.
+            if let Some(action) = drawer_action {
+                self.dispatch_tool(action, cx);
+                ui.ctx().request_repaint();
+            }
 
-                let previous_tab = self.inspector_tab;
-                ui::inspector_tabs(ui, &mut self.inspector_tab);
-                if self.inspector_tab != previous_tab {
-                    ui.ctx().request_repaint();
-                }
+            let previous_tab = self.inspector_tab;
+            ui::inspector_tabs(ui, &mut self.inspector_tab);
+            if self.inspector_tab != previous_tab {
+                ui.ctx().request_repaint();
+            }
 
-                ui.push_id(self.inspector_tab, |ui| {
-                    use ui::InspectorTab::{Conversion, Photo, Rendering};
-                    match self.inspector_tab {
-                        Conversion => self.conversion_controls(ui, cx),
-                        Photo => self.adjustment_layer_controls(ui, cx),
-                        Rendering => self.rendering_controls(ui, cx),
-                    }
-                });
+            ui.push_id(self.inspector_tab, |ui| {
+                use ui::InspectorTab::{Conversion, Photo, Rendering};
+                match self.inspector_tab {
+                    Conversion => self.conversion_controls(ui, cx),
+                    Photo => self.adjustment_layer_controls(ui, cx),
+                    Rendering => self.rendering_controls(ui, cx),
+                }
             });
+        });
 
         self.preferences.sections = ui::collect_expansion(ui.ctx());
         self.preferences.scopes_visible = self.scopes.visible;

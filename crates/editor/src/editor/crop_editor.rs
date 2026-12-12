@@ -31,7 +31,6 @@ impl CropTool {
                 guides: true,
                 auto_problem: None,
                 refit: false,
-                reveal_controls: true,
             })),
             viewport: Viewport::default(),
             auto_crop_task: None,
@@ -83,7 +82,6 @@ pub(super) struct CropEdit {
     pub(super) guides: bool,
     pub(super) auto_problem: Option<String>,
     refit: bool,
-    reveal_controls: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -738,11 +736,10 @@ impl tool::Tool for CropTool {
     }
 
     fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, cx: &UiContext<'_, Editor>) {
-        if std::mem::take(&mut self.edit.borrow_mut().reveal_controls) {
-            ui.scroll_to_cursor(Some(egui::Align::Min));
-        }
         let (propose, reset) = ui::icons::row(ui, |ui| {
-            let propose = ui::TextAction::new("Auto-crop").show(ui).clicked();
+            let propose = ui::InspectorAction::new("Auto-crop", "Suggest a crop for this photo.")
+                .show(ui)
+                .clicked();
             let reset = ui
                 .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui::icons::button(

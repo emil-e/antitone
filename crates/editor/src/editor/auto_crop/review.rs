@@ -164,7 +164,6 @@ pub(in crate::editor) struct Draft {
     pub(super) summary: String,
     pub(super) entries: Vec<Entry>,
     problems: Vec<(SourceId, String)>,
-    pub(super) reveal_controls: bool,
     pub(super) show_outline: bool,
 }
 
@@ -197,7 +196,6 @@ impl Draft {
             summary,
             entries,
             problems,
-            reveal_controls: true,
             show_outline: true,
         }
     }

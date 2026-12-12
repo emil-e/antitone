@@ -1,6 +1,7 @@
 use super::{
     CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, InspectorAction, TextAction, feedback,
     icons::{self, Icon},
+    inspector::INSPECTOR_BODY_GAP,
     instrument_label,
 };
 use egui::{Color32, Response, Ui, Vec2};
@@ -297,7 +298,7 @@ impl ToolGroup<'_> {
             let primary = primary.map(|label| self.apply(label).horizontal_padding(6.));
             let actions_width =
                 dismiss.width(ui) + primary.as_ref().map_or(0., |action| action.width(ui) + gap);
-            icons::row(ui, |ui| {
+            let actions = icons::row(ui, |ui| {
                 let identity_width = (ui.available_width() - actions_width - gap).max(0.);
                 ui.allocate_ui_with_layout(
                     egui::vec2(identity_width, CONTROL_HEIGHT),
@@ -317,7 +318,19 @@ impl ToolGroup<'_> {
                     primary: primary.map(|action| action.show(ui)),
                 }
             })
-            .inner
+            .inner;
+            if let Some(reason) = warning {
+                ui.add_space(INSPECTOR_BODY_GAP);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(reason)
+                            .small()
+                            .color(ui.visuals().warn_fg_color),
+                    )
+                    .wrap(),
+                );
+            }
+            actions
         });
         let rect = header.response.rect;
         let pixel = ui.ctx().pixels_per_point().recip();

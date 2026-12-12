@@ -331,7 +331,7 @@ impl tool::Tool for AnalyzeTool {
             }
             if editor.analysis_replaces_photos() {
                 let consequence =
-                    "Analyze will replace Photo layers and remove any adjustment layers and masks.";
+                    "Analyze replaces your Photo edits and removes local layers and masks.";
                 if let Some(warning) = &mut warning {
                     warning.push_str(&format!("\n{consequence}"));
                 } else {
@@ -352,7 +352,7 @@ impl tool::Tool for AnalyzeTool {
                     && editor.document.visit.current_source.is_some(),
             }),
             warning,
-            help: "Drag to draw or move the picture area; drag its edges or corners to resize.\nAnalyze uses the available samples and applies a shared grade to the whole roll.",
+            help: "Draw or drag the picture area. Drag an edge or corner to resize it.",
             navigation_help: None,
             fit_label: "Fit",
             inspection: if self.review.is_some() {
@@ -528,17 +528,11 @@ impl AnalyzeTool {
 
 impl DocumentScope {
     pub(super) fn analyze_tool(&self) -> Option<&AnalyzeTool> {
-        let tool::Slot::Installed(tool) = &self.hosted_tool else {
-            return None;
-        };
-        let value: &dyn std::any::Any = tool.as_ref();
+        let value: &dyn std::any::Any = self.hosted_tool.installed()?;
         value.downcast_ref()
     }
     pub(super) fn analyze_tool_mut(&mut self) -> Option<&mut AnalyzeTool> {
-        let tool::Slot::Installed(tool) = &mut self.hosted_tool else {
-            return None;
-        };
-        let value: &mut dyn std::any::Any = tool.as_mut();
+        let value: &mut dyn std::any::Any = self.hosted_tool.installed_mut()?;
         value.downcast_mut()
     }
     pub fn analysis_operation(&self) -> Option<&Operation> {

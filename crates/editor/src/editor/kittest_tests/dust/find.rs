@@ -10,6 +10,10 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
         h.update(|editor| editor.set_dmin(Some(DVec3::splat(0.8))));
         set_layout(&mut h, egui::vec2(800., 600.), 270.);
         let before = h.read(|editor| editor.document.state.project.clone());
+        stage(&mut h, "Photo");
+        let exposure = h.get_by_role_and_label(Role::Slider, "Exposure");
+        exposure.scroll_to_me();
+        h.try_run_realtime().unwrap();
         let launch = h.get_by_role_and_label(Role::Button, "Find dust");
         let toolbar = launch.rect();
         let fit = h.get_by_label("Fit").rect();
@@ -19,8 +23,10 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
         wait_for_with_timeout(&mut h, Duration::from_secs(30), |editor| {
             editor.finding_dust() && editor.status == "Review the suggested locations"
         });
-        scroll_to_control(&mut h, Role::Slider, "Sensitivity");
         let track = h.get_by_role_and_label(Role::Slider, "Sensitivity").rect();
+        let guidance = h.get_by_label("Check the spots you want to repair.").rect();
+        assert!(h.ctx.content_rect().contains_rect(guidance));
+        assert!(guidance.bottom() <= track.top());
         drag(
             &mut h,
             track.center(),
@@ -66,6 +72,9 @@ fn find_dust_can_review_uncalibrated_negatives_but_cannot_create_repairs() {
         });
         let approve = h.get_by_role_and_label(Role::Button, "Create 2 repairs");
         assert!(approve.accesskit_node().is_disabled());
+        let warning = h.get_by_label("Measure the film base before creating repairs.");
+        assert!(warning.rect().top() >= approve.rect().bottom());
+        assert!(h.ctx.content_rect().contains_rect(warning.rect()));
         h.read(|editor| {
             assert!(editor.document.source);
             assert_eq!(editor.document.state.project, before);

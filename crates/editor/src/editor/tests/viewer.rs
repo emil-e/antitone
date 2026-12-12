@@ -769,7 +769,7 @@ fn geometry_tool_actions_stay_reachable_across_tabs_without_losing_the_draft() {
         } else {
             (
                 "roll-flat-field",
-                "Dmin stays unchanged; re-pick it after applying correction.",
+                "After applying, measure the film base again.",
                 "Active tool: Flat-field",
             )
         };
