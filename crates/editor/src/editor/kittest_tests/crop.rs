@@ -85,6 +85,51 @@ fn assert_crop_patch_pixels(harness: &mut Harness<'_, Editor>, capture: &RefCell
 }
 
 #[test]
+fn crop_aspect_has_a_stable_label_and_reports_the_value_after_swapping() {
+    use egui::accesskit::Role;
+
+    tools::calibrated_harness(|mut h| {
+        set_layout(&mut h, egui::vec2(800., 600.), 270.);
+        tools::crop_draft(&mut h);
+        scroll_to_control(&mut h, Role::ComboBox, "Aspect");
+        let aspect = h.get_by_role_and_label(Role::ComboBox, "Aspect");
+        assert_eq!(aspect.value().as_deref(), Some("Free"));
+        aspect.focus();
+        h.step();
+        h.key_press(egui::Key::Space);
+        h.step();
+        let free = h.read(|editor| editor.document.crop_edit().unwrap().draft);
+        h.get_by_label("3:2").click();
+        h.step();
+        h.step();
+        h.read(|editor| assert_ne!(editor.document.crop_edit().unwrap().draft, free));
+        assert_eq!(
+            h.get_by_role_and_label(Role::ComboBox, "Aspect")
+                .value()
+                .as_deref(),
+            Some("3:2")
+        );
+        let swap = h.get_by_role_and_label(Role::Button, "Swap portrait / landscape");
+        assert!(
+            h.get_by_role_and_label(Role::ComboBox, "Aspect")
+                .rect()
+                .right()
+                <= swap.rect().left()
+        );
+        let landscape = h.read(|editor| editor.document.crop_edit().unwrap().draft);
+        swap.click();
+        h.step();
+        assert_eq!(
+            h.get_by_role_and_label(Role::ComboBox, "Aspect")
+                .value()
+                .as_deref(),
+            Some("2:3")
+        );
+        h.read(|editor| assert_ne!(editor.document.crop_edit().unwrap().draft, landscape));
+    });
+}
+
+#[test]
 fn crop_owned_view_retires_without_accepting_drafts_or_overwriting_normal_navigation() {
     editor_harness(|mut h, _| {
         h.update(|editor| {

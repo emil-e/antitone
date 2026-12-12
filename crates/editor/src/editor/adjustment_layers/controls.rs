@@ -146,34 +146,20 @@ impl LayerControls {
             "Exposure",
             ui::SectionHeader {
                 summary: &format!("{exposure:+.2} EV"),
-                changed: exposure != 0.,
-                reset: Some(exposure != 0.),
+                changed: exposure != ui::DEFAULT_EXPOSURE,
+                reset: Some(exposure != ui::DEFAULT_EXPOSURE),
                 tool: None,
                 default_open: Some(true),
             },
             |ui| {
-                let response = ui::ParameterRow::new(
-                    "exposure",
-                    "Exposure",
-                    -crate::processing::MAX_EXPOSURE..=crate::processing::MAX_EXPOSURE,
-                )
-                .default_value(0.)
-                .slider_range(-3.0..=3.0)
-                .step(0.05)
-                .speed(0.01)
-                .unit("EV")
-                .slider_help(
-                    "Slider: ±3 EV; type a value for up to ±16 EV. Shift-drag for finer steps.",
-                )
-                .show(ui, &mut exposure)
-                .edit;
+                let response = ui::ParameterRow::exposure().show(ui, &mut exposure).edit;
                 editor.photo_control(response, |adjustment| adjustment.photo.exposure = exposure);
             },
         );
         if action.reset {
             editor.photo_control(
                 ui::ControlResponse::action(ui.make_persistent_id("reset-photo-exposure"), true),
-                |adjustment| adjustment.photo.exposure = 0.,
+                |adjustment| adjustment.photo.exposure = ui::DEFAULT_EXPOSURE,
             );
         }
     }

@@ -452,20 +452,7 @@ impl Editor {
                             );
                         });
                     }
-                    ui::ParameterRow::new(
-                        "exposure",
-                        "Exposure",
-                        -crate::processing::MAX_EXPOSURE..=crate::processing::MAX_EXPOSURE,
-                    )
-                    .default_value(0.)
-                    .slider_range(-3.0..=3.0)
-                    .step(0.05)
-                    .speed(0.01)
-                    .unit("EV")
-                    .slider_help(
-                        "Slider: ±3 EV; type a value for up to ±16 EV. Shift-drag for finer steps.",
-                    )
-                    .show(ui, &mut self.source_exposure);
+                    ui::ParameterRow::exposure().show(ui, &mut self.source_exposure);
                 });
                 ui.small("Canvas and source thumbnails · not saved");
             });

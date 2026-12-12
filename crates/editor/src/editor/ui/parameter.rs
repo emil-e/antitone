@@ -9,6 +9,7 @@ use egui::{Response, Ui};
 use std::{cell::RefCell, ops::RangeInclusive};
 
 const PARAMETER_COLUMN_GAP: f32 = 8.;
+pub(in crate::editor) const DEFAULT_EXPOSURE: f64 = 0.;
 
 /// An inspector value row. Identity is independent of the displayed name.
 /// Features supply value semantics; spacing and gestures belong to the component.
@@ -33,6 +34,21 @@ pub(in crate::editor) struct ParameterResponse {
     pub numeric: Response,
     pub label: Response,
     pub edit: ControlResponse,
+}
+
+impl ParameterRow<'static> {
+    pub(in crate::editor) fn exposure() -> Self {
+        let limit = crate::processing::MAX_EXPOSURE;
+        Self::new("exposure", "Exposure", -limit..=limit)
+            .default_value(DEFAULT_EXPOSURE)
+            .slider_range(-3.0..=3.0)
+            .step(0.05)
+            .speed(0.01)
+            .unit("EV")
+            .slider_help(
+                "Slider: ±3 EV; type a value for up to ±16 EV. Shift-drag for finer steps.",
+            )
+    }
 }
 
 impl<'a> ParameterRow<'a> {
