@@ -109,9 +109,31 @@ impl Review {
             .visit
             .current_source
             .ok_or("No selected scan")?;
-        let active = editor.selected_area().ok_or("Missing source geometry")?;
+        enum NativeSource {
+            Acquired(Arc<crate::scan::DevelopedSource>),
+            Load {
+                key: source_loading::SourceKey,
+                provider: Arc<dyn source_loading::SourceProvider>,
+            },
+        }
+
+        let (area, native) = if let Some(ready) = &editor.active_canvas().input.ready {
+            (ready.area, NativeSource::Acquired(ready.developed.clone()))
+        } else {
+            // With no resident lease, the same resolved development supplies the
+            // framing grid and the provider's pixel request.
+            let key = editor
+                .document
+                .source_key(source)
+                .map_err(|e| e.to_string())?;
+            let area = key.development().layout.active_area.into();
+            let provider = editor
+                .source_provider()
+                .ok_or("Source services unavailable")?;
+            (area, NativeSource::Load { key, provider })
+        };
         let composition = editor
-            .normal_canvas_composition(active)
+            .normal_canvas_composition(area)
             .map_err(|error| error.to_string())?;
         let masks = editor
             .dust_repairs(source)
@@ -119,17 +141,6 @@ impl Review {
             .flat_map(|s| s.repairs())
             .map(|r| r.mask.clone())
             .collect::<Vec<_>>();
-        let input = editor
-            .document
-            .source_input(source)
-            .map_err(|e| e.to_string())?;
-        let native = editor
-            .active_canvas()
-            .input
-            .ready
-            .as_ref()
-            .map(|ready| ready.developed.clone());
-        let provider = native.is_none().then(|| editor.source_provider()).flatten();
         // Keep the review's interpretation even if an edit is undone before a patch is drawn.
         let recipe = editor
             .positive_recipe(editor.input(), editor.photo_settings())
@@ -150,12 +161,9 @@ impl Review {
                 });
                 let work = async {
                     let native = match native {
-                        Some(source) => source,
-                        None => input
-                            .native_source(
-                                provider.as_deref().ok_or("Source services unavailable")?,
-                                source_loading::Priority::Foreground,
-                            )
+                        NativeSource::Acquired(source) => source,
+                        NativeSource::Load { key, provider } => provider
+                            .load_source(key, source_loading::Priority::Foreground)
                             .await
                             .map_err(|e| e.to_string())?,
                     };

@@ -235,6 +235,57 @@ fn nominations_do_not_wait_for_correction_or_display() {
 }
 
 #[test]
+fn cold_detection_uses_the_canvas_frame_without_a_recorded_orientation() {
+    let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
+    let source = editor.document.visit.current_source.unwrap();
+    editor.active_canvas_mut().input.ready = None;
+    editor
+        .document
+        .state
+        .project
+        .source_mut(source)
+        .unwrap()
+        .orientation = None;
+    for entry in &mut Arc::make_mut(&mut editor.document.state.development_metadata).entries {
+        entry.initial_photo = None;
+    }
+    editor.document.initialization = Default::default();
+
+    let area = editor
+        .selected_area()
+        .expect("resolved development supplies the grid");
+    let frame = editor.normal_canvas_composition(area).unwrap();
+    assert!(matches!(
+        editor.document.image_recipe(source),
+        Err(Error::UnusableSample(
+            "photo orientation has not been acquired"
+        ))
+    ));
+
+    with_application(editor, |app| {
+        let review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+        assert_eq!(review.composition, frame);
+        app.run_until(Duration::from_secs(30), |_| {
+            !matches!(*review.phase.borrow(), Phase::Finding)
+        });
+        let phase = review.phase.borrow();
+        let Phase::Choosing(choice) = &*phase else {
+            panic!(
+                "expected a completed dust search, got {}",
+                app.read(|e| e.status.clone())
+            );
+        };
+        assert!(choice.candidates.iter().any(|candidate| {
+            candidate
+                .suggestion
+                .mask
+                .as_ref()
+                .is_some_and(|mask| mask.contains([96, 96]))
+        }));
+    });
+}
+
+#[test]
 fn authored_dng_finishes_review_without_modifying_the_project() {
     let mut editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     editor.set_dmin(Some(DVec3::splat(0.8)));
