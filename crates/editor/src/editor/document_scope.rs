@@ -342,22 +342,11 @@ impl DocumentScope {
             }
         }
         self.state.capture_initialization(&self.initialization);
-        let key = crate::source::SourceKey::for_load(
-            &ready.path,
-            ready.file.clone(),
-            &ready.record.development,
-        );
-
         if let Err(error) = self
             .cache
-            .publish_source(key.clone(), ready.developed.clone())
+            .publish_source(ready.key(), ready.developed.clone())
         {
             log::warn!(error = error.to_string().as_str(); "source_cache_publication_failed");
-        }
-        if let Some((_, proxy)) = &ready.thumbnail
-            && let Err(error) = self.cache.publish_proxy(key, proxy.clone())
-        {
-            log::warn!(error = error.to_string().as_str(); "source_proxy_publication_failed");
         }
     }
 }

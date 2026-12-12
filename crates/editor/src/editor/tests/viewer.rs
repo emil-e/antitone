@@ -150,7 +150,11 @@ fn bar_and_canvas_are_stable_across_tools_source_quality_loading_and_errors() {
             editor.finish_pick(&crate::application::UiContext::render_only());
         }
         let mut reference = canvas::SourceView::default();
-        reference.ready = editor.document.visit.canvas.ready.clone();
+        let input = &editor.document.visit.canvas;
+        reference.ready = Some(canvas::ReferenceImage {
+            source: input.ready.clone().unwrap(),
+            proxy: input.developed_proxy.clone().unwrap(),
+        });
         editor.document.set_flat_edit(Some(flat::FlatEdit {
             services: None,
             view: reference,
@@ -618,10 +622,8 @@ fn flat_fixture(editor: &mut Editor) {
         reference: None,
         developed: ready.developed.clone(),
         file: thumbnails::FileKey::new(&record.source.path),
-        thumbnail: None,
         path: record.source.path.clone(),
         area: ready.area,
-        proxy: ready.proxy.clone(),
         record,
     };
     crate::editor::tests::paused_reference_fixture(editor, reference, None);

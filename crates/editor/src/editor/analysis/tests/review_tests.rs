@@ -287,15 +287,6 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
             editor.select_roll_photo(1, egui::Modifiers::COMMAND, cx);
             prepared(editor, cx);
             let before = editor.document.state.project.clone();
-            let proxy = editor
-                .document
-                .visit
-                .canvas
-                .ready
-                .as_ref()
-                .unwrap()
-                .proxy
-                .clone();
             editor.select_roll_photo(1, egui::Modifiers::NONE, cx);
             let record = editor
                 .document
@@ -307,10 +298,8 @@ fn unavailable_analysis_device_tears_down_review_and_restore_working_photo() {
                 reference: None,
                 developed: crate::editor::tests::developed_fixture(),
                 file: thumbnails::FileKey::new(&record.source.path),
-                thumbnail: None,
                 path: record.source.path.clone(),
                 area: record.development.layout.active_area.into(),
-                proxy,
                 record,
             };
             crate::editor::source::testing::complete(editor, Ok(Box::new(ready)));

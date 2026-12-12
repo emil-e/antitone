@@ -172,6 +172,11 @@ pub(in crate::editor) struct CanvasView {
 #[derive(Default)]
 pub(in crate::editor) struct CanvasInput {
     pub ready: Option<Ready>,
+    pub developed_proxy: Option<GpuProxy>,
+    pub proxy_task: Option<async_executor::Task<()>>,
+    pub proxy_error: Option<Error>,
+    #[cfg(test)]
+    pub proxy_gate: Option<futures_channel::oneshot::Receiver<Result<(), Error>>>,
     pub last_layout: Option<(crate::viewport::CanvasLayout, f32)>,
     pub preview: Preview,
     pub selection_timing: Option<Arc<crate::editor::SelectionTiming>>,

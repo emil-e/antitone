@@ -106,16 +106,7 @@ fn calibration_uses_captured_ready_pixels_without_source_loading_services() {
             .await
             .unwrap();
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-        let (ready, scan) = crate::editor::prepare_source(
-            &renderers,
-            &device,
-            &queue,
-            path.clone(),
-            None,
-            None,
-            None,
-        )
-        .unwrap();
+        let (ready, scan) = crate::editor::prepare_source(path.clone(), None, None, None).unwrap();
         let region = Coverage::rectangle(Rect {
             x: 16,
             y: 16,

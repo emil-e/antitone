@@ -32,7 +32,7 @@ fn standalone_reference_supplies_the_painted_canvas_and_scopes_at_both_layouts()
                     "reference is not installed into the photograph"
                 );
                 let state = editor.document.flat_edit().unwrap();
-                let reference = state.view.ready.as_ref().unwrap();
+                let reference = &state.view.ready.as_ref().unwrap().source;
                 let layout = editor.canvas_frame.layout.unwrap().0;
                 assert_eq!(
                     layout.composition,

@@ -254,12 +254,13 @@ pub(super) fn complete_document_operation(
     {
         let mut app = crate::application::test_support::TestApplication::new(&owner, || {});
         app.enter(start);
-        // Consumer fixtures also need the initial photo. Metadata acceptance is tested separately.
+        // These reusable fixtures outlive this executor; settle the initial canvas work too.
         app.run_until(timeout, |editor| {
             !editor.document.write.pending()
                 && !editor.editing()
                 && !editor.document.files.opening()
                 && !editor.document.visit.source.pending()
+                && editor.document.visit.canvas.proxy_task.is_none()
         });
         app.close_execution();
     }
@@ -595,7 +596,16 @@ pub(super) fn paused_reference_fixture(
     region: Option<Rect>,
 ) {
     let mut view = super::canvas::SourceView::default();
-    view.ready = Some(reference);
+    view.ready = Some(canvas::ReferenceImage {
+        source: reference,
+        proxy: editor
+            .document
+            .visit
+            .canvas
+            .developed_proxy
+            .clone()
+            .expect("drawable reference fixture"),
+    });
     editor.document.set_flat_edit(Some(FlatEdit {
         services: editor.source_services.clone(),
         view,
@@ -668,12 +678,11 @@ pub(super) fn add_ready_fixture(editor: &mut Editor) {
         reference: None,
         developed: developed_fixture(),
         file: thumbnails::FileKey::new(&record.source.path),
-        thumbnail: None,
         path: record.source.path.clone(),
         area: record.development.layout.active_area.into(),
-        proxy,
         record,
     });
+    editor.document.visit.canvas.developed_proxy = Some(proxy);
 }
 
 #[test]

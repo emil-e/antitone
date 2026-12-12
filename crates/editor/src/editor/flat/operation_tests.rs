@@ -127,10 +127,14 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
     });
     with_application(editor_with_provider(provider), |app| {
         import(app);
+        app.run_until(Duration::from_secs(20), |e| {
+            e.document.visit.canvas.proxy_task.is_none()
+        });
         let (before, visit, camera) = app.update(|e| {
             let camera = e.document.visit.canvas.ready.as_ref().unwrap().clone();
+            let proxy = e.document.visit.canvas.developed_proxy.clone().unwrap();
             e.document.visit.canvas.viewport.zoom = Some(1.375);
-            (e.history_snapshot(), e.visit_lifetime(), camera)
+            (e.history_snapshot(), e.visit_lifetime(), (camera, proxy))
         });
         begin(app, "bare-light.dng");
         assert!(app.read(|e| e.document.flat_edit().unwrap().task.is_some()));
@@ -168,9 +172,11 @@ fn reference_proposal_and_correction_finish_without_backend_or_paint_and_keep_wo
             );
             assert!(visit.upgrade().is_some());
             let ready = e.document.visit.canvas.ready.as_ref().unwrap();
-            assert!(Arc::ptr_eq(&camera.developed, &ready.developed));
+            assert!(Arc::ptr_eq(&camera.0.developed, &ready.developed));
             assert!(
-                camera.proxy.same_source(&ready.proxy),
+                camera
+                    .1
+                    .same_source(e.document.visit.canvas.developed_proxy.as_ref().unwrap()),
                 "correction must retain the uploaded camera input"
             );
             assert_eq!(
@@ -516,7 +522,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
         let (reference, region) = app.read(|e| {
             let state = e.document.flat_edit().unwrap();
             (
-                state.view.ready.as_ref().unwrap().developed.clone(),
+                state.view.ready.as_ref().unwrap().source.developed.clone(),
                 state.region,
             )
         });
@@ -526,7 +532,7 @@ fn history_keeps_the_prepared_reference_and_apply_uses_the_restored_document() {
             let state = e.document.flat_edit().unwrap();
             assert!(Arc::ptr_eq(
                 &reference,
-                &state.view.ready.as_ref().unwrap().developed
+                &state.view.ready.as_ref().unwrap().source.developed
             ));
             assert_eq!(state.region, region);
         });
@@ -702,6 +708,7 @@ fn invalid_measured_support_fails_without_accepting_reference_records_or_history
                 .ready
                 .as_ref()
                 .unwrap()
+                .source
                 .area;
             e.set_test_pick_region(Some(crate::coverage::Coverage::rectangle(
                 crate::raw::Rect {
@@ -758,6 +765,7 @@ fn failed_replacement_preserves_the_previous_correction_and_adds_no_history_entr
                 .ready
                 .as_ref()
                 .unwrap()
+                .source
                 .area;
             editor.set_test_pick_region(Some(crate::coverage::Coverage::rectangle(
                 crate::raw::Rect {
@@ -1083,6 +1091,7 @@ fn apply_captures_support_before_the_correction_task_runs() {
                 .ready
                 .as_ref()
                 .unwrap()
+                .source
                 .area;
             let chosen = e.test_pick_region().unwrap().exact_rectangle(area).unwrap();
             e.apply_flat_edit(cx);

@@ -273,6 +273,143 @@ fn negative_viewing_white_and_exposure_update_canvas_and_source_card_without_red
 }
 
 #[test]
+fn selected_native_pixels_and_primary_view_do_not_wait_for_the_canvas_proxy() {
+    editor_harness_with_thumbnails(true, |mut harness, _| {
+        let (fail_proxy, gate) = futures_channel::oneshot::channel();
+        harness.enter(|editor, cx| {
+            editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx);
+        });
+        wait_opened_photo(&mut harness);
+        let selected = harness.enter(|editor, cx| {
+            let selected = editor.document.project.sources[1].id;
+            editor.browse_photo(selected, cx);
+            editor.document.visit.canvas.proxy_gate = Some(gate);
+            selected
+        });
+        harness.run_until(Duration::from_secs(15), |editor| {
+            !editor.document.visit.source.pending()
+        });
+        let native = harness.read(|editor| {
+            let canvas = &editor.document.visit.canvas;
+            assert!(
+                canvas.proxy_task.is_some(),
+                "fallback production is still parked"
+            );
+            let ready = canvas
+                .ready
+                .as_ref()
+                .expect("native source already acquired");
+            assert!(canvas.developed_proxy.is_none());
+            let photo = editor
+                .capture_output_photo(selected, PathBuf::from("unused.exr"))
+                .unwrap();
+            let output::Input::Ready(pixels) = photo.input else {
+                panic!("output should use the acquired lease while the canvas proxy is pending");
+            };
+            assert!(Arc::ptr_eq(&pixels, &ready.developed));
+            pixels
+        });
+
+        wait_for(&mut harness, |editor| {
+            editor.document.visit.working_view.displayed.is_some()
+                && editor
+                    .document
+                    .thumbnails
+                    .ready_count(&editor.document, editor.document.target())
+                    == 2
+        });
+        harness.read(|editor| assert!(editor.document.visit.canvas.proxy_task.is_some()));
+        fail_proxy
+            .send(Err(Error::Gpu("test proxy failure".into())))
+            .unwrap();
+        wait_for(&mut harness, |editor| {
+            editor.document.visit.canvas.proxy_error.is_some()
+                && editor.document.visit.working_view.displayed.is_some()
+        });
+        harness.render().unwrap();
+        harness.read(|editor| {
+            let source = editor
+                .source_context()
+                .expect("proxy failure did not retire the source");
+            assert!(Arc::ptr_eq(&source.source, &native));
+            assert!(editor.canvas_frame.displayed.is_some());
+            assert!(editor.preview_failure_status().is_none());
+        });
+
+        harness.get_by_label("Crop & straighten").click();
+        harness.step();
+        let cached_size = harness.update(|editor| {
+            assert!(editor.cropping());
+            assert!(editor.active_canvas().developed_proxy.is_none());
+            let cached = editor
+                .document
+                .thumbnails
+                .selected_preview(&editor.document.state, selected)
+                .unwrap()
+                .expect("the independent thumbnail worker supplied a cached fallback");
+            let size = cached.proxy.size();
+            editor.document.visit.pending_preview = Some(cached);
+            editor.document.visit.working_view.clear();
+            size
+        });
+        let area = native.area();
+        let expected = [area.width, area.height];
+        assert!(expected.into_iter().all(|edge| edge <= 1024));
+        assert_ne!(
+            cached_size, expected,
+            "a smaller placeholder must expose a proxy-derived grid"
+        );
+
+        let admission = crate::background::testing::pause();
+        harness.step();
+        harness.read(|editor| {
+            let proxy = &editor
+                .active_canvas()
+                .preview
+                .demand()
+                .expect("cached Crop fallback requested")
+                .proxy;
+            assert_eq!(proxy.size(), cached_size);
+            assert!(editor.document.visit.working_view.displayed.is_none());
+        });
+        drop(admission);
+        wait_for(&mut harness, |editor| {
+            editor
+                .document
+                .visit
+                .working_view
+                .displayed
+                .as_ref()
+                .is_some_and(|working| {
+                    editor
+                        .canvas_frame
+                        .displayed
+                        .as_ref()
+                        .is_some_and(|painted| Arc::ptr_eq(working, painted.view()))
+                })
+        });
+        harness.render().unwrap();
+        harness.read(|editor| {
+            let frame = editor
+                .canvas_frame
+                .displayed
+                .as_ref()
+                .unwrap()
+                .view()
+                .frame();
+            assert_eq!(
+                frame.output, expected,
+                "Crop samples the full source, not the cached proxy grid"
+            );
+            assert_eq!(
+                frame.composition,
+                Composition::new(area, Default::default(), Default::default()).unwrap(),
+            );
+        });
+    });
+}
+
+#[test]
 fn selecting_and_zooming_a_calibrated_photo_paints_proxy_while_acquisition_is_pending() {
     selecting_and_zooming_with_blocked_acquisition(false);
 }
@@ -317,9 +454,11 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
         });
         let previous = harness.read(|editor| editor.document.visit.current_source.unwrap());
         harness.enter(|editor, cx| editor.browse_photo(editor.document.project.sources[1].id, cx));
-        // Deliver source readiness without painting or starting physical-view acquisition.
+        // Deliver the fallback before parking physical-view acquisition.
         harness.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.interaction_blocked()
+                && !e.document.visit.source.pending()
+                && e.document.visit.canvas.proxy_task.is_none()
         });
         harness.read(|editor| {
             assert_ne!(editor.document.visit.current_source.unwrap(), previous);
@@ -332,7 +471,15 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                 assert!(editor.document.project.rendering.grain.enabled);
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
                 assert!(
-                    ready.proxy.size()[0] < ready.area.width,
+                    editor
+                        .document
+                        .visit
+                        .canvas
+                        .developed_proxy
+                        .as_ref()
+                        .unwrap()
+                        .size()[0]
+                        < ready.area.width,
                     "fixture must exercise a reduced camera proxy"
                 );
             } else {
@@ -374,11 +521,15 @@ fn selecting_and_zooming_with_blocked_acquisition(film: bool) {
                 "scopes follow the painted fallback even while acquisition is parked"
             );
             assert!(
-                preview
-                    .demand()
-                    .unwrap()
-                    .proxy
-                    .same_source(&editor.document.visit.canvas.ready.as_ref().unwrap().proxy),
+                preview.demand().unwrap().proxy.same_source(
+                    editor
+                        .document
+                        .visit
+                        .canvas
+                        .developed_proxy
+                        .as_ref()
+                        .unwrap()
+                ),
                 "preview consumes the selected photo's actual camera value"
             );
             assert!(

@@ -23,7 +23,7 @@ pub(super) struct FlatEdit {
 }
 
 pub(super) struct FlatPreview {
-    pub ready: Ready,
+    pub image: canvas::ReferenceImage,
     pub region: Option<Rect>,
 }
 
@@ -256,11 +256,11 @@ impl tool::Tool for FlatTool {
 
     fn drawer(&mut self, ui: &mut egui::Ui, _editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         if let Some(ready) = self.state.borrow().view.ready.as_ref() {
+            let path = &ready.source.path;
             ui.add(
-                egui::Label::new(ready.path.file_name().unwrap_or_default().to_string_lossy())
-                    .truncate(),
+                egui::Label::new(path.file_name().unwrap_or_default().to_string_lossy()).truncate(),
             )
-            .on_hover_text(ready.path.display().to_string());
+            .on_hover_text(path.display().to_string());
         }
         ui.small(
             "Select the illuminated area, excluding the holder and including the image centre.",
@@ -281,7 +281,7 @@ impl tool::Tool for FlatTool {
                 .view
                 .ready
                 .as_ref()
-                .map(|ready| (ready.area, ready.proxy.clone()))?;
+                .map(|ready| (ready.source.area, ready.proxy.clone()))?;
             let composition = Composition::new(area, Default::default(), Default::default())
                 .expect("prepared source area");
             let mut canvas = surface.image(composition, proxy);
@@ -359,7 +359,7 @@ impl tool::Tool for FlatTool {
         match action {
             tool::Action::Primary if !editor.interaction_blocked() => {
                 let state = self.state.borrow();
-                let Some(reference) = &state.view.ready else {
+                let Some(reference) = state.view.ready.as_ref().map(|view| &view.source) else {
                     return;
                 };
                 let Some(coverage) = state.region else { return };
@@ -430,7 +430,7 @@ fn setup<'scope>(
         cx.update(|editor| {
             let mut edit = owner.borrow_mut();
             edit.region = edit.region.or(reference.region.map(Coverage::rectangle));
-            edit.view.ready = Some(reference.ready.clone());
+            edit.view.ready = Some(reference.image);
 
             editor.status = if edit.region.is_some() {
                 "Proposed illuminated rectangle: adjust edges, then Apply."
@@ -560,13 +560,27 @@ async fn preview(
     if request.correction.map().is_some() {
         return Err("Flat-field reference must be uncorrected".into());
     }
-    let ready = services.prepare(request, cancelled.clone()).await?;
+    let display = services.display.clone();
+    let ready = services
+        .develop(request, cancelled.clone())
+        .await?
+        .into_ready();
     crate::background::run(move |_| {
         if cancelled.is_cancelled() {
-            return Err(Error::UnusableSample("reference retired"));
+            return Err(Error::Cancelled);
         }
         let region = reference_field::suggest_region(&ready.developed)?;
-        Ok(FlatPreview { ready, region })
+        if cancelled.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let proxy = display.developed_proxy(&ready.developed, super::canvas::PROXY_EDGE)?;
+        Ok(FlatPreview {
+            image: canvas::ReferenceImage {
+                source: ready,
+                proxy,
+            },
+            region,
+        })
     })
     .await
     .map_err(|_| "Reference support worker panicked".to_owned())?

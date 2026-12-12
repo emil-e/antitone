@@ -10,6 +10,9 @@ pub(super) mod state;
 #[cfg(test)]
 mod tests;
 
+pub(super) const PROXY_EDGE: u32 = 1024;
+const CROP_WORKING_EDGE: u32 = 1024;
+
 #[derive(Default)]
 pub(super) struct Frame {
     pub input_id: Option<egui::Id>,
@@ -87,17 +90,28 @@ impl Viewer<'_> {
     }
 }
 
+#[derive(Clone)]
+struct SelectedImage {
+    composition: Composition,
+    proxy: Option<crate::rendering::preview::GpuProxy>,
+    pending: bool,
+}
+
 /// A canvas surface; its owner chooses which image to compose on it.
 pub(super) struct Surface<'a> {
     pub ui: &'a mut egui::Ui,
     pub response: &'a egui::Response,
     zoom_action: Option<Zoom>,
-    selected: Option<(Composition, crate::rendering::preview::GpuProxy, bool)>,
+    selected: Option<SelectedImage>,
 }
 
 impl Surface<'_> {
     pub fn selected(&mut self) -> Option<Canvas<'_>> {
-        let (composition, proxy, pending) = self.selected.clone()?;
+        let SelectedImage {
+            composition,
+            proxy,
+            pending,
+        } = self.selected.clone()?;
         Some(Canvas {
             ui: self.ui,
             response: self.response,
@@ -118,7 +132,7 @@ impl Surface<'_> {
             response: self.response,
             composition,
             zoom_action: self.zoom_action,
-            proxy,
+            proxy: Some(proxy),
             pending: false,
         }
     }
@@ -168,7 +182,7 @@ pub(super) struct Canvas<'a> {
     pub response: &'a egui::Response,
     pub composition: Composition,
     zoom_action: Option<Zoom>,
-    pub proxy: crate::rendering::preview::GpuProxy,
+    proxy: Option<crate::rendering::preview::GpuProxy>,
     pub pending: bool,
 }
 
@@ -278,6 +292,16 @@ fn layout_with_zoom(
     relayout(viewport)
 }
 
+// The working Crop view covers the native-axis source at a bounded pitch.
+fn crop_working_frame(composition: Composition) -> Result<crate::frame_raster::FrameRaster, Error> {
+    let area = composition.area();
+    let bounds = [
+        area.width.min(CROP_WORKING_EDGE),
+        area.height.min(CROP_WORKING_EDGE),
+    ];
+    preview_frame(composition, bounds, true)
+}
+
 fn preview_frame(
     composition: Composition,
     proxy_size: [u32; 2],
@@ -338,11 +362,50 @@ fn preview_mapping(image: egui::Rect, draw: egui::Rect) -> crate::geometry::Text
 }
 
 impl Editor {
+    pub(super) fn prepare_selected_proxy(&mut self, cx: &UiContext<'_, Self>) {
+        let canvas = &mut self.document.visit.canvas;
+        let Some(ready) = &canvas.ready else { return };
+        let Some(display) = self
+            .source_services
+            .as_ref()
+            .map(|services| services.display.clone())
+        else {
+            return;
+        };
+        let source = ready.developed.clone();
+        #[cfg(test)]
+        let gate = canvas.proxy_gate.take();
+        canvas.proxy_task = cx.spawn(move |cx| async move {
+            let result = async {
+                #[cfg(test)]
+                if let Some(gate) = gate {
+                    gate.await.map_err(|_| Error::Cancelled)??;
+                }
+                crate::background::run(move |stop| {
+                    if stop.is_cancelled() {
+                        return Err(Error::Cancelled);
+                    }
+                    display.developed_proxy(&source, PROXY_EDGE)
+                })
+                .await
+                .map_err(|_| Error::Gpu("Canvas proxy worker panicked".into()))?
+            }
+            .await;
+            cx.update(|editor| {
+                let canvas = &mut editor.document.visit.canvas;
+                canvas.proxy_task = None;
+                match result {
+                    Ok(proxy) => canvas.developed_proxy = Some(proxy),
+                    Err(error) => canvas.proxy_error = Some(error),
+                }
+            });
+        });
+    }
+
     pub(super) fn refresh_canvas_preview(&mut self) {
         if self.document.visit.canvas.ready.is_none() {
             self.document.visit.working_view.clear();
         }
-        self.seed_thumbnail();
         self.validate_pending_preview();
     }
 
@@ -436,12 +499,14 @@ impl Editor {
         )
     }
 
-    fn composed_view(
-        &self,
-    ) -> Result<Option<(Composition, crate::rendering::preview::GpuProxy, bool)>, Error> {
+    fn composed_view(&self) -> Result<Option<SelectedImage>, Error> {
         self.selected_view()
             .map(|(area, proxy, pending)| {
-                Ok((self.normal_canvas_composition(area)?, proxy, pending))
+                Ok(SelectedImage {
+                    composition: self.normal_canvas_composition(area)?,
+                    proxy,
+                    pending,
+                })
             })
             .transpose()
     }
@@ -517,7 +582,7 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         geometry: CanvasLayout,
-        proxy: crate::rendering::preview::GpuProxy,
+        proxy: Option<crate::rendering::preview::GpuProxy>,
         pending: bool,
         image: ImageMode,
         cx: &UiContext<'_, Self>,
@@ -531,7 +596,7 @@ impl Editor {
         let rect = geometry.image.intersect(canvas);
         // An editing frame may be offscreen at explicit zoom; no refinement raster is requested.
         let physical_frame = if source_outside_frame {
-            preview_frame(composition, proxy.size(), true).ok()?
+            crop_working_frame(composition).ok()?
         } else {
             geometry.physical_frame_raster(pixels_per_point)
         };
@@ -639,19 +704,23 @@ impl Editor {
             };
             self.rendered_paint(rendered, mapping, ui.ctx().clone())
         } else {
-            self.preview_paint(
-                &proxy,
-                geometry,
-                &capture,
-                source_outside_frame,
-                ui.ctx(),
-                cx,
-            )
+            proxy.as_ref().and_then(|proxy| {
+                self.preview_paint(
+                    proxy,
+                    geometry,
+                    &capture,
+                    source_outside_frame,
+                    ui.ctx(),
+                    cx,
+                )
+            })
         };
         let Some(paint) = paint else {
+            let canvas = self.active_canvas();
             let working = &self.document.visit.working_view;
             ui.label(
-                if self.active_canvas().preview.pending()
+                if canvas.proxy_task.is_some()
+                    || canvas.preview.pending()
                     || (working.updating && working.error.is_none())
                 {
                     "Loading preview…"
@@ -771,7 +840,11 @@ impl Editor {
         let pixels_per_point = ui.ctx().pixels_per_point();
         let canvas_input = self.canvas_input_allowed(ui, canvas);
         self.canvas_frame.input_id = canvas_input.then_some(response.id);
-        let (composition, proxy, pending) = match self.composed_view() {
+        let SelectedImage {
+            composition,
+            proxy,
+            pending,
+        } = match self.composed_view() {
             Ok(Some(view)) => view,
             Err(error) => {
                 canvas_message(ui, canvas, error);
@@ -814,10 +887,15 @@ impl Editor {
     }
 }
 
-/// An independently prepared source image and its presentation resources.
+/// Reference tools admit a drawable reference from their own independent acquisition.
+pub(super) struct ReferenceImage {
+    pub source: Ready,
+    pub proxy: crate::rendering::preview::GpuProxy,
+}
+
 #[derive(Default)]
 pub(super) struct SourceView {
-    pub ready: Option<Ready>,
+    pub ready: Option<ReferenceImage>,
     original: original_view::OriginalView,
     preview: canvas_view::Preview,
     #[cfg(test)]
@@ -826,7 +904,7 @@ pub(super) struct SourceView {
 
 impl SourceView {
     pub fn source(&self) -> Option<source::Context> {
-        let ready = self.ready.as_ref()?;
+        let ready = &self.ready.as_ref()?.source;
         Some(source::Context {
             source: ready.developed.clone(),
             reference: ready.reference.clone(),
@@ -850,7 +928,11 @@ impl SourceView {
         services: Option<&source::Services>,
         cx: &UiContext<'_, Editor>,
     ) -> bool {
-        let Some(ready) = &self.ready else {
+        let Some(ReferenceImage {
+            source: ready,
+            proxy,
+        }) = &self.ready
+        else {
             return false;
         };
         let preview = ready
@@ -908,7 +990,7 @@ impl SourceView {
             let mapping = rendered.mapping(layout.frame_raster(ppp));
             Some((rendered, mapping))
         } else {
-            let frame = match preview_frame(composition, ready.proxy.size(), false) {
+            let frame = match preview_frame(composition, proxy.size(), false) {
                 Ok(frame) => frame,
                 Err(error) => {
                     editor.status = error.to_string();
@@ -917,7 +999,7 @@ impl SourceView {
             };
             let working = &editor.document.visit.working_view;
             let demand = canvas_view::PreviewDemand {
-                proxy: ready.proxy.clone(),
+                proxy: proxy.clone(),
                 frame,
                 capture,
                 target: editor.preview_target(),

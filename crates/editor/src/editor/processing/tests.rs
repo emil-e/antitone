@@ -61,12 +61,11 @@ pub(in crate::editor) async fn fixture() -> (Editor, wgpu::Device, crate::gpu::s
         reference: None,
         developed: crate::editor::tests::developed_fixture(),
         file: thumbnails::FileKey::new(&record.source.path),
-        thumbnail: None,
         path: record.source.path.clone(),
         area: record.development.layout.active_area.into(),
-        proxy,
         record,
     });
+    editor.document.visit.canvas.developed_proxy = Some(proxy);
     editor.document.source = false;
     editor.inspector_tab = crate::editor::ui::InspectorTab::Photo;
     let mut layers = AdjustmentLayers::default();
@@ -160,11 +159,9 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
             .document
             .visit
             .canvas
-            .ready
-            .as_ref()
-            .unwrap()
-            .proxy
-            .clone();
+            .developed_proxy
+            .clone()
+            .unwrap();
         let first = positive(&editor);
         let unchanged = positive(&editor);
         assert_eq!(first.clone(), unchanged.clone());
@@ -239,7 +236,17 @@ fn captured_grades_follow_processing_not_names_allocator_or_view_state() {
         assert_ne!(graded.clone(), roll_graded.clone());
         assert_eq!(graded.grade, roll_graded.grade);
         assert_eq!(first.grade, old_snapshot);
-        assert!(proxy.same_source(&editor.document.visit.canvas.ready.as_ref().unwrap().proxy));
+        assert!(
+            proxy.same_source(
+                editor
+                    .document
+                    .visit
+                    .canvas
+                    .developed_proxy
+                    .as_ref()
+                    .unwrap()
+            )
+        );
     });
 }
 

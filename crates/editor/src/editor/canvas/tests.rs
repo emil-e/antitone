@@ -37,7 +37,7 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
         context.run_ui(Default::default(), |ui| {
             app.enter(|editor, cx| {
                 let ready = editor.document.visit.canvas.ready.as_ref().unwrap();
-                let proxy = ready.proxy.clone();
+                let proxy = editor.document.visit.canvas.developed_proxy.clone();
                 let composition = editor.canvas_composition(ready.area);
                 let size = composition.size();
                 let canvas = egui::Rect::from_min_size(
@@ -61,6 +61,27 @@ fn mapping(app: &TestApplication<'_, Editor>) -> (TextureMapping, FrameRaster, b
         });
     output.textures_delta.clear();
     result.unwrap()
+}
+
+#[test]
+fn crop_working_frame_bounds_the_full_native_axes_without_stretching() {
+    for (width, height, output) in [(2400, 900, [1024, 384]), (900, 2400, [384, 1024])] {
+        let area = crate::geometry::SourceRegion {
+            x: 7,
+            y: 11,
+            width,
+            height,
+        };
+        let mut turned = Orientation::default();
+        turned.turn_clockwise();
+        let composition = Composition::new(area, Default::default(), turned).unwrap();
+        let frame = crop_working_frame(composition).unwrap();
+        assert_eq!(frame.output, output);
+        assert_eq!(
+            frame.composition,
+            Composition::new(area, Default::default(), Default::default()).unwrap(),
+        );
+    }
 }
 
 fn assert_source_corners(uv: TextureMapping, frame: FrameRaster, crop: Crop) {
@@ -93,6 +114,9 @@ fn assert_source_corners(uv: TextureMapping, frame: FrameRaster, crop: Crop) {
 }
 
 fn provisional_then_physical(app: &mut TestApplication<'_, Editor>) {
+    app.run_until(std::time::Duration::from_secs(20), |editor| {
+        editor.document.visit.canvas.proxy_task.is_none()
+    });
     let crop = app.read(|editor| editor.photo_crop().unwrap());
     let admission = crate::background::testing::pause();
     let (uv, frame, physical) = mapping(app);
@@ -176,11 +200,9 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             .document
             .visit
             .canvas
-            .ready
-            .as_ref()
-            .unwrap()
-            .proxy
-            .clone();
+            .developed_proxy
+            .clone()
+            .unwrap();
         let layout = editor.document.visit.canvas.last_layout.unwrap().0;
         let context = egui::Context::default();
         let cx = UiContext::render_only();
@@ -274,6 +296,16 @@ fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_proje
             original_pixels,
             crate::preview_readback::frame_pixels(&device, &queue, &cleared)
         );
-        assert!(proxy.same_source(&editor.document.visit.canvas.ready.as_ref().unwrap().proxy));
+        assert!(
+            proxy.same_source(
+                editor
+                    .document
+                    .visit
+                    .canvas
+                    .developed_proxy
+                    .as_ref()
+                    .unwrap()
+            )
+        );
     });
 }

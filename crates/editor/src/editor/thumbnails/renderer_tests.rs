@@ -314,17 +314,13 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             .project
             .source(document.project.sources[2].id)
             .unwrap();
-        let (ready, _) = prepare_source(
-            &renderers,
-            &device,
-            &queue,
+        let (ready, native) = prepare_source(
             paths[2].clone(),
             document.project.acquisition_wb(),
             Some(source),
             None,
         )
         .unwrap();
-        assert!(ready.thumbnail.is_some());
         let directory = tempfile::tempdir().unwrap();
         let mut seeded = Thumbnails::with_disk(
             device.clone(),
@@ -332,8 +328,8 @@ fn authored_scopes_reuse_selected_processing_across_disk_thumbnail_requests() {
             renderers.clone(),
             Some(disk::DiskCache::at(directory.path().into())),
         );
-        let (file, proxy) = ready.thumbnail.clone().unwrap();
-        seeded.seed(&ready.record.development, file, proxy.clone());
+        let proxy = Arc::new(Proxy::from_source(&native).unwrap());
+        seeded.seed_proxy(ready.key(), proxy.clone());
         let key = tests::key(&document, source.id);
 
         let image = renderers
