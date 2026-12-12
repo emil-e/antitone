@@ -27,15 +27,20 @@ impl Editor {
         self.document.project.input.is_negative()
     }
 
+    pub(super) fn can_start_find_dust(&self) -> bool {
+        self.tool_start_available()
+            && self.find_dust_supported()
+            && self.document.project.input.ready()
+            && self.selected_area().is_some()
+    }
+
     pub(super) fn begin_find_dust(&mut self, cx: &UiContext<'_, Editor>) {
-        if !self.tool_start_available() {
+        if !self.can_start_find_dust() {
             return;
         }
         match review::Review::start(self, cx) {
             Ok(review) => {
-                if self.activate_tool(tool::Placement::Photo, Box::new(review))
-                    && self.document.project.input.ready()
-                {
+                if self.activate_tool(tool::Placement::Photo, Box::new(review)) {
                     self.document.source = false;
                 }
             }

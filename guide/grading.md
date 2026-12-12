@@ -89,9 +89,10 @@ the existing crops.
 
 ## Find dust
 
-Open **Find dust** on the toolbar to look for specks and hairs in the current crop.
-The search uses the scan before inversion or grading. It can mistake fine scene
-detail for dust, so review the suggestions before creating repairs.
+After [measuring the film base](conversion.md#calibration), open **Find dust** on
+the toolbar to look for specks and hairs in the current crop. The search uses the
+scan before inversion or grading. It can mistake fine detail for dust, so review
+the suggestions before creating repairs.
 
 1. Start at the default **Sensitivity** of 50. Raise it to include weaker suggestions
    or lower it to see only the strongest. This filters the list without searching
