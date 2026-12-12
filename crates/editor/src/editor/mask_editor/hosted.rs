@@ -1,5 +1,15 @@
 use super::*;
 
+fn editing_blocker(editor: &Editor) -> Option<&'static str> {
+    if editor.inspector_tab != crate::editor::ui::InspectorTab::Photo {
+        Some("Return to Photo to edit the gradient.")
+    } else if editor.document.source {
+        Some("Switch to the positive view to edit the gradient.")
+    } else {
+        None
+    }
+}
+
 impl MaskTool {
     pub(super) fn new(edit: Rc<RefCell<MaskEdit>>) -> Self {
         Self { edit }
@@ -87,13 +97,13 @@ impl tool::Tool for MaskTool {
                 tool::Actions::Done
             },
             warning: edit.error.clone(),
-            help: if editor.inspector_tab != crate::editor::ui::InspectorTab::Photo {
-                "Return to Photo to edit the gradient. Grading remains available on each stage."
-            } else if edit.creating() {
-                "Draw a gradient; release creates the layer and continues editing.\nSpace-drag / middle-drag pans before drawing."
-            } else {
-                edit.kind.help()
-            },
+            help: editing_blocker(editor).unwrap_or_else(|| {
+                match (edit.creating(), edit.kind) {
+                    (true, Kind::Linear) => "The drag sets the fade direction. Release to create the layer and keep editing.",
+                    (true, Kind::Radial) => "Start at the centre and drag outward. Release to create the layer and keep editing.",
+                    (false, kind) => kind.help(),
+                }
+            }),
             navigation_help: None,
             fit_label: "Fit",
             inspection: Default::default(),
@@ -105,17 +115,13 @@ impl tool::Tool for MaskTool {
             return;
         }
         let edit = self.edit.borrow();
-        if edit.creating() {
-            ui.small(
-                if editor.inspector_tab != crate::editor::ui::InspectorTab::Photo {
-                    "Return to Photo to draw the gradient."
-                } else {
-                    match edit.kind {
-                        Kind::Linear => "Drag to draw a linear gradient.",
-                        Kind::Radial => "Drag to draw a radial gradient.",
-                    }
-                },
-            );
+        if let Some(hint) = editing_blocker(editor) {
+            ui.small(hint);
+        } else if edit.creating() {
+            ui.small(match edit.kind {
+                Kind::Linear => "Drag to draw a linear gradient.",
+                Kind::Radial => "Drag to draw a radial gradient.",
+            });
         }
         if let Some(error) = &edit.error {
             ui.colored_label(
@@ -148,8 +154,7 @@ impl tool::Tool for MaskTool {
                     input.pointer.interact_pos(),
                 )
             });
-            let active = editor.inspector_tab == crate::editor::ui::InspectorTab::Photo
-                && !editor.document.source;
+            let active = editing_blocker(editor).is_none();
             let allowed = active && canvas.ui.is_enabled() && !editor.interaction_blocked();
             let captured = tool.edit.borrow().dragging();
             if captured && (!allowed || !down && !released) {

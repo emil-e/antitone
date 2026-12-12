@@ -323,6 +323,7 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
             arm(&mut h, radial);
             for name in ["Conversion", "Rendering"] {
                 stage(&mut h, name);
+                h.get_by_label("Return to Photo to edit the gradient.");
                 if name == "Rendering" {
                     assert!(
                         !h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "LUT")
@@ -343,6 +344,10 @@ fn armed_creation_suspends_outside_photo_and_resumes_without_consuming_an_id() {
                 });
             }
             stage(&mut h, "Photo");
+            click(&mut h, "View source");
+            h.get_by_label("Switch to the positive view to edit the gradient.");
+            h.read(|editor| assert!(editor.creating_mask() && editor.document.source));
+            click(&mut h, "View source");
             let image = h.read(|editor| editor.active_canvas().last_layout.unwrap().0.image);
             drag(
                 &mut h,

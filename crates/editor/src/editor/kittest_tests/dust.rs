@@ -76,6 +76,57 @@ fn key(h: &mut Harness<'_, Editor>, key: egui::Key) {
 }
 
 #[test]
+fn dust_drawer_shows_the_first_step_while_viewer_help_leads_with_tool_gestures() {
+    tools::calibrated_harness(|mut h| {
+        set_layout(&mut h, egui::vec2(800., 600.), 270.);
+        let before = h.read(|editor| editor.document.state.project.clone());
+        let role = egui::accesskit::Role::Button;
+        h.get_by_role_and_label(role, "Dust repair").click();
+        h.step();
+        h.try_run_realtime().unwrap();
+        h.read(|editor| assert!(editor.dusting()));
+        let text_positions = |h: &Harness<'_, Editor>, text: &str| {
+            h.output()
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(shape) if shape.galley.job.text.contains(text) => {
+                        Some(shape.pos)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let modifier = "Shift-drag adds to the selected mask";
+        assert!(!text_positions(&h, "Draw over a blemish to heal it.").is_empty());
+        assert!(text_positions(&h, modifier).is_empty());
+
+        h.get_by_role_and_label(role, "Viewer help").click();
+        h.run();
+        assert!(egui::Popup::is_any_open(&h.ctx));
+        let gestures = text_positions(&h, modifier)[0];
+        let title = text_positions(&h, "Dust cleanup")
+            .into_iter()
+            .find(|position| (position.x - gestures.x).abs() <= 1.)
+            .expect("active tool heading in the same column as its gestures");
+        let navigation = text_positions(&h, "Viewer navigation")[0];
+        assert!(title.y < gestures.y && gestures.y < navigation.y);
+        assert!(!text_positions(&h, "Scroll changes brush size").is_empty());
+        assert!(text_positions(&h, "Zoomed drag pans").is_empty());
+        h.event(egui::Event::PointerGone);
+        h.step();
+        save_capture(&h.render().unwrap(), "viewer-help-dust-narrow");
+
+        key(&mut h, egui::Key::Escape);
+        assert!(!egui::Popup::is_any_open(&h.ctx));
+        h.read(|editor| {
+            assert!(editor.dusting(), "closing help does not exit the tool");
+            assert_eq!(editor.document.state.project, before);
+        });
+    });
+}
+
+#[test]
 fn neighboring_dust_strokes_across_tabs_keep_full_masks_and_undo_separately() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Conversion");
