@@ -1,7 +1,8 @@
+use super::ToolBar;
 use egui::Ui;
 
 pub(in crate::editor) const VIEWER_BAR_HEIGHT: f32 = 40.;
-pub(in crate::editor) const VIEWER_ITEM_GAP: f32 = 4.;
+const STACKED_ROW_PITCH: f32 = ToolBar::VIEWER.height() + ToolBar::GAP;
 
 fn surface() -> egui::Color32 {
     egui::Color32::from_gray(16)
@@ -30,6 +31,38 @@ fn overlay_id() -> egui::Id {
 }
 
 impl ViewerBar {
+    /// Reserve one shared baseline, or give photo tools a second row in the stacked bar.
+    pub fn control_rows(
+        self,
+        ui: &mut Ui,
+        tools_width: Option<f32>,
+    ) -> (egui::Rect, Option<egui::Rect>) {
+        let stacked = matches!(self, Self::Docked { stacked: true });
+        let height = ToolBar::VIEWER.height();
+        let width = ui.available_width();
+        let (rows, _) = ui.allocate_exact_size(
+            egui::vec2(width, height + if stacked { STACKED_ROW_PITCH } else { 0. }),
+            egui::Sense::hover(),
+        );
+        let mut navigation = egui::Rect::from_min_size(rows.min, egui::vec2(width, height));
+        let tools = tools_width.map(|tools_width| {
+            let y = if stacked {
+                navigation.top() + STACKED_ROW_PITCH
+            } else {
+                navigation.top()
+            };
+            let tools = egui::Rect::from_min_size(
+                egui::pos2(navigation.right() - tools_width, y),
+                egui::vec2(tools_width, height),
+            );
+            if !stacked {
+                navigation.max.x = tools.left() - ToolBar::GAP;
+            }
+            tools
+        });
+        (navigation, tools)
+    }
+
     pub fn reset_overlay(context: &egui::Context) {
         context.data_mut(|data| data.remove::<OverlayState>(overlay_id()));
     }
@@ -38,9 +71,7 @@ impl ViewerBar {
         match self {
             Self::Docked { stacked } => Some(
                 egui::Panel::bottom("viewer-bar")
-                    .exact_size(
-                        VIEWER_BAR_HEIGHT + if stacked { super::CONTROL_HEIGHT } else { 0. },
-                    )
+                    .exact_size(VIEWER_BAR_HEIGHT + if stacked { STACKED_ROW_PITCH } else { 0. })
                     .show_separator_line(false)
                     .frame(egui::Frame::side_top_panel(ui.style()).fill(surface()))
                     .show(ui, contents)

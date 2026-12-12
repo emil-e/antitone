@@ -49,6 +49,33 @@ fn hide(context: &egui::Context, time: f64) {
 }
 
 #[test]
+fn docked_control_rows_share_height_and_leave_room_when_stacked() {
+    use crate::editor::ui::test_support::frame;
+
+    for stacked in [false, true] {
+        let context = egui::Context::default();
+        frame(&context, 380., true, vec![], |ui| {
+            ui.vertical(|ui| {
+                let bar = ViewerBar::Docked { stacked };
+                let before = ui.available_rect_before_wrap();
+                let (navigation, tools) = bar.control_rows(ui, Some(ToolBar::VIEWER.width(4)));
+                let tools = tools.unwrap();
+                assert_eq!(navigation.height(), tools.height());
+                assert_eq!(tools.right(), before.right());
+                assert!(ui.cursor().top() >= tools.bottom());
+                if stacked {
+                    assert_eq!(navigation.right(), tools.right());
+                    assert!(tools.top() > navigation.bottom());
+                } else {
+                    assert_eq!(navigation.center().y, tools.center().y);
+                    assert!(tools.left() > navigation.right());
+                }
+            });
+        });
+    }
+}
+
+#[test]
 fn overlay_hides_without_leaving_a_canvas_hitbox_and_resets_on_entry() {
     let context = egui::Context::default();
     frame(&context, 0., true, vec![]);

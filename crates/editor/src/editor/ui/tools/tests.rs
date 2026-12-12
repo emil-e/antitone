@@ -165,7 +165,7 @@ fn assert_icon_before_title(output: &FullOutput, title: &egui::accesskit::Node) 
 fn toolbar_distinguishes_commands_active_tools_and_changed_state() {
     let context = Context::default();
     let ((turn, crop, dust), output) = frame(&context, 315., true, vec![], |ui| {
-        ToolBar::show(ui, |ui| {
+        ToolBar::INSPECTOR.show(ui, |ui| {
             let turn = ToolButton::command(Icon::TurnLeft, "Turn left", "Turn the photo.").show(ui);
             ui.separator();
             let crop =

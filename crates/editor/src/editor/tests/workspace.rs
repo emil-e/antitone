@@ -450,17 +450,14 @@ fn all_three_stage_controls_are_reachable_at_normal_and_narrow_inspector_sizes()
             let context = egui::Context::default();
             let mut seen = std::collections::HashSet::new();
             let first = controls_frame_sized(&mut editor, &context, width, height, vec![]);
-            let scroll_top = first
-                .iter()
-                .find(|(s, _)| s == "Conversion")
-                .unwrap()
-                .1
-                .top();
+            let initial_tabs = first.iter().find(|(s, _)| s == "Conversion").unwrap().1;
+            let scroll_top = initial_tabs.top();
+            let scroll_point = egui::pos2(width * 0.5, (initial_tabs.bottom() + height) * 0.5);
             let scopes = first.iter().find(|(s, _)| s == "Scopes").unwrap().1;
             for frame in 0..180 {
                 let events = if frame > 0 && frame % 10 == 0 {
                     vec![
-                        egui::Event::PointerMoved(egui::pos2(width * 0.5, height - 40.)),
+                        egui::Event::PointerMoved(scroll_point),
                         egui::Event::MouseWheel {
                             unit: egui::MouseWheelUnit::Point,
                             phase: egui::TouchPhase::Move,

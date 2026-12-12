@@ -1323,7 +1323,13 @@ fn tight_viewer_keeps_orientation_and_navigation_reachable() {
         let crop = h
             .get_by_role_and_label(Role::Button, "Crop & straighten")
             .rect();
-        assert!(fit.right() <= source.left() && crop.top() >= source.bottom());
+        assert!(fit.right() <= source.left() && crop.top() > source.bottom());
+        assert_eq!(fit.height(), crop.height());
+        let help = h.get_by_role_and_label(Role::Button, "Viewer help").rect();
+        let last_tool = h.get_by_role_and_label(Role::Button, "Find dust").rect();
+        assert!(help.bottom() < last_tool.top());
+        assert_eq!(last_tool.center().y, crop.center().y);
+        save_capture(&h.render().unwrap(), "viewer-toolbar-stacked");
         scroll_to_control(&mut h, Role::Button, "Crop & straighten");
         h.get_by_role_and_label(Role::Button, "Crop & straighten")
             .click();
@@ -1369,6 +1375,15 @@ fn stage_actions_remain_reachable_in_the_normal_and_narrow_workspace() {
                 assert!(toolbar.right() < inspector.left());
                 let fit = harness.get_by_label("Fit").rect();
                 assert!(toolbar.left() > fit.right() && toolbar.center().y == fit.center().y);
+                assert_eq!(toolbar.size(), fit.size());
+                let help = harness.get_by_label("Viewer help").rect();
+                let first_tool = harness
+                    .query_by_role_and_label(Role::Button, "Turn left")
+                    .unwrap_or_else(|| {
+                        harness.get_by_role_and_label(Role::Button, "Photo orientation")
+                    })
+                    .rect();
+                assert!(help.right() <= first_tool.left());
                 if name == "Conversion" {
                     let label = "Pick Dmin (film base)";
                     scroll_to_control(&mut harness, Role::Button, label);
