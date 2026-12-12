@@ -427,7 +427,7 @@ impl Editor {
         drop(self.dialogs.report(dialogs::Message {
             severity: super::ui::Severity::Error,
             title: "Could not export image",
-            explanation: "Nothing was exported. The project and any existing destination file are unchanged. Review the details, then try exporting again.",
+            explanation: "Nothing was exported. The project and any existing destination file are unchanged. Review the details, then try exporting again.".into(),
             details,
         }));
     }

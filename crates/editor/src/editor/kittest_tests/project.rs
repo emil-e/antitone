@@ -2,6 +2,89 @@ use super::workflow::{enter_numeric, wait_settled};
 use super::*;
 
 #[test]
+fn unsupported_project_open_requires_acknowledgement_without_discarding_edits() {
+    let directory = tempfile::tempdir().unwrap();
+    let current = directory.path().join("current.antitone");
+    let unsupported = directory.path().join("unsupported.antitone");
+    let mut project = crate::project::Project::default();
+    let selected = project
+        .add_source(crate::project::Source::new(fixture("patches.dng")))
+        .unwrap();
+    project.save(&current, crate::project::Save::New).unwrap();
+    let mut candidate = serde_json::to_value(crate::project::Project::default()).unwrap();
+    candidate["schema"] = (crate::project::SCHEMA_VERSION + 1).into();
+    std::fs::write(&unsupported, serde_json::to_vec(&candidate).unwrap()).unwrap();
+
+    editor_harness(|mut harness, _| {
+        open_project(&mut harness, current.clone());
+        wait_opened_photo(&mut harness);
+        stage(&mut harness, "Photo");
+        enter_numeric(&mut harness, "Exposure", "0.5");
+        let edited = harness.read(|editor| {
+            assert_eq!(editor.photo_settings().exposure, 0.5);
+            assert!(editor.document.dirty());
+            editor.document.state.project.clone()
+        });
+
+        open_project(&mut harness, unsupported);
+        harness.get_by_label("Discard changes").click();
+        harness.step();
+        wait_for(&mut harness, |editor| !editor.document.files.pending());
+        assert!(harness.query_by_label("Could not open project").is_some());
+        assert!(
+            harness
+                .query_by_label_contains("unsupported project schema")
+                .is_some()
+        );
+        assert!(
+            harness
+                .query_by_label_contains("The current project and any unsaved edits are unchanged")
+                .is_some()
+        );
+        assert!(
+            harness
+                .query_by_label_contains("unsupported.antitone")
+                .is_none()
+        );
+        harness.get_by_label("Details").click();
+        wait_dialog_layout(&mut harness);
+        assert!(
+            harness
+                .query_by_label_contains("unsupported.antitone")
+                .is_some()
+        );
+
+        harness.update(|editor| editor.status = "An unrelated operation finished".into());
+        harness.step();
+        assert!(harness.query_by_label("Could not open project").is_some());
+        harness.read(|editor| {
+            assert!(!editor.document_command_available());
+            assert_eq!(editor.document.state.project, edited);
+            assert_eq!(editor.document.path.as_ref(), Some(&current));
+            assert!(editor.document.dirty());
+        });
+        if std::env::var_os("ANTITONE_UI_CAPTURE").is_some() {
+            save_capture(&harness.render().unwrap(), "unsupported-project-open");
+        }
+        harness.get_by_label("OK").click();
+        wait_for(&mut harness, Editor::document_command_available);
+        assert!(harness.query_by_label("Could not open project").is_none());
+        harness.read(|editor| {
+            assert!(editor.document_command_available());
+            assert_eq!(editor.document.state.project, edited);
+            assert_eq!(editor.document.path.as_ref(), Some(&current));
+            assert_eq!(editor.document.visit.current_source, Some(selected));
+            assert!(editor.document.dirty());
+            assert!(
+                editor
+                    .history_label(crate::editor::history::Direction::Undo)
+                    .is_some()
+            );
+        });
+    });
+}
+
+#[test]
 fn lossless_linear_dng_import_paints_a_developed_photo() {
     let file = crate::dng_fixture::Fixture::lossless_linear_rgb().write();
     editor_harness(|mut harness, _| {
@@ -497,7 +580,9 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
             std::fs::write(&path, bytes).unwrap();
             assert!(crate::project::Project::load(&path).is_err());
             open_project(&mut harness, path);
-            wait_opened_photo(&mut harness);
+            assert!(harness.query_by_label("Could not open project").is_some());
+            harness.get_by_label("OK").click();
+            wait_for(&mut harness, Editor::document_command_available);
             harness.read(|editor| assert_eq!(editor.document.state.project, adjusted));
             harness.read(|editor| assert_eq!(editor.document.visit.current_source, selected));
             harness.read(|editor| {

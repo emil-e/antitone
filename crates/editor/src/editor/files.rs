@@ -131,8 +131,9 @@ impl Editor {
                 Ok(document)
             })
             .await
-            .map_err(|_| "Import worker panicked".to_owned())
-            .and_then(|result: Result<_, Error>| result.map_err(|error| error.to_string()));
+            .unwrap_or_else(|_| {
+                Err(Error::Project("The import worker stopped unexpectedly".into()))
+            });
             drop(activity);
             cx.update(|editor| {
                 editor.document.importing = None;
@@ -141,8 +142,14 @@ impl Editor {
                 }
                 let mut document = match result {
                     Ok(result) => result,
+                    Err(Error::Cancelled) => return,
                     Err(error) => {
-                        editor.status = error;
+                        drop(editor.dialogs.report(dialogs::Message {
+                            severity: ui::Severity::Error,
+                            title: "Could not add photos",
+                            explanation: "None of the selected photos were added. The current project is unchanged.".into(),
+                            details: error.to_string(),
+                        }));
                         return;
                     }
                 };
@@ -186,17 +193,34 @@ impl Editor {
         let looks = self.look.services.clone();
         self.document.files.open = cx.spawn(move |cx| async move {
             let _workspace = block;
-            let mut result = crate::background::run(move |_| Document::open(&path))
+            let read_path = path.clone();
+            let mut result = crate::background::run(move |_| Document::open(&read_path))
                 .await
-                .map_err(|_| "Project reader panicked".to_owned())
-                .and_then(|result| result.map_err(|error| error.to_string()));
+                .unwrap_or_else(|_| {
+                    Err(Error::Project("The project reader stopped unexpectedly".into()))
+                });
             if let Ok(document) = &mut result {
                 look::restore_materials(&mut document.project, looks).await;
             }
             drop(activity);
             cx.update(|editor| match result {
                 Ok(document) => editor.activate_project(document, None, &cx),
-                Err(error) => editor.status = error,
+                Err(error) => {
+                    let details = format!("File: {}\n{error}", path.display());
+                    let reason = match error {
+                        Error::Project(reason) => reason,
+                        other => other.to_string(),
+                    };
+                    drop(editor.dialogs.report(dialogs::Message {
+                        severity: ui::Severity::Error,
+                        title: "Could not open project",
+                        explanation: format!(
+                            "The current project and any unsaved edits are unchanged.\n\nReason: {reason}"
+                        )
+                        .into(),
+                        details,
+                    }));
+                },
             });
         });
     }

@@ -433,15 +433,16 @@ fn failed_candidate_keeps_pending_source_and_defers_its_completion_without_losin
         control.allow_future();
         assert!(held.resume());
         app.run_until(Duration::from_secs(15), |e| {
-            !e.document.write.pending()
-                && !e.interaction_blocked()
-                && !e.document.visit.source.pending()
+            !e.document.files.opening() && !e.document.visit.source.pending()
         });
-        app.read(|e| {
+        app.update(|e| {
             assert!(view.upgrade().is_some());
             assert!(e.document.visit.canvas.ready.is_some());
             assert_eq!(e.document.state.project, accepted);
             assert!(e.activities.view().is_none());
+            assert!(!e.document_command_available());
+            e.dialogs.answer_for_test("OK");
+            assert!(e.document_command_available());
         });
     });
 }

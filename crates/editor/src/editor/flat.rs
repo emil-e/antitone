@@ -587,7 +587,7 @@ impl Editor {
         drop(self.dialogs.report(dialogs::Message {
             severity: super::ui::Severity::Error,
             title: "Could not prepare reference",
-            explanation: "Your existing correction and photographic settings are unchanged. Check the reference file and try again.",
+            explanation: "Your existing correction and photographic settings are unchanged. Check the reference file and try again.".into(),
             details,
         }));
     }
@@ -595,7 +595,7 @@ impl Editor {
         drop(self.dialogs.report(dialogs::Message {
             severity: super::ui::Severity::Warning,
             title: "Area not accepted",
-            explanation: "No correction has been applied. The current area and accepted settings are unchanged. Dismiss this message to adjust the rectangle.",
+            explanation: "No correction has been applied. The current area and accepted settings are unchanged. Dismiss this message to adjust the rectangle.".into(),
             details,
         }));
     }
@@ -603,7 +603,7 @@ impl Editor {
         drop(self.dialogs.report(dialogs::Message {
             severity: super::ui::Severity::Error,
             title: "Could not change correction",
-            explanation: "The correction change was not applied. Your existing correction, calibration and Photo layers are unchanged. Review the details before trying again.",
+            explanation: "The correction change was not applied. Your existing correction, calibration and Photo layers are unchanged. Review the details before trying again.".into(),
             details,
         }));
     }

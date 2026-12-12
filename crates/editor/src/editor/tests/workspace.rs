@@ -307,6 +307,7 @@ fn failed_open_and_successful_import_preserve_the_selected_tab() {
             );
             assert_eq!(editor.document.state.project, before);
         });
+        app.update(|editor| editor.dialogs.answer_for_test("OK"));
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("photo.dng");
         std::fs::copy(

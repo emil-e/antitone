@@ -290,7 +290,7 @@ impl Editor {
         drop(self.dialogs.report(dialogs::Message {
             severity: ui::Severity::Error,
             title: "Could not complete external edit",
-            explanation: "Review the details before retrying. Any successfully saved projects or rendered images remain on disk.",
+            explanation: "Review the details before retrying. Any successfully saved projects or rendered images remain on disk.".into(),
             details,
         }));
     }

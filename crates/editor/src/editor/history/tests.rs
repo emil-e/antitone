@@ -598,6 +598,7 @@ fn failed_open_keeps_history_and_only_accepted_document_replacement_clears_it() 
     );
     assert_eq!(editor.document.history.undo.len(), 1);
     assert_eq!(editor.document.project.input.film_baseline().exposure, 0.5);
+    editor.dialogs.answer_for_test("OK");
     editor = crate::editor::tests::complete_document_operation(
         editor,
         Duration::from_secs(60),

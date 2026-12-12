@@ -690,7 +690,9 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
             });
         }
         drop(hold);
-        wait_for(&mut h, |e| !e.interaction_blocked());
+        wait_for(&mut h, |e| !e.document.files.opening());
+        h.get_by_label("OK").click();
+        wait_for(&mut h, Editor::document_command_available);
         h.read(|editor| assert_eq!(editor.document.state.project, expected));
         h.read(|editor| assert!(restored[0].same_definition(&editor.dust_images()[0])));
         h.read(|editor| {
