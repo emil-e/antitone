@@ -142,24 +142,26 @@ impl Editor {
                     },
                     ui::SectionLead::First,
                     &tools,
-                    |ui| {
-                        ui.add_enabled_ui(available, |ui| {
-                            if rows.is_empty() {
-                                ui.weak("Add a layer to adjust this photo.");
-                            }
-                            let target = self.adjustment_layer_target();
-                            for record in rows.iter().rev() {
-                                ui.push_id((source, record.id), |ui| {
-                                    self.layer_row(
-                                        ui,
-                                        cx,
-                                        record,
-                                        target == Target::Layer(record.id),
-                                    );
-                                });
-                            }
-                            LayerControls::selected(self).mask(self, ui);
+                    |body| {
+                        body.controls(|ui| {
+                            ui.add_enabled_ui(available, |ui| {
+                                if rows.is_empty() {
+                                    ui.weak("Add a layer to adjust this photo.");
+                                }
+                                let target = self.adjustment_layer_target();
+                                for record in rows.iter().rev() {
+                                    ui.push_id((source, record.id), |ui| {
+                                        self.layer_row(
+                                            ui,
+                                            cx,
+                                            record,
+                                            target == Target::Layer(record.id),
+                                        );
+                                    });
+                                }
+                            });
                         });
+                        LayerControls::selected(self).mask(self, body, available);
                     },
                 )
             })

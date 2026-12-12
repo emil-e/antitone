@@ -23,7 +23,12 @@ impl LayerControls {
         Self { target, adjustment }
     }
 
-    pub(super) fn mask(&self, editor: &mut Editor, ui: &mut egui::Ui) {
+    pub(super) fn mask(
+        &self,
+        editor: &mut Editor,
+        body: &mut ui::SectionBody<'_>,
+        available: bool,
+    ) {
         let (Target::Layer(id), Some(adjustment)) = (self.target, self.adjustment) else {
             return;
         };
@@ -32,65 +37,76 @@ impl LayerControls {
             editor.document.visit.current_source,
             self.target,
         );
-        ui.push_id(control_id, |ui| {
-            ui.add_enabled_ui(adjustment.enabled, |ui| {
+        body.parameters(|ui| {
+            ui.push_id(control_id, |ui| {
                 let mut strength = adjustment.strength;
-                let response = ui::ParameterRow::new("strength", "Strength", 0.0..=1.0)
-                    .default_value(1.)
-                    .help("Scale the adjustment from no effect to full strength.")
-                    .show(ui, &mut strength)
-                    .edit;
+                let editable = available && adjustment.enabled;
+                let response = ui
+                    .add_enabled_ui(editable, |ui| {
+                        ui::ParameterRow::new("strength", "Strength", 0.0..=1.0)
+                            .default_value(1.)
+                            .help("Scale the adjustment from no effect to full strength.")
+                            .show(ui, &mut strength)
+                            .edit
+                    })
+                    .inner;
                 editor.photo_control(response, |adjustment| adjustment.strength = strength);
 
                 if let AdjustmentLayerCoverage::Radial { mut feather, .. } = adjustment.mask {
-                    ui.add_enabled_ui(adjustment.strength > 0., |ui| {
-                        let response = ui::ParameterRow::new("feather", "Feather", 0.0..=1.0)
-                            .default_value(crate::editor::mask_editor::DEFAULT_RADIAL_FEATHER)
-                            .help("Soften the oval's edge; 0 is hard, 1 fades across the full radius.")
-                            .show(ui, &mut feather)
-                            .edit;
-                        editor.photo_control(response, |adjustment| {
-                            if let AdjustmentLayerCoverage::Radial { feather: value, .. } = &mut adjustment.mask {
-                                *value = feather;
-                            }
-                        });
+                    let response = ui
+                        .add_enabled_ui(editable && adjustment.strength > 0., |ui| {
+                            ui::ParameterRow::new("feather", "Feather", 0.0..=1.0)
+                                .default_value(crate::editor::mask_editor::DEFAULT_RADIAL_FEATHER)
+                                .help("Soften the oval's edge; 0 is hard, 1 fades across the full radius.")
+                                .show(ui, &mut feather)
+                                .edit
+                        })
+                        .inner;
+                    editor.photo_control(response, |adjustment| {
+                        if let AdjustmentLayerCoverage::Radial { feather: value, .. } = &mut adjustment.mask {
+                            *value = feather;
+                        }
                     });
                 }
             });
+        });
 
-            if adjustment.mask != (AdjustmentLayerCoverage::Global {}) {
-                let mut invert = adjustment.invert;
-                let mut show = editor.document.visit.adjustment_layers.show_coverage;
-                ui::icons::row_at(ui, ui::INSPECTOR_ROW_HEIGHT, |ui| {
-                    let response = ui.add_enabled(
-                        adjustment.enabled && adjustment.strength > 0.,
-                        egui::Checkbox::new(&mut invert, "Invert mask"),
-                    );
-                    if response.changed()
-                        && let Err(error) = editor.edit_adjustment_layers(|layers| {
-                            layers.edit(id, |layer| layer.invert = invert)
-                        })
-                    {
-                        editor.status = format!("Adjustment edit rejected: {error}");
-                    }
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let overlay = ui::icons::toggle_at(
-                            ui,
-                            ui::Icon::Eye,
-                            &mut show,
-                            "Mask overlay",
-                            "Show mask coverage",
-                            ui::INSPECTOR_ROW_HEIGHT,
+        if adjustment.mask != (AdjustmentLayerCoverage::Global {}) {
+            let mut invert = adjustment.invert;
+            let mut show = editor.document.visit.adjustment_layers.show_coverage;
+            body.controls(|ui| {
+                ui.add_enabled_ui(available, |ui| {
+                    ui::icons::row_at(ui, ui::INSPECTOR_ROW_HEIGHT, |ui| {
+                        let response = ui.add_enabled(
+                            adjustment.enabled && adjustment.strength > 0.,
+                            egui::Checkbox::new(&mut invert, "Invert mask"),
                         );
-                        if overlay.clicked() {
-                            editor.focus_layer_list(ui);
-                            editor.document.visit.adjustment_layers.show_coverage = show;
+                        if response.changed()
+                            && let Err(error) = editor.edit_adjustment_layers(|layers| {
+                                layers.edit(id, |layer| layer.invert = invert)
+                            })
+                        {
+                            editor.status = format!("Adjustment edit rejected: {error}");
                         }
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let overlay = ui::icons::toggle_at(
+                                ui,
+                                ui::Icon::Eye,
+                                &mut show,
+                                "Mask overlay",
+                                "Show mask coverage",
+                                ui::INSPECTOR_ROW_HEIGHT,
+                            );
+                            if overlay.clicked() {
+                                editor.focus_layer_list(ui);
+                                editor.document.visit.adjustment_layers.show_coverage = show;
+                            }
+                        });
                     });
                 });
-            }
-        });
+            });
+        }
     }
 
     pub(super) fn grading(
@@ -124,7 +140,7 @@ impl LayerControls {
     }
 
     fn exposure(&self, editor: &mut Editor, ui: &mut egui::Ui, mut exposure: f64) {
-        let (_, action) = ui::section(
+        let (_, action) = ui::section_parameters(
             ui,
             "photo-exposure",
             "Exposure",
@@ -206,7 +222,7 @@ impl LayerControls {
                 photo.contrast, photo.pivot, photo.tone_colour_preservation
             )
         };
-        let (_, action) = ui::section(
+        let (_, action) = ui::section_parameters(
             ui,
             "photo-contrast",
             "Tone",
@@ -298,7 +314,7 @@ impl LayerControls {
         let defaults = AdjustmentLayerSettings::default();
         let changed =
             photo.saturation != defaults.saturation || photo.vibrance != defaults.vibrance;
-        let (_, action) = ui::section(
+        let (_, action) = ui::section_parameters(
             ui,
             "photo-saturation",
             "Saturation",

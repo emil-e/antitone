@@ -708,6 +708,10 @@ fn conversion_groups_scan_geometry_without_moving_the_photo_toolbar() {
             let analyze = h
                 .get_by_role_and_label(egui::accesskit::Role::Button, "Analyze roll…")
                 .rect();
+            let header = h
+                .get_by_role_and_label(egui::accesskit::Role::Button, "Scan geometry")
+                .rect();
+            assert!(first.left() > header.left());
             assert!((first.left() - batch.left()).abs() < 0.5);
             assert!((batch.left() - analyze.left()).abs() < 0.5);
             assert!((first.height() - batch.height()).abs() < 0.5);

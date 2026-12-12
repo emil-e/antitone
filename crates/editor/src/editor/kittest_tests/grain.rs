@@ -175,6 +175,16 @@ fn fixed_scale_presets_preserve_enablement_edits_and_history_without_saving_pres
             });
             h.get_by_label("Film texture").click();
             h.run();
+            let texture = h.get_by_label("Film texture").rect();
+            let preset = h
+                .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Preset")
+                .rect();
+            assert!(preset.left() > texture.left());
+            for (heading, label) in [("Grain", "Enable"), ("Halation", "Enable halation")] {
+                let header = h.get_by_role_and_label(egui::accesskit::Role::Button, heading);
+                let toggle = h.get_by_role_and_label(egui::accesskit::Role::CheckBox, label);
+                assert!(toggle.rect().left() > header.rect().left());
+            }
             select_preset(&mut h, "Medium format");
             h.read(|e| {
                 assert!(

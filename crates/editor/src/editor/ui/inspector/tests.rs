@@ -6,7 +6,7 @@ use super::CONTROL_HEIGHT;
 use crate::editor::ui::test_support::{frame, key, pointer};
 use crate::editor::{
     ui::icons::{self, Icon},
-    ui::inspector::SectionAction,
+    ui::inspector::{SectionAction, SectionLead, section_mixed},
     ui::{
         SectionHeader, collect_expansion, labelled_row, restore_expansion, section,
         section_disclosure,
@@ -37,6 +37,67 @@ fn contents(ui: &mut Ui, numeric: bool) -> Vec<Response> {
             "Pick value",
             "Pick value",
         )]
+    }
+}
+
+#[test]
+fn title_aligned_content_leaves_the_trailing_control_edge_in_place() {
+    for (width, scale) in [(270., 2.), (315., 1.)] {
+        let context = Context::default();
+        context.set_pixels_per_point(scale);
+        let draw = || {
+            frame(&context, width, true, vec![], |ui| {
+                ui.vertical(|ui| {
+                    let header = || SectionHeader {
+                        summary: "",
+                        changed: false,
+                        reset: None,
+                        tool: None,
+                        default_open: Some(true),
+                    };
+                    let standalone = section(ui, "sample", "Film base", header(), |ui| {
+                        labelled_row(ui, "Sample", None, |ui, _| ui.button("Pick")).inner
+                    })
+                    .0
+                    .unwrap();
+                    let (mixed, grid) = section_mixed(
+                        ui,
+                        "mixed",
+                        "Grade",
+                        header(),
+                        SectionLead::Following,
+                        |body| {
+                            let mixed = body.controls(|ui| ui.label("Readout"));
+                            let grid = body.parameters(|ui| {
+                                labelled_row(ui, "Reference", None, |ui, _| ui.button("Compare"))
+                                    .inner
+                            });
+                            (mixed, grid)
+                        },
+                    )
+                    .0
+                    .unwrap();
+                    (standalone, mixed, grid)
+                })
+                .inner
+            })
+        };
+        draw();
+        let ((standalone, mixed, grid), output) = draw();
+        let text_x = |label| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == label => Some(text.pos.x),
+                    _ => None,
+                })
+                .expect("visible row text")
+        };
+        assert!((text_x("Sample") - text_x("Film base")).abs() <= 0.5 / scale);
+        assert!((mixed.rect.left() - text_x("Grade")).abs() <= 0.5 / scale);
+        assert!(text_x("Readout") > text_x("Reference"));
+        assert!((standalone.rect.right() - grid.rect.right()).abs() <= 0.5 / scale);
     }
 }
 

@@ -11,6 +11,7 @@ const INSPECTOR_TAB_HEIGHT: f32 = 36.;
 pub(in crate::editor) const INSPECTOR_ITEM_GAP: f32 = 4.;
 pub(in crate::editor) const INSPECTOR_SECTION_GAP: f32 = 5.;
 pub(in crate::editor) const INSPECTOR_BODY_GAP: f32 = 3.;
+const DISCLOSURE_GUTTER: i8 = 24;
 pub(in crate::editor) const PARAMETER_SLIDER_HEIGHT: f32 = 20.;
 pub(in crate::editor) const PARAMETER_NUMERIC_WIDTH: f32 = 58.;
 /// Shared name column, including parameter rows alongside companion controls.
@@ -464,6 +465,35 @@ impl SectionLead {
     }
 }
 
+/// The two alignment rails available in a mixed inspector section.
+pub(in crate::editor) struct SectionBody<'a> {
+    ui: &'a mut Ui,
+    title_inset: i8,
+}
+
+impl SectionBody<'_> {
+    /// Standalone controls start under the title without moving the trailing edge.
+    pub fn controls<R>(&mut self, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        egui::Frame::NONE
+            .inner_margin(egui::Margin {
+                left: self.title_inset,
+                ..egui::Margin::ZERO
+            })
+            .show(self.ui, draw)
+            .inner
+    }
+
+    /// Use the shared label, track and value columns at their full width.
+    pub fn parameters<R>(&mut self, draw: impl FnOnce(&mut Ui) -> R) -> R {
+        draw(self.ui)
+    }
+
+    /// Group child disclosures on a single inset, independent of standalone controls.
+    pub fn subsections(&mut self, id: &str, draw: impl FnOnce(&mut Ui)) {
+        self.ui.indent(id, draw);
+    }
+}
+
 pub fn section<R>(
     ui: &mut Ui,
     id: &str,
@@ -482,15 +512,30 @@ pub(in crate::editor) fn section_with_lead<R>(
     lead: SectionLead,
     contents: impl FnOnce(&mut Ui) -> R,
 ) -> (Option<R>, SectionAction) {
-    section_impl(
-        ui,
-        id,
-        title,
-        header,
-        SectionPresentation::Inspector(lead),
-        &[],
-        contents,
-    )
+    section_mixed(ui, id, title, header, lead, |body| body.controls(contents))
+}
+
+pub(in crate::editor) fn section_parameters<R>(
+    ui: &mut Ui,
+    id: &str,
+    title: &str,
+    header: SectionHeader<'_>,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> (Option<R>, SectionAction) {
+    section_mixed(ui, id, title, header, SectionLead::Following, |body| {
+        body.parameters(contents)
+    })
+}
+
+pub(in crate::editor) fn section_mixed<R>(
+    ui: &mut Ui,
+    id: &str,
+    title: &str,
+    header: SectionHeader<'_>,
+    lead: SectionLead,
+    contents: impl FnOnce(&mut SectionBody<'_>) -> R,
+) -> (Option<R>, SectionAction) {
+    section_with_trailing_tools(ui, id, title, header, lead, &[], contents)
 }
 
 /// Additional trailing header tools report the caller's action, independent of expansion.
@@ -501,8 +546,9 @@ pub(in crate::editor) fn section_with_trailing_tools<R, T: Copy>(
     header: SectionHeader<'_>,
     lead: SectionLead,
     tools: &[(SectionTool<'_>, T)],
-    contents: impl FnOnce(&mut Ui) -> R,
+    contents: impl FnOnce(&mut SectionBody<'_>) -> R,
 ) -> (Option<R>, SectionAction<T>) {
+    let title_inset = disclosure_inset(header.default_open.is_some());
     section_impl(
         ui,
         id,
@@ -510,8 +556,12 @@ pub(in crate::editor) fn section_with_trailing_tools<R, T: Copy>(
         header,
         SectionPresentation::Inspector(lead),
         tools,
-        contents,
+        |ui| contents(&mut SectionBody { ui, title_inset }),
     )
+}
+
+fn disclosure_inset(disclosure: bool) -> i8 {
+    if disclosure { DISCLOSURE_GUTTER } else { 0 }
 }
 
 /// Compact dialog disclosure; expansion remains session state, not inspector preferences.
@@ -630,7 +680,7 @@ fn section_heading(
             egui::WidgetInfo::labeled(egui::WidgetType::Label, response.enabled(), title)
         });
     }
-    let left = rect.left() + if open.is_some() { 24. } else { 0. };
+    let left = rect.left() + f32::from(disclosure_inset(open.is_some()));
     let mut clip = rect;
     clip.max.x -= if changed { 12. } else { 0. };
     let truncated = text.size().x > clip.right() - left;

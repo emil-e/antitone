@@ -63,21 +63,24 @@ impl Editor {
             },
             ui::SectionLead::Following,
             &[(pivot_tool, ())],
-            |ui| {
-                self.film_base_controls(ui, cx, dmin, can_pick);
-                ui.add_space(1.5 * ui.spacing().item_spacing.y);
-                ui.add_enabled_ui(editable, |ui| {
-                    let response = ui::ParameterRow::new("gamma", "Gamma", MIN_GAMMA..=MAX_GAMMA)
-                        .default_value(DEFAULT_GAMMA)
-                        .show(ui, &mut gamma)
-                        .edit;
-                    self.gamma_control(response, cx, |value, _| *value = gamma);
-                    for response in
-                        ui::BalanceControl::new("balance", ui::ColorControl::GammaBalance)
-                            .show(ui, &mut balance)
-                    {
-                        self.gamma_control(response, cx, |_, value| *value = balance);
-                    }
+            |body| {
+                body.controls(|ui| self.film_base_controls(ui, cx, dmin, can_pick));
+                body.parameters(|ui| {
+                    ui.add_space(1.5 * ui.spacing().item_spacing.y);
+                    ui.add_enabled_ui(editable, |ui| {
+                        let response =
+                            ui::ParameterRow::new("gamma", "Gamma", MIN_GAMMA..=MAX_GAMMA)
+                                .default_value(DEFAULT_GAMMA)
+                                .show(ui, &mut gamma)
+                                .edit;
+                        self.gamma_control(response, cx, |value, _| *value = gamma);
+                        for response in
+                            ui::BalanceControl::new("balance", ui::ColorControl::GammaBalance)
+                                .show(ui, &mut balance)
+                        {
+                            self.gamma_control(response, cx, |_, value| *value = balance);
+                        }
+                    });
                 });
             },
         );
@@ -181,7 +184,7 @@ impl Editor {
             "Toe {:.2} · Shoulder {:.4}",
             response.toe, response.shoulder
         );
-        let (_, action) = ui::section(
+        let (_, action) = ui::section_parameters(
             ui,
             "roll-response",
             "Toe & shoulder",
