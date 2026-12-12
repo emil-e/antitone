@@ -1,5 +1,5 @@
 use crate::editor::ui::test_support::{key_event as key, named_rect, pointer, wide_row};
-use crate::editor::ui::{SectionHeader, section};
+use crate::editor::ui::{SectionHeader, section, section_parameters};
 use egui::Response;
 
 struct SectionFrame {
@@ -28,7 +28,7 @@ fn section_frame(
         |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 let changed = *value != 0.;
-                let (_, action) = section(
+                let (_, action) = section_parameters(
                     ui,
                     "grade",
                     "Grade",

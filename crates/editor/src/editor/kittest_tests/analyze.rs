@@ -13,16 +13,36 @@ pub(super) fn click_analyze(harness: &mut Harness<'_, Editor>) {
 fn analyze_launcher_folds_with_manual_calibration() {
     tools::calibrated_harness(|mut h| {
         let role = egui::accesskit::Role::Button;
-        set_layout(&mut h, egui::vec2(800., 600.), 270.);
         stage(&mut h, "Conversion");
-        scroll_to_control(&mut h, role, "Analyze roll…");
-
-        let calibration = h.get_by_role_and_label(role, "Calibration").rect();
-        let launch = h.get_by_role_and_label(role, "Analyze roll…").rect();
-        let dmin = h
-            .get_by_role_and_label(role, "Pick Dmin (film base)")
-            .rect();
-        assert!(calibration.bottom() <= launch.top() && launch.bottom() <= dmin.top());
+        for (name, size, width) in [
+            ("normal", egui::vec2(1100., 800.), 315.),
+            ("narrow", egui::vec2(800., 600.), 270.),
+        ] {
+            set_layout(&mut h, size, width);
+            scroll_to_control(&mut h, role, "Analyze roll…");
+            let calibration = h.get_by_role_and_label(role, "Calibration").rect();
+            let launch = h.get_by_role_and_label(role, "Analyze roll…").rect();
+            let dmin = h
+                .get_by_role_and_label(role, "Pick Dmin (film base)")
+                .rect();
+            assert!(calibration.bottom() <= launch.top() && launch.bottom() <= dmin.top());
+            assert!(launch.left() > calibration.left());
+            let slider = egui::accesskit::Role::Slider;
+            let gamma = h.get_by_role_and_label(slider, "Gamma").rect();
+            let geometry = h.get_by_role_and_label(role, "Scan geometry").rect();
+            for name in ["Warmth", "Tint"] {
+                let axis = h
+                    .query_all_by_role_and_label(slider, name)
+                    .map(|node| node.rect())
+                    .find(|rect| rect.top() >= gamma.bottom() && rect.bottom() <= geometry.top())
+                    .expect("gamma balance axis inside Calibration");
+                assert!((axis.left() - gamma.left()).abs() < 0.5);
+            }
+            save_capture(
+                &h.render().unwrap(),
+                &format!("conversion-calibration-{name}"),
+            );
+        }
 
         scroll_to_control(&mut h, role, "Calibration");
         h.get_by_role_and_label(role, "Calibration").click();
@@ -34,7 +54,6 @@ fn analyze_launcher_folds_with_manual_calibration() {
 
         h.get_by_role_and_label(role, "Calibration").click();
         scroll_to_control(&mut h, role, "Analyze roll…");
-        save_capture(&h.render().unwrap(), "conversion-calibration-narrow");
     });
 }
 

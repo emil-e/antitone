@@ -94,7 +94,7 @@ impl Editor {
             .input
             .film_baseline()
             .exposure;
-        let (_, action) = ui::section(
+        let (_, action) = ui::section_parameters(
             ui,
             "roll-exposure",
             "Exposure",
@@ -143,7 +143,7 @@ impl Editor {
         let changed = !settings.is_default();
 
         ui.add_enabled_ui(editable, |ui| {
-            let (_, action) = ui::section(
+            let (_, action) = ui::section_parameters(
                 ui,
                 "roll-noise-reduction",
                 "Noise Reduction",

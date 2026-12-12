@@ -95,7 +95,7 @@ pub(in crate::editor) fn white_balance_section(
     can_pick: bool,
 ) -> ([ControlResponse; 4], bool) {
     let changed = *value != Balance::default();
-    let (body, action) = super::section(
+    let (body, action) = super::section_parameters(
         ui,
         id,
         "White balance",

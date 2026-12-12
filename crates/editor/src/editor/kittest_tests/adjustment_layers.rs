@@ -264,9 +264,18 @@ fn selected_layer_controls_and_resets_preserve_other_layers() {
             harness.read(|editor| {
                 assert_eq!(layers(editor).records()[0].adjustment.photo.exposure, 1.125)
             });
-            harness.get_by_label("Layers: Foreground");
+            let title = harness.get_by_label("Layers: Foreground").rect();
+            let row = harness.get_by_label("Foreground").rect();
             let invert = harness.get_by_label("Invert mask").rect();
             let overlay = harness.get_by_label("Mask overlay").rect();
+            assert!(row.left() > title.left());
+            assert!((invert.left() - row.left()).abs() < 0.5);
+            let slider = egui::accesskit::Role::Slider;
+            let exposure = harness.get_by_role_and_label(slider, "Exposure").rect();
+            for name in ["Strength", "Feather"] {
+                let track = harness.get_by_role_and_label(slider, name).rect();
+                assert!((track.left() - exposure.left()).abs() < 0.5);
+            }
             assert!(invert.right() <= overlay.left());
             assert!(invert.y_range().contains(overlay.center().y));
             click(&mut harness, "Invert mask");

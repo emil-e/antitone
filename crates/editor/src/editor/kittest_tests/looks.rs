@@ -177,6 +177,7 @@ fn rendering_dropdowns_share_section_geometry_and_target_help() {
                         .collect();
                     assert_eq!(headings.len(), 1, "selector has one visible label");
                     assert!(headings[0].pos.y < rect.top());
+                    assert!((headings[0].pos.x - rect.left()).abs() <= 0.5 / scale);
                 }
                 if let Some(output) = std::env::var_os("ANTITONE_UI_CAPTURE") {
                     let output = PathBuf::from(output);

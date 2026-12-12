@@ -11,7 +11,7 @@ use crate::photographic::stages::{
 impl Editor {
     pub(super) fn film_texture_controls(&mut self, ui: &mut egui::Ui) {
         ui.add_enabled_ui(!self.interaction_blocked(), |ui| {
-            ui::section_with_lead(
+            ui::section_mixed(
                 ui,
                 "film-texture",
                 "Film texture",
@@ -23,9 +23,9 @@ impl Editor {
                     default_open: Some(true),
                 },
                 ui::SectionLead::First,
-                |ui| {
-                    ui.indent("film-controls", |ui| {
-                        self.grain_preset_controls(ui);
+                |body| {
+                    body.controls(|ui| self.grain_preset_controls(ui));
+                    body.subsections("film-controls", |ui| {
                         self.grain_controls(ui);
                         self.halation_controls(ui);
                     });
@@ -85,7 +85,7 @@ impl Editor {
         } else {
             "Off".to_owned()
         };
-        let (_, action) = ui::section(
+        let (_, action) = ui::section_mixed(
             ui,
             "halation",
             "Halation",
@@ -96,12 +96,16 @@ impl Editor {
                 tool: None,
                 default_open: Some(true),
             },
-            |ui| {
-                let enabled = ui.checkbox(&mut settings.enabled, "Enable halation");
-                self.halation_control(ui::ControlResponse::discrete(&enabled), |halation| {
-                    halation.enabled = settings.enabled
+            ui::SectionLead::Following,
+            |body| {
+                body.controls(|ui| {
+                    let enabled = ui.checkbox(&mut settings.enabled, "Enable halation");
+                    self.halation_control(ui::ControlResponse::discrete(&enabled), |halation| {
+                        halation.enabled = settings.enabled
+                    });
                 });
-                let response = ui::ParameterRow::new(
+                body.parameters(|ui| {
+                    let response = ui::ParameterRow::new(
                     "halation-strength",
                     "Strength",
                     0.0..=halation::MAX_STRENGTH,
@@ -110,22 +114,25 @@ impl Editor {
                 .help("Redistribute positive light into a warm halo; 0 leaves the image unchanged.")
                 .show(ui, &mut settings.strength)
                 .edit;
-                self.halation_control(response, |halation| halation.strength = settings.strength);
-                let response = ui::ParameterRow::new(
-                    "halation-size",
-                    "Core size",
-                    halation::MIN_SIZE..=halation::MAX_SIZE,
-                )
-                .default_value(halation::DEFAULT_SIZE)
-                .slider_range(halation::MIN_SIZE..=0.21)
-                .step(0.001)
-                .decimals(3)
-                .unit("%")
-                .help("Core width as a percentage of the cropped frame's shorter side.")
-                .slider_help("Slider: 0.01–0.21%; type larger sizes up to 0.50%.")
-                .show(ui, &mut settings.size)
-                .edit;
-                self.halation_control(response, |halation| halation.size = settings.size);
+                    self.halation_control(response, |halation| {
+                        halation.strength = settings.strength
+                    });
+                    let response = ui::ParameterRow::new(
+                        "halation-size",
+                        "Core size",
+                        halation::MIN_SIZE..=halation::MAX_SIZE,
+                    )
+                    .default_value(halation::DEFAULT_SIZE)
+                    .slider_range(halation::MIN_SIZE..=0.21)
+                    .step(0.001)
+                    .decimals(3)
+                    .unit("%")
+                    .help("Core width as a percentage of the cropped frame's shorter side.")
+                    .slider_help("Slider: 0.01–0.21%; type larger sizes up to 0.50%.")
+                    .show(ui, &mut settings.size)
+                    .edit;
+                    self.halation_control(response, |halation| halation.size = settings.size);
+                });
             },
         );
         if action.reset {
@@ -164,7 +171,7 @@ impl Editor {
         } else {
             "Off".to_owned()
         };
-        let (_, action) = ui::section(
+        let (_, action) = ui::section_mixed(
             ui,
             "grain",
             "Grain",
@@ -175,36 +182,41 @@ impl Editor {
                 tool: None,
                 default_open: Some(true),
             },
-            |ui| {
-                let enabled = ui.checkbox(&mut settings.enabled, "Enable");
-                self.grain_control(ui::ControlResponse::discrete(&enabled), |grain| {
-                    grain.enabled = settings.enabled
+            ui::SectionLead::Following,
+            |body| {
+                body.controls(|ui| {
+                    let enabled = ui.checkbox(&mut settings.enabled, "Enable");
+                    self.grain_control(ui::ControlResponse::discrete(&enabled), |grain| {
+                        grain.enabled = settings.enabled
+                    });
                 });
-                let response = ui::ParameterRow::new(
-                    "grain-amount",
-                    "Amount",
-                    grain::MIN_AMOUNT..=grain::MAX_AMOUNT,
-                )
-                .default_value(grain::DEFAULT_AMOUNT)
-                .step(0.001)
-                .decimals(3)
-                .help("Grain contrast before pixel averaging; 0 removes grain.")
-                .show(ui, &mut settings.amount)
-                .edit;
-                self.grain_control(response, |grain| grain.amount = settings.amount);
-                let response =
-                    ui::ParameterRow::new("grain-size", "Size", grain::MIN_SIZE..=grain::MAX_SIZE)
-                        .default_value(grain::DEFAULT_SIZE)
-                        .step(0.001)
-                        .decimals(3)
-                        .unit("%")
-                        .help(
-                            "Scale grain and image softness together in fixed crop-relative units.",
-                        )
-                        .show(ui, &mut settings.size)
-                        .edit;
-                self.grain_control(response, |grain| *grain = grain.resized(settings.size));
-                let response = ui::ParameterRow::new(
+                body.parameters(|ui| {
+                    let response = ui::ParameterRow::new(
+                        "grain-amount",
+                        "Amount",
+                        grain::MIN_AMOUNT..=grain::MAX_AMOUNT,
+                    )
+                    .default_value(grain::DEFAULT_AMOUNT)
+                    .step(0.001)
+                    .decimals(3)
+                    .help("Grain contrast before pixel averaging; 0 removes grain.")
+                    .show(ui, &mut settings.amount)
+                    .edit;
+                    self.grain_control(response, |grain| grain.amount = settings.amount);
+                    let response = ui::ParameterRow::new(
+                        "grain-size",
+                        "Size",
+                        grain::MIN_SIZE..=grain::MAX_SIZE,
+                    )
+                    .default_value(grain::DEFAULT_SIZE)
+                    .step(0.001)
+                    .decimals(3)
+                    .unit("%")
+                    .help("Scale grain and image softness together in fixed crop-relative units.")
+                    .show(ui, &mut settings.size)
+                    .edit;
+                    self.grain_control(response, |grain| *grain = grain.resized(settings.size));
+                    let response = ui::ParameterRow::new(
                     "grain-colour",
                     "Colour",
                     grain::MIN_COLOUR..=grain::MAX_COLOUR,
@@ -215,7 +227,8 @@ impl Editor {
                 )
                 .show(ui, &mut settings.colour)
                 .edit;
-                self.grain_control(response, |grain| grain.colour = settings.colour);
+                    self.grain_control(response, |grain| grain.colour = settings.colour);
+                });
             },
         );
         if action.reset {
