@@ -721,7 +721,7 @@ impl tool::Tool for CropTool {
             },
             actions: tool::Actions::Confirm("Apply".into()),
             warning: self.edit.borrow().auto_problem.clone(),
-            help: "Drag inside to move the image, edges/corners to resize, outside to straighten. Option/Alt resizes from center; Shift keeps the current aspect ratio. Combine both modifiers.",
+            help: "Drag inside to move the image, an edge or corner to resize, or outside to straighten.\nOption/Alt resizes from the centre; Shift keeps the aspect ratio. You can combine them.",
             navigation_help: None,
             fit_label: "Fit crop",
             inspection: Default::default(),

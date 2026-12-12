@@ -643,7 +643,7 @@ impl tool::Tool for DustTool {
             },
             actions: tool::Actions::Done,
             warning: None,
-            help: "Draw for a new heal · click an outline to select another heal.\nShift-drag adds to selected · Option-drag removes · Delete removes selected.\nDrag the source outline to move it · release commits changes · H hides outlines.",
+            help: "Draw and release to start a repair. Click an outline to select it.\nShift-drag adds to the selected mask; Option/Alt-drag subtracts. Delete removes the repair.\nDrag the source outline to move the donor. Hold H to hide outlines.",
             navigation_help: Some("Scroll changes brush size · Cmd/Ctrl-scroll or pinch zooms"),
             fit_label: "Fit",
             inspection: Default::default(),
@@ -662,6 +662,17 @@ impl tool::Tool for DustTool {
             .dust_repairs(source)
             .map_or(0, |set| set.repairs().len());
         let searching = !self.interaction.searches.borrow().is_empty();
+        if self.mask_draft().is_some_and(|draft| draft.rejected) {
+            ui.small(
+                egui::RichText::new(
+                    "Stroke too large · release to discard it and use smaller repairs.",
+                )
+                .color(ui.visuals().error_fg_color),
+            );
+        } else if !searching && repair_count == 0 {
+            ui.small("Draw over a blemish to heal it.");
+        }
+
         let reset_enabled = !editor.interaction_blocked()
             && editor.selected_area().is_some()
             && self.donor().is_none()
@@ -699,28 +710,12 @@ impl tool::Tool for DustTool {
         ui.checkbox(
             &mut self.interaction.edit.borrow_mut().show_masks,
             "Show repair outlines",
-        )
-        .on_hover_text("Hold H for a momentary unobstructed preview.");
-        let rejected = self.mask_draft().is_some_and(|draft| draft.rejected);
-        let guidance = egui::RichText::new(if rejected {
-            "Stroke too large · release to discard it and use smaller repairs."
-        } else if editor.selected_dust_repair().is_some() {
-            "Draw for a new heal · Shift adds to selected · Option removes · drag its source."
-        } else {
-            "Draw for a new heal · click an outline to select it · Delete removes selected."
-        });
-        ui.small(if rejected {
-            guidance.color(ui.visuals().error_fg_color)
-        } else {
-            guidance
-        });
+        );
         if searching {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.weak("Finding donor…");
             });
-        } else if repair_count == 0 {
-            ui.small("Manual masks only · automatic proposals are not wired yet");
         }
         if reset {
             editor.reset_dust_repairs(source);

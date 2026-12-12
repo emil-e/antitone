@@ -336,61 +336,15 @@ impl Editor {
                 Inspection::Source => self.source_controls(ui, navigating),
             },
         );
-        let help = ui::icons::button(
+        if viewer_help(
             ui,
-            Icon::Help,
-            true,
-            "Viewer help",
-            "Navigation and active-tool shortcuts.",
-        );
-        egui::Popup::from_toggle_button_response(&help)
-            .layout(egui::Layout::top_down(egui::Align::Min))
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_width(290.);
-                ui.label(egui::RichText::new("Viewer navigation").strong());
-                if compact {
-                    ui.horizontal(|ui| {
-                        ui.small(format!("Current zoom: {zoom}"));
-                        if TextAction::new("Zoom to 100%")
-                            .enabled(navigating)
-                            .show(ui)
-                            .clicked()
-                        {
-                            zoom_action = Some(Zoom::ActualSize);
-                            ui.close();
-                        }
-                    });
-                }
-                ui.small(
-                    hosted
-                        .as_ref()
-                        .and_then(|tool| tool.navigation_help)
-                        .unwrap_or("Scroll pans · Cmd/Ctrl-scroll or pinch zooms"),
-                );
-                ui.small("Z: Fit / 100% · F: Fullscreen");
-                ui.small("Click image: Fit / 100% outside canvas tools");
-                ui.small("Zoomed drag pans · Space-drag / middle-drag always pans");
-                if !fullscreen && hosted.is_none() {
-                    ui.separator();
-                    ui.label(egui::RichText::new("Filmstrip selection").strong());
-                    ui.small("Cmd-click toggles selection · Shift-click selects a range");
-                    ui.small("Shift–Cmd–A: select active photo only");
-                }
-                if fullscreen {
-                    ui.small("F or Escape: return to the workspace");
-                }
-                if let Some(tool) = hosted {
-                    ui.separator();
-                    ui.small(tool.help);
-                    if let Some((_, label)) = tool.actions.enter() {
-                        ui.small(format!("Enter: {label}"));
-                    }
-                    if !fullscreen {
-                        ui.small(format!("Escape: {}", tool.actions.dismiss_label()));
-                    }
-                }
-            });
+            hosted,
+            fullscreen,
+            compact.then_some(zoom.as_str()),
+            navigating,
+        ) {
+            zoom_action = Some(Zoom::ActualSize);
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some((group, tool)) = tool_group.zip(hosted) {
                 let actions = group
@@ -551,4 +505,78 @@ impl Editor {
                     .is_some_and(|layer| layer != ui.layer_id()))
         })
     }
+}
+
+/// Returns a request for actual-size zoom when that action lives in the popover.
+fn viewer_help(
+    ui: &mut egui::Ui,
+    hosted: Option<&tool::Presentation>,
+    fullscreen: bool,
+    compact_zoom: Option<&str>,
+    navigating: bool,
+) -> bool {
+    let help = ui::icons::button(
+        ui,
+        ui::Icon::Help,
+        true,
+        "Viewer help",
+        "Navigation and active-tool shortcuts.",
+    );
+    egui::Popup::from_toggle_button_response(&help)
+        .layout(egui::Layout::top_down(egui::Align::Min))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(290.);
+            if let Some(tool) = hosted {
+                ui.strong(tool.identity.title);
+                ui.small(tool.help);
+                if let Some((_, label)) = tool.actions.enter() {
+                    ui.small(format!("Enter: {label}"));
+                }
+                if !fullscreen {
+                    ui.small(format!("Escape: {}", tool.actions.dismiss_label()));
+                }
+                ui.separator();
+            }
+
+            ui.strong("Viewer navigation");
+            let actual_size = compact_zoom.is_some_and(|zoom| {
+                ui.horizontal(|ui| {
+                    ui.small(format!("Current zoom: {zoom}"));
+                    ui::TextAction::new("Zoom to 100%")
+                        .enabled(navigating)
+                        .show(ui)
+                        .clicked()
+                })
+                .inner
+            });
+            ui.small(
+                hosted
+                    .and_then(|tool| tool.navigation_help)
+                    .unwrap_or("Scroll pans · Cmd/Ctrl-scroll or pinch zooms"),
+            );
+            if fullscreen {
+                ui.small("Z: Fit / 100% · F or Escape: return to the workspace");
+            } else {
+                ui.small("Z: Fit / 100% · F: Fullscreen");
+            }
+            if hosted.is_none() {
+                ui.small("Click image: Fit / 100% outside canvas tools");
+                ui.small("Zoomed drag pans · Space-drag / middle-drag always pans");
+            } else {
+                ui.small("Space-drag / middle-drag pans");
+            }
+            if !fullscreen && hosted.is_none() {
+                ui.separator();
+                ui.strong("Filmstrip selection");
+                ui.small("Cmd-click toggles selection · Shift-click selects a range");
+                ui.small("Shift–Cmd–A: select active photo only");
+            }
+
+            if actual_size {
+                ui.close();
+            }
+            actual_size
+        })
+        .is_some_and(|popup| popup.inner)
 }

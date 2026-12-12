@@ -37,7 +37,7 @@ impl Kind {
                 "Drag endpoints to change the fade; drag the connector to move it. Release accepts each gesture."
             }
             Self::Radial => {
-                "Draw outward from the centre. Drag inside to move, squares to reshape, the outer handle to rotate, or the inner diamond to feather. Release accepts each gesture."
+                "Drag inside to move, squares to reshape, the outer handle to rotate, or the inner diamond to feather. Release accepts each gesture."
             }
         }
     }

@@ -15,9 +15,11 @@ under **Photo orientation** for the turn and flip commands. Active tools put
   on the image switches between Fit and 100% when no canvas tool claims the gesture.
 - Use the **+ / −** zoom buttons, pinch, or **Command-scroll / Ctrl-scroll**. Scroll
   to pan, or drag when zoomed in. **Space-drag** and **middle-drag** also pan.
-- Hover over a viewer button for its name. **Viewer help** lists navigation and
-  gestures for the active tool. It also offers **Zoom to 100%** when the viewer bar
-  is too narrow for the percentage button.
+- Click **? (Viewer help)** in Single Photo for gestures and shortcuts. When a tool
+  is active, its help appears above general navigation. The popover also offers
+  **Zoom to 100%** when the bar is too narrow for the percentage button.
+
+![Viewer help with no tool active](../assets/docs/viewer-bar.png)
 
 ## Fullscreen
 
@@ -61,7 +63,5 @@ measure the visible portion of the image as rendered for the preview.
   **RGB** for channel levels or **Luma** for brightness.
 - **Vectorscope** plots hue and colour strength. Use **+ / −** or scroll over it
   to zoom into the plot.
-
-![Viewer help with the current navigation and tool gestures](../assets/docs/viewer-bar.png)
 
 See [Shortcuts](shortcuts.md) for platform-specific keys.
