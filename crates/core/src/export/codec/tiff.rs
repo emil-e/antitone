@@ -1,10 +1,10 @@
-//! TIFF block encoding and its direct-call adapters.
-use super::{sample_mismatch, workspace};
+//! TIFF scanline encoding and its direct block callback adapter.
+use super::workspace;
 use crate::{
     Error,
     export::{
-        BLOCK, BlockOrder, FileFormat, ImageSize, Overwrite, Plan, RenderTarget, Result, Samples,
-        band_rows, failure, ordered_blocks,
+        BlockOrder, CALLBACK_BLOCK, FileFormat, ImageSize, Overwrite, Plan, RenderTarget, Result,
+        Samples, Scanlines, failure, tile_bands,
     },
     export_timing::timed,
     profiles,
@@ -46,36 +46,10 @@ pub(super) fn encode(
     file: &mut fs::File,
     size: ImageSize,
     target: OutputTarget,
-    layout: (BlockOrder, [u32; 2]),
-    block: &mut impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
+    scanlines: &mut Scanlines<'_>,
 ) -> Result<()> {
-    write_blocks(
-        file,
-        size,
-        target,
-        layout,
-        &mut |origin, extent| match block(origin, extent)? {
-            Samples::Rgb16(codes) => Ok(codes),
-            _ => Err(sample_mismatch()),
-        },
-    )
-}
-
-fn write_blocks(
-    file: &mut fs::File,
-    size: ImageSize,
-    target: OutputTarget,
-    layout: (BlockOrder, [u32; 2]),
-    block: &mut impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[u16; 3]>>,
-) -> Result<()> {
-    let band_rows = band_rows(layout);
-    let count = workspace(
-        size,
-        band_rows,
-        6,
-        u64::from(size.height.div_ceil(STRIP_ROWS)) * 8,
-    )?;
-    let mut band = timed!(FrameAllocation, vec![0u16; count * 3]);
+    let strips = size.height.div_ceil(STRIP_ROWS) as usize;
+    let count = workspace(size, STRIP_ROWS, 6, strips as u64 * 8)?;
 
     let mut buffered = BufWriter::new(file);
     let mut encoder = TiffEncoder::new(&mut buffered).map_err(failure)?;
@@ -128,70 +102,40 @@ fn write_blocks(
         .write_tag(Tag::Software, "Antitone 0.1")
         .map_err(failure)?;
 
-    let strips = size.height.div_ceil(STRIP_ROWS) as usize;
     let mut offsets = Vec::with_capacity(strips);
     let mut lengths = Vec::with_capacity(strips);
-    let mut predicted = Vec::new();
+    let mut predicted = Vec::with_capacity(count * 6);
     let mut compressed = Vec::new();
 
-    for top in (0..size.height).step_by(band_rows as usize) {
-        let rows = band_rows.min(size.height - top);
-        for (mut origin, extent) in ordered_blocks(
-            ImageSize {
-                width: size.width,
-                height: rows,
-            },
-            layout,
-        ) {
-            origin[1] += top;
-            let values = block(origin, extent)?;
-            if values.len() != (extent[0] * extent[1]) as usize {
-                return Err(Error::InvalidParameter("invalid TIFF block length"));
-            }
-            timed!(FormatPack, {
-                for (i, value) in values.into_iter().enumerate() {
-                    let x = origin[0] as usize + i % extent[0] as usize;
-                    let y = (origin[1] - top) as usize + i / extent[0] as usize;
-                    let index = (y * size.width as usize + x) * 3;
-                    band[index..index + 3].copy_from_slice(&value);
-                }
-            });
-        }
-
-        for row in (0..rows).step_by(STRIP_ROWS as usize) {
-            let rows = STRIP_ROWS.min(rows - row);
-            predicted.clear();
-            for y in row..row + rows {
-                let mut previous = [0u16; 3];
-                for pixel in band[y as usize * size.width as usize * 3
-                    ..(y + 1) as usize * size.width as usize * 3]
-                    .as_chunks::<3>()
-                    .0
-                {
-                    for channel in 0..3 {
-                        predicted.extend_from_slice(
-                            &pixel[channel].wrapping_sub(previous[channel]).to_ne_bytes(),
-                        );
-                        previous[channel] = pixel[channel];
-                    }
+    for top in (0..size.height).step_by(STRIP_ROWS as usize) {
+        let rows = STRIP_ROWS.min(size.height - top);
+        predicted.clear();
+        for _ in 0..rows {
+            let mut previous = [0u16; 3];
+            for pixel in scanlines.row::<u16>()? {
+                for channel in 0..3 {
+                    predicted.extend_from_slice(
+                        &pixel[channel].wrapping_sub(previous[channel]).to_ne_bytes(),
+                    );
+                    previous[channel] = pixel[channel];
                 }
             }
-            compressed.clear();
-            timed!(
-                FileEncode,
-                Deflate::with_level(DeflateLevel::Fast)
-                    .write_to(&mut compressed, &predicted)
-                    .map_err(failure)
-            )?;
-            let offset = directory
-                .write_data(compressed.as_slice())
-                .map_err(failure)?;
-            offsets.push(
-                u32::try_from(offset)
-                    .map_err(|_| Error::Export("TIFF offset exceeds classic TIFF range".into()))?,
-            );
-            lengths.push(u32::try_from(compressed.len()).map_err(|_| Error::NumericalOverflow)?);
         }
+        compressed.clear();
+        timed!(
+            FileEncode,
+            Deflate::with_level(DeflateLevel::Fast)
+                .write_to(&mut compressed, &predicted)
+                .map_err(failure)
+        )?;
+        let offset = directory
+            .write_data(compressed.as_slice())
+            .map_err(failure)?;
+        offsets.push(
+            u32::try_from(offset)
+                .map_err(|_| Error::Export("TIFF offset exceeds classic TIFF range".into()))?,
+        );
+        lengths.push(u32::try_from(compressed.len()).map_err(|_| Error::NumericalOverflow)?);
     }
 
     directory
@@ -214,11 +158,17 @@ pub fn tiff_encoded(
     overwrite: Overwrite,
     block: impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[u16; 3]>>,
 ) -> Result<()> {
-    tiff_encoded_ordered(path, size, target, overwrite, BlockOrder::RowMajor, block)
+    tiff_encoded_checked(
+        (path, overwrite),
+        size,
+        target,
+        (BlockOrder::RowMajor, CALLBACK_BLOCK),
+        block,
+        || Ok(()),
+    )
 }
 
-// Only the internal GPU producer selects spatial visits. Public callbacks remain row-major;
-// both paths pack bounded RGB16 row bands with the same codec/metadata/safety policy.
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) fn tiff_encoded_ordered(
     path: &Path,
     size: ImageSize,
@@ -231,7 +181,7 @@ pub(crate) fn tiff_encoded_ordered(
         (path, overwrite),
         size,
         target,
-        (order, BLOCK),
+        (order, CALLBACK_BLOCK),
         block,
         || Ok(()),
     )
@@ -245,11 +195,13 @@ pub(crate) fn tiff_encoded_checked(
     mut block: impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[u16; 3]>>,
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    let bands = tile_bands(size, layout, |origin, extent| {
+        block(origin, extent).map(Samples::Rgb16)
+    });
     Plan::new(RenderTarget::Display(target), FileFormat::Tiff)?.write(
         (path, overwrite),
         size,
-        layout,
-        |origin, extent| block(origin, extent).map(Samples::Rgb16),
+        bands,
         before_publish,
     )
 }

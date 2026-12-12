@@ -83,7 +83,7 @@ fn native_output_resources() {
                 use crate::rendering::execution;
                 let plan = format.plan();
                 let encoding = super::area::sample_encoding(plan);
-                let layout = block_layout(composition, plan);
+                let layout = super::area::render_tiles(&device.limits(), composition)?;
                 let photograph =
                     crate::photographic::graph::authoring::PhotographTaps::authored_original(
                         crate::photographic::camera::camera_source(&scan)?,

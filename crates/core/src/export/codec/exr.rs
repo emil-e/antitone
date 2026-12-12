@@ -1,10 +1,10 @@
-//! OpenEXR block encoding and its direct-call adapters.
-use super::{sample_mismatch, workspace};
+//! OpenEXR scanline encoding and its direct-call adapters.
+use super::workspace;
 use crate::{
-    Error,
     export::{
-        BLOCK, BlockOrder, ExrPrecision, FileFormat, FloatPrecision, ImageSize, Overwrite, Plan,
-        RenderTarget, Result, Samples, SceneEncoding, failure, ordered_blocks,
+        BlockOrder, CALLBACK_BLOCK, ExrPrecision, FileFormat, FloatPrecision, ImageSize, Overwrite,
+        Plan, RenderTarget, Result, Scanlines, SceneEncoding, failure, scanlines::Sample,
+        tile_bands,
     },
     export_timing::timed,
 };
@@ -29,27 +29,15 @@ pub(super) fn encode(
     file: &mut fs::File,
     size: ImageSize,
     precision: FloatPrecision,
-    block: &mut impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
+    scanlines: &mut Scanlines<'_>,
 ) -> Result<()> {
     match precision {
-        FloatPrecision::Half => write_blocks(file, size, &mut |origin, extent| {
-            let samples = block(origin, extent)?;
-            match samples {
-                Samples::F16(codes) => Ok(codes),
-                _ => Err(sample_mismatch()),
-            }
-        }),
-        FloatPrecision::Full => write_blocks(file, size, &mut |origin, extent| {
-            let samples = block(origin, extent)?;
-            match samples {
-                Samples::F32(codes) => Ok(codes),
-                _ => Err(sample_mismatch()),
-            }
-        }),
+        FloatPrecision::Half => write_chunks::<half::f16>(file, size, scanlines),
+        FloatPrecision::Full => write_chunks::<f32>(file, size, scanlines),
     }
 }
 
-trait FloatSample: Data + Copy {
+trait FloatSample: Data + Sample {
     const KIND: SampleType;
 }
 
@@ -61,16 +49,17 @@ impl FloatSample for f32 {
     const KIND: SampleType = SampleType::F32;
 }
 
-fn write_blocks<T: FloatSample>(
+fn write_chunks<T: FloatSample>(
     file: &mut fs::File,
     size: ImageSize,
-    block: &mut impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[T; 3]>>,
+    scanlines: &mut Scanlines<'_>,
 ) -> Result<()> {
+    const CHUNK_ROWS: u32 = 16;
     let count = workspace(
         size,
-        BLOCK[1],
+        CHUNK_ROWS,
         3 * T::BYTE_SIZE as u64,
-        u64::from(size.height.div_ceil(16)) * 16,
+        u64::from(size.height.div_ceil(CHUNK_ROWS)) * 16,
     )?;
     let mut samples: [Vec<T>; 3] = timed!(
         FrameAllocation,
@@ -108,48 +97,29 @@ fn write_blocks<T: FloatSample>(
             true,
             |meta, writer| {
                 let mut compressor = writer.sequential_blocks_compressor(&meta);
-                let mut band_top = None;
                 for (index, placeholder) in meta.collect_ordered_blocks(|index| UncompressedBlock {
                     index,
                     data: Vec::new(),
                 }) {
                     let location = placeholder.index;
-                    let top = (location.pixel_position.y() as u32 / BLOCK[1]) * BLOCK[1];
-                    if band_top != Some(top) {
-                        let result = (|| {
-                            let rows = BLOCK[1].min(size.height - top);
-                            for (mut origin, extent) in ordered_blocks(
-                                ImageSize {
-                                    width: size.width,
-                                    height: rows,
-                                },
-                                (BlockOrder::RowMajor, BLOCK),
-                            ) {
-                                origin[1] += top;
-                                let values = block(origin, extent)?;
-                                if values.len() != (extent[0] * extent[1]) as usize {
-                                    return Err(Error::InvalidParameter(
-                                        "invalid EXR block length",
-                                    ));
-                                }
-                                timed!(FormatPack, {
-                                    for (i, value) in values.into_iter().enumerate() {
-                                        let x = origin[0] as usize + i % extent[0] as usize;
-                                        let y = (origin[1] - top) as usize + i / extent[0] as usize;
-                                        let pixel = y * size.width as usize + x;
-                                        for (channel, value) in value.into_iter().enumerate() {
-                                            samples[channel][pixel] = value;
-                                        }
-                                    }
-                                });
+                    let top = location.pixel_position.y();
+                    let width = size.width as usize;
+                    for row in 0..location.pixel_size.height() {
+                        let pixels = match scanlines.row::<T>() {
+                            Ok(pixels) => pixels,
+                            Err(error) => {
+                                producer_error = Some(error);
+                                return Err(exr::error::Error::Aborted);
                             }
-                            Ok(())
-                        })();
-                        if let Err(error) = result {
-                            producer_error = Some(error);
-                            return Err(exr::error::Error::Aborted);
-                        }
-                        band_top = Some(top);
+                        };
+                        let offset = row * width;
+                        timed!(FormatPack, {
+                            for (i, &[r, g, b]) in pixels.iter().enumerate() {
+                                samples[0][offset + i] = r;
+                                samples[1][offset + i] = g;
+                                samples[2][offset + i] = b;
+                            }
+                        });
                     }
                     let mut line_error = None;
                     let raw = UncompressedBlock::from_lines(
@@ -157,11 +127,9 @@ fn write_blocks<T: FloatSample>(
                         location,
                         |line| {
                             let channel = 2 - line.location.channel;
-                            let row =
-                                (line.location.position.y() - top as usize) * size.width as usize;
-                            let result = line.write_samples_from_slice(
-                                &samples[channel][row..row + size.width as usize],
-                            );
+                            let row = (line.location.position.y() - top) * width;
+                            let result =
+                                line.write_samples_from_slice(&samples[channel][row..row + width]);
                             if let Err(error) = result {
                                 line_error = Some(error);
                             }
@@ -220,11 +188,15 @@ pub(crate) fn exr_blocks_checked(
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let encoding = SceneEncoding::new(precision);
+    let bands = tile_bands(
+        size,
+        (BlockOrder::RowMajor, CALLBACK_BLOCK),
+        |origin, extent| encoding.pack(block(origin, extent)?.into_iter().map(Ok)),
+    );
     Plan::new(RenderTarget::SceneLinearAp0, FileFormat::Exr(precision))?.write(
         (path, overwrite),
         size,
-        (BlockOrder::RowMajor, BLOCK),
-        |origin, extent| encoding.pack(block(origin, extent)?.into_iter().map(Ok)),
+        bands,
         before_publish,
     )
 }

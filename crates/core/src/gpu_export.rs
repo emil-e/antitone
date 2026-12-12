@@ -90,26 +90,9 @@ fn authored_area(
     area::write_calculation(renderer.evaluation(), gpu, request, destination, check)
 }
 
-const TIFF_BLOCK: [u32; 2] = [512; 2];
-
-fn block_layout(composition: Composition, plan: Plan) -> (export::BlockOrder, [u32; 2]) {
-    use export::BlockOrder::{RowMajor, Spatial2x2};
-
-    match plan.format().layout() {
-        Layout::Rgb16 => {
-            let order = if composition.is_exact() {
-                RowMajor
-            } else {
-                Spatial2x2
-            };
-            (order, TIFF_BLOCK)
-        }
-        Layout::Rgb8 | Layout::Float(_) => (RowMajor, export::BLOCK),
-    }
-}
-
 fn encode_with_checked(
     composition: Composition,
+    tiles: (export::BlockOrder, [u32; 2]),
     plan: Plan,
     destination: (&Path, Overwrite),
     mut build: impl FnMut([u32; 2], [u32; 2]) -> Result<OutputBlock, Error>,
@@ -121,39 +104,33 @@ fn encode_with_checked(
         Layout::Float(precision) => Some(SceneEncoding::new(precision)),
         Layout::Rgb8 | Layout::Rgb16 => None,
     };
-    plan.write(
-        destination,
-        ImageSize { width, height },
-        block_layout(composition, plan),
-        |origin, extent| {
-            let block = build(origin, extent)?;
-            match (plan.target(), layout, block) {
-                (
-                    RenderTarget::Display(target),
-                    Layout::Rgb16,
-                    OutputBlock::Rgb16 {
-                        target: encoded_target,
-                        words,
-                    },
-                ) if encoded_target == target => {
-                    timed!(WorkingPack, rgb16::decode(&words)).map(Samples::Rgb16)
-                }
-                (RenderTarget::SceneLinearAp0, Layout::Float(_), OutputBlock::Linear(pixels)) => {
-                    let scene = scene.as_ref().expect("scene encoding");
-                    timed!(WorkingPack, scene.pack(pixels.iter().map(linear_readback)))
-                }
-                (RenderTarget::Display(target), Layout::Rgb8, OutputBlock::Linear(pixels)) => {
-                    timed!(
-                        TargetEncode,
-                        pack_rgb8(target, pixels.iter().map(linear_readback))
-                    )
-                    .map(Samples::Rgb8)
-                }
-                _ => Err(Error::Gpu("unexpected output representation".into())),
+    let size = ImageSize { width, height };
+    let bands = export::tile_bands(size, tiles, |origin, extent| {
+        let block = build(origin, extent)?;
+        match (plan.target(), layout, block) {
+            (
+                RenderTarget::Display(target),
+                Layout::Rgb16,
+                OutputBlock::Rgb16 {
+                    target: encoded_target,
+                    words,
+                },
+            ) if encoded_target == target => {
+                timed!(WorkingPack, rgb16::decode(&words)).map(Samples::Rgb16)
             }
-        },
-        before_publish,
-    )
+            (RenderTarget::SceneLinearAp0, Layout::Float(_), OutputBlock::Linear(pixels)) => {
+                let scene = scene.as_ref().expect("scene encoding");
+                timed!(WorkingPack, scene.pack(pixels.iter().map(linear_readback)))
+            }
+            (RenderTarget::Display(target), Layout::Rgb8, OutputBlock::Linear(pixels)) => timed!(
+                TargetEncode,
+                pack_rgb8(target, pixels.iter().map(linear_readback))
+            )
+            .map(Samples::Rgb8),
+            _ => Err(Error::Gpu("unexpected output representation".into())),
+        }
+    });
+    plan.write(destination, size, bands, before_publish)
 }
 
 fn readback_rgb(pixel: &[f32; 4]) -> Result<Vec3, Error> {

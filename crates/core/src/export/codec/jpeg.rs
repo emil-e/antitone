@@ -1,8 +1,8 @@
-//! JPEG encoding from bounded bands of target-encoded RGB8.
-use super::{sample_mismatch, workspace};
+//! JPEG encoding from ordered scanlines of target-encoded RGB8.
+use super::workspace;
 use crate::{
     Error,
-    export::{BlockOrder, ImageSize, Result, Samples, failure, ordered_blocks},
+    export::{ImageSize, Result, Scanlines, failure},
     export_timing::timed,
     profiles,
     rendering::OutputTarget,
@@ -40,27 +40,27 @@ impl Default for JpegQuality {
     }
 }
 
+const MCU_ROWS: u32 = 8;
+
 pub(super) fn encode(
     file: &mut File,
     size: ImageSize,
     target: OutputTarget,
     quality: JpegQuality,
-    block_size: [u32; 2],
-    block: &mut impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
+    scanlines: &mut Scanlines<'_>,
 ) -> Result<()> {
     if size.width > u32::from(u16::MAX) || size.height > u32::from(u16::MAX) {
         return Err(Error::Export(
             "JPEG dimensions must not exceed 65,535 pixels per side".into(),
         ));
     }
-    let count = workspace(size, block_size[1], 3, 0)?;
+    let count = workspace(size, MCU_ROWS, 3, 0)?;
     let view = BandView {
         size,
-        block_size,
         band: RefCell::new(Band {
             top: None,
             pixels: timed!(FrameAllocation, vec![[0; 3]; count]),
-            block,
+            scanlines,
         }),
         producer_error: RefCell::new(None),
     };
@@ -83,37 +83,23 @@ pub(super) fn encode(
     timed!(FileFlush, output.flush().map_err(failure))
 }
 
-struct Band<B> {
+struct Band<'a, 'b> {
     top: Option<u32>,
     pixels: Vec<[u8; 3]>,
-    block: B,
+    scanlines: &'a mut Scanlines<'b>,
 }
 
-impl<B: FnMut([u32; 2], [u32; 2]) -> Result<Samples>> Band<B> {
-    fn load(&mut self, size: ImageSize, block_size: [u32; 2], top: u32) -> Result<()> {
-        if self.top.is_some_and(|previous| top < previous) {
+impl Band<'_, '_> {
+    fn load(&mut self, size: ImageSize, top: u32) -> Result<()> {
+        if top != self.top.map_or(0, |previous| previous + MCU_ROWS) {
             return Err(Error::Export(
-                "JPEG encoder requested a retired row band".into(),
+                "JPEG encoder requested bands out of order".into(),
             ));
         }
-        let band = ImageSize {
-            width: size.width,
-            height: block_size[1].min(size.height - top),
-        };
-        for ([x, y], extent) in ordered_blocks(band, (BlockOrder::RowMajor, block_size)) {
-            let Samples::Rgb8(samples) = (self.block)([x, y + top], extent)? else {
-                return Err(sample_mismatch());
-            };
-            let width = extent[0] as usize;
-            if samples.len() != width * extent[1] as usize {
-                return Err(Error::InvalidParameter("invalid JPEG block length"));
-            }
-            timed!(FormatPack, {
-                for (row, samples) in samples.chunks_exact(width).enumerate() {
-                    let start = (y as usize + row) * size.width as usize + x as usize;
-                    self.pixels[start..start + width].copy_from_slice(samples);
-                }
-            });
+        let rows = MCU_ROWS.min(size.height - top) as usize;
+        let width = size.width as usize;
+        for destination in self.pixels[..rows * width].chunks_exact_mut(width) {
+            destination.copy_from_slice(self.scanlines.row::<u8>()?);
         }
         self.top = Some(top);
         Ok(())
@@ -121,15 +107,14 @@ impl<B: FnMut([u32; 2], [u32; 2]) -> Result<Samples>> Band<B> {
 }
 
 // The pinned image encoder visits 8-row groups left to right and replicates edge pixels.
-// The export block height is a multiple of eight, so no visit needs a previously retired band.
-struct BandView<B> {
+// Keep that group available for random pixel access while pulling scanlines in order.
+struct BandView<'a, 'b> {
     size: ImageSize,
-    block_size: [u32; 2],
-    band: RefCell<Band<B>>,
+    band: RefCell<Band<'a, 'b>>,
     producer_error: RefCell<Option<Error>>,
 }
 
-impl<B: FnMut([u32; 2], [u32; 2]) -> Result<Samples>> GenericImageView for BandView<B> {
+impl GenericImageView for BandView<'_, '_> {
     type Pixel = Rgb<u8>;
 
     fn dimensions(&self) -> (u32, u32) {
@@ -138,13 +123,13 @@ impl<B: FnMut([u32; 2], [u32; 2]) -> Result<Samples>> GenericImageView for BandV
 
     fn get_pixel(&self, x: u32, y: u32) -> Self::Pixel {
         let mut band = self.band.borrow_mut();
-        let top = y / self.block_size[1] * self.block_size[1];
+        let top = y / MCU_ROWS * MCU_ROWS;
         if band.top != Some(top) {
             let mut error = self.producer_error.borrow_mut();
             if error.is_some() {
                 return Rgb([0; 3]);
             }
-            if let Err(failure) = band.load(self.size, self.block_size, top) {
+            if let Err(failure) = band.load(self.size, top) {
                 *error = Some(failure);
                 return Rgb([0; 3]);
             }
