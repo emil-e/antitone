@@ -141,8 +141,10 @@ impl Editor {
                             self.set_flat_preview_bypass(bypass);
                         }
                         ui.add(egui::Label::new(name).truncate());
-                    } else if ui::TextAction::new("Choose reference…")
-                        .help("Choose a film-free RAW of the light source from the same scanning setup.")
+                    } else if ui::InspectorAction::new(
+                        "Choose reference…",
+                        "Choose a film-free RAW of the light source from the same scanning setup.",
+                    )
                         .show(ui)
                         .clicked()
                         && let Some(path) = crate::platform::menu::with_native_dialog(|| {

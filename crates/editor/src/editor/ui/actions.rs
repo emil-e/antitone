@@ -1,5 +1,5 @@
 use super::{
-    CONTROL_HEIGHT, instrument_readout,
+    CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, Icon, instrument_readout,
     theme::{DESTRUCTIVE_FILL, instrument_font},
 };
 use egui::{Response, Ui, Vec2};
@@ -155,6 +155,81 @@ impl<'a> TextAction<'a> {
         } else {
             response
         }
+    }
+}
+
+/// Standalone inspector commands share a resting frame and balanced content padding.
+pub(in crate::editor) struct InspectorAction<'a> {
+    label: &'a str,
+    name: &'a str,
+    help: &'a str,
+    enabled: bool,
+    icon: Option<Icon>,
+}
+
+impl<'a> InspectorAction<'a> {
+    pub(in crate::editor) fn new(label: &'a str, help: &'a str) -> Self {
+        Self {
+            label,
+            name: label,
+            help,
+            enabled: true,
+            icon: None,
+        }
+    }
+
+    pub(in crate::editor) fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub(super) fn with_icon(mut self, icon: Icon, name: &'a str) -> Self {
+        self.icon = Some(icon);
+        self.name = name;
+        self
+    }
+
+    pub(in crate::editor) fn show(self, ui: &mut Ui) -> Response {
+        ui.push_id(self.name, |ui| {
+            ui.add_enabled_ui(self.enabled, |ui| {
+                ui.spacing_mut().button_padding = egui::vec2(8., 3.);
+                let visuals = ui.visuals_mut();
+                let idle = &mut visuals.widgets.inactive;
+                idle.weak_bg_fill = visuals.panel_fill.lerp_to_gamma(idle.weak_bg_fill, 0.5);
+                idle.bg_stroke = egui::Stroke::new(1., visuals.widgets.hovered.weak_bg_fill);
+
+                let mut atoms = egui::Atoms::new(self.label);
+                let icon_id = ui.make_persistent_id("icon");
+                if self.icon.is_some() {
+                    atoms.push_left(egui::Atom::custom(icon_id, Vec2::splat(16.)));
+                }
+                let button = egui::Button::new(atoms)
+                    .frame(true)
+                    .gap(6.)
+                    .truncate()
+                    .min_size(egui::vec2(0., INSPECTOR_ROW_HEIGHT))
+                    .atom_ui(ui);
+                if let Some((icon, rect)) = self.icon.zip(button.rect(icon_id)) {
+                    let color = ui.style().interact(&button.response).fg_stroke.color;
+                    icon.paint(ui, rect, egui::Stroke::new(1.5, color));
+                }
+                let response = button.response;
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        response.enabled(),
+                        self.name,
+                    )
+                });
+                ui.ctx()
+                    .accesskit_node_builder(response.id, |node| node.set_description(self.help));
+                response
+                    .on_hover_text(self.help)
+                    .on_disabled_hover_text(self.help)
+            })
+            .inner
+        })
+        .inner
     }
 }
 
