@@ -25,7 +25,7 @@ fn changed_framing_prevents_stale_inspection_and_approval() {
     let mut crop = original.crop();
     crop.size = crop.size.map(|v| v / 2);
     with_application(editor, |app| {
-        let mut review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
+        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });
@@ -69,7 +69,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
         FlatField::from_nodes(
             [area.x, area.y, area.width, area.height],
             [2, 2],
-            vec![DVec3::splat(1.15); 4],
+            vec![DVec3::new(1.4, 1.0, 1.0); 4],
         )
         .unwrap(),
     );
@@ -81,7 +81,20 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
     editor.commit_project(edit).unwrap();
 
     with_application(editor, |app| {
-        let mut review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
+        let (mut review, recipe, native, services) = app.enter(|e, cx| {
+            (
+                Review::start(e, cx).unwrap(),
+                e.positive_recipe(e.input(), e.photo_settings()).unwrap(),
+                e.active_canvas()
+                    .input
+                    .ready
+                    .as_ref()
+                    .unwrap()
+                    .developed
+                    .clone(),
+                e.source_services.clone().unwrap(),
+            )
+        });
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });
@@ -93,7 +106,7 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
             e.restore_history(history::Direction::Undo, cx);
             assert!(e.document.project.input.flat_field().is_none());
             assert!(review.same_frame(e));
-            review.request_patches(vec![(0, point)], &ui, cx);
+            review.request_patches(vec![(0, point)], e, &ui, cx);
         });
         app.run_until(Duration::from_secs(30), |_| {
             review
@@ -105,10 +118,118 @@ fn a_late_patch_uses_the_correction_captured_before_undo() {
         let Phase::Choosing(choice) = &*phase else {
             panic!("expected an open review");
         };
-        match &choice.candidates[0].thumbnail {
-            Some(Ok(_)) => (),
-            Some(Err(reason)) => panic!("patch failed after correction undo: {reason}"),
-            None => panic!("patch completion was not published"),
+        let thumbnail = choice.candidates[0]
+            .thumbnail
+            .as_ref()
+            .expect("patch published")
+            .as_ref()
+            .expect("late patch rendered");
+        let mut delta = ui.run_ui(Default::default(), |_| {}).textures_delta;
+        let image = delta
+            .set
+            .get(&thumbnail.id())
+            .map(|upload| upload[0].image.clone());
+        delta.clear();
+        let egui::ImageData::Color(actual) = image.expect("patch authored a texture upload");
+
+        let render = |recipe: &crate::image_recipe::ImageRecipe| {
+            let image = patches::render(
+                vec![point],
+                &native,
+                recipe,
+                &services,
+                &Cancellation::default(),
+            )
+            .unwrap()
+            .remove(0);
+            egui::ColorImage::from_rgb(actual.size, &image)
+        };
+        let expected = render(&recipe);
+        let mut uncorrected = recipe;
+        uncorrected.neutral.correction = None;
+        assert_ne!(expected.pixels, render(&uncorrected).pixels);
+        assert!(
+            actual.pixels == expected.pixels,
+            "late patch must retain the old correction"
+        );
+    });
+}
+
+#[test]
+fn nominations_do_not_wait_for_correction_or_display() {
+    use crate::flat_field::{FlatField, FlatFieldSettings};
+
+    let mut editor = crate::editor::tests::authored_fixture(&["dust-pair.dng"]);
+    editor.set_dmin(Some(DVec3::splat(0.8)));
+    let area = editor.selected_area().unwrap();
+    let map = Arc::new(
+        FlatField::from_nodes(
+            [area.x, area.y, area.width, area.height],
+            [2, 2],
+            vec![DVec3::splat(1.1); 4],
+        )
+        .unwrap(),
+    );
+    let settings = FlatFieldSettings::new("reference.dng", map);
+    let mut edit = editor.edit_project("Apply correction").unwrap();
+    edit.update(|project| *project.input.flat_field_mut().unwrap() = Some(settings.clone()));
+    editor.commit_project(edit).unwrap();
+
+    let correction = crate::editor::correction::Resources::prepare(Some(settings), None);
+    editor.document.correction = correction.clone().into();
+    editor.source_services = None;
+    editor.gpu = None;
+
+    with_application(editor, |app| {
+        for failed in [false, true] {
+            if failed {
+                assert!(pollster::block_on(correction.clone().acquire()).is_err());
+                // Cold native acquisition can use the development loader without a display.
+                app.enter(|e, _| {
+                    e.active_canvas_mut().input.ready = None;
+                });
+            }
+            let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
+            app.run_until(Duration::from_secs(30), |_| {
+                !matches!(*review.phase.borrow(), Phase::Finding)
+            });
+            if !failed {
+                assert!(correction.pending(), "nominations did not poll correction");
+            }
+            let check = |phase: &Phase| {
+                let Phase::Choosing(choice) = phase else {
+                    panic!("expected suggestions");
+                };
+                for point in [[96, 96], [224, 128]] {
+                    assert!(
+                        choice.candidates.iter().any(|c| {
+                            c.suggestion
+                                .mask
+                                .as_ref()
+                                .is_some_and(|mask| mask.contains(point))
+                        }),
+                        "missing nomination at {point:?}"
+                    );
+                }
+                choice.candidates[0].suggestion.point
+            };
+            let point = check(&review.phase.borrow());
+            let ui = egui::Context::default();
+            app.enter(|e, cx| review.request_patches(vec![(0, point)], e, &ui, cx));
+            app.run_until(Duration::from_secs(30), |_| {
+                review
+                    .thumbnails
+                    .as_ref()
+                    .is_some_and(|task| task.is_finished())
+            });
+            let phase = review.phase.borrow();
+            check(&phase);
+            let Phase::Choosing(choice) = &*phase else {
+                unreachable!()
+            };
+            assert!(
+                matches!(&choice.candidates[0].thumbnail, Some(Err(message)) if message == "Missing display services")
+            );
         }
     });
 }
@@ -119,7 +240,7 @@ fn authored_dng_finishes_review_without_modifying_the_project() {
     editor.set_dmin(Some(DVec3::splat(0.8)));
     with_application(editor, |app| {
         let before = app.read(|e| e.document.state.project.clone());
-        let review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
+        let review = app.enter(|e, cx| Review::start(e, cx).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });
@@ -140,21 +261,28 @@ fn approved_defects_are_independent_repairs_created_in_one_edit() {
     let source = editor.document.visit.current_source.unwrap();
     with_application(editor, |app| {
         let before = app.read(|e| e.document.state.project.clone());
-        let mut review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
+        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
         app.run_until(Duration::from_secs(30), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });
         review.sensitivity = 100.;
-        let (source_services, gpu) = app.enter(|e, cx| {
-            let services = e.source_services.take().unwrap();
+        let (display, ready) = app.enter(|e, cx| {
             let gpu = e.gpu.take().unwrap();
             review.approve(e, cx);
-            (services, gpu)
-        });
-        app.run_until(Duration::from_secs(30), |_| !review.active());
-        app.enter(|e, cx| {
-            e.source_services = Some(source_services);
+            assert_eq!(e.status, "Missing repair services");
+            assert!(matches!(*review.phase.borrow(), Phase::Choosing(_)));
+            assert_eq!(before, e.document.state.project);
+
             e.gpu = Some(gpu);
+            let display = e.source_services.take().unwrap();
+            let ready = e.active_canvas_mut().input.ready.take().unwrap();
+            review.approve(e, cx);
+            (display, ready)
+        });
+        app.run_until(Duration::from_secs(30), |_| review.task.is_finished());
+        app.enter(|e, cx| {
+            e.source_services = Some(display);
+            e.active_canvas_mut().input.ready = Some(ready);
             let repairs = e.dust_repairs(source).unwrap().repairs();
             assert_eq!(repairs.len(), 2, "{}", e.status);
             for point in [[96, 96], [224, 128]] {
@@ -221,7 +349,7 @@ fn private_scan_review_approval_and_single_undo() {
     editor.document.source = false;
     with_application(editor, |app| {
         let before = app.read(|e| e.document.state.project.clone());
-        let mut review = app.enter(|e, cx| Review::start(e, cx, e.gpu.clone()).unwrap());
+        let mut review = app.enter(|e, cx| Review::start(e, cx).unwrap());
         app.run_until(Duration::from_secs(90), |_| {
             !matches!(*review.phase.borrow(), Phase::Finding)
         });

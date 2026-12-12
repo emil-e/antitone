@@ -12,9 +12,8 @@ use std::sync::Arc;
 const PATCH_SIZE: [u32; 2] = [65; 2];
 
 pub(super) struct Capture {
-    pub(super) context: source::Context,
-    pub(super) recipe: ImageRecipe,
-    pub(super) services: source::Services,
+    pub(super) source: Arc<crate::scan::DevelopedSource>,
+    pub(super) recipe: Result<ImageRecipe, String>,
 }
 
 fn read(
@@ -54,15 +53,24 @@ pub(super) fn load_visible(
     needed: Vec<(usize, [u32; 2])>,
     phase: Rc<RefCell<Phase>>,
     capture: Arc<Capture>,
+    editor: &Editor,
     ui: egui::Context,
     cx: &UiContext<'_, Editor>,
 ) -> Option<async_executor::Task<()>> {
+    let services = editor.source_services.clone();
     cx.spawn(move |cx| async move {
-        let points = needed.iter().map(|(_, p)| *p).collect();
-        let result = crate::background::run(move |cancel| render(points, &capture, &cancel))
+        let result = async {
+            let services = services.ok_or("Missing display services")?;
+            let points = needed.iter().map(|(_, p)| *p).collect();
+            crate::background::run(move |cancel| {
+                let recipe = capture.recipe.as_ref().map_err(Clone::clone)?;
+                render(points, &capture.source, recipe, &services, &cancel)
+                    .map_err(|e| e.to_string())
+            })
             .await
-            .map_err(|_| "Dust patch worker failed".to_owned())
-            .and_then(|images| images.map_err(|e| e.to_string()));
+            .map_err(|_| "Dust patch worker failed".to_owned())?
+        }
+        .await;
         cx.update(|_| {
             if let Phase::Choosing(Choosing { candidates, .. }) = &mut *phase.borrow_mut() {
                 match result {
@@ -90,23 +98,17 @@ pub(super) fn load_visible(
     })
 }
 
-fn render(
+pub(super) fn render(
     proposals: Vec<[u32; 2]>,
-    capture: &Capture,
+    source: &Arc<crate::scan::DevelopedSource>,
+    recipe: &ImageRecipe,
+    services: &source::Services,
     cancel: &Cancellation,
 ) -> Result<Vec<Vec<u8>>, Error> {
-    let Capture {
-        context,
-        recipe,
-        services,
-    } = capture;
-    let recipe = recipe.with_acquired_reference(&context.source, context.reference.as_ref())?;
-    let grade = services
-        .display
-        .processed_originals(&context.source, &recipe)?;
+    let grade = services.display.processed_originals(source, recipe)?;
     let target = OutputTarget::Srgb;
     let mut graphs = std::collections::BTreeMap::new();
-    let area = context.source.area();
+    let area = source.area();
     let mut output = Vec::new();
     for [x, y] in proposals {
         if cancel.is_cancelled() {

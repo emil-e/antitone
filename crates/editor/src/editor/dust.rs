@@ -23,13 +23,19 @@ impl Editor {
         self.document.visit.hosted_tool.is::<review::Review>()
     }
 
+    pub(super) fn find_dust_supported(&self) -> bool {
+        self.document.project.input.is_negative()
+    }
+
     pub(super) fn begin_find_dust(&mut self, cx: &UiContext<'_, Editor>) {
-        if !self.tool_start_available() || !self.document.project.input.ready() {
+        if !self.tool_start_available() {
             return;
         }
-        match review::Review::start(self, cx, self.gpu.clone()) {
+        match review::Review::start(self, cx) {
             Ok(review) => {
-                if self.activate_tool(tool::Placement::Photo, Box::new(review)) {
+                if self.activate_tool(tool::Placement::Photo, Box::new(review))
+                    && self.document.project.input.ready()
+                {
                     self.document.source = false;
                 }
             }

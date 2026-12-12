@@ -35,7 +35,6 @@ enum Phase {
 /// The photo tool owns the task, not the document. Dropping the tool or cancelling
 /// releases publication rights even while a blocking read or donor search unwinds.
 pub(super) struct Review {
-    gpu: Option<GpuHandles>,
     phase: Rc<RefCell<Phase>>,
     task: async_executor::Task<()>,
     thumbnails: Option<async_executor::Task<()>>,
@@ -101,11 +100,10 @@ impl Review {
         }
     }
 
-    pub(super) fn start(
-        editor: &Editor,
-        cx: &UiContext<'_, Editor>,
-        gpu: Option<GpuHandles>,
-    ) -> Result<Self, String> {
+    pub(super) fn start(editor: &Editor, cx: &UiContext<'_, Editor>) -> Result<Self, String> {
+        if !editor.find_dust_supported() {
+            return Err("Find dust is only available for film negatives".into());
+        }
         let source = editor
             .document
             .visit
@@ -121,14 +119,21 @@ impl Review {
             .flat_map(|s| s.repairs())
             .map(|r| r.mask.clone())
             .collect::<Vec<_>>();
-        let source_context = editor.capture_source_context()?;
-        let services = editor
-            .source_services
-            .clone()
-            .ok_or("Missing display services")?;
+        let input = editor
+            .document
+            .source_input(source)
+            .map_err(|e| e.to_string())?;
+        let native = editor
+            .active_canvas()
+            .input
+            .ready
+            .as_ref()
+            .map(|ready| ready.developed.clone());
+        let provider = native.is_none().then(|| editor.source_provider()).flatten();
+        // Keep the review's interpretation even if an edit is undone before a patch is drawn.
         let recipe = editor
             .positive_recipe(editor.input(), editor.photo_settings())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string());
         let search = editor.dust_search.clone();
         let phase = Rc::new(RefCell::new(Phase::Finding));
         let state = phase.clone();
@@ -144,19 +149,23 @@ impl Review {
                     )
                 });
                 let work = async {
-                    let context = source_context.await?;
-                    let developed = context.source.clone();
+                    let native = match native {
+                        Some(source) => source,
+                        None => input
+                            .native_source(
+                                provider.as_deref().ok_or("Source services unavailable")?,
+                                source_loading::Priority::Foreground,
+                            )
+                            .await
+                            .map_err(|e| e.to_string())?,
+                    };
+                    let developed = native.clone();
                     let suggestions = crate::background::run(move |cancel| {
                         search.find(&developed, composition, &masks, || cancel.is_cancelled())
                     })
                     .await
                     .map_err(|_| "Dust detector worker panicked".to_owned())??;
-                    let patches = Arc::new(patches::Capture {
-                        context,
-                        recipe,
-                        services,
-                    });
-                    Ok::<_, String>((suggestions, patches))
+                    Ok::<_, String>((suggestions, native))
                 };
                 let response = futures_lite::future::or(
                     async {
@@ -175,7 +184,7 @@ impl Review {
                         }
                         return;
                     };
-                    let result = response.map(|(suggestions, patches)| Choosing {
+                    let result = response.map(|(suggestions, source)| Choosing {
                         candidates: suggestions
                             .into_iter()
                             .map(|suggestion| Candidate {
@@ -184,7 +193,7 @@ impl Review {
                                 checked: true,
                             })
                             .collect(),
-                        patches,
+                        patches: Arc::new(patches::Capture { source, recipe }),
                     });
                     match result {
                         Ok(choice) => {
@@ -200,7 +209,6 @@ impl Review {
             })
             .ok_or("Application stopped")?;
         Ok(Self {
-            gpu,
             task,
             thumbnails: None,
             composition,
@@ -327,12 +335,13 @@ impl Review {
                 ui.label(message.as_str());
             }
         }
-        self.request_patches(needed, ui.ctx(), cx);
+        self.request_patches(needed, editor, ui.ctx(), cx);
     }
 
     fn request_patches(
         &mut self,
         needed: Vec<(usize, [u32; 2])>,
+        editor: &Editor,
         ui: &egui::Context,
         cx: &UiContext<'_, Editor>,
     ) {
@@ -349,6 +358,7 @@ impl Review {
                 needed,
                 self.phase.clone(),
                 choice.patches.clone(),
+                editor,
                 ui.clone(),
                 cx,
             );
@@ -368,6 +378,10 @@ impl Review {
             .ok_or("No selected scan")?;
         let active = editor.selected_area().ok_or("Missing source geometry")?;
 
+        if !editor.input().ready() {
+            return Err("Measure the film base before creating dust repairs".into());
+        }
+        let gpu = editor.gpu.clone().ok_or("Missing repair services")?;
         let context = editor.capture_source_context()?;
         let recipe = editor
             .positive_recipe(editor.input(), editor.photo_settings())
@@ -376,7 +390,6 @@ impl Review {
             .document
             .image_recipe(source)
             .map_err(|e| e.to_string())?;
-        let gpu = self.gpu.clone().ok_or("Missing repair services")?;
         let state = self.phase.clone();
         let activity = editor.activities.start(
             ActivityOptions::new("Creating dust repairs…")
@@ -459,10 +472,17 @@ impl Review {
                         }
                         batch.commit(editor, source)
                     });
-                    editor.status = outcome.unwrap_or_else(|e| e);
-                    *state.borrow_mut() = Phase::Finished(editor.status.clone());
-                    if editor.finding_dust() {
-                        editor.end_tool();
+                    match outcome {
+                        Ok(message) => {
+                            editor.status = message;
+                            *state.borrow_mut() = Phase::Finished(editor.status.clone());
+                            if editor.finding_dust() {
+                                editor.end_tool();
+                            }
+                        }
+                        Err(error) => {
+                            editor.status = format!("Could not create dust repairs: {error}");
+                        }
                     }
                 });
             })
