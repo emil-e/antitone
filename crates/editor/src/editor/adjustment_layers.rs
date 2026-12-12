@@ -230,9 +230,7 @@ impl Editor {
         ui: &mut egui::Ui,
         cx: &UiContext<'_, Self>,
     ) {
-        self.layers_section(ui, cx, |editor, ui| {
-            controls::LayerControls::selected(editor).mask(editor, ui);
-        });
+        self.layers_section(ui, cx);
         controls::LayerControls::selected(self).grading(self, ui, cx);
     }
 }

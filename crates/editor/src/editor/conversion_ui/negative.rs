@@ -50,7 +50,7 @@ impl Editor {
         } else {
             "Dmin not measured"
         };
-        let (_, header) = ui::section_with_secondary_tool(
+        let (_, header) = ui::section_with_trailing_tools(
             ui,
             "roll-calibration",
             "Calibration",
@@ -61,7 +61,8 @@ impl Editor {
                 tool: Some(pick_tool),
                 default_open: Some(true),
             },
-            pivot_tool,
+            ui::SectionLead::Following,
+            &[(pivot_tool, ())],
             |ui| {
                 self.film_base_controls(ui, cx, dmin, can_pick);
                 ui.add_space(1.5 * ui.spacing().item_spacing.y);
@@ -89,7 +90,7 @@ impl Editor {
         if header.tool && self.prepare_tool() {
             self.retain_photo_interaction(cx.spawn(calibration::pick_gamma));
         }
-        if header.secondary_tool {
+        if header.trailing_tool.is_some() {
             self.toggle_gamma_pivot();
         }
     }

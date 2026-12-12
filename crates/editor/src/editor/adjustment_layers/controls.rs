@@ -27,19 +27,13 @@ impl LayerControls {
         let (Target::Layer(id), Some(adjustment)) = (self.target, self.adjustment) else {
             return;
         };
-        ui.add_space(6.);
-        ui.add_enabled_ui(adjustment.enabled, |ui| {
-            ui.push_id(("mask-input", editor.document.visit.current_source, self.target), |ui| {
-                ui.add_enabled_ui(adjustment.strength > 0., |ui| {
-                    let mut invert = adjustment.invert;
-                    if adjustment.mask != (AdjustmentLayerCoverage::Global {})
-                        && ui.checkbox(&mut invert, "Invert mask").changed()
-                        && let Err(error) = editor.edit_adjustment_layers(|layers| layers.edit(id, |layer| layer.invert = invert))
-                    {
-                        editor.status = format!("Adjustment edit rejected: {error}");
-                    }
-                });
-
+        let control_id = (
+            "mask-input",
+            editor.document.visit.current_source,
+            self.target,
+        );
+        ui.push_id(control_id, |ui| {
+            ui.add_enabled_ui(adjustment.enabled, |ui| {
                 let mut strength = adjustment.strength;
                 let response = ui::ParameterRow::new("strength", "Strength", 0.0..=1.0)
                     .default_value(1.)
@@ -48,8 +42,8 @@ impl LayerControls {
                     .edit;
                 editor.photo_control(response, |adjustment| adjustment.strength = strength);
 
-                ui.add_enabled_ui(adjustment.strength > 0., |ui| {
-                    if let AdjustmentLayerCoverage::Radial { mut feather, .. } = adjustment.mask {
+                if let AdjustmentLayerCoverage::Radial { mut feather, .. } = adjustment.mask {
+                    ui.add_enabled_ui(adjustment.strength > 0., |ui| {
                         let response = ui::ParameterRow::new("feather", "Feather", 0.0..=1.0)
                             .default_value(crate::editor::mask_editor::DEFAULT_RADIAL_FEATHER)
                             .help("Soften the oval's edge; 0 is hard, 1 fades across the full radius.")
@@ -60,9 +54,42 @@ impl LayerControls {
                                 *value = feather;
                             }
                         });
-                    }
-                });
+                    });
+                }
             });
+
+            if adjustment.mask != (AdjustmentLayerCoverage::Global {}) {
+                let mut invert = adjustment.invert;
+                let mut show = editor.document.visit.adjustment_layers.show_coverage;
+                ui::icons::row_at(ui, ui::INSPECTOR_ROW_HEIGHT, |ui| {
+                    let response = ui.add_enabled(
+                        adjustment.enabled && adjustment.strength > 0.,
+                        egui::Checkbox::new(&mut invert, "Invert mask"),
+                    );
+                    if response.changed()
+                        && let Err(error) = editor.edit_adjustment_layers(|layers| {
+                            layers.edit(id, |layer| layer.invert = invert)
+                        })
+                    {
+                        editor.status = format!("Adjustment edit rejected: {error}");
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let overlay = ui::icons::toggle_at(
+                            ui,
+                            ui::Icon::Eye,
+                            &mut show,
+                            "Mask overlay",
+                            "Show mask coverage",
+                            ui::INSPECTOR_ROW_HEIGHT,
+                        );
+                        if overlay.clicked() {
+                            editor.focus_layer_list(ui);
+                            editor.document.visit.adjustment_layers.show_coverage = show;
+                        }
+                    });
+                });
+            }
         });
     }
 
