@@ -73,12 +73,12 @@ fn project_save_directory(document: &Document) -> Option<PathBuf> {
 #[derive(Default)]
 pub(super) struct State {
     action: Option<Pending>,
-    open: Option<async_executor::Task<()>>,
+    open: Option<crate::application::Task<()>>,
 }
 
 struct Pending {
     closing: bool,
-    task: async_executor::Task<()>,
+    task: crate::application::Task<()>,
 }
 
 impl State {

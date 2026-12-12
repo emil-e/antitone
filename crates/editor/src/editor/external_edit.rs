@@ -86,7 +86,7 @@ impl Session {
 #[derive(Default)]
 pub(super) struct State {
     pub session: Option<Arc<Session>>,
-    task: Option<async_executor::Task<()>>,
+    task: Option<crate::application::Task<()>>,
     pub cancelled: Cancellation,
 }
 

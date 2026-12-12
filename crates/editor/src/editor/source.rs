@@ -323,7 +323,7 @@ impl Developed {
 
 #[derive(Default)]
 pub(super) struct State {
-    task: Option<async_executor::Task<()>>,
+    task: Option<crate::application::Task<()>>,
 
     pub input: Option<crate::photo_acquisition::CapturedInput>,
 }

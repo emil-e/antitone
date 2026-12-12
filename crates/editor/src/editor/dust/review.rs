@@ -36,8 +36,8 @@ enum Phase {
 /// releases publication rights even while a blocking read or donor search unwinds.
 pub(super) struct Review {
     phase: Rc<RefCell<Phase>>,
-    task: async_executor::Task<()>,
-    thumbnails: Option<async_executor::Task<()>>,
+    task: crate::application::Task<()>,
+    thumbnails: Option<crate::application::Task<()>>,
     composition: crate::geometry::Composition,
     inspect: Option<[u32; 2]>,
     selected: Option<[u32; 2]>,

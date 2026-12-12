@@ -19,7 +19,7 @@ pub(super) struct Pending {
     pub activity: ActivityReporter,
     cancelled: Cancellation,
     completion: Vec<oneshot::Sender<Option<Arc<Metadata>>>>,
-    task: Option<async_executor::Task<()>>,
+    task: Option<crate::application::Task<()>>,
 }
 
 #[cfg(test)]

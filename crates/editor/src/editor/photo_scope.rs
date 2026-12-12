@@ -24,12 +24,12 @@ pub(super) struct PhotoScope {
     lifetime: std::sync::Arc<()>,
     #[cfg(test)]
     pub measurement_gate: Option<super::measurement::testing::Gate>,
-    pub interaction_action: Option<async_executor::Task<()>>,
+    pub interaction_action: Option<crate::application::Task<()>>,
     pub source: super::source::State,
 }
 
 impl Editor {
-    pub(super) fn retain_photo_interaction(&mut self, task: Option<async_executor::Task<()>>) {
+    pub(super) fn retain_photo_interaction(&mut self, task: Option<crate::application::Task<()>>) {
         if task.is_none() {
             self.status = "Application stopped".into();
         }

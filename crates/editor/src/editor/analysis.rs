@@ -908,7 +908,7 @@ pub(super) struct Operation {
     #[cfg(test)]
     pub activity: Option<ActivityReporter>,
     pub decision: Option<oneshot::Sender<Confirmation>>,
-    pub task: Option<async_executor::Task<()>>,
+    pub task: Option<crate::application::Task<()>>,
 }
 
 impl Operation {

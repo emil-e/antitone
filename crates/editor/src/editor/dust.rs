@@ -179,7 +179,7 @@ struct Interaction {
 pub(super) struct DustTool {
     gpu: Option<GpuHandles>,
     interaction: Rc<Interaction>,
-    feedback_task: Option<async_executor::Task<()>>,
+    feedback_task: Option<crate::application::Task<()>>,
 }
 
 /// Photo-owned preferences and access to the current provisional instructions.
@@ -1690,7 +1690,7 @@ type Applied = Result<Option<RepairId>, String>;
 
 struct PendingSearch {
     stroke: Rc<PendingStroke>,
-    task: async_executor::Task<Applied>,
+    task: crate::application::Task<Applied>,
 }
 
 #[derive(Default)]

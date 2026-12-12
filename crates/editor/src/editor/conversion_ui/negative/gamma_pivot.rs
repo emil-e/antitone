@@ -50,7 +50,7 @@ pub(in crate::editor) struct State {
 struct Pending {
     gamma: (f64, Balance),
     response: ControlResponse,
-    _task: async_executor::Task<()>,
+    _task: crate::application::Task<()>,
 }
 
 impl State {

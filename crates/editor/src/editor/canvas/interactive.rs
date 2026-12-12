@@ -142,7 +142,7 @@ pub(in crate::editor) struct PreviewPreparation {
 
 #[derive(Default)]
 pub(in crate::editor) struct WorkingView {
-    pub(in crate::editor) task: Option<async_executor::Task<()>>,
+    pub(in crate::editor) task: Option<crate::application::Task<()>>,
     gpu: Option<(wgpu::Device, crate::gpu::submission::Queue)>,
     intent: Option<(FrameRaster, PhotographRequest, OutputTarget)>,
     revision: u64,

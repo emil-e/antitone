@@ -88,7 +88,7 @@ pub(super) struct Operation {
     #[cfg(test)]
     pub activity: ActivityReporter,
     pub selection: Option<MaterialSelection>,
-    _task: async_executor::Task<()>,
+    _task: crate::application::Task<()>,
 }
 
 struct CacheOwner {

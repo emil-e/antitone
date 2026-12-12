@@ -94,7 +94,7 @@ fn cancel_during_camera_evidence_delivery_keeps_feedback_until_worker_acknowledg
             editor.start_reviewed_fit(testing::reviewed(request, |_| Areas::default()), cx);
         });
         app.run_until(LIMIT, |_| staged.is_finished());
-        let camera = pollster::block_on(staged);
+        let camera = staged.get().expect("sampling lease observed");
         assert!(camera.upgrade().is_some());
         app.update(Editor::cancel_analysis);
         app.pump();

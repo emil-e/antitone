@@ -117,11 +117,11 @@ pub(super) struct DocumentScope {
     pub filmstrip: super::filmstrip::State,
 
     pub export: super::export::State,
-    pub importing: Option<async_executor::Task<()>>,
-    pub input_change: Option<async_executor::Task<()>>,
+    pub importing: Option<crate::application::Task<()>>,
+    pub input_change: Option<crate::application::Task<()>>,
     pub correction: super::correction::State,
     pub flat_preview_bypass: std::sync::Weak<crate::flat_field::FlatField>,
-    pub flat_correction: Option<async_executor::Task<()>>,
+    pub flat_correction: Option<crate::application::Task<()>>,
     pub hosted_tool: super::tool::Slot,
     pub state: Document,
     pub cache: Arc<crate::source::SourceCache>,
@@ -143,7 +143,7 @@ pub(super) struct DocumentScope {
     pub external_edit: super::external_edit::State,
     pub lut: super::look::lut::State,
     pub film_and_paper: super::look::film_and_paper::State,
-    pub dialog_action: Option<async_executor::Task<()>>,
+    pub dialog_action: Option<crate::application::Task<()>>,
     pub dust: super::dust::State,
     #[cfg(test)]
     pub analysis_preparation_work:

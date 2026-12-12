@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::Task;
 use crate::{
     application::test_support::{TestApplication, with_application},
     raw::Rect,
@@ -7,7 +8,6 @@ use crate::{
     cancellation::Cancellation,
     editor::measurement::{self, testing},
 };
-use async_executor::Task;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -96,11 +96,11 @@ fn an_unlisted_caller_awaits_the_whole_interaction_and_receives_its_own_value_ty
         submit(app);
         app.run_until(LIMIT, |editor| task.is_finished() && !editor.picking());
         assert_eq!(
-            pollster::block_on(task),
-            Some(Statistics {
+            task.get(),
+            Some(&Some(Statistics {
                 mean: expected,
                 area: 768
-            })
+            }))
         );
         assert!(called.load(Ordering::Relaxed));
         app.read(|editor| assert_eq!(editor.document.project, before));
@@ -108,7 +108,7 @@ fn an_unlisted_caller_awaits_the_whole_interaction_and_receives_its_own_value_ty
 }
 
 #[test]
-fn the_executor_drives_the_owned_caller_without_polling_its_join_handle() {
+fn the_executor_drives_the_owned_caller_without_polling_its_task_handle() {
     let editor = crate::editor::tests::authored_fixture(&["patches.dng"]);
     let called = Arc::new(AtomicBool::new(false));
     with_application(editor, |app| {
@@ -125,7 +125,7 @@ fn the_executor_drives_the_owned_caller_without_polling_its_join_handle() {
         submit(app);
         app.run_until(LIMIT, |editor| task.is_finished() && !editor.picking());
         assert!(called.load(Ordering::Relaxed));
-        assert_eq!(pollster::block_on(task), Some(42));
+        assert_eq!(task.get(), Some(&Some(42)));
     });
 }
 
@@ -158,10 +158,7 @@ fn one_caller_can_await_two_pickers_in_sequence_without_an_intervening_yield() {
         app.read(|editor| assert_eq!(editor.test_pick().unwrap().label, "Second reading"));
         submit(app);
         app.run_until(LIMIT, |_| task.is_finished());
-        assert_eq!(
-            pollster::block_on(task),
-            Some((region_result, region_result))
-        );
+        assert_eq!(task.get(), Some(&Some((region_result, region_result))));
         app.read(|editor| assert!(!editor.picking() && editor.activities.view().is_none()));
     });
 }
@@ -254,7 +251,7 @@ fn a_late_first_poll_does_not_replace_a_newer_tool() {
         let task = launch(app, Display::sample("Late reading"), |_, _| Ok(42));
         app.update(Editor::begin_crop);
         app.run_until(LIMIT, |_| task.is_finished());
-        assert_eq!(pollster::block_on(task), None);
+        assert_eq!(task.get(), Some(&None));
         app.read(|editor| assert!(editor.cropping()));
     });
 }
@@ -266,7 +263,7 @@ fn a_late_first_poll_refuses_reserved_input_without_replaying_after_release() {
         let task = launch(app, Display::sample("Late reading"), |_, _| Ok(42));
         let block = app.update(|editor| editor.workspace_input.block());
         app.run_until(LIMIT, |_| task.is_finished());
-        assert_eq!(pollster::block_on(task), None);
+        assert_eq!(task.get(), Some(&None));
         app.read(|editor| assert!(!editor.picking()));
 
         drop(block);
@@ -277,7 +274,7 @@ fn a_late_first_poll_refuses_reserved_input_without_replaying_after_release() {
         app.read(|editor| assert!(editor.picking()));
         app.enter(|editor, cx| editor.finish_pick(cx));
         app.run_until(LIMIT, |_| retry.is_finished());
-        assert_eq!(pollster::block_on(retry), None);
+        assert_eq!(retry.get(), Some(&None));
     });
 }
 
@@ -314,7 +311,7 @@ fn cancellation_before_submission_returns_no_value_without_running_measurement()
         app.pump();
         app.enter(|editor, cx| editor.finish_pick(cx));
         app.run_until(LIMIT, |_| task.is_finished());
-        assert_eq!(pollster::block_on(task), None);
+        assert_eq!(task.get(), Some(&None));
         assert!(!called.load(Ordering::Relaxed));
     });
 }
@@ -376,7 +373,7 @@ fn retirement_withdraws_running_work_without_releasing_its_physical_inputs() {
             } else {
                 app.update(|editor| editor.activities.view().unwrap().request_cancel());
                 app.run_until(LIMIT, |_| task.is_finished());
-                assert_eq!(pollster::block_on(task), None);
+                assert_eq!(task.get(), Some(&None));
             }
             app.run_until(LIMIT, |editor| !editor.measurement_pending());
             assert!(call.cancelled.is_cancelled());
@@ -420,7 +417,7 @@ fn errors_and_worker_panics_return_no_value_without_stranding_the_ui() {
             app.pump();
             submit(app);
             app.run_until(LIMIT, |editor| task.is_finished() && !editor.picking());
-            assert_eq!(pollster::block_on(task), None);
+            assert_eq!(task.get(), Some(&None));
             app.read(|editor| {
                 assert!(!editor.interaction_blocked());
                 assert!(editor.activities.view().is_none());
@@ -446,7 +443,7 @@ fn photo_retirement_cancels_the_picker_but_not_an_independently_owned_caller() {
         app.pump();
         app.update(|editor| editor.replace_photo_scope(editor.document.visit.current_source));
         app.run_until(LIMIT, |_| task.is_finished());
-        assert_eq!(pollster::block_on(task), None);
+        assert_eq!(task.get(), Some(&None));
         app.read(|editor| assert!(!editor.picking() && !editor.interaction_blocked()));
     });
 }

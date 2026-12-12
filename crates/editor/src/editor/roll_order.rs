@@ -114,7 +114,7 @@ fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {
 
 #[derive(Default)]
 pub(super) struct View {
-    sort_task: Option<async_executor::Task<()>>,
+    sort_task: Option<crate::application::Task<()>>,
     pub drag: Option<Drag>,
 }
 

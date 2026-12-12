@@ -71,7 +71,7 @@ fn supplied_context_can_spawn_and_await_another_workflow_without_capturing_a_sec
                 let child = cx
                     .spawn(|cx| async move { cx.read(|value| *value + 1) })
                     .unwrap();
-                let value = child.await;
+                let value = child.join().await;
                 cx.update(|state| *state = value * 2).unwrap();
             })
             .unwrap();

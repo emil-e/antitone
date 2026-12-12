@@ -1,7 +1,7 @@
 //! Scoped UI-thread execution with borrowed access to application state.
-use async_executor::{LocalExecutor, Task};
+use async_executor::LocalExecutor;
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     future::{Future, pending},
     pin::Pin,
     rc::{Rc, Weak},
@@ -96,6 +96,65 @@ impl Drop for Application<'_> {
     }
 }
 
+/// Owns an output and any workflow producing it. Dropping it cancels the pending
+/// continuation, not synchronous work already running on a worker.
+#[must_use = "dropping the task cancels any pending continuation"]
+pub struct Task<T> {
+    state: TaskState<T>,
+}
+
+enum TaskState<T> {
+    Completed(T),
+    Spawned {
+        work: async_executor::Task<()>,
+        output: Rc<OnceCell<T>>,
+    },
+}
+
+impl<T> Task<T> {
+    /// Hold an immediately available output without scheduling work.
+    pub fn completed(output: T) -> Self {
+        Self {
+            state: TaskState::Completed(output),
+        }
+    }
+
+    /// A normally completed result, without driving the executor or consuming it.
+    pub fn get(&self) -> Option<&T> {
+        match &self.state {
+            TaskState::Completed(output) => Some(output),
+            TaskState::Spawned { output, .. } => output.get(),
+        }
+    }
+
+    pub fn is_finished(&self) -> bool {
+        match &self.state {
+            TaskState::Completed(_) => true,
+            TaskState::Spawned { work, .. } => work.is_finished(),
+        }
+    }
+
+    /// Wait for and consume the result from within another workflow.
+    pub async fn join(self) -> T {
+        match self.state {
+            TaskState::Completed(output) => output,
+            TaskState::Spawned { work, output } => {
+                work.await;
+                Rc::into_inner(output)
+                    .and_then(OnceCell::into_inner)
+                    .expect("joined task produced its output")
+            }
+        }
+    }
+
+    /// Let any pending workflow continue without retaining its output.
+    pub fn detach(self) {
+        if let TaskState::Spawned { work, .. } = self.state {
+            work.detach();
+        }
+    }
+}
+
 /// Borrowed UI-thread state access, task spawning and update notification.
 /// Use the existing mutable model during synchronous UI, and short context
 /// transactions in continuations; overlapping transactions still panic.
@@ -122,13 +181,17 @@ impl<'scope, T: 'scope> UiContext<'scope, T> {
         self.state();
         let _executor = self.executor.upgrade()?;
         let result = self.with_mut(update);
-        (self.repaint)();
+        self.request_repaint();
         Some(result)
     }
 
+    /// Schedule a paint for feature-owned state without borrowing the application model.
+    pub(crate) fn request_repaint(&self) {
+        (self.repaint)();
+    }
+
     /// Defer the factory itself until the host polls outside the UI borrow.
-    /// Keep the returned library task in its logical owner: dropping it cancels
-    /// the continuation, not already-running synchronous work.
+    /// Completing a task stores its output but does not request repaint.
     pub fn spawn<R, F, Fut>(&self, body: F) -> Option<Task<R>>
     where
         R: 'scope,
@@ -138,7 +201,17 @@ impl<'scope, T: 'scope> UiContext<'scope, T> {
         self.state();
         let executor = self.executor.upgrade()?;
         let cx = self.clone();
-        Some(executor.spawn(async move { body(cx).await }))
+        let output = Rc::new(OnceCell::new());
+        let publish_to = Rc::downgrade(&output);
+        let work = executor.spawn(async move {
+            let result = body(cx).await;
+            if let Some(output) = publish_to.upgrade() {
+                assert!(output.set(result).is_ok(), "a task produces one output");
+            }
+        });
+        Some(Task {
+            state: TaskState::Spawned { work, output },
+        })
     }
 
     // Controller/layout tests have no application state or execution. Starting

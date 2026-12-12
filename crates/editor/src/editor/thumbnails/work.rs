@@ -8,12 +8,12 @@ pub(super) struct ThumbnailWork {
 
 pub(super) struct Pending {
     id: Ticket,
-    _task: async_executor::Task<()>,
+    _task: crate::application::Task<()>,
     _retire: crate::cancellation::CancelOnDrop,
 }
 
 impl ThumbnailWork {
-    pub(super) fn track(&mut self, dispatch: Dispatch, task: async_executor::Task<()>) {
+    pub(super) fn track(&mut self, dispatch: Dispatch, task: crate::application::Task<()>) {
         self.tasks.push(Pending {
             id: dispatch.id,
             _task: task,

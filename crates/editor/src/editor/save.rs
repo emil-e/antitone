@@ -19,7 +19,7 @@ pub(super) type WriteObserver = dyn Fn(WritePhase) + Send + Sync;
 /// The document owns publication of its written baseline independently of a caller's next action.
 #[derive(Default)]
 pub(super) struct State {
-    task: Option<async_executor::Task<()>>,
+    task: Option<crate::application::Task<()>>,
 }
 
 impl State {

@@ -70,7 +70,7 @@ fn unusable_saved_film_base_leaves_source_view_available_and_can_be_replaced() {
 }
 
 #[test]
-fn deferred_proxy_delivery_paints_before_the_working_view_without_a_failure() {
+fn deferred_proxy_delivery_publishes_without_paint_and_draws_before_the_working_view() {
     let file = crate::dng_fixture::Fixture {
         side: 384,
         ..Default::default()
@@ -80,16 +80,16 @@ fn deferred_proxy_delivery_paints_before_the_working_view_without_a_failure() {
         h.update(|e| e.document.project.input = InputSettings::Digital {});
         h.enter(|e, cx| e.add_raws(vec![file.path().to_owned()], cx));
         wait_opened_photo(&mut h);
-        wait_for(&mut h, |e| e.document.visit.working_view.support_ready());
+        wait_for(&mut h, |e| e.active_canvas().developed_proxy.is_some());
 
-        h.enter(|e, cx| {
-            let preview = &mut e.active_canvas_mut().preview;
-            preview.clear();
-            preview.defer_next_delivery();
+        let held = h.enter(|e, cx| {
             let working = &mut e.document.visit.working_view;
             working.clear();
             // Hold the preferred view without pausing the shared GPU workers.
             working.task = cx.spawn(|_| std::future::pending());
+            let preview = &mut e.active_canvas_mut().preview;
+            preview.clear();
+            preview.hold_next_delivery()
         });
 
         h.step();
@@ -109,7 +109,21 @@ fn deferred_proxy_delivery_paints_before_the_working_view_without_a_failure() {
         assert!(h.query_by_label("Loading preview…").is_some());
         assert!(h.query_by_label("Preview unavailable").is_none());
 
-        wait_for(&mut h, |e| e.canvas_frame.displayed.is_some());
+        h.run_until(Duration::from_secs(15), |_| held.produced());
+        h.read(|e| assert!(e.active_canvas().preview.pending()));
+        assert!(held.release());
+        h.run_until(Duration::from_secs(15), |e| {
+            e.active_canvas().preview.rendered().is_some()
+        });
+        h.read(|e| {
+            assert!(!e.active_canvas().preview.pending());
+            assert!(
+                e.canvas_frame.displayed.is_none(),
+                "no paint since publication"
+            );
+        });
+
+        h.step();
         h.render().unwrap();
         let spinner = h.get_by_role_and_label(Role::ProgressIndicator, PREPARING_VIEW);
         let help = h.get_by_role_and_label(Role::Button, "Viewer help").rect();

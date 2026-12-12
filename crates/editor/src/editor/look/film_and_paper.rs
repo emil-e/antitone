@@ -3,7 +3,7 @@ use super::*;
 #[derive(Default)]
 pub(in crate::editor) struct State {
     pub pending: Option<Operation>,
-    pub confirmation: Option<async_executor::Task<()>>,
+    pub confirmation: Option<crate::application::Task<()>>,
 }
 
 impl Editor {

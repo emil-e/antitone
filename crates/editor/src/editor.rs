@@ -272,7 +272,7 @@ pub struct Editor {
     preferences: preferences::Preferences,
     preference_store: Option<preferences::Store>,
     memory_pressure: memory::Pressure,
-    memory_watch: Option<async_executor::Task<()>>,
+    memory_watch: Option<crate::application::Task<()>>,
     document: DocumentScope,
 
     output_services: Option<output::Services>,
