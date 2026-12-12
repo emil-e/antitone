@@ -53,7 +53,7 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
 }
 
 #[test]
-fn find_dust_can_review_uncalibrated_negatives_but_cannot_create_repairs() {
+fn find_dust_opens_only_after_the_film_base_is_measured() {
     use egui::accesskit::Role;
 
     editor_harness(|mut h, _| {
@@ -61,8 +61,21 @@ fn find_dust_can_review_uncalibrated_negatives_but_cannot_create_repairs() {
         wait_opened_photo(&mut h);
         let before = h.read(|editor| {
             assert!(!editor.input().ready());
+            assert!(editor.selected_area().is_some());
             editor.document.state.project.clone()
         });
+        let launch = h.get_by_role_and_label(Role::Button, "Find dust");
+        assert!(launch.accesskit_node().is_disabled());
+        h.enter(|editor, cx| {
+            editor.apply_photo_action(photo_toolbar::Action::FindDust, cx);
+            assert!(!editor.finding_dust());
+            assert!(!editor.activities.has_modal());
+            assert!(editor.document.source);
+            assert_eq!(editor.document.state.project, before);
+        });
+
+        h.update(|editor| editor.set_dmin(Some(DVec3::splat(0.8))));
+        h.step();
         let launch = h.get_by_role_and_label(Role::Button, "Find dust");
         assert!(!launch.accesskit_node().is_disabled());
         launch.click();
@@ -71,14 +84,8 @@ fn find_dust_can_review_uncalibrated_negatives_but_cannot_create_repairs() {
             editor.finding_dust() && editor.status == "Review the suggested locations"
         });
         let approve = h.get_by_role_and_label(Role::Button, "Create 2 repairs");
-        assert!(approve.accesskit_node().is_disabled());
-        let warning = h.get_by_label("Measure the film base before creating repairs.");
-        assert!(warning.rect().top() >= approve.rect().bottom());
-        assert!(h.ctx.content_rect().contains_rect(warning.rect()));
-        h.read(|editor| {
-            assert!(editor.document.source);
-            assert_eq!(editor.document.state.project, before);
-        });
+        assert!(!approve.accesskit_node().is_disabled());
+        h.read(|editor| assert!(!editor.document.source));
     });
 }
 

@@ -68,7 +68,6 @@ impl Editor {
         let cropping = self.cropping();
         let dusting = self.dusting();
         let finding_dust = self.finding_dust();
-        let find_supported = self.find_dust_supported();
         let tool_active = self.tool_interacting();
         let ready = !self.interaction_blocked() && self.selected_area().is_some();
         let commands_enabled = ready && !tool_active && !self.picking();
@@ -158,11 +157,11 @@ impl Editor {
                 "Review dust suggestions on this negative.",
                 finding_dust,
             )
-            .enabled(finding_dust || tool_ready && find_supported)
+            .enabled(finding_dust || self.can_start_find_dust())
             .show(ui);
             if find.clicked() {
                 action = Some(Action::FindDust);
-            } else if !find_supported {
+            } else if !self.find_dust_supported() {
                 find.on_disabled_hover_text(
                     "For film negatives only. Use Dust repair on Digital photos.",
                 );
