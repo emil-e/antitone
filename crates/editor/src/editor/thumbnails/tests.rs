@@ -178,22 +178,6 @@ pub(super) fn key(document: &Document, id: SourceId) -> ImageKey {
 }
 
 #[test]
-fn transient_reference_with_the_same_development_cannot_seed_the_working_photo() {
-    let mut editor = super::super::tests::fixture();
-    super::super::tests::add_ready_fixture(&mut editor);
-    let ready = editor.document.visit.canvas.ready.as_mut().unwrap();
-    ready.record.source.path = "different-reference.ARW".into();
-    ready.thumbnail = Some((
-        FileKey::new(&ready.record.source.path),
-        Arc::new(Proxy::from_cached([1, 1], vec![[0.; 4]], glam::DMat3::IDENTITY).unwrap()),
-    ));
-    editor.seed_thumbnail();
-    let id = editor.document.visit.current_source.unwrap();
-    let key = key(&editor.document, id).source.store_key().unwrap();
-    assert!(editor.document.thumbnails.sources.get_proxy(&key).is_none());
-}
-
-#[test]
 fn captured_locators_distinguish_sources_and_share_aliases() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("photo.ARW");

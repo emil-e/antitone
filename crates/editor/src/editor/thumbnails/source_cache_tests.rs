@@ -43,26 +43,13 @@ async fn gpu() -> (wgpu::Device, crate::gpu::submission::Queue) {
 fn prepare(
     document: &Document,
     cache: &Arc<crate::source::SourceCache>,
-    device: &wgpu::Device,
-    queue: &crate::gpu::submission::Queue,
-    renderers: &crate::editor::display::DisplayFixture,
 ) -> (Ready, Arc<DevelopedSource>) {
     let id = document.project.sources[0].id;
     let path = document.source_path(id).unwrap();
     let expected = document.project.source(id).unwrap();
     let wb = wb(document);
     let file = document.file_key(&path);
-    prepare_source_cached(
-        renderers,
-        device,
-        queue,
-        path,
-        wb,
-        Some(expected),
-        None,
-        Some((cache, file)),
-    )
-    .unwrap()
+    prepare_source_cached(path, wb, Some(expected), None, Some((cache, file))).unwrap()
 }
 
 #[test]
@@ -111,10 +98,8 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
     pollster::block_on(async {
         let file = raw_fixture::bayer_dng();
         let document = document(file.path());
-        let (device, queue) = gpu().await;
-        let renderers = crate::editor::display::DisplayFixture::for_device(&device);
-        let (first, scan) = prepare(&document, &document.cache, &device, &queue, &renderers);
-        let (_, warm) = prepare(&document, &document.cache, &device, &queue, &renderers);
+        let (first, scan) = prepare(&document, &document.cache);
+        let (_, warm) = prepare(&document, &document.cache);
         assert!(Arc::ptr_eq(&scan, &warm));
         assert_eq!(codes(&scan), codes(&warm));
         assert_eq!(
@@ -123,7 +108,7 @@ fn foreground_and_candidate_reads_share_the_scope_cache() {
         );
         let before = document.cache.charges();
         let candidate = document.capture();
-        let (_, borrowed) = prepare(&candidate, &document.cache, &device, &queue, &renderers);
+        let (_, borrowed) = prepare(&candidate, &document.cache);
         assert!(Arc::ptr_eq(&scan, &borrowed));
 
         assert_eq!(document.cache.charges(), before);
@@ -250,7 +235,7 @@ fn background_native_by_product_is_a_foreground_hit_under_the_shared_cpu_limit()
         let native = document.cache.get(&key(&document)).unwrap();
         assert!(document.cache.get_proxy(&key(&document)).is_some());
         assert!(document.cache.charges().retained <= BUDGET);
-        let (_, foreground) = prepare(&document, &document.cache, &device, &queue, &renderers);
+        let (_, foreground) = prepare(&document, &document.cache);
         assert!(Arc::ptr_eq(&native, &foreground));
         document.cache.set_budget(0);
         assert_eq!(document.cache.charges().retained, 0);
@@ -322,9 +307,6 @@ fn cancelled_gpu_ticket_keeps_proper_disk_demand_during_foreground_acquisition()
             std::thread::scope(|scope| {
                 let foreground = scope.spawn(|| {
                     prepare_source_scheduled(
-                        &renderers,
-                        &device,
-                        &queue,
                         path.clone(),
                         white_balance,
                         Some(expected),
@@ -548,14 +530,14 @@ fn source_readiness_leaves_support_lazy_and_explicit_service_preserves_exact_sam
         let document = document(file.path());
         let (device, queue) = gpu().await;
         let renderers = Arc::new(crate::editor::display::DisplayFixture::for_device(&device));
-        let (_, reference) = prepare(&document, &document.cache, &device, &queue, &renderers);
+        let (_, reference) = prepare(&document, &document.cache);
         let expected = crate::flat_field::reference::suggest_region(&reference).unwrap();
         let before = codes(&reference);
         let scheduler = source_loading::SourceLoader::new();
         let services = source::Services::fixture(scheduler.clone(), &device, &queue, &renderers);
         let id = document.project.sources[0].id;
-        let ready = services
-            .prepare(
+        let acquired = services
+            .acquire(
                 source::Request {
                     source: document.source_input(id).unwrap(),
                     correction: Default::default(),
@@ -566,7 +548,7 @@ fn source_readiness_leaves_support_lazy_and_explicit_service_preserves_exact_sam
             .await
             .unwrap();
         let support = crate::background::run(move |_| {
-            crate::flat_field::reference::suggest_region(&ready.developed)
+            crate::flat_field::reference::suggest_region(&acquired.source)
         })
         .await
         .unwrap()

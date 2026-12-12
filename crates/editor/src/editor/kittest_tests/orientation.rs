@@ -15,14 +15,24 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
         wait_for(&mut h, |editor| {
             !editor.interaction_blocked() && editor.document.visit.canvas.ready.is_some()
         });
+        let first = h.read(|editor| editor.document.project.sources[0].id);
+        wait_for(&mut h, |editor| {
+            editor
+                .document
+                .source_input(first)
+                .ok()
+                .and_then(|input| input.cached_key())
+                .and_then(|key| editor.document.cache.get_proxy(&key))
+                .is_some()
+        });
         stage(&mut h, "Photo");
-        let admission = crate::background::testing::pause();
+        let mut held = settling::HeldPhoto::revisit(&h, first);
         h.enter(|editor, cx| {
-            let first = editor.document.project.sources[0].id;
             let second = editor.document.project.sources[1].id;
             editor.browse_photo(second, cx);
             editor.browse_photo(first, cx);
         });
+        held.wait_entered(&mut h);
         h.step();
         h.render().unwrap();
         assert!(
@@ -101,7 +111,7 @@ fn pending_preview_pixels_follow_turn_and_flip_buttons_before_source_completion(
             size = next_size;
             pixels = next_pixels;
         }
-        drop(admission);
+        held.release();
         wait_for(&mut h, |editor| !editor.document.visit.source.pending());
         h.read(|editor| {
             let orientation = editor.photo_orientation();

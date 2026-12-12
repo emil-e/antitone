@@ -556,16 +556,17 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
         wait_settled(&mut harness);
         assert_eq!(working_pixel(&harness), adjusted_pixel_edited);
         let selected = harness.read(|editor| editor.document.visit.current_source);
+        wait_for(&mut harness, |editor| {
+            editor.document.visit.canvas.proxy_task.is_none()
+        });
         let ready = harness.read(|editor| {
             editor
                 .document
                 .visit
                 .canvas
-                .ready
-                .as_ref()
-                .unwrap()
-                .proxy
+                .developed_proxy
                 .clone()
+                .unwrap()
         });
         let mut unsupported = serde_json::to_value(&adjusted).unwrap();
         unsupported["schema"] = serde_json::json!(u32::MAX);
@@ -591,10 +592,9 @@ fn project_widgets_save_precision_order_and_reject_invalid_project_metadata_atom
                         .document
                         .visit
                         .canvas
-                        .ready
+                        .developed_proxy
                         .as_ref()
                         .unwrap()
-                        .proxy
                         .same_source(&ready)
                 )
             });

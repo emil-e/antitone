@@ -859,7 +859,14 @@ impl Editor {
             if working.updating {
                 None
             } else {
-                self.active_canvas().preview.error()
+                let canvas = self.active_canvas();
+                canvas.preview.error().or_else(|| {
+                    if self.canvas_frame.displayed.is_some() {
+                        None
+                    } else {
+                        canvas.proxy_error.as_ref()
+                    }
+                })
             }
         })?;
         let preview = if self.canvas_frame.displayed.is_some() {

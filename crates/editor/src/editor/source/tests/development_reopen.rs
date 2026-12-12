@@ -395,7 +395,7 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
                     Some(ReferenceExposure::Recorded(baseline.ev()))
                 );
             }
-            let ready = developed.prepare_gpu(&renderer, &|| false).unwrap();
+            let ready = developed.into_ready();
             assert_eq!(ready.area, context.source.area());
             let recipe = reopened_project
                 .image_recipe_for_native(id, &ready.developed, None)

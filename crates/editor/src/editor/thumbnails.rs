@@ -208,17 +208,11 @@ impl Thumbnails {
         proxy: Arc<Proxy>,
     ) {
         let path = file.path().to_path_buf();
-        self.seed_at_path(development, &path, file, proxy);
+        let key = crate::source::SourceKey::for_load(&path, file, development);
+        self.seed_proxy(key, proxy);
     }
 
-    pub(super) fn seed_at_path(
-        &mut self,
-        development: &crate::source::Development,
-        path: &std::path::Path,
-        file: FileKey,
-        proxy: Arc<Proxy>,
-    ) {
-        let key = crate::source::SourceKey::for_load(path, file, development);
+    pub(super) fn seed_proxy(&mut self, key: NativeKey, proxy: Arc<Proxy>) {
         self.selected_key = Some(key.clone());
         self.protect_cpu();
         // Readmit a live candidate/selected native by-product after the accepted budget is bound.

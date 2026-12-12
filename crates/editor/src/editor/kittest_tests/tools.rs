@@ -153,7 +153,9 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
         editor_harness(|mut h, capture| {
             h.enter(|e, cx| e.add_raws(vec![fixture("patches.dng")], cx));
             wait_for(&mut h, |e| {
-                !e.interaction_blocked() && e.document.visit.canvas.ready.is_some()
+                !e.interaction_blocked()
+                    && e.document.visit.canvas.ready.is_some()
+                    && e.document.visit.canvas.proxy_task.is_none()
             });
             h.update(|e| {
                 e.set_dmin(Some(DVec3::splat(3000. / 4031.)));
@@ -175,12 +177,13 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
 
                 // Four coarse cells cannot resolve the authored native patch interiors.
                 let services = e.source_services.as_ref().unwrap();
-                let ready = e.document.visit.canvas.ready.as_mut().unwrap();
-                ready.proxy = services
+                let ready = e.document.visit.canvas.ready.as_ref().unwrap();
+                let proxy = services
                     .display
                     .developed_proxy(&ready.developed, 2)
                     .unwrap();
-                assert!(ready.proxy.size().into_iter().all(|edge| edge <= 2));
+                assert!(proxy.size().into_iter().all(|edge| edge <= 2));
+                e.document.visit.canvas.developed_proxy = Some(proxy);
             });
             let (tab, label, kind) = if angle == 0. {
                 ("Conversion", "Pick Dmin (film base)", PickerCase::Dmin)
@@ -199,6 +202,8 @@ fn pickers_paint_the_normal_source_and_positive_in_straightened_frames() {
             h.step();
             h.render().unwrap();
             let (layout, target, matrix, pipeline) = h.read(|e| {
+                let proxy = e.active_canvas().developed_proxy.as_ref().unwrap();
+                assert!(proxy.size().into_iter().all(|edge| edge <= 2));
                 assert!(Arc::ptr_eq(
                     e.canvas_frame.displayed.as_ref().unwrap().view(),
                     e.document.visit.working_view.displayed.as_ref().unwrap(),

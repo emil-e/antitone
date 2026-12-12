@@ -204,8 +204,10 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             );
             assert!(pixels.windows(2).any(|p| p[0][..3] != p[1][..3]));
             bases.push(pixels);
-            let ready = developed.prepare_gpu(&renderer, &|| false).unwrap();
-            assert!(ready.proxy.size().into_iter().all(|n| n > 0 && n <= 1024));
+            let proxy = renderer
+                .developed_proxy(&scan, crate::editor::canvas::PROXY_EDGE)
+                .unwrap();
+            assert!(proxy.size().into_iter().all(|n| n > 0 && n <= 1024));
             let composition = Composition::new(
                 scan.area(),
                 Default::default(),
@@ -222,8 +224,7 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
             let photograph =
                 PhotographRequest::Recipe(Arc::new(document.image_recipe(id).unwrap()));
             for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
-                let work = ready
-                    .proxy
+                let work = proxy
                     .request_frame(kernels.clone(), frame, photograph.clone(), target)
                     .unwrap();
                 let view = pollster::block_on(work.produce(&queue))
@@ -294,7 +295,8 @@ pub(super) fn import_reopen_view_and_bounded_exports(paths: &[PathBuf]) {
                     .reference
                     .as_ref()
                     .map(crate::exposure_reference::ReferenceExposure::ev),
-                ready
+                developed
+                    .context
                     .reference
                     .as_ref()
                     .map(crate::exposure_reference::ReferenceExposure::ev)

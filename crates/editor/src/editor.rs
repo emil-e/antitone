@@ -151,43 +151,34 @@ struct Ready {
     developed: Arc<crate::scan::DevelopedSource>,
     reference: Option<crate::exposure_reference::ReferenceExposure>,
     file: thumbnails::FileKey,
-    thumbnail: Option<(thumbnails::FileKey, Arc<thumbnails::Proxy>)>,
     path: PathBuf,
     area: Rect,
-    // None: not requested; Some(None): no local hint (or explicit roll-search reset).
-    proxy: crate::rendering::preview::GpuProxy,
     record: ResolvedSource,
 }
 
-#[cfg(test)]
 impl Ready {
+    fn key(&self) -> crate::source::SourceKey {
+        crate::source::SourceKey::for_load(&self.path, self.file.clone(), &self.record.development)
+    }
+
+    #[cfg(test)]
     fn white_balance(&self) -> &[f64; 4] {
         &self.record.development.white_balance
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
 fn prepare_source(
-    renderers: &crate::editor::display::DisplayFixture,
-    device: &wgpu::Device,
-    queue: &crate::gpu::submission::Queue,
     path: PathBuf,
     wb: Option<[f64; 4]>,
     expected: Option<&Source>,
     correction: Option<&Arc<Correction>>,
 ) -> Result<(Ready, Arc<DevelopedSource>), Error> {
-    prepare_source_cached(
-        renderers, device, queue, path, wb, expected, correction, None,
-    )
+    prepare_source_cached(path, wb, expected, correction, None)
 }
 
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
 fn prepare_source_cached(
-    renderers: &crate::editor::display::DisplayFixture,
-    device: &wgpu::Device,
-    queue: &crate::gpu::submission::Queue,
     path: PathBuf,
     wb: Option<[f64; 4]>,
     expected: Option<&Source>,
@@ -195,9 +186,6 @@ fn prepare_source_cached(
     cache: Option<(&Arc<crate::source::SourceCache>, thumbnails::FileKey)>,
 ) -> Result<(Ready, Arc<DevelopedSource>), Error> {
     prepare_source_scheduled(
-        renderers,
-        device,
-        queue,
         path,
         wb,
         expected,
@@ -209,11 +197,7 @@ fn prepare_source_cached(
 }
 
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
 fn prepare_source_scheduled(
-    renderers: &crate::editor::display::DisplayFixture,
-    device: &wgpu::Device,
-    queue: &crate::gpu::submission::Queue,
     path: PathBuf,
     wb: Option<[f64; 4]>,
     expected: Option<&Source>,
@@ -253,8 +237,7 @@ fn prepare_source_scheduled(
         sources: Some(developments.provider(cache.map(|(cache, _)| cache.clone()))),
     }
     .load(developments, cancelled)?;
-    renderers.require_device(device)?;
-    let ready = developed.prepare_gpu(&renderers.renderer(queue), cancelled)?;
+    let ready = developed.into_ready();
     let source = ready.developed.clone();
     Ok((ready, source))
 }
@@ -580,31 +563,6 @@ impl Editor {
             .input
             .calibration()
             .and_then(|calibration| calibration.validate().ok())
-    }
-
-    fn seed_thumbnail(&mut self) {
-        let key = self
-            .document
-            .visit
-            .current_source
-            .and_then(|id| self.document.source_input(id).ok()?.cached_key());
-        let Some(ready) = &mut self.document.visit.canvas.ready else {
-            return;
-        };
-        let Some((file, proxy)) = ready.thumbnail.take() else {
-            return;
-        };
-        // Flat-field editing displays a reference while retaining the working source ID.
-        if key.is_some_and(|key| {
-            key.file() == &file && key.development() == &ready.record.development
-        }) {
-            self.document.thumbnails.seed_at_path(
-                &ready.record.development,
-                &ready.path,
-                file,
-                proxy,
-            );
-        }
     }
 
     fn input(&self) -> InputSettings {

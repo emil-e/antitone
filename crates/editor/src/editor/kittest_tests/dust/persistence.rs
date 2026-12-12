@@ -228,7 +228,6 @@ fn repaired_selected_preview_paints_until_the_detailed_view_is_actually_ready() 
         // placeholder must paint rather than winning a worker timing race.
         let admission = crate::background::testing::pause();
         let timing = h.update(|e| {
-            e.seed_thumbnail();
             let source = e.document.visit.current_source.unwrap();
             e.document.visit.pending_preview = Some(
                 e.document

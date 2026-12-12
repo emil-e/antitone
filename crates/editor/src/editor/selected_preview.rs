@@ -104,26 +104,21 @@ impl Editor {
 
     pub(super) fn selected_view(
         &self,
-    ) -> Option<(Rect, crate::rendering::preview::GpuProxy, bool)> {
-        if let Some(ready) = &self.document.visit.canvas.ready
-            && (self.document.visit.working_view.displayed.is_some()
-                || self.document.visit.pending_preview.is_none())
+    ) -> Option<(Rect, Option<crate::rendering::preview::GpuProxy>, bool)> {
+        let visit = &self.document.visit;
+        let acquired = || {
+            let ready = visit.canvas.ready.as_ref()?;
+            Some((ready.area, visit.canvas.developed_proxy.clone(), false))
+        };
+        if visit.working_view.displayed.is_some()
+            && let Some(view) = acquired()
         {
-            return Some((ready.area, ready.proxy.clone(), false));
+            return Some(view);
         }
-
-        self.document
-            .visit
+        visit
             .pending_preview
             .as_ref()
-            .map(|preview| (preview.area(), preview.proxy.clone(), true))
-            .or_else(|| {
-                self.document
-                    .visit
-                    .canvas
-                    .ready
-                    .as_ref()
-                    .map(|ready| (ready.area, ready.proxy.clone(), false))
-            })
+            .map(|preview| (preview.area(), Some(preview.proxy.clone()), true))
+            .or_else(acquired)
     }
 }

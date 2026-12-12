@@ -40,7 +40,7 @@ fn editor(scheduler: source_loading::SourceLoader) -> Editor {
 }
 
 #[test]
-fn ordinary_photo_loading_seeds_the_fresh_opened_document_cache() {
+fn ordinary_photo_loading_retains_the_native_lease_in_the_fresh_document_cache() {
     let scheduler = source_loading::SourceLoader::new();
     let directory = tempfile::tempdir().unwrap();
     let project = directory.path().join("opened.antitone");
@@ -72,10 +72,6 @@ fn ordinary_photo_loading_seeds_the_fresh_opened_document_cache() {
             assert!(Arc::ptr_eq(
                 &e.document.cache.get(&key).unwrap(),
                 &ready.developed
-            ));
-            assert!(Arc::ptr_eq(
-                &e.document.cache.get_proxy(&key).unwrap(),
-                &ready.thumbnail.as_ref().unwrap().1,
             ));
         });
         drop(snapshot);
@@ -283,25 +279,29 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
                 && !e.document.visit.source.pending()
                 && !e.correction().pending()
         });
+        app.run_until(Duration::from_secs(15), |e| {
+            e.document.visit.canvas.proxy_task.is_none()
+        });
         let (negative, correction, expected_pixels) = app.read(|e| {
             assert!(e.correction().prepared().is_some(), "{}", e.status);
             let services = e.source_services.as_ref().unwrap();
             let ready = e.document.visit.canvas.ready.as_ref().unwrap();
             let cold = crate::editor::display::DisplayFixture::for_device(&services.device);
             let (uncorrected, _) = crate::editor::prepare_source(
-                &cold,
-                &services.device,
-                &services.queue,
                 ready.path.clone(),
                 e.document.project.acquisition_wb(),
-                Some(&ready.record.clone().source),
+                Some(&ready.record.source),
                 None,
             )
             .unwrap();
+            let proxy = cold
+                .renderer(&services.queue)
+                .developed_proxy(&uncorrected.developed, crate::editor::canvas::PROXY_EDGE)
+                .unwrap();
             (
                 e.document.project.input.clone(),
                 e.document.state.project.input.flat_field().cloned(),
-                digital_proxy_pixels(e, &uncorrected, None),
+                digital_proxy_pixels(e, &uncorrected, &proxy, None),
             )
         });
         // The fixture really exercises an active GPU correction, not just saved settings.
@@ -309,6 +309,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             digital_proxy_pixels(
                 e,
                 e.document.visit.canvas.ready.as_ref().unwrap(),
+                e.document.visit.canvas.developed_proxy.as_ref().unwrap(),
                 e.correction()
                     .prepared()
                     .map(|correction| correction.gpu.clone()),
@@ -336,6 +337,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             !e.interaction_blocked()
                 && !e.document.visit.source.pending()
                 && !e.correction().pending()
+                && e.document.visit.canvas.proxy_task.is_none()
         });
         app.read(|e| {
             assert_eq!(
@@ -354,6 +356,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             let actual = digital_proxy_pixels(
                 e,
                 e.document.visit.canvas.ready.as_ref().unwrap(),
+                e.document.visit.canvas.developed_proxy.as_ref().unwrap(),
                 e.correction()
                     .prepared()
                     .map(|correction| correction.gpu.clone()),
@@ -419,6 +422,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
     fn digital_proxy_pixels(
         e: &Editor,
         ready: &crate::editor::Ready,
+        proxy: &crate::rendering::preview::GpuProxy,
         field: Option<Arc<crate::photographic::stages::flat_field::GpuFlatField>>,
     ) -> Vec<[f32; 4]> {
         use crate::rendering::preview::{PhotographRequest, ViewKernels};
@@ -429,7 +433,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             crate::geometry::Composition::new(ready.area, Default::default(), Default::default())
                 .unwrap();
         let mut frame = crate::frame_raster::FrameRaster::full(composition).unwrap();
-        frame.output = ready.proxy.size();
+        frame.output = proxy.size();
 
         let mut project = crate::project::Project {
             input: InputSettings::Digital {},
@@ -465,8 +469,7 @@ fn input_switch_clears_live_correction_atomically_and_history_restores_activatio
             )
             .unwrap();
         recipe.neutral.correction = field.as_ref().map(|value| value.field().clone());
-        let work = ready
-            .proxy
+        let work = proxy
             .request_frame(
                 pollster::block_on(ViewKernels::new(device)).unwrap(),
                 frame,

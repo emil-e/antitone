@@ -11,13 +11,50 @@ pub(super) struct HeldPhoto {
 impl HeldPhoto {
     pub(super) fn new() -> Self {
         let first = AtomicBool::new(true);
-        let (provider, held) = ProviderFixture::holding(
+        Self::holding(
             source_loading::SourceLoader::new().provider(None),
             move |_, priority| {
                 priority == source_loading::Priority::Foreground
                     && first.swap(false, Ordering::AcqRel)
             },
-        );
+        )
+    }
+
+    pub(super) fn revisit(harness: &Harness<'_, Editor>, id: SourceId) -> Self {
+        let held = harness.update(|editor| {
+            let key = editor
+                .document
+                .source_input(id)
+                .unwrap()
+                .cached_key()
+                .unwrap();
+            let cache = &editor.document.cache;
+            let proxy = cache
+                .get_proxy(&key)
+                .expect("fixture has a compatible warm thumbnail");
+            // Eviction alone leaves active native leases reusable. Start with only
+            // the actual warmed placeholder so the original request reaches the provider.
+            let cache = Arc::new(crate::source::SourceCache::new(proxy.retained_bytes()));
+            cache.publish_proxy(key.clone(), proxy).unwrap();
+            editor.document.cache = cache.clone();
+            editor.document.thumbnails.sources = cache;
+            let services = editor.source_services.as_ref().unwrap();
+            Self::holding(services.provider(None), move |request, priority| {
+                *request == key && priority == source_loading::Priority::Foreground
+            })
+        });
+        held.install(harness);
+        held
+    }
+
+    fn holding(
+        backend: Arc<dyn crate::source::SourceProvider>,
+        matches: impl Fn(&crate::source::SourceKey, source_loading::Priority) -> bool
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        let (provider, held) = ProviderFixture::holding(backend, matches);
         Self {
             provider,
             held,

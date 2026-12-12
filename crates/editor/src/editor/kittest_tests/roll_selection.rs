@@ -521,9 +521,19 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
         wait_for(&mut h, |e| {
             !e.interaction_blocked() && !e.document.visit.source.pending()
         });
-        let admission = crate::background::testing::pause();
+        wait_for(&mut h, |editor| {
+            editor
+                .document
+                .source_input(first)
+                .ok()
+                .and_then(|input| input.cached_key())
+                .and_then(|key| editor.document.cache.get_proxy(&key))
+                .is_some()
+        });
+        let mut held = settling::HeldPhoto::revisit(&h, first);
         h.get_by_label("roll-0.dng").click();
         h.step();
+        held.wait_entered(&mut h);
         h.step();
         h.read(|e| {
             assert!(e.document.visit.source.pending());
@@ -545,18 +555,17 @@ fn switching_back_uses_source_crop_for_pending_and_ready_views() {
                 crop
             );
         });
-        drop(admission);
+        held.release();
         wait_for(&mut h, |e| {
-            !e.interaction_blocked() && !e.document.visit.source.pending()
+            !e.document.visit.source.pending() && e.document.visit.working_view.displayed.is_some()
         });
         h.read(|e| {
             assert_eq!(
-                e.document
-                    .visit
-                    .canvas
-                    .preview
-                    .rendered()
+                e.canvas_frame
+                    .displayed
+                    .as_ref()
                     .unwrap()
+                    .view()
                     .frame()
                     .composition
                     .crop(),

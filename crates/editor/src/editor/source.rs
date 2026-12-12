@@ -187,39 +187,6 @@ impl Services {
         }
     }
 
-    pub async fn prepare(
-        self,
-        request: Request,
-        cancelled: crate::cancellation::Cancellation,
-    ) -> Result<Ready, String> {
-        let physical = request.source.clone();
-        let sources = request
-            .sources
-            .clone()
-            .unwrap_or_else(|| self.provider(None));
-        let mut developed = self.clone().develop(request, cancelled.clone()).await?;
-        if developed.camera_proxy.is_none() {
-            let proxy = physical.proxy(sources.as_ref(), source_loading::Priority::Foreground);
-            developed.camera_proxy = Some(
-                futures_lite::future::or(
-                    async {
-                        cancelled.wait().await;
-                        Err(Error::Cancelled)
-                    },
-                    proxy,
-                )
-                .await
-                .map_err(|error| error.to_string())?,
-            );
-        }
-        crate::background::run(move |_| {
-            developed.prepare_gpu(&self.display, &|| cancelled.is_cancelled())
-        })
-        .await
-        .map_err(|_| "Source preparation worker panicked".to_owned())?
-        .map_err(|error| error.to_string())
-    }
-
     /// Acquire captured inputs without preparing viewer resources.
     pub async fn acquire(
         self,
@@ -231,7 +198,7 @@ impl Services {
             .map(|value| value.context)
     }
 
-    async fn develop(
+    pub(super) async fn develop(
         self,
         mut request: Request,
         cancelled: crate::cancellation::Cancellation,
@@ -335,52 +302,15 @@ impl Request {
 }
 
 impl Developed {
-    pub fn prepare_gpu(
-        self,
-        display: &crate::rendering::preview::PreviewRenderer,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Ready, Error> {
-        if cancelled() {
-            return Err(Error::UnusableSample("document source work retired"));
-        }
-        let source = &self.context.source;
-        let tick = std::time::Instant::now();
-        let proxy = self
-            .camera_proxy
-            .map_or_else(|| thumbnails::Proxy::from_source(source).map(Arc::new), Ok)?;
-        let thumbnail = Some((self.file.clone(), proxy));
-        let proxy_seconds = tick.elapsed().as_secs_f64();
-        let tick = std::time::Instant::now();
-        display.targets()?;
-        let renderer_seconds = tick.elapsed().as_secs_f64();
-        let tick = std::time::Instant::now();
-        let area = source.area();
-        let proxy = display.developed_proxy(source, 1024)?;
-        let images_seconds = tick.elapsed().as_secs_f64();
-        let Timing {
-            started,
-            development_seconds,
-        } = self.timing;
-
-        log::debug!(
-            seconds = started.elapsed().as_secs_f64(),
-            development_seconds,
-            proxy_seconds,
-            renderer_seconds,
-            images_seconds;
-            "selected_source"
-        );
-
-        Ok(Ready {
+    pub(super) fn into_ready(self) -> Ready {
+        Ready {
+            area: self.context.source.area(),
             developed: self.context.source,
             reference: self.context.reference,
             file: self.file,
-            thumbnail,
             path: self.path,
-            area,
-            proxy,
             record: self.record,
-        })
+        }
     }
 }
 
@@ -472,7 +402,6 @@ impl Editor {
 
     fn load_photo(&mut self, selected: crate::project::SourceId, cx: &UiContext<'_, Self>) {
         let started = std::time::Instant::now();
-        self.seed_thumbnail();
         self.replace_photo_scope(Some(selected));
         self.document.roll_selection.reconcile(
             &self.document.state.project,
@@ -530,11 +459,34 @@ impl Editor {
         let Some(task) = cx.spawn(move |cx| async move {
             let _retire = retire;
             let result = match services {
-                Some(services) => services.prepare(request, cancelled).await.map(Box::new),
+                Some(services) => {
+                    services
+                        .develop(request, cancelled)
+                        .await
+                        .map(|mut developed| {
+                            log::debug!(
+                                seconds = developed.timing.started.elapsed().as_secs_f64(),
+                                development_seconds = developed.timing.development_seconds;
+                                "selected_source"
+                            );
+                            let proxy = developed.camera_proxy.take();
+                            (Box::new(developed.into_ready()), proxy)
+                        })
+                }
                 None => Err("Source services unavailable".into()),
             };
             drop(activity);
-            cx.update(|editor| editor.source_result(result));
+            cx.update(|editor| match result {
+                Ok((ready, camera_proxy)) => {
+                    let key = camera_proxy.map(|proxy| (ready.key(), proxy));
+                    editor.source_result(Ok(ready));
+                    if let Some((key, proxy)) = key {
+                        editor.document.thumbnails.seed_proxy(key, proxy);
+                    }
+                    editor.prepare_selected_proxy(&cx);
+                }
+                Err(error) => editor.source_result(Err(error)),
+            });
         }) else {
             self.source_result(Err("Application stopped".into()));
             return;

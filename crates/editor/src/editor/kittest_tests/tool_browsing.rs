@@ -133,7 +133,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
         let (reference, region) = harness.read(|editor| {
             let state = editor.document.flat_edit().unwrap();
             (
-                state.view.ready.as_ref().unwrap().developed.clone(),
+                state.view.ready.as_ref().unwrap().source.developed.clone(),
                 state.region.unwrap(),
             )
         });
@@ -150,7 +150,7 @@ fn flat_reference_survives_browsing_and_apply_uses_its_captured_reference() {
                 let state = editor.document.flat_edit().unwrap();
                 assert!(Arc::ptr_eq(
                     &reference,
-                    &state.view.ready.as_ref().unwrap().developed
+                    &state.view.ready.as_ref().unwrap().source.developed
                 ));
                 assert_eq!(state.region, Some(region));
                 assert_eq!(editor.document.state.project, before);

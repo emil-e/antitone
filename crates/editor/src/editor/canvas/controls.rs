@@ -258,6 +258,7 @@ impl Editor {
         let visit = &self.document.visit;
         let working = &visit.working_view;
         let view_pending = visit.source.pending()
+            || (self.canvas_frame.displayed.is_none() && visit.canvas.proxy_task.is_some())
             || (working.error.is_none() && (working.updating || visit.canvas.preview.pending()));
 
         const SPINNER_SIZE: f32 = 16.;

@@ -84,6 +84,46 @@ fn selected_photo_preparation_does_not_block_edits_and_publication_preserves_the
 }
 
 #[test]
+fn retiring_the_visit_drops_its_pending_canvas_proxy() {
+    let loader = source_loading::SourceLoader::new();
+    let mut editor = editor(loader.provider(None));
+    let other_path = path().with_file_name("roll-1.dng");
+    let other = editor
+        .document
+        .state
+        .register(crate::project::Source::new(other_path.clone()))
+        .unwrap();
+    let (release, gate) = futures_channel::oneshot::channel();
+    with_application(editor, |app| {
+        start(app);
+        app.update(|editor| editor.document.visit.canvas.proxy_gate = Some(gate));
+        app.run_until(Duration::from_secs(15), |editor| {
+            !editor.document.visit.source.pending()
+        });
+        app.read(|editor| {
+            assert!(editor.source_context().is_some());
+            assert!(editor.document.visit.canvas.proxy_task.is_some());
+        });
+        app.enter(|editor, cx| editor.browse_photo(other, cx));
+        app.run_until(Duration::from_secs(15), |editor| {
+            !editor.document.visit.source.pending()
+                && editor.document.visit.canvas.proxy_task.is_none()
+        });
+        assert!(
+            release.send(Ok(())).is_err(),
+            "departed proxy can no longer publish"
+        );
+        app.read(|editor| {
+            let canvas = &editor.document.visit.canvas;
+            let ready = canvas.ready.as_ref().unwrap();
+            assert_eq!(ready.path, other_path);
+            assert!(canvas.developed_proxy.is_some());
+            assert!(canvas.proxy_error.is_none());
+        });
+    });
+}
+
+#[test]
 fn a_picker_opened_during_photo_preparation_waits_for_its_captured_precise_input() {
     let (provider, control) = held_provider();
     let mut editor = editor(provider);
