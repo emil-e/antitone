@@ -30,7 +30,7 @@ fn reveal(harness: &mut Harness<'_, Editor>) {
     harness.step();
 }
 
-fn elapse(harness: &mut Harness<'_, Editor>, seconds: f64) {
+pub(super) fn elapse(harness: &mut Harness<'_, Editor>, seconds: f64) {
     harness.input_mut().time = Some(harness.ctx.input(|input| input.time) + seconds);
     harness.step();
     harness.input_mut().time = None;

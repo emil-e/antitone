@@ -280,6 +280,19 @@ pub(in crate::editor) fn drawer_body<R>(
     result
 }
 
+pub(super) fn tool_warning(ui: &mut Ui, reason: &str) {
+    ui.add_space(INSPECTOR_BODY_GAP);
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(reason)
+                .small()
+                .color(ui.visuals().warn_fg_color),
+        )
+        .halign(egui::Align::Min)
+        .wrap(),
+    );
+}
+
 impl ToolGroup<'_> {
     pub(in crate::editor) fn drawer_actions(
         self,
@@ -320,15 +333,7 @@ impl ToolGroup<'_> {
             })
             .inner;
             if let Some(reason) = warning {
-                ui.add_space(INSPECTOR_BODY_GAP);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(reason)
-                            .small()
-                            .color(ui.visuals().warn_fg_color),
-                    )
-                    .wrap(),
-                );
+                tool_warning(ui, reason);
             }
             actions
         });

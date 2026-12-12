@@ -601,6 +601,59 @@ fn missing_area_cues_follow_the_photo_and_clear_without_an_inspector_panel() {
 }
 
 #[test]
+fn analyze_consequence_and_sampling_warning_stay_visible_after_fullscreen_idle() {
+    editor_harness(|mut h, _| {
+        h.enter(|editor, cx| {
+            editor.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx)
+        });
+        wait_opened_photo(&mut h);
+        set_layout(&mut h, egui::vec2(800., 600.), 270.);
+        h.update(|editor| editor.set_test_photo_settings(|photo| photo.exposure = 1.25));
+        show_confirmation(&mut h);
+        let before = h.read(|editor| editor.document.state.project.clone());
+        h.update(|editor| {
+            editor
+                .document
+                .analysis_review_mut()
+                .unwrap()
+                .approved
+                .entries[0]
+                .areas
+                .picture = None;
+        });
+        h.step();
+
+        let check_warning = |h: &Harness<'_, Editor>| {
+            let warning = h.get_by_label(
+                "Picture area is missing\nAnalyze replaces your Photo edits and removes local layers and masks.",
+            );
+            let apply = h.get_by_label("Analyze roll");
+            assert!(!apply.accesskit_node().is_disabled());
+            assert!(warning.rect().top() >= apply.rect().bottom());
+            assert!(h.ctx.content_rect().contains_rect(warning.rect()));
+        };
+        check_warning(&h);
+        h.key_press(egui::Key::F);
+        h.step();
+        h.read(|editor| assert!(editor.fullscreen_requested()));
+        h.event(egui::Event::PointerGone);
+        fullscreen::elapse(&mut h, 5.);
+        check_warning(&h);
+        save_capture(&h.render().unwrap(), "analyze-fullscreen-warning");
+
+        h.key_press(egui::Key::Escape);
+        h.step();
+        h.update(|editor| editor.fullscreen_changed(false));
+        h.step();
+        h.read(|editor| {
+            assert!(editor.fullscreen.is_none());
+            assert!(editor.document.analysis_review().is_some());
+            assert_eq!(editor.document.state.project, before);
+        });
+    });
+}
+
+#[test]
 fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() {
     editor_harness_with_thumbnails(true, |mut harness, _| {
         harness.enter(|editor, cx| {

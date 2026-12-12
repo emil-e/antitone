@@ -149,7 +149,9 @@ impl Editor {
         const STACK_BELOW: f32 = 380.;
         let stacked = !fullscreen && ui.available_width() < STACK_BELOW;
         let bar = if fullscreen {
-            ui::ViewerBar::Overlay
+            ui::ViewerBar::Overlay {
+                warning: hosted.as_ref().and_then(|tool| tool.warning.as_deref()),
+            }
         } else {
             ui::ViewerBar::Docked { stacked }
         };
