@@ -1,5 +1,5 @@
 use super::{
-    CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, TextAction, feedback,
+    CONTROL_HEIGHT, INSPECTOR_ROW_HEIGHT, InspectorAction, TextAction, feedback,
     icons::{self, Icon},
     instrument_label,
 };
@@ -80,17 +80,12 @@ impl<'a> ToolButton<'a> {
         })
     }
 
-    pub(in crate::editor) fn show_labelled(self, ui: &mut Ui, label: &str) -> Response {
-        self.show_with(ui, |ui, size| {
-            icons::labelled_button_at(
-                ui,
-                self.icon,
-                self.enabled,
-                self.name,
-                label,
-                self.help,
-                size,
-            )
+    pub(in crate::editor) fn show_inspector(self, ui: &mut Ui, label: &str) -> Response {
+        self.show_with(ui, |ui, _| {
+            InspectorAction::new(label, self.help)
+                .with_icon(self.icon, self.name)
+                .enabled(self.enabled)
+                .show(ui)
         })
     }
 

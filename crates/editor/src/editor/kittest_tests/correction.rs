@@ -781,6 +781,20 @@ fn correction_widgets_measure_original_inputs_render_thumbnails_toggle_and_reope
                 .accesskit_node()
                 .is_disabled()
         );
+        let role = egui::accesskit::Role::Button;
+        scroll_to_control(&mut harness, role, "Choose reference…");
+        let choose = harness
+            .get_by_role_and_label(role, "Choose reference…")
+            .rect();
+        let analyze = harness.get_by_role_and_label(role, "Analyze roll…").rect();
+        assert_eq!(choose.left(), analyze.left());
+        assert_eq!(choose.height(), analyze.height());
+        harness.event(egui::Event::PointerGone);
+        harness.step();
+        save_capture(
+            &harness.render().unwrap(),
+            "correction-choose-reference-offscreen",
+        );
         // The reference chooser itself remains native acceptance; use its resulting path.
         harness.enter(|editor, cx| editor.begin_flat_edit(reference.clone(), None, cx));
         wait_for(&mut harness, |e| !e.interaction_blocked());

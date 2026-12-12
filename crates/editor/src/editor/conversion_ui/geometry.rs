@@ -90,7 +90,7 @@ impl Editor {
         };
         if ToolButton::tool(Icon::BatchCrop, "Auto-crop roll", help, active)
             .enabled(active || auto_crop::review_available(self))
-            .show_labelled(ui, "Auto-crop roll…")
+            .show_inspector(ui, "Auto-crop roll…")
             .clicked()
         {
             if active {

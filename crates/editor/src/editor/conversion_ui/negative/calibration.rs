@@ -54,7 +54,7 @@ impl Editor {
         let enabled = self.tool_start_available() && self.document.visit.current_source.is_some();
         if ui::ToolButton::command(ui::Icon::Analyze, label, help)
             .enabled(enabled)
-            .show_labelled(ui, label)
+            .show_inspector(ui, label)
             .clicked()
         {
             if active {

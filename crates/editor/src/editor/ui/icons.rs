@@ -597,47 +597,6 @@ pub(in crate::editor) fn button_at(
     .inner
 }
 
-/// A single, quietly framed target with the same leading icon alignment as a square button.
-pub(super) fn labelled_button_at(
-    ui: &mut Ui,
-    icon: Icon,
-    enabled: bool,
-    name: &str,
-    label: &str,
-    help: &str,
-    height: f32,
-) -> Response {
-    ui.push_id(name, |ui| {
-        ui.add_enabled_ui(enabled, |ui| {
-            let icon_size = height.min(16.);
-            ui.spacing_mut().button_padding.x = (height - icon_size) * 0.5;
-            let icon_id = ui.make_persistent_id("icon");
-            let button =
-                egui::Button::new((egui::Atom::custom(icon_id, Vec2::splat(icon_size)), label))
-                    .frame_when_inactive(false)
-                    .truncate()
-                    .min_size(egui::vec2(0., height))
-                    .atom_ui(ui);
-            if let Some(rect) = button.rect(icon_id) {
-                icon.paint(
-                    ui,
-                    rect,
-                    Stroke::new(1.5, ui.style().interact(&button.response).fg_stroke.color),
-                );
-            }
-            let response = button.response;
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
-            });
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_description(help));
-            response.on_hover_text(help).on_disabled_hover_text(help)
-        })
-        .inner
-    })
-    .inner
-}
-
 pub(in crate::editor) fn toggle(
     ui: &mut Ui,
     icon: Icon,

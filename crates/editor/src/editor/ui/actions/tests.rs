@@ -60,6 +60,84 @@ fn text_actions_fit_their_labels_and_keep_ids_and_supplied_availability() {
 }
 
 #[test]
+fn inspector_actions_show_a_resting_frame_and_pad_both_sides_of_their_content() {
+    for scale in [1., 2.] {
+        let context = Context::default();
+        context.set_pixels_per_point(scale);
+        let draw = |events| {
+            frame(&context, 270., true, events, |ui| {
+                ui.vertical(|ui| {
+                    super::super::inspector_spacing(ui);
+                    [
+                        InspectorAction::new("Choose reference…", "Choose a film-free RAW")
+                            .show(ui),
+                        InspectorAction::new("Analyze roll…", "Measure the film base")
+                            .with_icon(Icon::Analyze, "Analyze roll…")
+                            .show(ui),
+                    ]
+                })
+                .inner
+            })
+        };
+        draw(vec![]);
+        let ([text_only, icon], output) = draw(vec![]);
+        for (response, label) in [(&text_only, "Choose reference…"), (&icon, "Analyze roll…")] {
+            let shape = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.rect == response.rect
+                            && rect.fill != egui::Color32::TRANSPARENT =>
+                    {
+                        Some(rect)
+                    }
+                    _ => None,
+                })
+                .expect("visible frame before hover or focus");
+            assert_ne!(shape.stroke, egui::Stroke::NONE);
+            let text = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == label => {
+                        assert!(!text.galley.elided);
+                        Some(text.galley.rect.translate(text.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .expect("visible button label");
+            let right_inset = response.rect.right() - text.right();
+            assert!(right_inset >= 7.);
+            assert!((text.center().y - response.rect.center().y).abs() <= 1. / scale);
+            if response.id == text_only.id {
+                assert!((text.left() - response.rect.left() - right_inset).abs() <= 1. / scale);
+            } else {
+                let icon_bounds = output
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| match &shape.shape {
+                        egui::Shape::Path(path) => {
+                            let bounds = egui::Rect::from_points(&path.points);
+                            response.rect.contains_rect(bounds).then_some(bounds)
+                        }
+                        _ => None,
+                    })
+                    .reduce(|a, b| a.union(b))
+                    .expect("visible icon");
+                assert!(icon_bounds.left() - response.rect.left() >= 7.);
+                assert!(text.left() - icon_bounds.right() >= 5.);
+            }
+        }
+        assert_eq!(text_only.rect.height(), icon.rect.height());
+        context.memory_mut(|memory| memory.request_focus(icon.id));
+        let ([_, focused], _) = draw(key(egui::Key::Space));
+        assert!(focused.clicked());
+        assert_eq!(icon.rect, focused.rect);
+    }
+}
+
+#[test]
 fn toolbar_measurement_matches_allocation_without_advancing_layout_or_ids() {
     for scale in [1., 2.] {
         for width in [315., 270.] {
