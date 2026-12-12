@@ -1,4 +1,4 @@
-use super::ToolBar;
+use super::{ToolBar, tools::tool_warning};
 use egui::Ui;
 
 pub(in crate::editor) const VIEWER_BAR_HEIGHT: f32 = 40.;
@@ -21,16 +21,16 @@ struct OverlayState {
 }
 
 #[derive(Clone, Copy)]
-pub enum ViewerBar {
+pub enum ViewerBar<'a> {
     Docked { stacked: bool },
-    Overlay,
+    Overlay { warning: Option<&'a str> },
 }
 
 fn overlay_id() -> egui::Id {
     egui::Id::new("fullscreen-viewer-controls")
 }
 
-impl ViewerBar {
+impl ViewerBar<'_> {
     /// Reserve one shared baseline, or give photo tools a second row in the stacked bar.
     pub fn control_rows(
         self,
@@ -77,7 +77,7 @@ impl ViewerBar {
                     .show(ui, contents)
                     .inner,
             ),
-            Self::Overlay => {
+            Self::Overlay { warning } => {
                 let context = ui.ctx();
                 let id = overlay_id();
                 let layer = egui::LayerId::new(egui::Order::Foreground, id);
@@ -104,7 +104,10 @@ impl ViewerBar {
                                 || state.rect.is_some_and(|rect| rect.contains(point)))
                     })
                 });
-                let held = near_controls
+                // Tool feedback stays readable while the associated actions are available.
+                let pinned = warning.is_some();
+                let held = pinned
+                    || near_controls
                     || focused
                     || dragging
                     || context.text_edit_focused()
@@ -119,8 +122,8 @@ impl ViewerBar {
                         state.show_until - time,
                     ));
                 }
-                let opacity =
-                    context.animate_bool_with_time(id.with("visible"), visible, OVERLAY_FADE);
+                let fade = if pinned { 0. } else { OVERLAY_FADE };
+                let opacity = context.animate_bool_with_time(id.with("visible"), visible, fade);
                 if opacity == 0. {
                     context.data_mut(|data| data.insert_temp(id, state));
                     return None;
@@ -141,7 +144,14 @@ impl ViewerBar {
                                 ui.set_min_height(
                                     VIEWER_BAR_HEIGHT - 2. * ui.spacing().window_margin.topf(),
                                 );
-                                contents(ui)
+                                let result = contents(ui);
+                                if let Some(reason) = warning {
+                                    ui.with_layout(
+                                        egui::Layout::top_down(egui::Align::Max),
+                                        |ui| tool_warning(ui, reason),
+                                    );
+                                }
+                                result
                             })
                             .inner
                     });

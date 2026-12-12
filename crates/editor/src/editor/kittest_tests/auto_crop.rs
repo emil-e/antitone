@@ -358,6 +358,28 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                 &h.render().unwrap(),
                 &format!("crop-all-unavailable-{name}"),
             );
+
+            h.key_press(egui::Key::F);
+            h.step();
+            h.read(|editor| assert!(editor.fullscreen_requested()));
+            h.event(egui::Event::PointerGone);
+            fullscreen::elapse(&mut h, 5.);
+            let notice = h.get_by_label("No crops found. Try cropping these photos by hand.");
+            let apply = h.get_by_label("Apply");
+            assert!(apply.accesskit_node().is_disabled());
+            assert!(notice.rect().top() >= apply.rect().bottom());
+            assert!(h.ctx.content_rect().contains_rect(notice.rect()));
+            assert!(notice.rect().x_range().intersects(apply.rect().x_range()));
+            save_capture(
+                &h.render().unwrap(),
+                &format!("crop-all-unavailable-fullscreen-{name}"),
+            );
+
+            h.key_press(egui::Key::Escape);
+            h.step();
+            h.update(|editor| editor.fullscreen_changed(false));
+            h.step();
+            h.read(|editor| assert!(editor.fullscreen.is_none()));
             click_action(&mut h, "Cancel");
             h.read(|editor| assert_eq!(editor.document.state.project, before));
             h.read(|editor| assert!(!editor.document.dirty()));
