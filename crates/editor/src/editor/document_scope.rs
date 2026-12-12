@@ -226,8 +226,10 @@ impl DocumentScope {
         document
     }
 
-    #[cfg(test)]
-    pub fn source_key(&self, id: SourceId) -> Result<crate::source::SourceKey, crate::Error> {
+    pub(super) fn source_key(
+        &self,
+        id: SourceId,
+    ) -> Result<crate::source::SourceKey, crate::Error> {
         self.state.source_key_with(id, &self.initialization)
     }
 

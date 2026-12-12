@@ -130,17 +130,26 @@ impl Document {
         self.source_key_with(id, &Default::default())
     }
 
-    #[cfg(test)]
-    pub fn source_key_with(
+    pub(super) fn source_key_with(
         &self,
         id: SourceId,
         initialization: &crate::photo_acquisition::Initialization,
     ) -> Result<crate::source::SourceKey> {
-        self.source_input(id, initialization)?
-            .cached_key()
-            .ok_or(Error::UnusableSample(
-                "source interpretation has not been acquired",
-            ))
+        let source = self.project.source(id)?;
+        let path = self.source_path(id)?;
+        let file = self.file_key(&path);
+        let mode = crate::photo_acquisition::development_request(&self.project.input).mode;
+        let capture = initialization.developments.request(
+            source,
+            file.path(),
+            mode,
+            &self.development_metadata,
+        );
+        Ok(crate::source::SourceKey::for_load(
+            &path,
+            file,
+            capture.resolved()?,
+        ))
     }
 
     pub(super) fn capture_source_files(&mut self) -> Result<()> {

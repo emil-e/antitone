@@ -231,19 +231,6 @@ impl CapturedInput {
         }
     }
 
-    /// Develop the captured RAW without metering or preparing a positive image.
-    pub async fn native_source(
-        &self,
-        provider: &dyn SourceProvider,
-        priority: Priority,
-    ) -> Result<Arc<crate::scan::DevelopedSource>, Error> {
-        let (key, _) = self
-            .inspect(provider)
-            .await
-            .map_err(|error| Error::Raw(format!("{}: {error}", self.path().display())))?;
-        load_native(provider, &key, priority).await
-    }
-
     pub async fn source(
         &self,
         provider: &dyn SourceProvider,
@@ -422,20 +409,6 @@ impl CapturedInput {
     }
 }
 
-async fn load_native(
-    provider: &dyn SourceProvider,
-    key: &SourceKey,
-    priority: Priority,
-) -> Result<Arc<crate::scan::DevelopedSource>, Error> {
-    let source = provider.load_source(key.clone(), priority).await?;
-    if !key.matches(&source) {
-        return Err(Error::Project(
-            "prepared source differs from requested development".into(),
-        ));
-    }
-    Ok(source)
-}
-
 /// Acquire physical inputs before resolving the captured photo's exposure.
 pub(crate) async fn load_photo(
     provider: &dyn SourceProvider,
@@ -444,7 +417,12 @@ pub(crate) async fn load_photo(
     input: InputInterpretation,
     reference: Arc<OnceLock<ReferenceExposure>>,
 ) -> Result<PreparedSource, Error> {
-    let source = load_native(provider, &key, priority).await?;
+    let source = provider.load_source(key.clone(), priority).await?;
+    if !key.matches(&source) {
+        return Err(Error::Project(
+            "prepared source differs from requested development".into(),
+        ));
+    }
     let preview = if !input.is_negative() && reference.get().is_none() {
         provider.load_preview(key.clone()).await
     } else {
@@ -515,38 +493,6 @@ mod tests {
             crate::source::UNITY_WB
         );
         loader.close();
-    }
-
-    #[test]
-    fn native_digital_acquisition_does_not_request_a_metering_preview() {
-        use crate::source::{PreviewFuture, SourceFuture};
-
-        struct NativeOnly(SourceLoader);
-
-        impl SourceProvider for NativeOnly {
-            fn load_source(&self, key: SourceKey, priority: Priority) -> SourceFuture<'_> {
-                self.0.load_source(key, priority)
-            }
-
-            fn load_preview(&self, _: SourceKey) -> PreviewFuture<'_> {
-                panic!("native acquisition must not start Digital metering");
-            }
-        }
-
-        let file = crate::raw::fixture::bayer_dng();
-        let digital = InputInterpretation::Digital;
-        let input = CapturedInput::reference(
-            file.path().to_owned(),
-            FileKey::new(file.path()),
-            development_request(digital),
-            digital,
-            Arc::default(),
-        );
-        let provider = NativeOnly(SourceLoader::new());
-        let native = block_on(input.native_source(&provider, Priority::Foreground)).unwrap();
-        assert_eq!(native.path(), file.path().canonicalize().unwrap());
-        assert!(input.reference_exposure().get().is_none());
-        provider.0.close();
     }
 
     #[test]
