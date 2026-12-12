@@ -2,6 +2,7 @@ use super::*;
 
 impl tool::Tool for Review {
     fn presentation(&self, editor: &Editor) -> tool::Presentation {
+        let calibrated = editor.input().ready();
         tool::Presentation {
             identity: ui::ToolIdentity {
                 icon: ui::icons::Icon::FindDust,
@@ -11,12 +12,13 @@ impl tool::Tool for Review {
                 let n = Self::checked(&choice.candidates, self.sensitivity).count();
                 tool::Actions::Confirm(tool::Primary {
                     label: format!("Create {n} repair{}", if n == 1 { "" } else { "s" }).into(),
-                    enabled: n > 0 && self.same_frame(editor),
+                    enabled: n > 0 && calibrated && self.same_frame(editor),
                 })
             } else {
                 tool::Actions::Cancel
             },
-            warning: None,
+            warning: (!calibrated && matches!(*self.phase.borrow(), Phase::Choosing(_)))
+                .then(|| "Measure the film base before creating repairs".into()),
             help: "Select a patch to inspect it at 100%. Click an outline to reveal its patch without moving the view. Unchecked suggestions stay out of the repair batch. Hold H to hide outlines.",
             navigation_help: None,
             fit_label: "Fit",

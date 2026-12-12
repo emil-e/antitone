@@ -47,6 +47,61 @@ fn narrow_viewer_keeps_find_dust_and_review_actions_in_separate_surfaces() {
 }
 
 #[test]
+fn find_dust_can_review_uncalibrated_negatives_but_cannot_create_repairs() {
+    use egui::accesskit::Role;
+
+    editor_harness(|mut h, _| {
+        h.enter(|editor, cx| editor.add_raws(vec![fixture("dust-pair.dng")], cx));
+        wait_opened_photo(&mut h);
+        let before = h.read(|editor| {
+            assert!(!editor.input().ready());
+            editor.document.state.project.clone()
+        });
+        let launch = h.get_by_role_and_label(Role::Button, "Find dust");
+        assert!(!launch.accesskit_node().is_disabled());
+        launch.click();
+        h.step();
+        wait_for_with_timeout(&mut h, Duration::from_secs(30), |editor| {
+            editor.finding_dust() && editor.status == "Review the suggested locations"
+        });
+        let approve = h.get_by_role_and_label(Role::Button, "Create 2 repairs");
+        assert!(approve.accesskit_node().is_disabled());
+        h.read(|editor| {
+            assert!(editor.document.source);
+            assert_eq!(editor.document.state.project, before);
+        });
+    });
+}
+
+#[test]
+fn digital_photos_allow_manual_dust_repair_but_not_find_dust() {
+    use egui::accesskit::Role;
+
+    editor_harness(|mut h, _| {
+        stage(&mut h, "Conversion");
+        h.get_by_role_and_label(Role::RadioButton, "Digital")
+            .click();
+        h.step();
+        h.enter(|editor, cx| editor.add_raws(vec![fixture("dust-pair.dng")], cx));
+        wait_opened_photo(&mut h);
+
+        let find = h.get_by_role_and_label(Role::Button, "Find dust");
+        assert!(find.accesskit_node().is_disabled());
+        h.enter(|editor, cx| {
+            editor.apply_photo_action(photo_toolbar::Action::FindDust, cx);
+            assert!(!editor.finding_dust());
+            assert!(!editor.activities.has_modal());
+        });
+
+        let repair = h.get_by_role_and_label(Role::Button, "Dust repair");
+        assert!(!repair.accesskit_node().is_disabled());
+        repair.click();
+        h.step();
+        h.read(|editor| assert!(editor.dusting()));
+    });
+}
+
+#[test]
 #[ignore = "requires a private ANTITONE_DUST_TEST_RAW with several findings"]
 fn private_find_dust_review_and_repaired_canvas() {
     let raw = PathBuf::from(std::env::var_os("ANTITONE_DUST_TEST_RAW").unwrap());

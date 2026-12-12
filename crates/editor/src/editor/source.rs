@@ -44,7 +44,12 @@ impl Editor {
         &self,
     ) -> Result<impl Future<Output = Result<Context, String>> + use<>, String> {
         let correction = self.correction();
-        let ready = self.source_context();
+        let ready = self
+            .active_canvas()
+            .input
+            .ready
+            .as_ref()
+            .map(|ready| (ready.developed.clone(), ready.reference.clone()));
         let request = if ready.is_none() {
             let id = self
                 .document
@@ -52,31 +57,33 @@ impl Editor {
                 .current_source
                 .ok_or("No selected photo")?;
 
-            let services = self
-                .source_services
-                .clone()
+            let provider = self
+                .source_provider()
                 .ok_or("Source services unavailable")?;
-            Some((
-                services,
-                self.photo_request(id).map_err(|error| error.to_string())?,
-            ))
+            let input = self.document.source_input(id).map_err(|e| e.to_string())?;
+            Some((provider, input))
         } else {
             None
         };
 
-        let cancelled = crate::cancellation::Cancellation::default();
-        let retire = cancelled.cancel_on_drop();
         // Keep acquisition state off callers' stacks, including the already-ready fast path.
         Ok(Box::pin(async move {
-            let _retire = retire;
-            let mut context = if let Some(ready) = ready {
-                ready
+            let (source, reference) = if let Some(acquired) = ready {
+                acquired
             } else {
-                let (services, request) = request.expect("captured selected source");
-                services.acquire(request, cancelled.clone()).await?
+                let (provider, input) = request.expect("captured selected source");
+                let (prepared, _, _) = input
+                    .source(provider.as_ref(), source_loading::Priority::Foreground)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .into_parts();
+                (prepared.source, prepared.reference)
             };
-            context.correction = correction.acquire().await?.into();
-            Ok(context)
+            Ok(Context {
+                source,
+                reference,
+                correction: correction.acquire().await?.into(),
+            })
         }))
     }
 
