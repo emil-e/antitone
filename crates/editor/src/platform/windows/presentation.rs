@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use async_executor::Task;
+use crate::application::Task;
 use async_io::Timer;
 use winit::window::Window;
 

@@ -342,7 +342,7 @@ fn cancelling_before_a_cached_fit_is_delivered_keeps_feedback_and_preserves_acce
 
         confirm(app);
         app.run_until(LIMIT, |_| staged.is_finished());
-        pollster::block_on(staged);
+        assert_eq!(staged.get(), Some(&()));
         app.update(Editor::cancel_analysis);
         assert!(app.read(|e| {
             e.interaction_blocked()

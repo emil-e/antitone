@@ -36,7 +36,7 @@ pub(super) struct Operation {
     #[cfg(test)]
     pub activity: ActivityReporter,
     pub cancelled: Cancellation,
-    task: Option<async_executor::Task<()>>,
+    task: Option<crate::application::Task<()>>,
 }
 
 impl Drop for Operation {

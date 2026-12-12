@@ -9,7 +9,7 @@ pub(super) mod tests;
 pub(super) struct CropTool {
     edit: Rc<RefCell<CropEdit>>,
     viewport: Viewport,
-    auto_crop_task: Option<async_executor::Task<()>>,
+    auto_crop_task: Option<crate::application::Task<()>>,
 }
 
 impl Editor {

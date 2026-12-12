@@ -446,8 +446,8 @@ fn measurement_can_succeed_or_cancel_without_any_picker_or_tool() {
             }
             app.run_until(Duration::from_secs(5), |_| task.is_finished());
             assert_eq!(
-                pollster::block_on(task),
-                if cancel { None } else { Some(42) }
+                task.get(),
+                if cancel { Some(&None) } else { Some(&Some(42)) }
             );
             app.read(|editor| {
                 assert!(!editor.interaction_blocked());
@@ -523,12 +523,16 @@ fn pending_source_acquisition_does_not_block_independent_work() {
             .spawn(move |_| async { crate::background::run(|_| 42).await.unwrap() })
             .unwrap();
         app.run_until(Duration::from_secs(5), |_| unrelated.is_finished());
-        assert_eq!(pollster::block_on(unrelated), 42);
+        assert_eq!(unrelated.get(), Some(&42));
         assert!(!measurement.is_finished());
         assert!(request.resume());
 
         app.run_until(Duration::from_secs(10), |_| measurement.is_finished());
-        let actual = pollster::block_on(measurement).expect("measurement after source delivery");
+        let actual = measurement
+            .get()
+            .copied()
+            .flatten()
+            .expect("measurement after source delivery");
         assert!((actual - expected).abs().max_element() / expected.abs().max_element() < 2e-6);
         app.read(|editor| assert_eq!(editor.document.cache.charges().retained, 0));
     });

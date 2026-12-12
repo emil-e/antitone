@@ -62,8 +62,8 @@ struct View {
     in_ui: Rc<Cell<bool>>,
     completed: bool,
     modal_requested: bool,
-    task: Option<async_executor::Task<()>>,
-    pending: Option<async_executor::Task<()>>,
+    task: Option<antitone_editor::application::Task<()>>,
+    pending: Option<antitone_editor::application::Task<()>>,
 }
 
 impl host::App for View {

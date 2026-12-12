@@ -77,7 +77,7 @@ async fn load_controlled(
 
 struct Pending {
     cancelled: Arc<AtomicBool>,
-    _task: Option<async_executor::Task<()>>,
+    _task: Option<crate::application::Task<()>>,
 }
 
 impl Drop for Pending {

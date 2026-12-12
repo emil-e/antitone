@@ -94,7 +94,7 @@ pub(super) struct ReviewView {
 
 pub(super) struct AutoCropTool {
     review: Rc<Review>,
-    preparation: Option<async_executor::Task<()>>,
+    preparation: Option<crate::application::Task<()>>,
 }
 
 impl AutoCropTool {

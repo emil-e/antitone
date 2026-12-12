@@ -108,7 +108,7 @@ impl Request {
 pub(in crate::editor) struct OriginalView {
     pub wanted: Option<Arc<Demand>>,
     progress: Arc<Mutex<Progress>>,
-    pub task: Option<async_executor::Task<()>>,
+    pub task: Option<crate::application::Task<()>>,
     pub last_edit: std::time::Instant,
 }
 impl Default for OriginalView {

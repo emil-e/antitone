@@ -61,7 +61,9 @@ Use judgment, not maximal enforcement through types or a single architectural te
 
 Antitone is a Rust application with native RAW bridges and wgpu. The boundaries below describe its current mechanisms, not a required feature layout or universal task/service abstraction. [README](README.md#module-map) maps the implementation.
 
-The [host](../crates/editor/src/platform/host.rs) owns the UI thread. [Application tasks](../crates/editor/src/application.rs) advance outside painting; updates request repaint without requiring a paint to make progress. Features capture operation inputs and edit targets at the relevant action and use short `UiContext` transactions around awaits. Validate candidates before promotion; accepted edits and their history form one transaction. Never hold an Editor or UI borrow across an await, or perform RAW development, GPU waits or file IO in a paint callback. Shutdown destroys pending futures before retiring host/GPU state.
+The [host](../crates/editor/src/platform/host.rs) owns the UI thread. [Application tasks](../crates/editor/src/application.rs) advance outside painting. Their handles own cancellation and let consumers read completed outputs without polling. Completing a task does not request repaint; `UiContext` updates notify after releasing the model borrow.
+
+Features capture operation inputs and edit targets at the relevant action and use short `UiContext` transactions around awaits. Validate candidates before promotion; accepted edits and their history form one transaction. Never hold an Editor or UI borrow across an await, or perform RAW development, GPU waits or file IO in a paint callback. Shutdown destroys pending futures before retiring host/GPU state.
 
 ### Scopes: nested, disposable UI state
 

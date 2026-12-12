@@ -19,7 +19,7 @@ pub(super) struct FlatEdit {
     pub services: Option<source::Services>,
     pub view: super::canvas::SourceView,
     pub region: Option<Coverage>,
-    pub task: Option<async_executor::Task<()>>,
+    pub task: Option<crate::application::Task<()>>,
 }
 
 pub(super) struct FlatPreview {
@@ -404,7 +404,7 @@ fn setup<'scope>(
     owner: std::rc::Weak<std::cell::RefCell<FlatEdit>>,
     activity: Activity,
     cx: &UiContext<'scope, Editor>,
-) -> Option<async_executor::Task<()>> {
+) -> Option<crate::application::Task<()>> {
     let cancelled = Cancellation::default();
     let cancel_when_dropped = cancelled.cancel_on_drop();
     cx.spawn(move |cx| async move {

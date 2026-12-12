@@ -664,9 +664,12 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
     with_application(editor, |app| {
         let foreground = app
             .access()
-            .spawn(
-                move |_| async move { source.source(backend.as_ref(), Priority::Foreground).await },
-            )
+            .spawn(move |_| async move {
+                source
+                    .source(backend.as_ref(), Priority::Foreground)
+                    .await
+                    .map(|acquired| acquired.into_parts().2)
+            })
             .unwrap();
         let other_request = control.wait_in(app, Duration::from_secs(10));
         assert_eq!(other_request.priority, Priority::Foreground);
@@ -684,8 +687,12 @@ fn retiring_thumbnail_document_does_not_cancel_an_independent_foreground_request
         assert!(other_request.resume());
 
         app.run_until(Duration::from_secs(10), |_| foreground.is_finished());
-        let (_, _, file) = pollster::block_on(foreground).unwrap().into_parts();
-        assert_eq!(file, crate::source::FileKey::new(&path));
+        let file = foreground
+            .get()
+            .expect("foreground delivered")
+            .as_ref()
+            .unwrap();
+        assert_eq!(file, &crate::source::FileKey::new(&path));
         app.read(|editor| {
             assert!(editor.document.project.sources.is_empty());
             assert!(!editor.document.thumbnails.work.pending());

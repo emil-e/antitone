@@ -56,7 +56,7 @@ pub(super) fn load_visible(
     editor: &Editor,
     ui: egui::Context,
     cx: &UiContext<'_, Editor>,
-) -> Option<async_executor::Task<()>> {
+) -> Option<crate::application::Task<()>> {
     let services = editor.source_services.clone();
     cx.spawn(move |cx| async move {
         let result = async {

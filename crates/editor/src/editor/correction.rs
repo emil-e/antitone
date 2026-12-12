@@ -10,7 +10,7 @@ pub(super) mod testing;
 #[derive(Default)]
 struct Entry {
     resources: Resources,
-    observation: Option<async_executor::Task<()>>,
+    observation: Option<crate::application::Task<()>>,
     failure_presented: bool,
 }
 

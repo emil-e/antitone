@@ -555,7 +555,7 @@ fn a_completed_wb_result_applies_to_its_captured_layer_after_selection_changes()
             editor.select_adjustment_layer(Target::Layer(second));
             assert_eq!(editor.adjustment_layer_target(), Target::Layer(second));
         });
-        let value = pollster::block_on(reading).unwrap();
+        let value = reading.get().copied().flatten().unwrap();
         assert_ne!(value, before);
         app.update(|editor| set_layer(editor, value, target).unwrap());
         app.read(|editor| {

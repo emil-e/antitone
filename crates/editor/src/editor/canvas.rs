@@ -801,7 +801,7 @@ impl Editor {
         let rendered = self
             .active_canvas_mut()
             .preview
-            .render(demand, kernels, &queue, context, cx)?;
+            .request_frame(demand, kernels, &queue, cx)?;
         let mapping = if source_outside_frame {
             let area = frame.composition.area();
             let draw = geometry.screen_region(area).intersect(geometry.canvas);
@@ -1008,11 +1008,10 @@ impl SourceView {
                 .map(|services| &services.queue)
                 .or_else(|| working.queue());
             queue.and_then(|queue| {
-                let rendered = self.preview.render(
+                let rendered = self.preview.request_frame(
                     demand,
                     working.kernels.get().cloned(),
                     queue,
-                    canvas.ui.ctx(),
                     cx,
                 )?;
                 Some((rendered, preview_mapping(layout.image, draw)))

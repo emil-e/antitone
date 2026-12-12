@@ -14,7 +14,7 @@ impl Drop for Dropped {
 }
 
 struct OwnedInteraction {
-    _task: async_executor::Task<()>,
+    _task: crate::application::Task<()>,
 }
 impl crate::editor::tool::Tool for OwnedInteraction {
     fn presentation(&self, _editor: &crate::editor::Editor) -> crate::editor::tool::Presentation {

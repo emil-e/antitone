@@ -995,13 +995,10 @@ fn stroke_tasks_return_their_outcome_and_completion_withdraws_pending_geometry()
             });
             app.update(|editor| {
                 assert!(editor.pending_dust_strokes().is_empty());
-                let actual = {
-                    let mut searches = crate::editor::dust::testing::searches(editor).borrow_mut();
-                    let task = &mut searches.tasks[0].task;
-                    assert!(task.is_finished());
-                    futures_lite::future::block_on(futures_lite::future::poll_once(task))
-                };
-                assert_eq!(actual, Some(expected.clone()));
+                {
+                    let searches = crate::editor::dust::testing::searches(editor).borrow();
+                    assert_eq!(searches.tasks[0].task.get(), Some(&expected));
+                }
                 let source = editor.document.visit.current_source.unwrap();
                 assert_eq!(
                     editor.dust_repairs(source).is_some(),

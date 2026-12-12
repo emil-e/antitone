@@ -193,13 +193,15 @@ fn cancelling_fit_at_correction_await_leaves_the_other_fit_waiting() {
         assert_eq!(loads.load(Ordering::Relaxed), 0);
         stop.cancel();
         app.run_until(Duration::from_secs(5), |_| stopped.is_finished());
-        assert!(pollster::block_on(stopped).unwrap().is_none());
+        assert!(matches!(stopped.get(), Some(Ok(None))));
         assert!(correction.pending() && !kept.is_finished());
         assert_eq!(loads.load(Ordering::Relaxed), 0);
 
         hold.release();
         app.run_until(Duration::from_secs(15), |_| kept.is_finished());
-        let fit = pollster::block_on(kept).unwrap().unwrap();
+        let Some(Ok(Some(fit))) = kept.get() else {
+            panic!("the surviving fit must acquire both cameras");
+        };
         assert!(Arc::ptr_eq(
             fit.correction.as_ref().unwrap(),
             correction.prepared().unwrap()

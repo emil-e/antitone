@@ -101,7 +101,7 @@ fn cancelling_cold_export_retires_acquisition_and_preserves_a_readers_correction
         assert!(!export.is_finished());
         cancelled.cancel();
         app.run_until(Duration::from_secs(5), |_| export.is_finished());
-        let summary = pollster::block_on(export);
+        let summary = export.get().expect("cancelled export settled");
         assert!(summary.stopped);
         assert!(summary.outcomes.is_empty());
         assert!(acquisition.is_retired());
@@ -176,13 +176,13 @@ fn cancelling_before_authoring_does_not_cancel_another_corrected_export() {
         assert!(!stopped.is_finished() && !kept.is_finished());
         stop.cancel();
         app.run_until(Duration::from_secs(5), |_| stopped.is_finished());
-        let summary = pollster::block_on(stopped);
+        let summary = stopped.get().expect("cancelled export settled");
         assert!(summary.stopped && summary.outcomes.is_empty());
         assert!(resources.pending() && !kept.is_finished());
 
         hold.release();
         app.run_until(Duration::from_secs(10), |_| kept.is_finished());
-        let summary = pollster::block_on(kept);
+        let summary = kept.get().expect("surviving export settled");
         assert!(!summary.stopped);
         assert_eq!((summary.exported(), summary.failed()), (1, 0));
         assert!(

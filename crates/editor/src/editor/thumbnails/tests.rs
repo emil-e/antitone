@@ -75,7 +75,7 @@ pub(super) fn start_service_request<'a>(
     thumbnails: &Thumbnails,
     job: Job,
     cx: &UiContext<'a, ServiceResults>,
-) -> async_executor::Task<()> {
+) -> crate::application::Task<()> {
     let services = thumbnails
         .processed
         .services

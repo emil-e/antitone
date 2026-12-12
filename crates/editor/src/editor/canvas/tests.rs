@@ -192,6 +192,98 @@ fn proxy_and_working_image_keep_the_same_crop_after_apply_and_source_revisit() {
     }
 }
 
+fn hold_proxy(
+    editor: &mut Editor,
+    queue: &crate::gpu::submission::Queue,
+    cx: &UiContext<'_, Editor>,
+    target: OutputTarget,
+) -> canvas_view::HeldDelivery {
+    let canvas = editor.active_canvas();
+    let proxy = canvas.developed_proxy.clone().unwrap();
+    let frame = preview_frame(
+        canvas.last_layout.unwrap().0.composition,
+        proxy.size(),
+        false,
+    )
+    .unwrap();
+    let capture = PhotographRequest::Inspection(
+        InspectionView::new(glam::DMat3::IDENTITY, 0.).unwrap(),
+        None,
+    );
+    let kernels = editor.document.visit.working_view.kernels.get().cloned();
+    let preview = &mut editor.active_canvas_mut().preview;
+    let held = preview.hold_next_delivery();
+    let demand = canvas_view::PreviewDemand {
+        proxy,
+        frame,
+        capture,
+        target,
+    };
+    assert!(preview.request_frame(demand, kernels, queue, cx).is_none());
+    assert!(preview.pending());
+    held
+}
+
+#[test]
+fn panicking_proxy_production_settles_without_a_paint_or_a_frame() {
+    let (editor, _, queue) = pollster::block_on(crate::editor::processing::tests::fixture());
+    with_application(editor, |app| {
+        let held = app.enter(|editor, cx| hold_proxy(editor, &queue, cx, OutputTarget::Srgb));
+        app.run_until(Duration::from_secs(15), |_| held.produced());
+        assert!(held.panic_on_release());
+        app.run_until(Duration::from_secs(15), |e| {
+            e.active_canvas().preview.error().is_some()
+        });
+        app.read(|e| {
+            let preview = &e.active_canvas().preview;
+            assert!(matches!(preview.error(), Some(Error::Gpu(_))));
+            assert!(!preview.pending() && preview.rendered().is_none());
+        });
+    });
+}
+
+#[test]
+fn replaced_proxy_cannot_publish_into_a_new_request_for_the_same_capture() {
+    let (editor, _, queue) = pollster::block_on(crate::editor::processing::tests::fixture());
+    let request = |editor: &mut Editor, cx: &UiContext<'_, Editor>, target| {
+        hold_proxy(editor, &queue, cx, target)
+    };
+
+    with_application(editor, |app| {
+        let departed = app.enter(|editor, cx| request(editor, cx, OutputTarget::Srgb));
+        app.run_until(Duration::from_secs(15), |_| departed.produced());
+        let (queued, current) = app.enter(|editor, cx| {
+            let queued = request(editor, cx, OutputTarget::DisplayP3);
+            let current = request(editor, cx, OutputTarget::Srgb);
+            (queued, current)
+        });
+        app.run_until(Duration::from_secs(15), |_| current.produced());
+
+        assert!(
+            !queued.release(),
+            "a request replaced before the executor runs must lose delivery"
+        );
+        assert!(
+            !departed.release(),
+            "a retired producer must lose its continuation"
+        );
+        app.read(|editor| {
+            let preview = &editor.active_canvas().preview;
+            assert!(preview.pending() && preview.rendered().is_none());
+        });
+
+        assert!(current.release());
+        app.run_until(Duration::from_secs(15), |e| {
+            e.active_canvas().preview.rendered().is_some()
+        });
+        app.read(|editor| {
+            let frame = editor.active_canvas().preview.rendered().unwrap();
+            assert!(frame.capture().is_inspection());
+            assert_eq!(frame.target(), OutputTarget::Srgb);
+        });
+    });
+}
+
 #[test]
 fn same_proxy_inspection_reuses_unchanged_correction_but_refreshes_changed_project_gains() {
     pollster::block_on(async {

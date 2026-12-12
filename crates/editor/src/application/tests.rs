@@ -121,7 +121,58 @@ fn shutdown_cancels_borrowed_futures_before_state_teardown_and_rejects_new_work(
 }
 
 #[test]
-fn library_tasks_can_be_awaited_directly_without_a_result_forwarding_channel() {
+fn completed_task_exposes_and_returns_its_output_without_an_executor() {
+    let task = Task::completed(String::from("already available"));
+    assert!(task.is_finished());
+    assert_eq!(task.get().map(String::as_str), Some("already available"));
+
+    let mut join = std::pin::pin!(task.join());
+    let result = pollster::block_on(futures_lite::future::poll_once(join.as_mut()));
+    assert_eq!(result.as_deref(), Some("already available"));
+}
+
+#[test]
+fn task_output_can_be_read_without_polling_or_requesting_paint() {
+    let state = RefCell::new(Some(()));
+    let (mut application, wakes, paints) = application();
+    let access = application.access(&state);
+    let (release, wait) = oneshot::channel();
+    let task = access.spawn(|_| async { wait.await.unwrap() }).unwrap();
+
+    turn(&mut application, &wakes);
+    assert!(!task.is_finished());
+    assert!(task.get().is_none());
+
+    release.send(String::from("completed")).unwrap();
+    turn(&mut application, &wakes);
+    assert!(task.is_finished());
+    assert_eq!(task.get().map(String::as_str), Some("completed"));
+    assert_eq!(task.get().map(String::as_str), Some("completed"));
+    assert_eq!(*paints.lock().unwrap(), 0);
+}
+
+#[test]
+fn detached_work_runs_without_retaining_its_output() {
+    let state = RefCell::new(Some(false));
+    let dropped = Cell::new(false);
+    let result = OnDrop(&dropped);
+    let (mut application, wakes, _) = application();
+    let access = application.access(&state);
+    access
+        .spawn(move |cx| async move {
+            cx.update(|entered| *entered = true);
+            result
+        })
+        .unwrap()
+        .detach();
+
+    turn(&mut application, &wakes);
+    assert!(access.read(|entered| *entered));
+    assert!(dropped.get());
+}
+
+#[test]
+fn joining_a_task_consumes_its_output_without_a_result_channel() {
     let state = RefCell::new(Some(0));
     let (mut application, wakes, _) = application();
     let access = application.access(&state);
@@ -129,7 +180,7 @@ fn library_tasks_can_be_awaited_directly_without_a_result_forwarding_channel() {
     let target = access.clone();
     let _workflow = access
         .spawn(move |_| async move {
-            let value = result.await;
+            let value = result.join().await;
             target.update(|state| *state = value * 2).unwrap();
         })
         .unwrap();
