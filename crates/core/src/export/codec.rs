@@ -1,10 +1,7 @@
 //! File settings, metadata and bounded encoding. No photographic graph or GPU state.
 #[cfg(any(test, all(feature = "gpu", feature = "raw")))]
 use super::samples::Layout;
-use super::{
-    BlockOrder, ImageSize, RenderTarget, Result,
-    samples::{FloatPrecision, Samples},
-};
+use super::{ImageSize, RenderTarget, Result, Scanlines, samples::FloatPrecision};
 use crate::Error;
 use std::fs;
 
@@ -19,10 +16,6 @@ pub(super) use {
     exr::{exr_blocks, exr_blocks_checked},
     tiff::{tiff_encoded_checked, tiff_encoded_ordered},
 };
-
-fn sample_mismatch() -> Error {
-    Error::InvalidParameter("samples do not match the file encoding")
-}
 
 const MAX_WORKSPACE: u64 = 1 << 30;
 
@@ -76,18 +69,15 @@ impl FileFormat {
         file: &mut fs::File,
         size: ImageSize,
         target: RenderTarget,
-        blocks: (BlockOrder, [u32; 2]),
-        mut block: impl FnMut([u32; 2], [u32; 2]) -> Result<Samples>,
+        rows: &mut Scanlines<'_>,
     ) -> Result<()> {
         match (self, target) {
-            (Self::Tiff, RenderTarget::Display(target)) => {
-                tiff::encode(file, size, target, blocks, &mut block)
-            }
+            (Self::Tiff, RenderTarget::Display(target)) => tiff::encode(file, size, target, rows),
             (Self::Jpeg(quality), RenderTarget::Display(target)) => {
-                jpeg::encode(file, size, target, quality, blocks.1, &mut block)
+                jpeg::encode(file, size, target, quality, rows)
             }
             (Self::Exr(precision), RenderTarget::SceneLinearAp0) => {
-                exr::encode(file, size, precision, &mut block)
+                exr::encode(file, size, precision, rows)
             }
             _ => unreachable!("the export plan admits only supported target and codec pairs"),
         }
@@ -97,7 +87,9 @@ impl FileFormat {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use crate::export::OutputTarget;
+    use crate::export::{
+        BlockOrder, CALLBACK_BLOCK, OutputTarget, Overwrite, Plan, Samples, tile_bands,
+    };
 
     fn noise(x: u32, y: u32) -> [u16; 3] {
         let mut word = (u64::from(y) << 32) | u64::from(x);
@@ -125,62 +117,61 @@ mod tests {
                 BlockOrder::RowMajor => 128,
                 BlockOrder::Spatial2x2 => 256,
             };
-            let mut visited = 0;
+            let mut bands = tile_bands(size, (order, CALLBACK_BLOCK), |origin, extent| {
+                if origin[1] >= stop {
+                    assert!(
+                        observer.metadata().unwrap().len() > 32768,
+                        "completed strips must reach the file before acquiring another band"
+                    );
+                    return Err(Error::Cancelled);
+                }
+                let samples = (origin[1]..origin[1] + extent[1])
+                    .flat_map(|y| (origin[0]..origin[0] + extent[0]).map(move |x| noise(x, y)))
+                    .collect();
+                Ok(Samples::Rgb16(samples))
+            });
             let error = FileFormat::Tiff
                 .encode(
                     &mut file,
                     size,
                     RenderTarget::Display(OutputTarget::Srgb),
-                    (order, crate::export::BLOCK),
-                    |origin, extent| {
-                        visited += 1;
-                        if origin[1] >= stop {
-                            assert!(
-                                observer.metadata().unwrap().len() > 32768,
-                                "completed strips must reach the file before acquiring another band"
-                            );
-                            return Err(Error::Cancelled);
-                        }
-                        let samples = (origin[1]..origin[1] + extent[1])
-                            .flat_map(|y| {
-                                (origin[0]..origin[0] + extent[0]).map(move |x| noise(x, y))
-                            })
-                            .collect();
-                        Ok(Samples::Rgb16(samples))
-                    },
+                    &mut Scanlines::new(size, &mut bands),
                 )
                 .unwrap_err();
             assert!(matches!(error, Error::Cancelled));
-            assert!(visited > 1);
         }
         for precision in [FloatPrecision::Half, FloatPrecision::Full] {
             let mut file = tempfile::tempfile().unwrap();
             let observer = file.try_clone().unwrap();
+            let mut bands = tile_bands(
+                size,
+                (BlockOrder::RowMajor, CALLBACK_BLOCK),
+                |origin, extent| {
+                    if origin[1] >= 128 {
+                        assert!(
+                            observer.metadata().unwrap().len() > 32768,
+                            "completed ZIP16 chunks must precede the next input band"
+                        );
+                        return Err(Error::Cancelled);
+                    }
+                    let floats = (origin[1]..origin[1] + extent[1]).flat_map(|y| {
+                        (origin[0]..origin[0] + extent[0])
+                            .map(move |x| noise(x, y).map(|v| f32::from(v) / 4096. - 4.))
+                    });
+                    Ok(match precision {
+                        FloatPrecision::Half => {
+                            Samples::F16(floats.map(|rgb| rgb.map(half::f16::from_f32)).collect())
+                        }
+                        FloatPrecision::Full => Samples::F32(floats.collect()),
+                    })
+                },
+            );
             let error = FileFormat::Exr(precision)
                 .encode(
                     &mut file,
                     size,
                     RenderTarget::SceneLinearAp0,
-                    (BlockOrder::RowMajor, crate::export::BLOCK),
-                    |origin, extent| {
-                        if origin[1] >= 128 {
-                            assert!(
-                                observer.metadata().unwrap().len() > 32768,
-                                "completed ZIP16 chunks must precede the next input band"
-                            );
-                            return Err(Error::Cancelled);
-                        }
-                        let floats = (origin[1]..origin[1] + extent[1]).flat_map(|y| {
-                            (origin[0]..origin[0] + extent[0])
-                                .map(move |x| noise(x, y).map(|v| f32::from(v) / 4096. - 4.))
-                        });
-                        Ok(match precision {
-                            FloatPrecision::Half => Samples::F16(
-                                floats.map(|rgb| rgb.map(half::f16::from_f32)).collect(),
-                            ),
-                            FloatPrecision::Full => Samples::F32(floats.collect()),
-                        })
-                    },
+                    &mut Scanlines::new(size, &mut bands),
                 )
                 .unwrap_err();
             assert!(
@@ -191,8 +182,63 @@ mod tests {
     }
 
     #[test]
-    fn large_output_workspace_is_independent_of_frame_height_and_admits_gfx_sized_full_float() {
-        for (rows, bytes) in [(128, 6), (256, 6), (128, 12)] {
+    fn file_bytes_do_not_depend_on_tile_shape_or_visit_order() {
+        let size = ImageSize {
+            width: 73,
+            height: 39,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let display = RenderTarget::Display(OutputTarget::Srgb);
+        let scene = RenderTarget::SceneLinearAp0;
+        for (format, target) in [
+            (FileFormat::Jpeg(JpegQuality::default()), display),
+            (FileFormat::Tiff, display),
+            (FileFormat::Exr(FloatPrecision::Half), scene),
+            (FileFormat::Exr(FloatPrecision::Full), scene),
+        ] {
+            let plan = Plan::new(target, format).unwrap();
+            let write = |name, layout| {
+                let path = directory.path().join(name);
+                plan.write_blocks(
+                    (&path, Overwrite::Confirmed),
+                    size,
+                    layout,
+                    |[x, y], [w, h]| {
+                        let pixels =
+                            (y..y + h).flat_map(|row| (x..x + w).map(move |col| noise(col, row)));
+                        Ok(match format {
+                            FileFormat::Jpeg(_) => {
+                                Samples::Rgb8(pixels.map(|rgb| rgb.map(|v| v as u8)).collect())
+                            }
+                            FileFormat::Tiff => Samples::Rgb16(pixels.collect()),
+                            FileFormat::Exr(FloatPrecision::Half) => Samples::F16(
+                                pixels
+                                    .map(|rgb| {
+                                        rgb.map(|v| half::f16::from_f32(f32::from(v) / 4096. - 4.))
+                                    })
+                                    .collect(),
+                            ),
+                            FileFormat::Exr(FloatPrecision::Full) => Samples::F32(
+                                pixels
+                                    .map(|rgb| rgb.map(|v| f32::from(v) / 4096. - 4.))
+                                    .collect(),
+                            ),
+                        })
+                    },
+                    || Ok(()),
+                )
+                .unwrap();
+                fs::read(path).unwrap()
+            };
+            let row_major = write("row-major", (BlockOrder::RowMajor, [32, 16]));
+            let spatial = write("spatial", (BlockOrder::Spatial2x2, [11, 5]));
+            assert_eq!(row_major, spatial, "{format:?}");
+        }
+    }
+
+    #[test]
+    fn codec_sample_workspace_counts_rows_not_frame_pixels() {
+        for (rows, bytes) in [(8, 3), (8, 6), (16, 12)] {
             let gfx = workspace(
                 ImageSize {
                     width: 11648,
@@ -213,8 +259,8 @@ mod tests {
                 20000,
             )
             .unwrap();
-            assert_eq!(gfx, taller, "only one band's samples are retained");
-            assert!((gfx as u64) * bytes < 40 << 20);
+            assert_eq!(gfx, rows as usize * 11648);
+            assert_eq!(gfx, taller, "the codec reserves only one row group");
         }
         assert!(
             workspace(

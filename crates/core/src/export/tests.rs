@@ -53,15 +53,19 @@ fn spatial_block_visits_preserve_complete_files_and_public_row_major_order() {
         },
     ] {
         let mut row = Vec::new();
-        for y in (0..size.height).step_by(BLOCK[1] as usize) {
-            for x in (0..size.width).step_by(BLOCK[0] as usize) {
-                let extent = [BLOCK[0].min(size.width - x), BLOCK[1].min(size.height - y)];
+        for y in (0..size.height).step_by(CALLBACK_BLOCK[1] as usize) {
+            for x in (0..size.width).step_by(CALLBACK_BLOCK[0] as usize) {
+                let extent = [
+                    CALLBACK_BLOCK[0].min(size.width - x),
+                    CALLBACK_BLOCK[1].min(size.height - y),
+                ];
                 row.push(([x, y], extent));
             }
         }
-        let public: Vec<_> = ordered_blocks(size, (BlockOrder::RowMajor, BLOCK)).collect();
+        let public: Vec<_> = ordered_blocks(size, (BlockOrder::RowMajor, CALLBACK_BLOCK)).collect();
         assert_eq!(row, public);
-        let spatial: Vec<_> = ordered_blocks(size, (BlockOrder::Spatial2x2, BLOCK)).collect();
+        let spatial: Vec<_> =
+            ordered_blocks(size, (BlockOrder::Spatial2x2, CALLBACK_BLOCK)).collect();
         let mut sorted = spatial.clone();
         sorted.sort_by_key(|(origin, _)| (origin[1], origin[0]));
         assert_eq!(row, sorted);
@@ -136,7 +140,7 @@ fn encoded_blocks_reopen_exactly_with_bounded_inputs_and_partial_edges() {
         for target in [OutputTarget::Srgb, OutputTarget::DisplayP3] {
             let path = directory.path().join(format!("{name}-{target:?}.tif"));
             tiff_encoded(&path, size, target, Overwrite::Refuse, |origin, extent| {
-                assert!(extent[0] <= BLOCK[0] && extent[1] <= BLOCK[1]);
+                assert!(extent[0] <= CALLBACK_BLOCK[0] && extent[1] <= CALLBACK_BLOCK[1]);
                 Ok((origin[1]..origin[1] + extent[1])
                     .flat_map(|y| (origin[0]..origin[0] + extent[0]).map(move |x| codes(x, y)))
                     .collect())
@@ -171,7 +175,7 @@ fn encoded_blocks_reopen_exactly_with_bounded_inputs_and_partial_edges() {
             precision,
             Overwrite::Refuse,
             |origin, extent| {
-                assert!(extent[0] <= BLOCK[0] && extent[1] <= BLOCK[1]);
+                assert!(extent[0] <= CALLBACK_BLOCK[0] && extent[1] <= CALLBACK_BLOCK[1]);
                 Ok((origin[1]..origin[1] + extent[1])
                     .flat_map(|y| (origin[0]..origin[0] + extent[0]).map(move |x| pixel(x, y)))
                     .collect())

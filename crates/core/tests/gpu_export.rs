@@ -256,11 +256,11 @@ fn jpeg_uses_the_same_authored_display_value_as_tiff() {
 
     let (context, queue) = context();
     let directory = tempfile::tempdir().unwrap();
-    let width = 137;
+    let width = 537;
     let definition = evaluation::source(Arc::new(Linear {
         pixels: (0..width)
             .map(|x| {
-                let linear = if x < 128 { 0.18 } else { 0.5 };
+                let linear = if x < 512 { 0.18 } else { 0.5 };
                 [linear, linear, linear, 0.]
             })
             .collect(),
@@ -295,7 +295,7 @@ fn jpeg_uses_the_same_authored_display_value_as_tiff() {
     );
     let mut pixels = vec![0; decoder.total_bytes() as usize];
     decoder.read_image(&mut pixels).unwrap();
-    for (x, expected) in [(10, 118), (136, 188)] {
+    for (x, expected) in [(10, 118), (536, 188)] {
         assert!(
             pixels[x * 3..x * 3 + 3]
                 .iter()
@@ -305,7 +305,7 @@ fn jpeg_uses_the_same_authored_display_value_as_tiff() {
 
     let pixels = tiff(&write(FileFormat::Tiff));
     assert_eq!(&pixels[30..33], &[30235; 3]);
-    assert_eq!(&pixels[408..411], &[48192; 3]);
+    assert_eq!(&pixels[1608..1611], &[48192; 3]);
 }
 
 #[test]

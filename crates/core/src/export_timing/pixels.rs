@@ -1,7 +1,7 @@
 //! Test-only ready-to-encode sink. No file is opened and no codec/destination work is scored.
 use crate::{
     Error,
-    export::{self, ImageSize},
+    export::{self, ImageSize, Scanlines},
     rendering::OutputTarget,
 };
 use std::{cell::RefCell, time::Instant};
@@ -43,8 +43,7 @@ pub(crate) fn capture<T>(run: impl FnOnce() -> T) -> (T, Option<Pixels>) {
 pub(crate) fn intercept(
     size: ImageSize,
     target: OutputTarget,
-    layout: (export::BlockOrder, [u32; 2]),
-    block: &mut impl FnMut([u32; 2], [u32; 2]) -> Result<Vec<[u16; 3]>, Error>,
+    rows: &mut Scanlines<'_>,
     before_complete: impl FnOnce() -> Result<(), Error>,
 ) -> Option<Result<(), Error>> {
     if !ACTIVE.with(|active| active.borrow().is_some()) {
@@ -58,18 +57,8 @@ pub(crate) fn intercept(
             ));
         }
         let mut codes = super::timed!(FrameAllocation, vec![[0; 3]; count as usize]);
-        for (origin, extent) in export::ordered_blocks(size, layout) {
-            let encoded = block(origin, extent)?;
-            if encoded.len() != (extent[0] * extent[1]) as usize {
-                return Err(Error::InvalidParameter("invalid TIFF block length"));
-            }
-            super::timed!(FormatPack, {
-                for (i, pixel) in encoded.into_iter().enumerate() {
-                    let x = origin[0] + i as u32 % extent[0];
-                    let y = origin[1] + i as u32 / extent[0];
-                    codes[(y * size.width + x) as usize] = pixel;
-                }
-            });
+        for row in codes.chunks_exact_mut(size.width as usize) {
+            row.copy_from_slice(rows.row::<u16>()?);
         }
         before_complete()?;
         ACTIVE.with(|active| {
@@ -114,36 +103,27 @@ fn receipt_is_explicit_and_failure_or_unwind_cannot_publish_partial_pixels() {
         height: 3,
     };
     let target = OutputTarget::DisplayP3;
-    let make = |origin: [u32; 2], extent: [u32; 2]| {
-        Ok((0..extent[0] * extent[1])
-            .map(|i| {
-                [
-                    origin[0] as u16 + (i % extent[0]) as u16,
-                    (origin[1] + i / extent[0]) as u16,
-                    7,
-                ]
-            })
-            .collect())
-    };
+    let mut unexpected = || unreachable!();
     assert!(
         intercept(
             size,
             target,
-            (export::BlockOrder::RowMajor, export::BLOCK),
-            &mut |_, _| unreachable!(),
+            &mut Scanlines::new(size, &mut unexpected),
             || Ok(())
         )
         .is_none()
     );
     let started = Instant::now();
     let (result, pixels) = capture(|| {
-        intercept(
-            size,
-            target,
-            (export::BlockOrder::Spatial2x2, export::BLOCK),
-            &mut { make },
-            || Ok(()),
-        )
+        let mut y = 0;
+        let mut bands = || {
+            let row = (0..size.width).map(|x| [x as u16, y, 7]).collect();
+            y += 1;
+            Ok(export::Samples::Rgb16(row))
+        };
+        intercept(size, target, &mut Scanlines::new(size, &mut bands), || {
+            Ok(())
+        })
         .unwrap()
     });
     result.unwrap();
@@ -177,13 +157,10 @@ fn receipt_is_explicit_and_failure_or_unwind_cannot_publish_partial_pixels() {
         assert_eq!(*pixel, [(i % 131) as u16, (i / 131) as u16, 7]);
     }
     let (result, pixels) = capture(|| {
-        intercept(
-            size,
-            target,
-            (export::BlockOrder::RowMajor, export::BLOCK),
-            &mut |_, _| Err(Error::Gpu("stop".into())),
-            || Ok(()),
-        )
+        let mut bands = || Err(Error::Gpu("stop".into()));
+        intercept(size, target, &mut Scanlines::new(size, &mut bands), || {
+            Ok(())
+        })
         .unwrap()
     });
     assert!(result.is_err());

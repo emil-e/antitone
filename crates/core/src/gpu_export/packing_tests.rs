@@ -47,6 +47,7 @@ fn invalid_linear_readback_preserves_existing_destination_for_jpeg_and_both_exr_
         let mut published = false;
         let result = encode_with_checked(
             composition,
+            (export::BlockOrder::RowMajor, [2, 1]),
             plan,
             (&path, Overwrite::Confirmed),
             |_, extent| {
@@ -76,18 +77,15 @@ fn invalid_linear_readback_preserves_existing_destination_for_jpeg_and_both_exr_
 fn rgb16_late_status_errors_preserve_destination_and_remove_temporary() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("existing");
-    let composition = Composition::new(
-        [0, 0, TIFF_BLOCK[0] + 1, 1].into(),
-        Default::default(),
-        Default::default(),
-    )
-    .unwrap();
+    let composition =
+        Composition::new([0, 0, 3, 1].into(), Default::default(), Default::default()).unwrap();
     for status in [1u32, 2] {
         std::fs::write(&path, b"keep existing bytes").unwrap();
         let mut blocks = 0;
         let mut published = false;
         let result = encode_with_checked(
             composition,
+            (export::BlockOrder::RowMajor, [2, 1]),
             Format::Tiff(OutputTarget::Srgb).plan(),
             (&path, Overwrite::Confirmed),
             |origin, extent| {
@@ -118,6 +116,7 @@ fn rgb16_late_status_errors_preserve_destination_and_remove_temporary() {
     }
     let result = encode_with_checked(
         composition,
+        (export::BlockOrder::RowMajor, [2, 1]),
         Format::Tiff(OutputTarget::Srgb).plan(),
         (&path, Overwrite::Confirmed),
         |_, extent| {
