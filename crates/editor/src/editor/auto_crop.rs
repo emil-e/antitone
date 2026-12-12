@@ -137,11 +137,12 @@ impl tool::Tool for AutoCropTool {
             .map_or((None, false), |draft| {
                 let inputs = review_inputs(editor);
                 let blocked = editor.interaction_blocked();
-                let warning = inputs
-                    .selected
-                    .as_ref()
-                    .and_then(|photo| draft.problem(&inputs, photo.id, !blocked))
-                    .or_else(|| draft.warning(&inputs).map(str::to_owned));
+                let warning = draft.warning(&inputs).map(str::to_owned).or_else(|| {
+                    inputs
+                        .selected
+                        .as_ref()
+                        .and_then(|photo| draft.problem(&inputs, photo.id, !blocked))
+                });
                 (warning, !blocked && draft.valid(&inputs))
             });
         tool::Presentation {
@@ -154,7 +155,7 @@ impl tool::Tool for AutoCropTool {
                 enabled,
             }),
             warning,
-            help: "Drag an edge or corner for the shared inward margin; Space-drag / middle-drag pans.\nBrowsing is optional and never retargets the proposals · H hides artwork.",
+            help: "Drag an edge or corner to adjust the margin for all suggested crops. Hold H to hide outlines.",
             navigation_help: None,
             fit_label: "Fit",
             inspection: Default::default(),
@@ -310,9 +311,9 @@ fn apply_review(editor: &mut Editor, draft: &Draft) -> Result<(), Rejection> {
 impl Draft {
     fn warning(&self, inputs: &Inputs<'_>) -> Option<&'static str> {
         if self.entries.is_empty() {
-            Some("No crop proposals are available for this batch")
+            Some("No crops found. Try cropping these photos by hand.")
         } else if !self.valid(inputs) {
-            Some("Crop batch is out of date; cancel and start again")
+            Some("These crops are out of date. Cancel and run Auto-crop again.")
         } else {
             None
         }
@@ -322,11 +323,8 @@ impl Draft {
         if !editor.document.project.input.capabilities().auto_crop {
             return;
         }
-        if std::mem::take(&mut self.reveal_controls) {
-            ui.scroll_to_cursor(Some(egui::Align::Min));
-        }
         let scope = format!(
-            "{} · {}/{} proposals",
+            "{} · {} of {} crops found",
             self.scope,
             self.entries.len(),
             self.attempted
@@ -334,8 +332,7 @@ impl Draft {
         let mut show = self.show_outline;
         let mut margin = editor.auto_crop_margin;
         let editable = !editor.interaction_blocked() && self.valid(&review_inputs(editor));
-        ui.add(egui::Label::new(&scope).truncate())
-            .on_hover_text(&self.summary);
+        ui.add(egui::Label::new(&scope).truncate());
         if !self.entries.is_empty() {
             ui.add_enabled_ui(editable, |ui| {
                 ui::ParameterRow::new(
@@ -345,10 +342,9 @@ impl Draft {
                 )
                 .default_value(crate::auto_crop::DEFAULT_MARGIN_PERCENT)
                 .unit("%")
-                .help("Trim each edge by a percentage of the detected frame's shorter side.")
+                .help("Percentage of the crop’s shorter side to trim from each edge.")
                 .show(ui, &mut margin);
-                ui.checkbox(&mut show, "Show crop outline")
-                    .on_hover_text("Hold H to hide the artwork temporarily.");
+                ui.checkbox(&mut show, "Show crop outline");
             });
         }
         self.show_outline = show;

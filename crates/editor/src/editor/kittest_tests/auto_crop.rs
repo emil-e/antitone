@@ -349,6 +349,10 @@ fn unavailable_outlines_have_compact_tool_and_thumbnail_cues_at_both_layouts() {
                 3
             );
             h.get_by_label("Tool warning");
+            let notice = h.get_by_label("No crops found. Try cropping these photos by hand.");
+            let apply = h.get_by_label("Apply");
+            assert!(notice.rect().top() >= apply.rect().bottom());
+            assert!(h.ctx.content_rect().contains_rect(notice.rect()));
             assert_lifecycle(&h, size);
             save_capture(
                 &h.render().unwrap(),

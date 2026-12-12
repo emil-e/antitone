@@ -809,7 +809,6 @@ impl Harness {
             guides: true,
             auto_problem: None,
             refit: false,
-            reveal_controls: false,
         }));
         Self {
             editor,

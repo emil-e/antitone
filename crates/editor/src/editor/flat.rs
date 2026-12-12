@@ -243,7 +243,7 @@ impl tool::Tool for FlatTool {
                     && !editor.interaction_blocked(),
             }),
             warning: None,
-            help: "Select the illuminated area, excluding the holder and including the image centre.",
+            help: "Drag to select the lit area. Drag the edges to resize it.",
             navigation_help: None,
             fit_label: "Fit",
             inspection: viewer_ui::Inspection::Source,
@@ -262,10 +262,8 @@ impl tool::Tool for FlatTool {
             )
             .on_hover_text(path.display().to_string());
         }
-        ui.small(
-            "Select the illuminated area, excluding the holder and including the image centre.",
-        );
-        ui.small("Dmin stays unchanged; re-pick it after applying correction.");
+        ui.small("Select the lit area. Include the centre, but not the holder.");
+        ui.small("After applying, measure the film base again.");
     }
 
     fn canvas(

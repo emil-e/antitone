@@ -120,8 +120,8 @@ fn show_confirmation(harness: &mut Harness<'_, Editor>) {
     if harness.read(|editor| editor.analysis_replaces_photos()) {
         let warning = harness.get_by_label("Tool warning");
         let description = warning.accesskit_node().description().unwrap();
-        assert!(description.contains("Photo layers"));
-        assert!(description.contains("adjustment layers and masks"));
+        assert!(description.contains("replaces your Photo edits"));
+        assert!(description.contains("removes local layers and masks"));
     }
 }
 

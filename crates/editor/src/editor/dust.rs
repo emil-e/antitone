@@ -54,8 +54,11 @@ pub(super) mod render_testing;
 #[cfg(test)]
 mod testing;
 
+const MIN_BRUSH_SIZE: u32 = 1;
+const MAX_BRUSH_SIZE: u32 = 128;
+
 fn initial_brush_size(active: SourceRegion) -> u32 {
-    ((active.width.min(active.height) as f64 * 0.01).round() as u32).clamp(4, 128)
+    ((active.width.min(active.height) as f64 * 0.01).round() as u32).clamp(4, MAX_BRUSH_SIZE)
 }
 
 #[cfg(test)]
@@ -172,7 +175,6 @@ pub(super) struct DustTool {
     gpu: Option<GpuHandles>,
     interaction: Rc<Interaction>,
     feedback_task: Option<async_executor::Task<()>>,
-    reveal_controls: bool,
 }
 
 /// Photo-owned preferences and access to the current provisional instructions.
@@ -658,9 +660,6 @@ impl tool::Tool for DustTool {
 
     fn drawer(&mut self, ui: &mut egui::Ui, editor: &mut Editor, _cx: &UiContext<'_, Editor>) {
         self.interaction.searches.borrow_mut().prune();
-        if std::mem::take(&mut self.reveal_controls) {
-            ui.scroll_to_cursor(Some(egui::Align::Min));
-        }
         let Some(source) = editor.document.visit.current_source else {
             return;
         };
@@ -670,10 +669,8 @@ impl tool::Tool for DustTool {
         let searching = !self.interaction.searches.borrow().is_empty();
         if self.mask_draft().is_some_and(|draft| draft.rejected) {
             ui.small(
-                egui::RichText::new(
-                    "Stroke too large · release to discard it and use smaller repairs.",
-                )
-                .color(ui.visuals().error_fg_color),
+                egui::RichText::new("Stroke too large. Release and try a smaller stroke.")
+                    .color(ui.visuals().error_fg_color),
             );
         } else if !searching && repair_count == 0 {
             ui.small("Draw over a blemish to heal it.");
@@ -684,35 +681,37 @@ impl tool::Tool for DustTool {
             && self.donor().is_none()
             && (repair_count > 0 || searching);
         let reset = ui::icons::row(ui, |ui| {
-            ui.weak(format!("{repair_count} repairs"));
+            ui.weak(if repair_count == 1 {
+                "1 repair".into()
+            } else {
+                format!("{repair_count} repairs")
+            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui::icons::button(
                     ui,
                     ui::Icon::Reset,
                     reset_enabled,
                     "Reset dust repairs",
-                    "Reset dust repairs to defaults.",
+                    "Remove all repairs from this photo.",
                 )
                 .clicked()
             })
             .inner
         })
         .inner;
-        ui.horizontal(|ui| {
-            ui.label("Brush size")
-                .on_hover_text("Diameter in source pixels.");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.weak(format!("{} px", editor.document.visit.dust.brush_size));
-            });
-        });
-        ui.scope(|ui| {
-            ui.spacing_mut().slider_width = ui.available_width();
-            ui.add(
-                egui::Slider::new(&mut editor.document.visit.dust.brush_size, 1..=128)
-                    .show_value(false)
-                    .step_by(1.),
-            );
-        });
+        let size = &mut editor.document.visit.dust.brush_size;
+        let mut pixels = f64::from(*size);
+        ui::ParameterRow::new(
+            "dust-brush-size",
+            "Brush size",
+            f64::from(MIN_BRUSH_SIZE)..=f64::from(MAX_BRUSH_SIZE),
+        )
+        .step(1.)
+        .decimals(0)
+        .unit("px")
+        .help("Diameter in pixels of the original photo.")
+        .show(ui, &mut pixels);
+        *size = pixels.round() as u32;
         ui.checkbox(
             &mut self.interaction.edit.borrow_mut().show_masks,
             "Show repair outlines",
@@ -720,7 +719,7 @@ impl tool::Tool for DustTool {
         if searching {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.weak("Finding donor…");
+                ui.weak("Finding a clean patch…");
             });
         }
         if reset {
@@ -810,7 +809,6 @@ impl DustTool {
                 feedback: Rc::default(),
             }),
             feedback_task: None,
-            reveal_controls: true,
         }
     }
 
@@ -1029,7 +1027,7 @@ impl DustTool {
                 .dust
                 .brush_size
                 .saturating_add(step)
-                .min(128)
+                .min(MAX_BRUSH_SIZE)
         } else {
             editor
                 .document
@@ -1037,7 +1035,7 @@ impl DustTool {
                 .dust
                 .brush_size
                 .saturating_sub(step)
-                .max(1)
+                .max(MIN_BRUSH_SIZE)
         };
     }
 

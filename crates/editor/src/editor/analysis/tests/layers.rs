@@ -213,6 +213,9 @@ fn any_local_record_adds_an_explicit_reset_warning_to_the_area_review() {
                 super::super::super::tests::app_frame(editor, &ctx, vec![]);
                 let labels = super::super::super::tests::app_frame(editor, &ctx, vec![]);
                 assert!(labels.iter().any(|(label, _)| label == "Tool warning"));
+                assert!(labels.iter().any(|(label, _)| {
+                    label.contains("replaces your Photo edits and removes local layers and masks")
+                }));
                 editor.end_analysis_review(cx);
                 assert_eq!(editor.document.state.project, before);
                 assert!(!editor.analysis_fitting());

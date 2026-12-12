@@ -153,7 +153,10 @@ impl Info {
 pub(super) enum Slot {
     #[default]
     Empty,
-    Installed(Box<dyn Tool>),
+    Installed {
+        tool: Box<dyn Tool>,
+        reveal_drawer: bool,
+    },
     Executing(Info),
 }
 impl Slot {
@@ -161,17 +164,15 @@ impl Slot {
         !matches!(self, Self::Empty)
     }
 
-    #[cfg(test)]
     pub(super) fn installed(&self) -> Option<&dyn Tool> {
         match self {
-            Self::Installed(tool) => Some(tool.as_ref()),
+            Self::Installed { tool, .. } => Some(tool.as_ref()),
             _ => None,
         }
     }
-    #[cfg(test)]
     pub(super) fn installed_mut(&mut self) -> Option<&mut dyn Tool> {
         match self {
-            Self::Installed(tool) => Some(tool.as_mut()),
+            Self::Installed { tool, .. } => Some(tool.as_mut()),
             _ => None,
         }
     }
@@ -179,7 +180,7 @@ impl Slot {
         match self {
             Self::Empty => None,
             Self::Executing(info) => Some(info.clone()),
-            Self::Installed(tool) => Some(Info {
+            Self::Installed { tool, .. } => Some(Info {
                 kind: tool.as_ref().type_id(),
                 presentation: tool.presentation(editor),
             }),
@@ -189,7 +190,7 @@ impl Slot {
         match self {
             Self::Empty => false,
             Self::Executing(info) => info.is::<T>(),
-            Self::Installed(tool) => tool.as_ref().type_id() == TypeId::of::<T>(),
+            Self::Installed { tool, .. } => tool.as_ref().type_id() == TypeId::of::<T>(),
         }
     }
 }
@@ -207,7 +208,10 @@ impl DocumentScope {
     }
     pub(super) fn set_hosted_tool(&mut self, placement: Placement, tool: Box<dyn Tool>) {
         self.clear_hosted_tools();
-        *self.hosted_slot_mut(placement) = Slot::Installed(tool);
+        *self.hosted_slot_mut(placement) = Slot::Installed {
+            tool,
+            reveal_drawer: true,
+        };
     }
 }
 
@@ -285,16 +289,23 @@ impl Editor {
         };
         let info = self.current_tool()?;
         let slot = self.document.hosted_slot_mut(placement);
-        if !matches!(slot, Slot::Installed(_)) {
+        if !matches!(slot, Slot::Installed { .. }) {
             return None;
         }
-        let Slot::Installed(mut tool) = std::mem::replace(slot, Slot::Executing(info)) else {
+        let Slot::Installed {
+            mut tool,
+            reveal_drawer,
+        } = std::mem::replace(slot, Slot::Executing(info))
+        else {
             unreachable!()
         };
         let result = body(tool.as_mut(), self);
         let slot = self.document.hosted_slot_mut(placement);
         if matches!(slot, Slot::Executing(_)) {
-            *slot = Slot::Installed(tool);
+            *slot = Slot::Installed {
+                tool,
+                reveal_drawer,
+            };
         }
         Some(result)
     }
@@ -326,6 +337,18 @@ impl Editor {
     #[cfg(test)]
     pub(super) fn hosted_action(&mut self, action: Action) {
         self.dispatch_tool(action, &UiContext::render_only());
+    }
+
+    pub(super) fn take_drawer_reveal(&mut self) -> bool {
+        let slot = if self.document.hosted_tool.occupied() {
+            &mut self.document.hosted_tool
+        } else {
+            &mut self.document.visit.hosted_tool
+        };
+        match slot {
+            Slot::Installed { reveal_drawer, .. } => std::mem::take(reveal_drawer),
+            _ => false,
+        }
     }
 
     pub(super) fn hosted_drawer_header(&self, ui: &mut egui::Ui) -> Option<Action> {

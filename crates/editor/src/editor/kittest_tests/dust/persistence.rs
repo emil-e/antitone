@@ -718,9 +718,12 @@ fn authored_dust_save_new_open_restores_intent_exact_results_and_looked_view_sco
         ] {
             h.set_size(size);
             h.step();
-            h.get_by_label("Brush size").scroll_to_me();
+            h.get_by_role_and_label(egui::accesskit::Role::Slider, "Brush size")
+                .scroll_to_me();
             h.try_run_realtime().unwrap();
-            let brush = h.get_by_label("Brush size").rect();
+            let brush = h
+                .get_by_role_and_label(egui::accesskit::Role::Slider, "Brush size")
+                .rect();
             assert!(h.ctx.content_rect().contains_rect(brush));
             save_capture(
                 &h.render().unwrap(),

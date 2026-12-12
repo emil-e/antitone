@@ -127,6 +127,22 @@ fn dust_drawer_shows_the_first_step_while_viewer_help_leads_with_tool_gestures()
 }
 
 #[test]
+fn brush_size_accepts_typed_pixels_without_finishing_dust_repair() {
+    tools::calibrated_harness(|mut h| {
+        let before = h.read(|editor| editor.document.state.project.clone());
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Dust repair")
+            .click();
+        h.step();
+        workflow::enter_numeric(&mut h, "Brush size", "31");
+        h.read(|editor| {
+            assert_eq!(editor.document.visit.dust.brush_size, 31);
+            assert!(editor.dusting());
+            assert_eq!(editor.document.state.project, before);
+        });
+    });
+}
+
+#[test]
 fn neighboring_dust_strokes_across_tabs_keep_full_masks_and_undo_separately() {
     tools::calibrated_harness(|mut h| {
         stage(&mut h, "Conversion");
@@ -140,7 +156,7 @@ fn neighboring_dust_strokes_across_tabs_keep_full_masks_and_undo_separately() {
         let first = h.read(|e| e.dust_repairs(source).unwrap().repairs()[0].clone());
         stage(&mut h, "Rendering");
         h.read(|e| assert!(e.dusting()));
-        h.get_by_label("Brush size");
+        h.get_by_role_and_label(egui::accesskit::Role::Slider, "Brush size");
         click(&mut h, egui::pos2(114., 32.), egui::Modifiers::NONE);
         ready(&mut h, 2);
         h.read(|e| {
@@ -680,7 +696,9 @@ fn fullscreen_adds_dust_repairs_and_keeps_them_after_exit_and_done() {
             .click();
         h.try_run_realtime().unwrap();
         let drawer = h.get_by_label("Active tool: Dust cleanup").rect();
-        let brush = h.get_by_label("Brush size").rect();
+        let brush = h
+            .get_by_role_and_label(egui::accesskit::Role::Slider, "Brush size")
+            .rect();
         assert!(brush.top() > drawer.bottom() && brush.bottom() < h.ctx.content_rect().bottom());
         click(&mut h, egui::pos2(96., 32.), egui::Modifiers::NONE);
         ready(&mut h, 1);

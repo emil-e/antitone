@@ -82,6 +82,26 @@ impl Tool for Probe {
 }
 
 #[test]
+fn drawer_reveal_is_consumed_once_for_each_tool_installation() {
+    let mut editor = Editor::state();
+    let dropped = Rc::default();
+    let actions = Rc::default();
+    assert!(!editor.take_drawer_reveal());
+
+    for placement in [Placement::Photo, Placement::Photo, Placement::Document] {
+        assert!(editor.activate_tool(placement, Box::new(Probe::new(&dropped, &actions))));
+        editor.with_current_tool(|_, _| {});
+        assert!(editor.take_drawer_reveal());
+        editor.with_current_tool(|_, _| {});
+        assert!(!editor.take_drawer_reveal());
+    }
+
+    assert!(editor.activate_tool(Placement::Photo, Box::new(Probe::new(&dropped, &actions))));
+    editor.end_tool();
+    assert!(!editor.take_drawer_reveal());
+}
+
+#[test]
 fn empty_hosted_drawer_leaves_the_inspector_cursor_in_place() {
     let mut editor = Editor::state();
     let mut probe = Probe::new(&Rc::default(), &Rc::default());
