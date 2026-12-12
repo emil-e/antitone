@@ -38,6 +38,44 @@ pub(super) fn is_raw_path(path: &std::path::Path) -> bool {
     })
 }
 
+#[cfg(test)]
+type FixturePicker<T> = Option<Box<dyn FnOnce() -> Option<T>>>;
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct PickerResults {
+    pub project: FixturePicker<PathBuf>,
+    pub scans: FixturePicker<Vec<PathBuf>>,
+}
+
+impl Editor {
+    pub(super) fn pick_project(&mut self) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(result) = self.picker_results.project.take() {
+            return result();
+        }
+        crate::platform::menu::with_native_dialog(|| {
+            rfd::FileDialog::new()
+                .set_title("Open Antitone Project")
+                .add_filter("Antitone project", &["antitone", "json"])
+                .pick_file()
+        })
+    }
+
+    pub(super) fn pick_scans(&mut self) -> Option<Vec<PathBuf>> {
+        #[cfg(test)]
+        if let Some(result) = self.picker_results.scans.take() {
+            return result();
+        }
+        crate::platform::menu::with_native_dialog(|| {
+            rfd::FileDialog::new()
+                .set_title("Add Scans")
+                .add_filter("Camera RAW files", RAW_EXTENSIONS)
+                .pick_files()
+        })
+    }
+}
+
 fn project_save_name(path: Option<&std::path::Path>) -> String {
     let mut name = path
         .and_then(|path| path.file_name())
@@ -186,6 +224,15 @@ impl Editor {
     }
 
     pub(super) fn open_project(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
+        self.open_project_or(path, cx, |_| {});
+    }
+
+    pub(super) fn open_project_or(
+        &mut self,
+        path: PathBuf,
+        cx: &UiContext<'_, Self>,
+        on_failure: impl FnOnce(&mut Self) + 'static,
+    ) {
         let activity = self
             .activities
             .start(ActivityOptions::new("Opening project…").modal());
@@ -204,8 +251,13 @@ impl Editor {
             }
             drop(activity);
             cx.update(|editor| match result {
-                Ok(document) => editor.activate_project(document, None, &cx),
+                Ok(document) => {
+                    drop(on_failure);
+                    editor.record_recent_project(document.path.as_deref());
+                    editor.activate_project(document, None, &cx);
+                }
                 Err(error) => {
+                    on_failure(editor);
                     let details = format!("File: {}\n{error}", path.display());
                     let reason = match error {
                         Error::Project(reason) => reason,
@@ -389,22 +441,12 @@ impl Editor {
             FileAction::New => self.guard_transition(Transition::New, cx),
             FileAction::Close => self.guard_transition(Transition::Close, cx),
             FileAction::Open => {
-                if let Some(path) = crate::platform::menu::with_native_dialog(|| {
-                    rfd::FileDialog::new()
-                        .set_title("Open Antitone Project")
-                        .add_filter("Antitone project", &["antitone", "json"])
-                        .pick_file()
-                }) {
+                if let Some(path) = self.pick_project() {
                     self.guard_transition(Transition::Open(path), cx);
                 }
             }
             FileAction::Add => {
-                if let Some(paths) = crate::platform::menu::with_native_dialog(|| {
-                    rfd::FileDialog::new()
-                        .set_title("Add Scans")
-                        .add_filter("Camera RAW files", RAW_EXTENSIONS)
-                        .pick_files()
-                }) {
+                if let Some(paths) = self.pick_scans() {
                     self.add_raws(paths, cx);
                 }
             }

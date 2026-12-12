@@ -72,6 +72,9 @@ impl Editor {
                 editor.document.write = State::default();
                 match result {
                     Ok((document, notification)) => {
+                        if editor.document.external_edit.session.is_none() {
+                            editor.record_recent_project(document.path.as_deref());
+                        }
                         editor.document.accept_save(document);
                         editor.status = "Project saved".into();
                         if let Err(error) = notification {

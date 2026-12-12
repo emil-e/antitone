@@ -73,8 +73,12 @@ impl<'a, T: Copy + Eq + Hash + Debug> Dialog<'a, T> {
         }
     }
 
-    pub(in crate::editor) fn wide(mut self) -> Self {
-        self.width = WIDE_BODY_WIDTH;
+    pub(in crate::editor) fn wide(self) -> Self {
+        self.max_body_width(WIDE_BODY_WIDTH)
+    }
+
+    pub(super) fn max_body_width(mut self, width: f32) -> Self {
+        self.width = width;
         self
     }
 
@@ -102,6 +106,8 @@ impl<'a, T: Copy + Eq + Hash + Debug> Dialog<'a, T> {
                 viewport - egui::Vec2::splat(2. * f32::from(FRAME_MARGIN) + VIEWPORT_GUTTER);
             let width = available.x.clamp(1., self.width);
             ui.set_width(width);
+            // An Area suggests its previous size, which can be too short after reflow.
+            ui.set_max_height(available.y.max(1.));
             ui.spacing_mut().item_spacing = egui::Vec2::splat(ITEM_GAP);
 
             let footer = Footer::new(ui, self.actions, width);

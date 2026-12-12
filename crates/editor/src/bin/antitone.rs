@@ -67,6 +67,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             editor.open_external(request, &cx);
         } else if let Some(path) = initial {
             editor.open_initial(path, &cx);
+        } else {
+            editor.show_startup_welcome();
         }
         editor.restore_ui_preferences();
         editor.start_memory_watch(&cx);

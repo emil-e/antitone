@@ -46,6 +46,7 @@ mod shared_controls;
 mod snapshots;
 mod tool_browsing;
 mod tools;
+mod welcome;
 mod workflow;
 mod workspace_input;
 

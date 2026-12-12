@@ -21,28 +21,12 @@ pub(in crate::editor) fn app_header<R>(ui: &mut Ui, actions: impl FnOnce(&mut Ui
 }
 
 fn wordmark(ui: &mut Ui) -> Response {
-    let id = egui::Id::new("antitone-wordmark-texture");
-    let cached = ui
-        .ctx()
-        .data_mut(|data| data.get_temp::<egui::TextureHandle>(id));
-    let texture = cached.unwrap_or_else(|| {
-        let image = image::load_from_memory_with_format(
-            include_bytes!("../../../../../assets/branding/wordmark-header.png"),
-            image::ImageFormat::Png,
-        )
-        .expect("valid embedded wordmark PNG")
-        .into_rgba8();
-        let image = egui::ColorImage::from_rgba_unmultiplied(
-            [image.width() as usize, image.height() as usize],
-            image.as_raw(),
-        );
-        let texture =
-            ui.ctx()
-                .load_texture("Antitone wordmark", image, egui::TextureOptions::LINEAR);
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(id, texture.clone()));
-        texture
-    });
+    let texture = embedded_texture(
+        ui,
+        "Antitone wordmark",
+        include_bytes!("../../../../../assets/branding/wordmark-header.png"),
+        image::ImageFormat::Png,
+    );
     // The outlined 16-point inscription is rasterized at 4×, independent of UI fonts.
     let size = texture.size_vec2() / 4.;
     let response = ui.add(egui::Image::from_texture((texture.id(), size)));
@@ -50,6 +34,33 @@ fn wordmark(ui: &mut Ui) -> Response {
         egui::WidgetInfo::labeled(egui::WidgetType::Label, response.enabled(), "Antitone")
     });
     response
+}
+
+pub(super) fn embedded_texture(
+    ui: &Ui,
+    name: &'static str,
+    encoded: &[u8],
+    format: image::ImageFormat,
+) -> egui::TextureHandle {
+    let id = egui::Id::new(name);
+    let cached = ui
+        .ctx()
+        .data_mut(|data| data.get_temp::<egui::TextureHandle>(id));
+    cached.unwrap_or_else(|| {
+        let image = image::load_from_memory_with_format(encoded, format)
+            .unwrap_or_else(|error| panic!("Invalid embedded artwork {name:?}: {error}"))
+            .into_rgba8();
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [image.width() as usize, image.height() as usize],
+            image.as_raw(),
+        );
+        let texture = ui
+            .ctx()
+            .load_texture(name, image, egui::TextureOptions::LINEAR);
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(id, texture.clone()));
+        texture
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

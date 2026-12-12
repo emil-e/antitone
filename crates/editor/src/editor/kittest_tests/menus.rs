@@ -65,7 +65,7 @@ fn native_paste_reaches_the_field_before_enter_commits_it() {
         harness.read(|editor| {
             assert_eq!(
                 editor.menus.panel.as_ref().map(|panel| panel.kind),
-                Some(ui::AppPanel::Settings)
+                Some(menu::PanelKind::Information(ui::AppPanel::Settings))
             )
         });
     });
@@ -93,7 +93,7 @@ fn operation_failure_owns_escape_above_settings_without_closing_settings() {
             assert!(!editor.dialogs.is_open());
             assert_eq!(
                 editor.menus.panel.as_ref().map(|panel| panel.kind),
-                Some(ui::AppPanel::Settings)
+                Some(menu::PanelKind::Information(ui::AppPanel::Settings))
             );
             assert!(editor.workspace_input.is_blocked());
             assert!(editor.application_menu_state().enabled(Action::Close));
@@ -123,7 +123,7 @@ fn settings_escape_cancels_numeric_text_before_dismissing_the_panel() {
         harness.read(|editor| {
             assert_eq!(
                 editor.menus.panel.as_ref().map(|panel| panel.kind),
-                Some(ui::AppPanel::Settings)
+                Some(menu::PanelKind::Information(ui::AppPanel::Settings))
             )
         });
         harness.read(|editor| assert_eq!(editor.cache_limits(), before));

@@ -16,8 +16,48 @@ pub(super) struct Menus {
 }
 
 pub(super) struct Panel {
-    pub kind: ui::AppPanel,
+    pub kind: PanelKind,
     workspace: workspace_input::WorkspaceBlock,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PanelKind {
+    Information(ui::AppPanel),
+    Welcome,
+}
+
+impl PanelKind {
+    fn commands(self) -> &'static [PanelCommand] {
+        use PanelCommand::*;
+        match self {
+            Self::Information(_) => &[],
+            Self::Welcome => &[AddScans, PickProject, New],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum PanelCommand {
+    AddScans,
+    PickProject,
+    New,
+}
+
+impl PanelCommand {
+    pub fn menu_action(self) -> Action {
+        match self {
+            Self::AddScans => Action::AddScans,
+            Self::PickProject => Action::Open,
+            Self::New => Action::New,
+        }
+    }
+}
+
+pub(super) enum PanelAction {
+    Dismiss,
+    Command(PanelCommand),
+    OpenProject(PathBuf),
+    OpenLink(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -33,7 +73,12 @@ impl Command {
 }
 
 impl Editor {
-    fn open_application_panel(&mut self, kind: ui::AppPanel) {
+    /// Present Welcome on a desktop launch without an incoming document or edit request.
+    pub fn show_startup_welcome(&mut self) {
+        self.open_application_panel(PanelKind::Welcome);
+    }
+
+    fn open_application_panel(&mut self, kind: PanelKind) {
         self.menus.panel = Some(Panel {
             kind,
             workspace: self.workspace_input.block(),
@@ -119,6 +164,13 @@ impl Editor {
                 state.enabled.insert(Close);
                 if !self.editing() {
                     state.enabled.insert(Quit);
+                    state.enabled.extend(
+                        panel
+                            .kind
+                            .commands()
+                            .iter()
+                            .map(|command| command.menu_action()),
+                    );
                 }
             }
             return state;
@@ -283,11 +335,14 @@ impl Editor {
     }
 
     fn menu_file_action(&self, action: Action) -> Option<FileAction> {
+        if self.menus.panel.is_some() {
+            return None;
+        }
         Some(match action {
             Action::New => FileAction::New,
             Action::Open => FileAction::Open,
             Action::AddScans => FileAction::Add,
-            Action::Close | Action::Quit if self.menus.panel.is_none() => FileAction::Close,
+            Action::Close | Action::Quit => FileAction::Close,
             Action::Save => FileAction::Save,
             Action::SaveAs => FileAction::SaveAs,
             _ => return None,
@@ -352,12 +407,23 @@ impl Editor {
         if !self.history_menu_input_available(action, context) {
             return;
         }
+        if let Some(command) = self.menus.panel.as_ref().and_then(|panel| {
+            panel
+                .kind
+                .commands()
+                .iter()
+                .copied()
+                .find(|command| command.menu_action() == action)
+        }) {
+            self.run_panel_action(PanelAction::Command(command), context, cx);
+            return;
+        }
         match action {
             Undo => self.restore_history(history::Direction::Undo, cx),
             Redo => self.restore_history(history::Direction::Redo, cx),
-            About => self.open_application_panel(ui::AppPanel::About),
-            Settings => self.open_application_panel(ui::AppPanel::Settings),
-            Help => self.open_application_panel(ui::AppPanel::Help),
+            About => self.open_application_panel(PanelKind::Information(ui::AppPanel::About)),
+            Settings => self.open_application_panel(PanelKind::Information(ui::AppPanel::Settings)),
+            Help => self.open_application_panel(PanelKind::Information(ui::AppPanel::Help)),
             Close => self.menus.panel = None,
             Quit => {
                 // Closing Settings commits its focused field before the next frame's
@@ -385,14 +451,79 @@ impl Editor {
         context.request_repaint();
     }
 
-    pub(super) fn application_panel(&mut self, context: &egui::Context, escape_available: bool) {
-        if let Some(panel) = self.menus.panel.as_ref().map(|panel| panel.kind)
-            && ui::app_panel(context, panel, escape_available, |ui| {
+    pub(super) fn application_panel(
+        &mut self,
+        context: &egui::Context,
+        escape_available: bool,
+    ) -> Option<PanelAction> {
+        let panel = self.menus.panel.as_ref()?;
+        let escape_available = escape_available && !panel.workspace.is_covered();
+        match panel.kind {
+            PanelKind::Information(kind) => ui::app_panel(context, kind, escape_available, |ui| {
                 self.cache_preferences(ui)
             })
-        {
-            self.menus.panel = None;
-            context.request_repaint();
+            .then_some(PanelAction::Dismiss),
+            PanelKind::Welcome => ui::welcome_panel(
+                context,
+                escape_available,
+                self.preferences.recent_projects.entries(),
+            ),
+        }
+    }
+
+    pub(super) fn run_panel_action(
+        &mut self,
+        action: PanelAction,
+        context: &egui::Context,
+        cx: &UiContext<'_, Self>,
+    ) {
+        let Some(panel) = &self.menus.panel else {
+            return;
+        };
+        if panel.workspace.is_covered() || self.allow_close {
+            return;
+        }
+        match action {
+            PanelAction::Dismiss => self.menus.panel = None,
+            PanelAction::Command(command)
+                if panel.kind.commands().contains(&command) && !self.editing() =>
+            {
+                match command {
+                    PanelCommand::PickProject => {
+                        let Some(path) = self.pick_project() else {
+                            return;
+                        };
+                        self.open_project_from_panel(path, cx);
+                    }
+                    PanelCommand::AddScans => {
+                        let Some(paths) = self.pick_scans() else {
+                            return;
+                        };
+                        self.menus.panel = None;
+                        self.add_raws(paths, cx);
+                    }
+                    PanelCommand::New => {
+                        self.menus.panel = None;
+                        self.file_action(FileAction::New, cx);
+                    }
+                }
+            }
+            PanelAction::OpenLink(url) => context.open_url(egui::OpenUrl::new_tab(url)),
+            PanelAction::OpenProject(path) if !self.editing() => {
+                self.open_project_from_panel(path, cx)
+            }
+            _ => return,
+        }
+        ui::surrender_keyboard_focus(context);
+        context.request_repaint();
+    }
+
+    fn open_project_from_panel(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
+        let panel = self.menus.panel.take();
+        if self.document.dirty() {
+            self.guard_transition(files::Transition::Open(path), cx);
+        } else {
+            self.open_project_or(path, cx, move |editor| editor.menus.panel = panel);
         }
     }
 }

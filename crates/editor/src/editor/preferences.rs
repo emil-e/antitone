@@ -1,7 +1,9 @@
 use super::{
     Editor,
     cache_limits::{self, CacheLimits},
-    filmstrip, ui,
+    filmstrip,
+    recent_projects::RecentProjects,
+    ui,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -22,6 +24,8 @@ pub(super) struct Preferences {
     pub(super) cache_limits: Option<CacheLimits>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) export_folder: Option<PathBuf>,
+    #[serde(skip_serializing_if = "RecentProjects::is_empty")]
+    pub(super) recent_projects: RecentProjects,
 }
 
 impl Default for Preferences {
@@ -34,6 +38,7 @@ impl Default for Preferences {
             filmstrip_height: 140.,
             cache_limits: None,
             export_folder: None,
+            recent_projects: RecentProjects::default(),
         }
     }
 }
@@ -60,6 +65,8 @@ struct StoredPreferences<'a> {
     cache_limits: Option<&'a RawValue>,
     #[serde(borrow)]
     export_folder: Option<&'a RawValue>,
+    #[serde(borrow)]
+    recent_projects: Option<&'a RawValue>,
 }
 
 type Fields<'a> = BTreeMap<String, &'a RawValue>;
@@ -123,6 +130,10 @@ impl Preferences {
                 }),
             cache_limits,
             export_folder: stored.export_folder.and_then(decode),
+            recent_projects: stored
+                .recent_projects
+                .map(RecentProjects::from_preference)
+                .unwrap_or_default(),
             ..defaults
         })
     }
@@ -407,6 +418,26 @@ mod tests {
             })
         );
         assert_eq!(Store::open(path, CACHE_DEFAULTS).unwrap().1, restored);
+    }
+
+    #[test]
+    fn malformed_recent_entries_do_not_discard_usable_paths_or_other_preferences() {
+        let saved = std::env::temp_dir().join("roll.antitone");
+        let input = serde_json::json!({
+            "scopes_visible": false,
+            "recent_projects": [
+                {"path": "relative.antitone", "last_used": 9},
+                {"path": &saved, "last_used": "not a timestamp"},
+                {"path": &saved, "last_used": 7},
+                {"path": &saved, "last_used": 6}
+            ]
+        });
+        let preferences = Preferences::read(&input.to_string(), CACHE_DEFAULTS).unwrap();
+        assert!(!preferences.scopes_visible);
+        let entries = preferences.recent_projects.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, saved);
+        assert_eq!(entries[0].last_used, 7);
     }
 
     #[test]

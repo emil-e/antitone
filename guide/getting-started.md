@@ -9,8 +9,9 @@ Use the exposed frames from one roll, photographed with the same camera, lens, l
 and exposure settings. When scanning, leave some clear film around the picture for
 measuring the film base. Leave out the leader and blank frames.
 
-Choose **File → Add Scans…** and select the RAW files. They appear in the filmstrip.
-Choose **File → Save** to create an Antitone project alongside your scans. The project
+Choose **Add Scans…** in the welcome dialog (or **File → Add Scans…** in the editor)
+and select the RAW files. They appear in the filmstrip. Choose **File → Save** to
+create an Antitone project alongside your scans. The project
 stores your edits; the RAW files stay separate and unchanged.
 
 ## 2. Check the scan setup

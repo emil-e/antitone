@@ -48,6 +48,7 @@ mod editing;
 mod history;
 mod menu;
 mod preferences;
+mod recent_projects;
 mod tool;
 mod ui;
 use crate::photo_acquisition::ResolvedSource;
@@ -251,6 +252,8 @@ struct GpuHandles {
 pub struct Editor {
     started: bool,
     menus: menu::Menus,
+    #[cfg(test)]
+    picker_results: files::PickerResults,
     scopes: Scopes,
     fullscreen: Option<Fullscreen>,
     canvas_frame: canvas::Frame,
@@ -414,6 +417,8 @@ impl Editor {
             effective_preview_target: None,
             started: false,
             menus: menu::Menus::default(),
+            #[cfg(test)]
+            picker_results: Default::default(),
             look: Default::default(),
             status: "Add scans to begin".into(),
             activities: Activities::new(workspace_input.clone()),
