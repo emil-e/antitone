@@ -1,4 +1,4 @@
-use super::{Editor, Error, SourceId, Target, UiContext, ui};
+use super::{Editor, Error, SourceId, Target, UiContext, controls::LayerControls, ui};
 use crate::{
     adjustment_layers::{AdjustmentLayer, AdjustmentLayerCoverage, AdjustmentLayerSettings},
     project::{AdjustmentLayerId, AdjustmentLayerRecord},
@@ -64,13 +64,15 @@ pub(super) fn apply_drop(editor: &mut Editor, key: OrderKey, position: DropPosit
     }
 }
 
+#[derive(Clone, Copy)]
+enum AddLayer {
+    Global,
+    Linear,
+    Radial,
+}
+
 impl Editor {
-    pub(super) fn layers_section(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &UiContext<'_, Self>,
-        mask_controls: impl FnOnce(&mut Self, &mut egui::Ui),
-    ) {
+    pub(super) fn layers_section(&mut self, ui: &mut egui::Ui, cx: &UiContext<'_, Self>) {
         let available = self.adjustment_layer_actions_available() && ui.is_enabled();
         self.document
             .visit
@@ -90,13 +92,44 @@ impl Editor {
             |row| format!("Layers: {}", layer_label(row)),
         );
 
+        let gradients = self.tool_start_available() && self.document.project.input.ready();
+        let tools = [
+            (
+                ui::SectionTool {
+                    icon: ui::Icon::AddGlobalAdjustmentLayer,
+                    enabled: available,
+                    name: "Add global",
+                    help: "Add a whole-image adjustment layer",
+                },
+                AddLayer::Global,
+            ),
+            (
+                ui::SectionTool {
+                    icon: ui::Icon::AddLinearGradient,
+                    enabled: gradients,
+                    name: "Add linear",
+                    help: "Add linear gradient",
+                },
+                AddLayer::Linear,
+            ),
+            (
+                ui::SectionTool {
+                    icon: ui::Icon::AddRadialGradient,
+                    enabled: gradients,
+                    name: "Add radial",
+                    help: "Add radial gradient",
+                },
+                AddLayer::Radial,
+            ),
+        ];
+
         // Keep list widget identities separate from the photographic controls.
-        let expanded = ui
+        let (body, action) = ui
             .push_id("adjustment-layers", |ui| {
                 if std::mem::take(&mut self.document.visit.adjustment_layers.reveal) {
                     ui.scroll_to_cursor(Some(egui::Align::Min));
                 }
-                ui::section_with_lead(
+                ui::section_with_trailing_tools(
                     ui,
                     "adjustment-layers",
                     &title,
@@ -108,8 +141,8 @@ impl Editor {
                         default_open: Some(true),
                     },
                     ui::SectionLead::First,
+                    &tools,
                     |ui| {
-                        self.layer_toolbar(ui, selected, available);
                         ui.add_enabled_ui(available, |ui| {
                             if rows.is_empty() {
                                 ui.weak("Add a layer to adjust this photo.");
@@ -125,92 +158,28 @@ impl Editor {
                                     );
                                 });
                             }
-                            mask_controls(self, ui);
+                            LayerControls::selected(self).mask(self, ui);
                         });
                     },
                 )
-                .0
-                .is_some()
             })
             .inner;
-        if !expanded || ui.input(|input| input.pointer.any_released()) {
+
+        if let Some(add) = action.trailing_tool {
+            self.focus_layer_list(ui);
+            match add {
+                AddLayer::Global => self.add_global_layer(),
+                AddLayer::Linear => self.begin_linear_mask(None),
+                AddLayer::Radial => self.begin_radial_mask(None),
+            }
+        }
+        if body.is_none() || ui.input(|input| input.pointer.any_released()) {
             self.document
                 .visit
                 .adjustment_layers
                 .reorder
                 .cancel(ui.ctx());
         }
-    }
-
-    fn layer_toolbar(
-        &mut self,
-        ui: &mut egui::Ui,
-        selected: Option<&AdjustmentLayerRecord>,
-        available: bool,
-    ) {
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if selected
-                    .is_some_and(|row| row.adjustment.mask != (AdjustmentLayerCoverage::Global {}))
-                {
-                    let mut show = self.document.visit.adjustment_layers.show_coverage;
-                    if ui
-                        .add_enabled_ui(available, |ui| {
-                            ui::icons::toggle(
-                                ui,
-                                ui::icons::Icon::Eye,
-                                &mut show,
-                                "Mask overlay",
-                                "Show mask coverage",
-                            )
-                        })
-                        .inner
-                        .clicked()
-                    {
-                        self.focus_layer_list(ui);
-                        self.document.visit.adjustment_layers.show_coverage = show;
-                    }
-                }
-                if ui::icons::button(
-                    ui,
-                    ui::icons::Icon::AddGlobalAdjustmentLayer,
-                    available,
-                    "Add global",
-                    "Add a whole-image adjustment layer",
-                )
-                .clicked()
-                {
-                    self.focus_layer_list(ui);
-                    self.add_global_layer();
-                }
-
-                let gradients = self.tool_start_available() && self.document.project.input.ready();
-                if ui::icons::button(
-                    ui,
-                    ui::icons::Icon::AddRadialGradient,
-                    gradients,
-                    "Add radial",
-                    "Add radial gradient",
-                )
-                .clicked()
-                {
-                    self.focus_layer_list(ui);
-                    self.begin_radial_mask(None);
-                }
-                if ui::icons::button(
-                    ui,
-                    ui::icons::Icon::AddLinearGradient,
-                    gradients,
-                    "Add linear",
-                    "Add linear gradient",
-                )
-                .clicked()
-                {
-                    self.focus_layer_list(ui);
-                    self.begin_linear_mask(None);
-                }
-            });
-        });
     }
 
     fn layer_row(
@@ -342,7 +311,7 @@ impl Editor {
         };
         let response = ui
             .add_sized(
-                [ui.available_width(), ui::CONTROL_HEIGHT],
+                [ui.available_width(), ui::INSPECTOR_ROW_HEIGHT],
                 egui::TextEdit::singleline(text)
                     .id(rename_id)
                     .hint_text("Adjustment name"),
@@ -360,7 +329,7 @@ impl Editor {
         }
     }
 
-    fn focus_layer_list(&mut self, ui: &egui::Ui) {
+    pub(super) fn focus_layer_list(&mut self, ui: &egui::Ui) {
         self.finish_layer_rename();
         ui::surrender_keyboard_focus(ui.ctx());
         ui.ctx().request_repaint();

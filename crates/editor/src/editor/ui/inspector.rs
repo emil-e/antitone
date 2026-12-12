@@ -443,10 +443,10 @@ pub struct SectionHeader<'a> {
 
 /// Header actions a section reports back; contents keep their own result.
 #[derive(Clone, Copy, Default)]
-pub struct SectionAction {
+pub struct SectionAction<T = ()> {
     pub reset: bool,
     pub tool: bool,
-    pub secondary_tool: bool,
+    pub trailing_tool: Option<T>,
 }
 
 #[derive(Clone, Copy)]
@@ -488,27 +488,28 @@ pub(in crate::editor) fn section_with_lead<R>(
         title,
         header,
         SectionPresentation::Inspector(lead),
-        None,
+        &[],
         contents,
     )
 }
 
-/// Inspector section with two related tools in its header.
-pub(in crate::editor) fn section_with_secondary_tool<R>(
+/// Additional trailing header tools report the caller's action, independent of expansion.
+pub(in crate::editor) fn section_with_trailing_tools<R, T: Copy>(
     ui: &mut Ui,
     id: &str,
     title: &str,
     header: SectionHeader<'_>,
-    secondary: SectionTool<'_>,
+    lead: SectionLead,
+    tools: &[(SectionTool<'_>, T)],
     contents: impl FnOnce(&mut Ui) -> R,
-) -> (Option<R>, SectionAction) {
+) -> (Option<R>, SectionAction<T>) {
     section_impl(
         ui,
         id,
         title,
         header,
-        SectionPresentation::Inspector(SectionLead::Following),
-        Some(secondary),
+        SectionPresentation::Inspector(lead),
+        tools,
         contents,
     )
 }
@@ -520,7 +521,7 @@ pub fn dialog_disclosure<R>(
     title: &str,
     contents: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
-    section_impl(
+    section_impl::<_, ()>(
         ui,
         id,
         title,
@@ -532,7 +533,7 @@ pub fn dialog_disclosure<R>(
             default_open: Some(false),
         },
         SectionPresentation::Dialog,
-        None,
+        &[],
         contents,
     )
     .0
@@ -663,15 +664,15 @@ enum SectionPresentation {
     Dialog,
 }
 
-fn section_impl<R>(
+fn section_impl<R, T: Copy>(
     ui: &mut Ui,
     id: &str,
     title: &str,
     header: SectionHeader<'_>,
     presentation: SectionPresentation,
-    secondary: Option<SectionTool<'_>>,
+    trailing_tools: &[(SectionTool<'_>, T)],
     contents: impl FnOnce(&mut Ui) -> R,
-) -> (Option<R>, SectionAction) {
+) -> (Option<R>, SectionAction<T>) {
     let SectionHeader {
         summary,
         changed,
@@ -700,7 +701,11 @@ fn section_impl<R>(
             state.set_open(open);
         }
         let open = default_open.is_none() || state.is_open();
-        let mut action = SectionAction::default();
+        let mut action = SectionAction {
+            reset: false,
+            tool: false,
+            trailing_tool: None,
+        };
         let draw_header = |ui: &mut Ui| {
             let text_color = if inspector {
                 ui.visuals().strong_text_color()
@@ -724,7 +729,7 @@ fn section_impl<R>(
             };
             let actions = usize::from(reset_enabled.is_some())
                 + usize::from(tool.is_some())
-                + usize::from(secondary.is_some());
+                + trailing_tools.len();
             let action_width = actions as f32 * (row_height + ui.spacing().item_spacing.x);
             let width = if inspector {
                 ui.available_width() - action_width
@@ -749,13 +754,13 @@ fn section_impl<R>(
             if let Some(enabled) = reset_enabled {
                 action.reset |= reset_button_at(ui, enabled, title, row_height).clicked();
             }
-            for (tool, clicked) in [
-                (tool, &mut action.tool),
-                (secondary, &mut action.secondary_tool),
-            ] {
-                if let Some(mut tool) = tool {
-                    tool.enabled &= inspector;
-                    *clicked = tool.show(ui, row_height).clicked();
+            if let Some(mut tool) = tool {
+                tool.enabled &= inspector;
+                action.tool = tool.show(ui, row_height).clicked();
+            }
+            for &(tool, command) in trailing_tools {
+                if tool.show(ui, row_height).clicked() {
+                    action.trailing_tool = Some(command);
                 }
             }
             response

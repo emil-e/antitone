@@ -30,7 +30,13 @@ pub(super) fn show_layers(harness: &mut Harness<'_, Editor>) {
     if harness.read(|editor| editor.inspector_tab != crate::editor::ui::InspectorTab::Photo) {
         stage(harness, "Photo");
     }
-    if harness.query_all_by_label("Add global").count() == 0 {
+    if harness
+        .get_by_label(&header_label(harness))
+        .accesskit_node()
+        .data()
+        .is_expanded()
+        == Some(false)
+    {
         harness.get_by_label(&header_label(harness)).scroll_to_me();
         harness.try_run_realtime().unwrap();
         harness.get_by_label(&header_label(harness)).click();
@@ -259,6 +265,17 @@ fn selected_layer_controls_and_resets_preserve_other_layers() {
                 assert_eq!(layers(editor).records()[0].adjustment.photo.exposure, 1.125)
             });
             harness.get_by_label("Layers: Foreground");
+            let invert = harness.get_by_label("Invert mask").rect();
+            let overlay = harness.get_by_label("Mask overlay").rect();
+            assert!(invert.right() <= overlay.left());
+            assert!(invert.y_range().contains(overlay.center().y));
+            click(&mut harness, "Invert mask");
+            harness.read(|editor| {
+                let layers = layers(editor);
+                assert!(!layers.records()[0].adjustment.invert);
+                assert!(layers.records()[1].adjustment.invert);
+            });
+            click(&mut harness, "Invert mask");
             workflow::enter_numeric(&mut harness, "Exposure", "-0.75");
             click(&mut harness, "Reset Exposure");
             harness.read(|editor| {
@@ -536,8 +553,13 @@ fn collapsing_layers_does_not_retarget_controls_or_hide_the_target_indicator() {
         show_layers(&mut harness);
         click(&mut harness, "Sky");
         click(&mut harness, "Layers");
-        assert_eq!(harness.query_all_by_label("Bottom to top").count(), 0);
-        harness.get_by_label("Layers: Sky");
+        assert_eq!(harness.query_all_by_label("Sky").count(), 0);
+        let title = harness.get_by_label("Layers: Sky").rect();
+        for name in ["Add global", "Add linear", "Add radial"] {
+            let button = harness.get_by_label(name).rect();
+            assert!(title.right() <= button.left());
+            assert!(title.y_range().contains(button.center().y));
+        }
         workflow::enter_numeric(&mut harness, "Exposure", "0.75");
         harness.read(|editor| {
             assert_eq!(
@@ -547,6 +569,16 @@ fn collapsing_layers_does_not_retarget_controls_or_hide_the_target_indicator() {
             assert_eq!(layers(editor).records()[0].adjustment.photo.exposure, 0.75);
             assert_eq!(layers(editor).records()[1].adjustment.photo.exposure, 0.);
         });
+
+        click(&mut harness, "Add global");
+        assert_eq!(
+            harness
+                .get_by_label("Layers: Global 3")
+                .accesskit_node()
+                .data()
+                .is_expanded(),
+            Some(false),
+        );
     });
 }
 

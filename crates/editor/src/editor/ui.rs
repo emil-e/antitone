@@ -27,7 +27,7 @@ pub(super) use inspector::{
     PARAMETER_SLIDER_HEIGHT, SectionHeader, SectionLead, SectionTool, collect_expansion,
     draggable_icon_row, input_selector, inspector_dropdown, inspector_row, inspector_spacing,
     inspector_tabs, labelled_inspector_dropdown, labelled_row, labelled_row_at, restore_expansion,
-    section, section_disclosure, section_with_lead, section_with_secondary_tool,
+    section, section_disclosure, section_with_lead, section_with_trailing_tools,
 };
 
 mod interaction;
