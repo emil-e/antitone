@@ -67,13 +67,15 @@ impl Editor {
             context.request_repaint();
         }
 
-        self.application_panel(&context, panel_escape_available);
+        let panel_action = self.application_panel(&context, panel_escape_available);
         // A workspace control may have opened a dialog or started a transaction.
         if command.is_none_or(|command| self.menu_command_available(command)) {
             if return_requested && !command.is_some_and(menu::Command::is_file) {
                 self.queue_external_return(cx);
             } else if let Some(command) = command {
                 self.run_menu_command(command, &context, cx);
+            } else if let Some(action) = panel_action {
+                self.run_panel_action(action, &context, cx);
             }
         }
         self.show_document_overlays(&context, cx, !popup_was_open);
@@ -102,8 +104,7 @@ impl Editor {
             return;
         }
 
-        let fullscreen_shortcut_available = !popup_was_open && self.menus.panel.is_none();
-        self.fullscreen_shortcuts(ui, text_was_focused, fullscreen_shortcut_available);
+        self.fullscreen_shortcuts(ui, text_was_focused, !popup_was_open);
         if !self.workspace_input.shortcuts_allowed(ui.ctx())
             || (text_was_focused && ui.input(|input| input.key_pressed(egui::Key::Escape)))
         {

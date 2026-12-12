@@ -56,6 +56,9 @@ pub(super) use tools::{ToolBar, ToolButton, ToolGroup, ToolIdentity, drawer_body
 mod viewer;
 pub(super) use viewer::{ViewerBar, viewer_surface};
 
+mod welcome;
+pub(super) use welcome::welcome_panel;
+
 #[cfg(test)]
 pub(in crate::editor) mod test_support;
 
