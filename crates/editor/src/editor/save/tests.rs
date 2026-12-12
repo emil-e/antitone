@@ -284,14 +284,15 @@ fn failed_open_after_successful_save_keeps_the_written_document_without_a_ui_pas
             e.document.state.project.clone()
         });
         app.run_until(Duration::from_secs(15), |e| {
-            !e.interaction_blocked() && !e.document.write.pending()
+            !e.document.files.pending() && !e.document.write.pending()
         });
         app.read(|e| {
             assert_eq!(e.document.path.as_ref(), Some(&written));
             assert_eq!(e.document.state.project, accepted);
             assert!(!e.document.dirty() && !e.allow_close);
-            assert!(e.status.starts_with("Project: "), "{}", e.status);
-            assert!(!e.status.starts_with("Project: Project:"), "{}", e.status);
+            let notice = e.dialogs.message().expect("Open failed without a notice");
+            assert!(notice.details.contains("missing.antitone"));
+            assert!(!notice.details.contains("Project: Project:"));
         });
         assert_eq!(crate::project::Project::load(&written).unwrap(), accepted);
     });

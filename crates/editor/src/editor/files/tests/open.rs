@@ -185,11 +185,18 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
             unsupported,
             invalid_baseline,
         ] {
-            app.enter(|editor, cx| editor.open_project(path, cx));
+            app.enter(|editor, cx| editor.open_project(path.clone(), cx));
             app.run_until(Duration::from_secs(10), |editor| {
                 !editor.document.files.opening()
             });
-            app.read(|editor| {
+            app.update(|editor| {
+                let message = editor
+                    .dialogs
+                    .message()
+                    .expect("Open failed without a notice");
+                assert!(message.details.contains(&path.display().to_string()));
+                assert!(!editor.document_command_available());
+                editor.dialogs.answer_for_test("OK");
                 assert_eq!(editor.document.state.project, accepted);
                 assert!(visit.upgrade().is_some());
                 assert_eq!(editor.document.visit.canvas.viewport.zoom, Some(1.375));
@@ -209,7 +216,7 @@ fn unreadable_malformed_and_unsupported_projects_preserve_the_current_document_a
                     Some("Old exposure")
                 );
                 assert!(editor.document.dirty());
-                assert!(!editor.interaction_blocked());
+                assert!(editor.document_command_available());
             });
         }
     });

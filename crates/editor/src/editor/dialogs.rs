@@ -3,13 +3,13 @@ use super::{
     workspace_input::{WorkspaceBlock, WorkspaceInput},
 };
 use futures_channel::oneshot;
-use std::{collections::VecDeque, sync::Arc};
+use std::{borrow::Cow, collections::VecDeque, sync::Arc};
 
 #[derive(Clone, Debug)]
 pub(super) struct Message {
     pub severity: Severity,
     pub title: &'static str,
-    pub explanation: &'static str,
+    pub explanation: Cow<'static, str>,
     pub details: String,
 }
 
@@ -18,7 +18,7 @@ impl Message {
         FeedbackDialog {
             severity: self.severity,
             title: self.title,
-            explanation: self.explanation,
+            explanation: &self.explanation,
             details: &self.details,
         }
     }

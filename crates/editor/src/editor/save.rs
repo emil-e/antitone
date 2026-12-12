@@ -95,7 +95,7 @@ impl Editor {
         drop(self.dialogs.report(dialogs::Message {
             severity: super::ui::Severity::Error,
             title: "Could not save project",
-            explanation: "Your edits are still in memory and the destination file was not replaced. Review the details, then try saving again.",
+            explanation: "Your edits are still in memory and the destination file was not replaced. Review the details, then try saving again.".into(),
             details,
         }));
     }

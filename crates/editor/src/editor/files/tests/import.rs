@@ -66,6 +66,58 @@ fn metadata_import_needs_no_services_and_display_failure_stays_with_the_accepted
 }
 
 #[test]
+fn failed_batch_import_reports_that_no_photos_were_added() {
+    use crate::project::{Project, Save, Source, SourceId};
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("roll.antitone");
+    let mut project = Project::default();
+    project
+        .add_source_with_id(
+            SourceId(u64::MAX - 1),
+            Source::new(directory.path().join("existing.dng")),
+        )
+        .unwrap();
+    project.save(&path, Save::New).unwrap();
+    let mut editor = Editor::state();
+    editor.document = Document::open(&path).unwrap().into();
+
+    with_application(editor, |app| {
+        let before = app.read(|e| e.document.state.project.clone());
+        // One locator fits; the second runs out of IDs before the batch can publish.
+        app.enter(|e, cx| {
+            e.add_raws(
+                vec![
+                    directory.path().join("first.dng"),
+                    directory.path().join("second.dng"),
+                ],
+                cx,
+            );
+        });
+        wait(app);
+        app.update(|e| {
+            assert_eq!(e.document.state.project, before);
+            let notice = e
+                .dialogs
+                .message()
+                .expect("failed import needs acknowledgement");
+            assert!(
+                notice
+                    .explanation
+                    .contains("None of the selected photos were added")
+            );
+            assert!(notice.details.contains("document ID space exhausted"));
+            e.dialogs.answer_for_test("OK");
+        });
+        app.read(|e| {
+            assert!(e.document_command_available() && !e.document.dirty());
+            assert_eq!(e.document.state.project, before);
+            assert!(e.history_label(history::Direction::Undo).is_none());
+        });
+    });
+}
+
+#[test]
 fn duplicate_paths_are_no_ops_even_when_the_original_file_is_now_missing() {
     let directory = tempfile::tempdir().unwrap();
     let photo = copy_photo(directory.path(), "photo.dng");

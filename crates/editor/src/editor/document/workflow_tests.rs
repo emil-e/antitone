@@ -526,8 +526,10 @@ fn failed_open_preserves_the_accepted_document_history_and_pixels() {
         app.enter(|e, access| {
             e.open_project(directory.path().join("missing.antitone"), access);
         });
-        app.run_until(Duration::from_secs(15), |e| !e.interaction_blocked());
+        app.run_until(Duration::from_secs(15), |e| e.dialogs.is_open());
+        app.update(|e| e.dialogs.answer_for_test("OK"));
         app.read(|e| {
+            assert!(e.document_command_available());
             assert_eq!(e.document.state.project, snapshot);
             assert!(visit.upgrade().is_some());
             assert!(Arc::ptr_eq(

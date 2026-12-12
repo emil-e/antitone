@@ -5,7 +5,7 @@ fn message(title: &'static str) -> Message {
     Message {
         severity: Severity::Error,
         title,
-        explanation: "Accepted state is unchanged.",
+        explanation: "Accepted state is unchanged.".into(),
         details: "fixture failure".into(),
     }
 }

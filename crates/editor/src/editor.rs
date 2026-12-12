@@ -382,7 +382,7 @@ impl Editor {
             drop(self.dialogs.report(dialogs::Message {
                 severity: ui::Severity::Warning,
                 title: "Film & paper unavailable",
-                explanation: "The project opened without applying this treatment. Its selection was kept. Choose another treatment or reset Film & paper to export a display image.",
+                explanation: "The project opened without applying this treatment. Its selection was kept. Choose another treatment or reset Film & paper to export a display image.".into(),
                 details: reason.to_owned(),
             }));
         }

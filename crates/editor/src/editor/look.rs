@@ -359,7 +359,7 @@ impl Editor {
         drop(self.dialogs.report(dialogs::Message {
             severity: super::ui::Severity::Error,
             title: "Could not prepare look",
-            explanation: "Your existing look and layers are unchanged. Review the details, then choose another look or LUT file.",
+            explanation: "Your existing look and layers are unchanged. Review the details, then choose another look or LUT file.".into(),
             details,
         }));
     }

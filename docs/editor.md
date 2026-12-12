@@ -98,7 +98,7 @@ Colour wheels drag relative to the accepted value; holding Shift gives ten-times
 
 Notifications and decisions use one [dialog host](../crates/editor/src/editor/dialogs.rs). Features submit presentation and await a typed answer when their continuation needs one. Captured targets and subsequent actions stay in the feature's async workflow, retained by its document or photo visit. The host presents one dialog at a time until an explicit user answer; later submissions wait. Dropping a response waiter or succeeding on a later attempt does not erase an unread dialog.
 
-A decision asks permission before changing or replacing something; a failure explains why an attempt did not complete. [Notice presentation](../crates/editor/src/editor/ui/feedback.rs) supplies named severity, glyph, restrained colour and expandable diagnostic Details. Required choices are not labelled operation failures. Analyze folds its Photo-reset consequence into its sampling-area review. Other import/analysis failures remain passive status rather than acknowledged messages.
+A decision asks permission before changing or replacing something; a failure explains why an attempt did not complete. [Notice presentation](../crates/editor/src/editor/ui/feedback.rs) supplies named severity, glyph, restrained colour and expandable diagnostic Details. Required choices are not labelled operation failures. Analyze folds its Photo-reset consequence into its sampling-area review. Failed project opens and failed import batches require acknowledgement; failures loading individual photos and Analyze sampling failures remain passive.
 
 ## Working feedback follows what remains usable
 

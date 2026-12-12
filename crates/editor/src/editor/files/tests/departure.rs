@@ -174,7 +174,11 @@ fn failed_open_after_discard_preserves_the_original_document_and_crop_proposal()
                 assert_eq!(editor.document.crop_edit().unwrap().draft, draft);
                 assert_eq!(editor.document.dirty(), dirty);
                 assert!(!editor.allow_close);
-                assert!(editor.status.starts_with("Project:"), "{}", editor.status);
+                let notice = editor
+                    .dialogs
+                    .message()
+                    .expect("Open failed without a notice");
+                assert!(notice.details.contains("missing.antitone"));
             });
         });
     }
@@ -284,6 +288,7 @@ fn failed_open_keeps_a_picker_waiting_but_successful_new_retires_its_continuatio
             assert_eq!(editor.test_pick(), display);
             assert_eq!(editor.document.state.project, before);
         });
+        app.update(|editor| editor.dialogs.answer_for_test("OK"));
         app.enter(|editor, cx| editor.file_action(FileAction::New, cx));
         settle(app);
         app.pump();
