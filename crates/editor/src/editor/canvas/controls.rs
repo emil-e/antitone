@@ -158,51 +158,40 @@ impl Editor {
             if fullscreen && let Some(view) = self.activities.view() {
                 view.compact(ui);
             }
-            let mut action = None;
-            let (mut navigation, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), ui::CONTROL_HEIGHT),
-                egui::Sense::hover(),
-            );
-            if !fullscreen {
+            let layout = (!fullscreen).then(|| {
                 // Protect navigation on narrow viewers; collapse only the orientation group.
                 let full = photo_toolbar::Layout::Full;
-                let layout = if navigation.width() >= full.width() + 300. {
+                const NAVIGATION_RESERVE: f32 = 270.;
+                if ui.available_width() >= full.width() + NAVIGATION_RESERVE {
                     full
                 } else {
                     photo_toolbar::Layout::Compact
-                };
-                let mut toolbar = navigation;
-                toolbar.min.x = toolbar.max.x - layout.width();
-                if stacked {
-                    toolbar = toolbar.translate(egui::vec2(0., ui::CONTROL_HEIGHT));
-                } else {
-                    navigation.max.x = toolbar.min.x - ui::VIEWER_ITEM_GAP;
                 }
-                toolbar.min.y += (ui::CONTROL_HEIGHT - ui::INSPECTOR_ROW_HEIGHT) * 0.5;
+            });
+            let (navigation, tools) =
+                bar.control_rows(ui, layout.map(photo_toolbar::Layout::width));
+            let action = tools.zip(layout).and_then(|(rect, layout)| {
                 let mut toolbar = ui.new_child(
                     egui::UiBuilder::new()
                         .id_salt("photo-toolbar")
-                        .max_rect(toolbar),
+                        .max_rect(rect),
                 );
-                action = self.photo_toolbar(&mut toolbar, layout);
-            }
+                self.photo_toolbar(&mut toolbar, layout)
+            });
             let mut navigation = ui.new_child(
                 egui::UiBuilder::new()
                     .id_salt("viewer-navigation")
-                    .max_rect(navigation)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    .max_rect(navigation),
             );
-            navigation.spacing_mut().item_spacing.x = ui::VIEWER_ITEM_GAP;
-            if show_mode_switch {
-                self.view_mode_switch(&mut navigation);
-            }
-            let view_controls = match self.document.viewer_mode {
-                Mode::Lightbox => (
-                    self.lightbox_bar(&mut navigation, fullscreen),
-                    PhotoBar::default(),
-                ),
-                Mode::Photo => self.photo_bar(&mut navigation, fullscreen, hosted.as_ref()),
-            };
+            let view_controls = ui::ToolBar::VIEWER.show(&mut navigation, |ui| {
+                if show_mode_switch {
+                    self.view_mode_switch(ui);
+                }
+                match self.document.viewer_mode {
+                    Mode::Lightbox => (self.lightbox_bar(ui, fullscreen), PhotoBar::default()),
+                    Mode::Photo => self.photo_bar(ui, fullscreen, hosted.as_ref()),
+                }
+            });
             (view_controls, action)
         })?;
 
@@ -233,7 +222,7 @@ impl Editor {
                     (Mode::Photo, Icon::FilmFrame, "Single photo"),
                     (Mode::Lightbox, Icon::Lightbox, "Lightbox"),
                 ],
-                height: ui::CONTROL_HEIGHT,
+                height: ui::ToolBar::VIEWER.height(),
                 layout: ui::SegmentLayout::Compact,
             }
             .show(ui, &mut mode);
@@ -248,7 +237,7 @@ impl Editor {
         hosted: Option<&tool::Presentation>,
     ) -> (bool, PhotoBar) {
         use ui::icons::Icon;
-        use ui::{TextAction, VIEWER_ITEM_GAP};
+        use ui::{TextAction, ToolBar};
 
         let mut zoom_action = None;
         let mut fit = false;
@@ -287,24 +276,29 @@ impl Editor {
             .toolbar(50.)
             .name("100%")
             .help("Zoom to 100% (one image pixel per display pixel).");
-        // Source/inspection can occupy two slots. Fit, fullscreen and Help occupy three more.
-        let icon_slot = ui::CONTROL_HEIGHT + VIEWER_ITEM_GAP;
-        let readout_slot = zoom_button.width(ui) + VIEWER_ITEM_GAP;
+        let inspection = hosted.map_or(Inspection::Photograph, |tool| tool.inspection);
+        let inspection_icons = match inspection {
+            Inspection::Photograph if self.canvas_inspection() => 2.,
+            _ => 1.,
+        };
+        let icon_slot = ToolBar::VIEWER.height() + ToolBar::GAP;
+        let readout_slot = zoom_button.width(ui) + ToolBar::GAP;
         let divider = 6.;
-        let divider_slot = divider + VIEWER_ITEM_GAP;
+        let divider_slot = divider + ToolBar::GAP;
         let minimum_trailing_width =
             tool_group
                 .zip(hosted)
                 .map_or(SPINNER_SIZE, |(group, tool)| {
                     group.minimum_width_actions(ui, primary_label, tool.actions.dismiss_label())
                 });
-        let navigation_width = 5. * icon_slot + readout_slot + divider_slot;
+        // Fit, fullscreen and Help take three slots in addition to the inspection controls.
+        let navigation_width = (3. + inspection_icons) * icon_slot + readout_slot + divider_slot;
         let compact = ui.available_width() < minimum_trailing_width + navigation_width;
         let show_zoom_steps =
             !compact && ui.available_width() >= trailing_width + navigation_width + 2. * icon_slot;
         if compact {
             // Reclaim the gaps, not the padding or hit targets, in the tight layout.
-            ui.spacing_mut().item_spacing.x = VIEWER_ITEM_GAP - 1.;
+            ui.spacing_mut().item_spacing.x = ToolBar::GAP - 1.;
         }
         if ui::icons::button(
             ui,
@@ -335,9 +329,8 @@ impl Editor {
             ui.add(egui::Separator::default().spacing(divider));
         }
         let controls_width = (ui.available_width() - trailing_width - icon_slot).max(0.);
-        let inspection = hosted.map_or(Inspection::Photograph, |tool| tool.inspection);
         ui.allocate_ui(
-            egui::vec2(controls_width, ui::CONTROL_HEIGHT),
+            egui::vec2(controls_width, ToolBar::VIEWER.height()),
             |ui| match inspection {
                 Inspection::Photograph => self.photograph_controls(ui, navigating),
                 Inspection::Source => self.source_controls(ui, navigating),

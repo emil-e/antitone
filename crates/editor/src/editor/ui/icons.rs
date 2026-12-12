@@ -53,6 +53,11 @@ pub(in crate::editor) enum Icon {
 }
 
 impl Icon {
+    /// Paint an ordinary control glyph independently of the size of its hit target.
+    pub(super) fn paint_control(self, ui: &Ui, rect: Rect, color: egui::Color32) {
+        self.paint(ui, rect, Stroke::new(1.5, color));
+    }
+
     pub(in crate::editor) fn paint(self, ui: &Ui, rect: Rect, stroke: Stroke) {
         self.paint_at_size(
             ui,
@@ -585,10 +590,10 @@ pub(in crate::editor) fn button_at(
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
             });
-            icon.paint(
+            icon.paint_control(
                 ui,
                 response.rect,
-                Stroke::new(1.5, ui.style().interact(&response).fg_stroke.color),
+                ui.style().interact(&response).fg_stroke.color,
             );
             response.on_hover_text(tooltip)
         })

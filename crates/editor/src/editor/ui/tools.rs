@@ -15,20 +15,33 @@ const TOOL_ACTION_SPACE: f32 = 8.;
 const TOOL_TRAILING_SPACE: f32 = 6.;
 const TOOL_CONTROL_PADDING: i8 = 8;
 
-/// Compact row of icon commands and tool launchers.
-pub(in crate::editor) struct ToolBar;
+/// Tool-row metrics shared by the space reservation and by the actual controls.
+#[derive(Clone, Copy)]
+pub(in crate::editor) struct ToolBar {
+    height: f32,
+}
 
 impl ToolBar {
-    const GAP: f32 = 4.;
+    pub(in crate::editor) const INSPECTOR: Self = Self {
+        height: INSPECTOR_ROW_HEIGHT,
+    };
+    pub(in crate::editor) const VIEWER: Self = Self {
+        height: CONTROL_HEIGHT,
+    };
+    pub(in crate::editor) const GAP: f32 = 4.;
 
-    pub(in crate::editor) const fn width(buttons: usize) -> f32 {
-        buttons as f32 * INSPECTOR_ROW_HEIGHT + buttons.saturating_sub(1) as f32 * Self::GAP
+    pub(in crate::editor) const fn height(self) -> f32 {
+        self.height
     }
 
-    pub(in crate::editor) fn show<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
-        icons::row_at(ui, INSPECTOR_ROW_HEIGHT, |ui| {
+    pub(in crate::editor) const fn width(self, buttons: usize) -> f32 {
+        buttons as f32 * self.height + buttons.saturating_sub(1) as f32 * Self::GAP
+    }
+
+    pub(in crate::editor) fn show<R>(self, ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
+        icons::row_at(ui, self.height, |ui| {
             ui.spacing_mut().item_spacing.x = Self::GAP;
-            ui.spacing_mut().interact_size.y = INSPECTOR_ROW_HEIGHT;
+            ui.spacing_mut().interact_size.y = self.height;
             contents(ui)
         })
         .inner

@@ -108,7 +108,10 @@ fn fullscreen_widgets_fill_the_canvas_and_restore_the_workspace_at_both_densitie
                 assert_eq!(canvas, egui::Rect::from_min_size(egui::Pos2::ZERO, size));
                 assert!(canvas.width() > workspace.width() && canvas.height() > workspace.height());
                 let exit = harness.get_by_label("Exit fullscreen").rect();
+                let fit = harness.get_by_label("Fit").rect();
                 assert!(canvas.contains_rect(exit));
+                assert_eq!(fit.y_range(), exit.y_range());
+                assert_eq!(fit.size(), exit.size());
                 harness.get_by_label("View source").click();
                 harness.step();
                 harness.read(|editor| assert!(editor.document.source));

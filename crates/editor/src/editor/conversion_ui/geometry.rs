@@ -35,7 +35,7 @@ impl Editor {
             && self.selected_area().is_some()
             && !self.tool_interacting()
             && !self.dialogs.is_open();
-        ui::ToolBar::show(ui, |ui| {
+        ui::ToolBar::INSPECTOR.show(ui, |ui| {
             for (icon, name, help, action) in [
                 (
                     Icon::TurnLeft,

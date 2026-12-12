@@ -79,17 +79,14 @@ impl<T: Copy + PartialEq> Segments<'_, T> {
                     .rect(rect, 3., fill, stroke, egui::StrokeKind::Inside);
             }
 
-            let icon_stroke = Stroke::new(
-                1.3,
-                if selected {
-                    visual.selection.stroke.color
-                } else {
-                    state.fg_stroke.color
-                },
-            );
+            let icon_color = if selected {
+                visual.selection.stroke.color
+            } else {
+                state.fg_stroke.color
+            };
             match self.layout {
                 SegmentLayout::Compact => {
-                    icon.paint(ui, rect, icon_stroke);
+                    icon.paint_control(ui, rect, icon_color);
                     response.on_hover_text(name);
                 }
                 SegmentLayout::Fill => {
@@ -105,7 +102,7 @@ impl<T: Copy + PartialEq> Segments<'_, T> {
                     icon.paint(
                         ui,
                         egui::Rect::from_center_size(icon_center, Vec2::splat(ICON_SIZE)),
-                        icon_stroke,
+                        Stroke::new(1.3, icon_color),
                     );
                     let text_pos = egui::pos2(
                         left + ICON_SIZE + LABEL_GAP,

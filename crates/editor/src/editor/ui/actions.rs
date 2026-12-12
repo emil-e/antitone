@@ -211,7 +211,7 @@ impl<'a> InspectorAction<'a> {
                     .atom_ui(ui);
                 if let Some((icon, rect)) = self.icon.zip(button.rect(icon_id)) {
                     let color = ui.style().interact(&button.response).fg_stroke.color;
-                    icon.paint(ui, rect, egui::Stroke::new(1.5, color));
+                    icon.paint_control(ui, rect, color);
                 }
                 let response = button.response;
                 response.widget_info(|| {

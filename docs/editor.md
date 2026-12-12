@@ -255,6 +255,8 @@ Shared value widgets bound manual values and return interaction responses. Featu
 
 Use [`Segments`](../crates/editor/src/editor/ui/segments.rs) for a short set of mutually exclusive choices. The compact layout uses icons with tooltips; the fill-width layout shows labels. Give each segment an accessible name and keep commands and popup actions outside the frame.
 
+The [viewer bar](../crates/editor/src/editor/ui/viewer.rs) lays out navigation and photo commands with the same [toolbar metrics](../crates/editor/src/editor/ui/tools.rs), including when the photo commands stack below navigation. Inspector tool rows use the denser preset. Compact segmented selectors share the normal control glyph weight but keep their selection frame.
+
 ### Dialog bodies and actions
 
 Supply modal content and typed actions separately to [`Dialog`](../crates/editor/src/editor/ui/dialogs.rs). It scrolls the body as needed and keeps the action footer visible. The footer follows macOS order: Cancel leads a row or sits last in a stack. Use primary emphasis for a recommended action and the destructive role for an action that discards work or replaces data. Initial focus and Escape are explicit and independent of visual emphasis.

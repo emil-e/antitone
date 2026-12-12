@@ -54,7 +54,7 @@ mod tools;
 pub(super) use tools::{ToolBar, ToolButton, ToolGroup, ToolIdentity, drawer_body};
 
 mod viewer;
-pub(super) use viewer::{VIEWER_ITEM_GAP, ViewerBar, viewer_surface};
+pub(super) use viewer::{ViewerBar, viewer_surface};
 
 #[cfg(test)]
 pub(in crate::editor) mod test_support;

@@ -26,7 +26,7 @@ pub(super) enum Layout {
 
 impl Layout {
     pub(super) fn width(self) -> f32 {
-        ToolBar::width(match self {
+        ToolBar::VIEWER.width(match self {
             Self::Full => 7,
             Self::Compact => 4,
         }) + GROUP_GAP
@@ -81,7 +81,7 @@ impl Editor {
             .is_some_and(|set| !set.repairs().is_empty());
         let mut action = None;
 
-        ToolBar::show(ui, |ui| {
+        ToolBar::VIEWER.show(ui, |ui| {
             match layout {
                 Layout::Full => {
                     for (candidate, icon, name, help) in ORIENTATION_COMMANDS {
