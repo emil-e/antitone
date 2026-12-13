@@ -291,14 +291,6 @@ impl CapturedInput {
         .map_err(|_| Error::UnusableSample("proxy preparation worker panicked"))
     }
 
-    pub async fn preview(&self, provider: &dyn SourceProvider) -> crate::source::PreviewResult {
-        let (key, _) = self
-            .inspect(provider)
-            .await
-            .map_err(|error| error.to_string())?;
-        provider.load_preview(key).await
-    }
-
     pub fn matches(&self, path: &Path, file: &FileKey, record: &ResolvedSource) -> bool {
         self.path() == path
             && self

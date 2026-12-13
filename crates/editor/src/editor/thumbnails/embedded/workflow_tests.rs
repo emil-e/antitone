@@ -2,10 +2,14 @@ use super::super::tests::key;
 use super::*;
 use crate::application::test_support::with_application;
 
+fn authored_preview_path() -> PathBuf {
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .join("tests/fixtures/raw/preview.dng")
+}
+
 fn document(count: usize) -> (Document, tempfile::TempDir) {
     let directory = tempfile::tempdir().unwrap();
-    let fixture = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-        .join("tests/fixtures/raw/preview.dng");
+    let fixture = authored_preview_path();
     let paths: Vec<_> = (0..count)
         .map(|index| {
             let path = directory.path().join(format!("preview-{index}.dng"));
@@ -59,8 +63,10 @@ fn controlled() -> (mpsc::Sender<Work>, mpsc::Receiver<Work>) {
 }
 
 fn finish(work: Work) {
-    let image = load(&work.request, &|| !work.cancelled.load(Ordering::Relaxed));
-    let _ = work.reply.send(image);
+    if let Completion::Image(image) = pollster::block_on(load_preview(work.request, work.cancelled))
+    {
+        let _ = work.reply.send(image);
+    }
 }
 
 #[test]
@@ -88,6 +94,63 @@ fn visible_authored_previews_advance_and_install_without_another_paint() {
             assert!(editor.document.visit.canvas.ready.is_none());
             assert!(!editor.document.thumbnails.embedded.pending());
         });
+    });
+}
+
+#[test]
+fn authored_preview_installs_on_source_axes_before_project_orientation_is_known() {
+    use crate::source::Development;
+
+    let mut document = Document::default();
+    let path = authored_preview_path();
+    let id = document.register(Source::new(path.clone())).unwrap();
+    let expected = crate::photo_acquisition::development_request(&document.project.input);
+    let (_, development) = Development::read_header(&path, expected).unwrap();
+    document.record_development(id, development);
+    let editor = editor(document, None);
+    let context = egui::Context::default();
+
+    with_application(editor, |app| {
+        let without_orientation = |editor: &Editor| {
+            let document = &editor.document;
+            let (_, development) = document
+                .state
+                .source_development(id, &document.initialization)
+                .unwrap();
+            assert!(development.resolved().is_ok());
+            assert!(
+                development
+                    .orientation(document.project.source(id).unwrap())
+                    .is_err()
+            );
+        };
+        app.read(without_orientation);
+        app.enter(|editor, cx| request(editor, cx, &context));
+        app.run_until(Duration::from_secs(5), |editor| {
+            !editor.document.thumbnails.embedded.pending()
+        });
+        let texture = app.read(|editor| {
+            without_orientation(editor);
+            let key = key(&editor.document, id);
+            editor
+                .document
+                .thumbnails
+                .embedded
+                .get(&key.source)
+                .expect("a camera preview doesn't need project orientation")
+                .id()
+        });
+
+        let mut output = context.run_ui(Default::default(), |_| {});
+        let deltas = output.textures_delta.set.remove(&texture);
+        output.textures_delta.clear();
+        let deltas = deltas.expect("the worker uploads the authored preview");
+        let egui::ImageData::Color(image) = &deltas[0].image;
+        assert_eq!(image.size, [8, 16]);
+        // The authored landscape JPEG has equal-width neutral blocks at 64 and 192.
+        // Its EXIF pose maps them to top and bottom on the source axes.
+        assert_eq!(image.pixels[4 * 8 + 4], egui::Color32::from_gray(64));
+        assert_eq!(image.pixels[12 * 8 + 4], egui::Color32::from_gray(192));
     });
 }
 
