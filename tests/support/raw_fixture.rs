@@ -16,7 +16,7 @@ pub fn bayer_dng_with_rgb(rgb: [u16; 3]) -> FixturePath {
 }
 
 pub fn bayer_dng_with_camera(rgb: [u16; 3], xyz_to_camera: [f64; 9]) -> FixturePath {
-    camera_with_neutral(xyz_to_camera, [(1, 1); 3], |_, _| rgb, None)
+    camera_with_neutral(xyz_to_camera, [(1, 1); 3], |_, _| rgb, None, None)
 }
 
 /// Declares capture WB in the RAW itself, independently of the requested development balance.
@@ -38,7 +38,29 @@ pub fn bayer_dng_with_as_shot_samples(
     gains: [u32; 3],
     pixel: impl Fn(u32, u32) -> [u16; 3],
 ) -> FixturePath {
-    camera_with_neutral(XYZ_TO_CAMERA, gains.map(|gain| (1, gain)), pixel, None)
+    camera_with_neutral(
+        XYZ_TO_CAMERA,
+        gains.map(|gain| (1, gain)),
+        pixel,
+        None,
+        None,
+    )
+}
+
+/// The DNG linear-response limit supplies LibRaw's metadata reference without changing WhiteLevel.
+#[allow(dead_code)]
+pub fn bayer_dng_with_linearity_limit(
+    pixel: impl Fn(u32, u32) -> [u16; 3],
+    black: &[u32],
+) -> FixturePath {
+    assert!(matches!(black.len(), 1 | 4));
+    camera_with_neutral(
+        XYZ_TO_CAMERA,
+        [(1, 2), (1, 1), (1, 2)],
+        pixel,
+        None,
+        Some(black),
+    )
 }
 
 #[allow(dead_code)]
@@ -56,6 +78,7 @@ pub fn bayer_dng_with_exif_date_and_as_shot(
         gains.map(|gain| (1, gain)),
         |_, _| [8000, 16000, 24000],
         Some((tag, date)),
+        None,
     )
 }
 
@@ -64,6 +87,7 @@ fn camera_with_neutral(
     neutral: [(u32, u32); 3],
     pixel: impl Fn(u32, u32) -> [u16; 3],
     exif_date: Option<(u16, &[u8; 20])>,
+    linearity_limit_black: Option<&[u32]>,
 ) -> FixturePath {
     let short = |value: u16| value.to_le_bytes().to_vec();
     let long = |value: u32| value.to_le_bytes().to_vec();
@@ -99,7 +123,15 @@ fn camera_with_neutral(
         (50708, 2, b"Antitone Source fixture\0".to_vec()),
         (50710, 1, vec![0, 1, 2]),
         (50711, 3, short(1)),
-        (50714, 5, rational(0)),
+        (
+            50714,
+            5,
+            linearity_limit_black
+                .unwrap_or(&[0])
+                .iter()
+                .flat_map(|&black| rational(black))
+                .collect(),
+        ),
         (50717, 4, long(65535)),
         (50721, 10, matrix),
         (
@@ -114,6 +146,12 @@ fn camera_with_neutral(
     ];
     if exif_date.is_some() {
         entries.push((34665, 4, long(0)));
+    }
+    if let Some(black) = linearity_limit_black {
+        entries.push((50734, 5, [long(3), long(4)].concat()));
+        if black.len() == 4 {
+            entries.push((50713, 3, [short(2), short(2)].concat()));
+        }
     }
     entries.sort_by_key(|entry| entry.0);
     let mut bytes = b"II\x2a\x00\x08\x00\x00\x00".to_vec();

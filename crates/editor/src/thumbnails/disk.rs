@@ -10,7 +10,7 @@ use std::{
 
 const MAGIC: &[u8; 8] = b"ANTTHM06";
 // Bump when RAW development changes cached camera pixels or their framing.
-const REVISION: u32 = 6;
+const REVISION: u32 = 7;
 const LIMIT: u64 = 128 << 20;
 
 #[derive(Serialize, Deserialize)]

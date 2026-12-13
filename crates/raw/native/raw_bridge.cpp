@@ -148,21 +148,35 @@ public:
         return antitone_rawspeed_status(_rawspeed3_handle);
     }
 
-    void repair_highlights(int threads, float white_shortfall) {
+    std::array<float, 3> development_black() {
+        // Use LibRaw's channel pedestals, including any black it folds in from the pattern.
+        // Blend has one reference per channel, not a spatially varying white map.
+        // dcraw_process restores the unpacked colour record before developing.
+        raw2image_start();
+        adjust_bl();
+        const auto &black = imgdata.color.cblack;
+        return {float(black[0]), float(black[1]), float(black[2])};
+    }
+
+    void repair_highlights(int threads, const std::array<float, 3> &black) {
         const auto &d = imgdata;
         // A pre-balanced transformed RAW does not expose original sensor clipping
-        // through these uniform developed ceilings. Preserve it, without rejecting it.
-        if (d.color.as_shot_wb_applied)
+        // through these uniform developed ceilings.
+        if (d.color.as_shot_wb_applied || !d.color.maximum)
             return;
-        const float white_fraction = 1.f - white_shortfall / float(d.color.maximum);
-        if (!std::isfinite(white_fraction) || white_fraction <= 0)
-            return;
-        std::array<float, 3> reference, balance;
+
+        const auto &sensor = d.rawdata.color;
+        std::array<float, 3> reference, balanced_white;
         for (unsigned c = 0; c < 3; ++c) {
-            reference[c] = 65535.f * d.color.pre_mul[c] * white_fraction;
-            balance[c] = d.color.cam_mul[c];
+            const auto white = sensor.linear_max[c];
+            const float fraction = white <= 65535 && float(white) > black[c]
+                                       ? (float(white) - black[c]) / float(d.color.maximum)
+                                       : 1.f;
+            reference[c] = 65535.f * d.color.pre_mul[c] * fraction;
+            // Scale both whites so per-channel ceilings cannot redefine capture neutrality.
+            balanced_white[c] = d.color.cam_mul[c] * fraction;
         }
-        const antitone::HighlightBlend repair(reference, balance, true);
+        const antitone::HighlightBlend repair(reference, balanced_white, true);
         if (!repair.supported())
             return;
         const size_t count = size_t(d.sizes.width) * d.sizes.height;
@@ -647,22 +661,8 @@ extern "C" int antitone_raw_develop_with_demosaic(void *handle, const double *wb
     p.user_flip = 0;
     p.use_fuji_rotate = 0;
     p.camera_profile = p.output_profile = nullptr;
-    float white_shortfall = 0;
-    libraw_decoder_info_t decoder{};
-    raw.get_decoder_info(&decoder);
-    if (std::strcmp(decoder.decoder_name, "sony_arw2_load_raw()") == 0) {
-        // The codec expands 11-bit codes through curve[pix<<1]. Nominal sensor
-        // white need not be representable (e.g. 16380 lies between 16372 and 16404).
-        // Use its last decoded code, capturing the curve before development.
-        unsigned endpoint = 0;
-        for (unsigned code = 0; code <= 0x7ff; ++code) {
-            const unsigned value = raw.imgdata.color.curve[code << 1];
-            if (value <= raw.imgdata.color.maximum)
-                endpoint = std::max(endpoint, value);
-        }
-        if (endpoint > 0)
-            white_shortfall = float(raw.imgdata.color.maximum - endpoint);
-    }
+
+    const auto black = output_color == 0 ? raw.development_black() : std::array<float, 3>{};
     int code = raw.process_with_demosaic(demosaicer);
     if (code != 0)
         diagnostic.complete(code, 2);
@@ -674,7 +674,7 @@ extern "C" int antitone_raw_develop_with_demosaic(void *handle, const double *wb
         return -1;
     }
     if (output_color == 0)
-        raw.repair_highlights(threads, white_shortfall);
+        raw.repair_highlights(threads, black);
     view->pixels = reinterpret_cast<const uint16_t *>(d.image);
     view->rgb = raw.highlight_rgb.empty() ? nullptr : raw.highlight_rgb.data();
     view->width = d.sizes.width;

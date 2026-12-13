@@ -55,6 +55,54 @@ fn libraw_clipped_colour_keeps_floating_headroom_and_repeats_in_both_output_bala
 }
 
 #[test]
+fn metadata_white_admits_blend_below_nominal_without_rescaling_the_source() {
+    // Code 54,000 exceeds black + 0.75 * (white - black), but not nominal white.
+    let file = fixture::bayer_dng_with_linearity_limit(
+        |x, y| {
+            if x < 24 && y < 24 {
+                [54000; 3]
+            } else {
+                [8000, 12000, 16000]
+            }
+        },
+        &[4096],
+    );
+    let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
+    assert_eq!(raw.metadata().linear_max[..3], [50175; 3]);
+    for wb in [[2., 1., 2., 1.], [1.; 4]] {
+        let image = raw.develop_camera(wb).unwrap();
+        assert!(image.is_continuous());
+        let gain = DVec3::new(wb[0], wb[1], wb[2]) / wb[0];
+        let settled = image.pixel(48, 48).unwrap();
+        let expected = DVec3::new(3904., 7904., 11904.) / 61439. * gain;
+        assert!((settled - expected).abs().max_element() < 3. / 65535.);
+        let lamp = image.pixel(12, 12).unwrap() / gain * DVec3::new(2., 1., 2.);
+        assert!(
+            lamp.min_element() > 0.9,
+            "Blend must lift the weak channel: {lamp:?}"
+        );
+        assert!(lamp.max_element() - lamp.min_element() < 0.002, "{lamp:?}");
+    }
+}
+
+#[test]
+fn metadata_white_comparison_uses_black_subtracted_codes() {
+    for black in [&[4096][..], &[4096; 4][..]] {
+        for (signal, should_blend) in [(50000, false), (50500, true)] {
+            let file = fixture::bayer_dng_with_linearity_limit(|_, _| [signal; 3], black);
+            let mut raw = RawFile::open_uncorrected(file.path()).unwrap();
+            assert_eq!(raw.metadata().linear_max[..3], [50175; 3]);
+            let image = raw.develop_camera([2., 1., 2., 1.]).unwrap();
+            assert_eq!(
+                image.is_continuous(),
+                should_blend,
+                "RAW code {signal}, black {black:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn ordinary_unity_source_keeps_its_declared_camera_codes() {
     let file = fixture::bayer_dng();
     let mut raw = RawFile::open_uncorrected(file.path()).unwrap();

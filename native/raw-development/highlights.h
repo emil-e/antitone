@@ -6,7 +6,7 @@
 namespace antitone {
 
 // Camera-light Blend, with an independent capture balance rather than output WB.
-// All working quantities use the least-amplified channel's white as one.
+// All working quantities use the lowest capture-balanced channel white as one.
 class HighlightBlend {
     std::array<float, 3> trigger{}, to_working{}, from_working{}, shoulder{};
     float ceiling = 0;
@@ -20,21 +20,19 @@ class HighlightBlend {
     }
 
 public:
-    HighlightBlend(const std::array<float, 3> &white, const std::array<float, 3> &capture_balance,
+    HighlightBlend(const std::array<float, 3> &white, const std::array<float, 3> &balanced_white,
                    bool integer_codes = false) {
         for (unsigned c = 0; c < 3; ++c)
-            if (!std::isfinite(white[c]) || white[c] <= 0 || !std::isfinite(capture_balance[c]) ||
-                capture_balance[c] <= 0)
+            if (!std::isfinite(white[c]) || white[c] <= 0 || !std::isfinite(balanced_white[c]) ||
+                balanced_white[c] <= 0)
                 return;
-        const float minimum =
-            std::min({capture_balance[0], capture_balance[1], capture_balance[2]});
-        const float maximum =
-            std::max({capture_balance[0], capture_balance[1], capture_balance[2]});
+        const float minimum = std::min({balanced_white[0], balanced_white[1], balanced_white[2]});
+        const float maximum = std::max({balanced_white[0], balanced_white[1], balanced_white[2]});
         if (maximum / minimum > 256.f)
             return;
         std::array<float, 3> channel_white;
         for (unsigned c = 0; c < 3; ++c) {
-            channel_white[c] = capture_balance[c] / minimum;
+            channel_white[c] = balanced_white[c] / minimum;
             trigger[c] = integer_codes ? std::floor(white[c]) : white[c];
             to_working[c] = channel_white[c] / white[c];
             from_working[c] = white[c] / channel_white[c];
