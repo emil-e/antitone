@@ -2,12 +2,13 @@ use super::super::tests::{fixture, key};
 use super::*;
 
 #[test]
-fn authored_dng_preview_worker_installs_and_releases_the_visible_placeholder_without_paint() {
+fn cold_authored_dng_preview_installs_and_releases_the_visible_placeholder_without_paint() {
     let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/preview.dng");
     let mut document = Document::default();
-    document.import(&[path]).unwrap();
+    document.register(Source::new(path)).unwrap();
     let visible = vec![wanted(&document, 0)];
+    assert!(visible[0].1.source.store_key().is_none());
     let context = egui::Context::default();
     let mut editor = crate::editor::tests::fixture();
     editor.document = editor.document.replacement(document);

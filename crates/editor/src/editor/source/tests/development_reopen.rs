@@ -371,11 +371,6 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             assert_eq!(correction.is_some(), !digital);
             let loader = source_loading::SourceLoader::new();
             let physical = opened.source_input(id).unwrap();
-            assert!(
-                pollster::block_on(physical.preview(&loader))
-                    .unwrap()
-                    .is_some()
-            );
             let developed = Request {
                 source: physical,
                 sources: Some(loader.provider(Some(opened.cache.clone()))),
@@ -397,6 +392,12 @@ fn cold_preparation_and_export_acquire_development_on_both_backends() {
             }
             let ready = developed.into_ready();
             assert_eq!(ready.area, context.source.area());
+            let provider = loader.provider(None);
+            assert!(
+                pollster::block_on(provider.load_preview(ready.key()))
+                    .unwrap()
+                    .is_some()
+            );
             let recipe = reopened_project
                 .image_recipe_for_native(id, &ready.developed, None)
                 .unwrap();
