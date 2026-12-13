@@ -37,7 +37,7 @@ fn first_launch_blocks_workspace_but_allows_dismissal_and_quit() {
         harness.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
             assert!(editor.application_menu_state().enabled(Action::Save));
-            assert!(editor.menus.panel.is_none());
+            assert!(editor.panel.is_none());
             assert!(!editor.document.dirty());
         });
     });
@@ -74,7 +74,7 @@ fn welcome_picker_cancellation_preserves_the_panel_and_accepting_scans_hands_off
                 "Open shortcut reached the picker"
             );
             assert!(editor.workspace_input.is_blocked());
-            assert!(editor.menus.panel.is_some());
+            assert!(editor.panel.is_some());
         });
         harness.update(host::App::native_menu_installed);
         harness.update(|editor| host::App::menu_action(editor, Action::AddScans));
@@ -85,7 +85,7 @@ fn welcome_picker_cancellation_preserves_the_panel_and_accepting_scans_hands_off
                 "native command reached the picker"
             );
             assert!(editor.workspace_input.is_blocked());
-            assert!(editor.menus.panel.is_some());
+            assert!(editor.panel.is_some());
             assert!(editor.document.project.sources.is_empty());
         });
 
@@ -98,10 +98,77 @@ fn welcome_picker_cancellation_preserves_the_panel_and_accepting_scans_hands_off
             !editor.document.project.sources.is_empty()
         });
         harness.read(|editor| {
-            assert!(editor.menus.panel.is_none());
+            assert!(editor.panel.is_none());
             assert!(!editor.workspace_input.is_blocked());
             assert!(editor.document.dirty());
         });
+    });
+}
+
+#[test]
+fn welcome_open_button_and_native_menu_use_the_same_guarded_open() {
+    editor_harness(|mut harness, _| {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Saved roll.antitone");
+        harness.enter(|editor, cx| {
+            editor.save_project(path.clone(), crate::project::Save::New, None, cx)
+        });
+        wait_for(&mut harness, |editor| {
+            editor.document.path.as_ref() == Some(&path)
+        });
+        harness.enter(|editor, cx| editor.add_raws(vec![fixture("patches.dng")], cx));
+        wait_for(&mut harness, |editor| editor.document.dirty());
+        harness.update(Editor::show_startup_welcome);
+        wait_dialog_layout(&mut harness);
+
+        let before = harness.read(|editor| editor.document.project.clone());
+        for native in [false, true] {
+            let chosen = path.clone();
+            harness.update(|editor| {
+                editor.picker_results.project = Some(Box::new(|| Some(chosen)));
+            });
+            if native {
+                harness.update(host::App::native_menu_installed);
+                harness.update(|editor| host::App::menu_action(editor, Action::Open));
+            } else {
+                harness
+                    .get_by_role_and_label(Role::Button, "Open Project…")
+                    .click();
+            }
+            wait_for_with_timeout(&mut harness, Duration::from_secs(8), |editor| {
+                editor.dialogs.is_open()
+            });
+            wait_dialog_layout(&mut harness);
+            harness.read(|editor| {
+                assert!(editor.picker_results.project.is_none());
+                assert_eq!(editor.document.project, before);
+                assert!(!editor.application_menu_state().enabled(Action::Open));
+            });
+            if !native {
+                harness
+                    .get_by_role_and_label(Role::Button, "Cancel")
+                    .click();
+                wait_for(&mut harness, |editor| {
+                    !editor.document.files.pending() && !editor.dialogs.is_open()
+                });
+                wait_dialog_layout(&mut harness);
+                harness.read(|editor| {
+                    assert_eq!(editor.document.project, before);
+                    assert!(editor.application_menu_state().enabled(Action::Open));
+                });
+            } else {
+                harness
+                    .get_by_role_and_label(Role::Button, "Discard changes")
+                    .click();
+                wait_for(&mut harness, |editor| !editor.document.dirty());
+                harness.read(|editor| {
+                    assert_eq!(editor.document.path.as_ref(), Some(&path));
+                    assert!(editor.document.project.sources.is_empty());
+                    assert!(editor.panel.is_none());
+                    assert!(!editor.workspace_input.is_blocked());
+                });
+            }
+        }
     });
 }
 
@@ -142,6 +209,8 @@ fn recent_rows_restore_after_a_failed_open_and_open_the_selected_project() {
                 preferences::Store::open(preferences.clone(), defaults).unwrap();
             editor.apply_preferences(restored);
             editor.preference_store = Some(store);
+            editor.picker_results.project =
+                Some(Box::new(|| panic!("a recent row must bypass the picker")));
             editor.show_startup_welcome();
         });
         wait_dialog_layout(&mut harness);
@@ -199,7 +268,7 @@ fn recent_rows_restore_after_a_failed_open_and_open_the_selected_project() {
             editor.document.path.as_ref() == Some(&path)
         });
         harness.read(|editor| {
-            assert!(editor.menus.panel.is_none());
+            assert!(editor.panel.is_none());
             assert!(!editor.workspace_input.is_blocked());
         });
         let (_, restored) = preferences::Store::open(preferences, defaults).unwrap();
@@ -252,8 +321,8 @@ fn getting_started_requests_the_online_guide_without_dismissing_welcome() {
         harness.read(|editor| {
             assert!(editor.workspace_input.is_blocked());
             assert_eq!(
-                editor.menus.panel.as_ref().map(|panel| panel.kind),
-                Some(menu::PanelKind::Welcome)
+                editor.panel.as_ref().map(|panel| panel.kind),
+                Some(panels::Kind::Welcome)
             );
         });
     });
@@ -271,7 +340,7 @@ fn new_project_shortcut_dismisses_welcome_without_reopening_it() {
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {
             assert!(!editor.workspace_input.is_blocked());
-            assert!(editor.menus.panel.is_none());
+            assert!(editor.panel.is_none());
             assert!(editor.document.project.sources.is_empty());
             assert_eq!(editor.inspector_tab, ui::InspectorTab::Conversion);
         });

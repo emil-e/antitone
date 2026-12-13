@@ -198,7 +198,7 @@ fn queued_native_import_revalidates_modal_availability_without_requiring_tool_re
     editor.block_with_decision();
     host::App::menu_action(&mut editor, Action::Settings);
     frame(&mut editor, &context);
-    assert!(editor.menus.panel.is_none());
+    assert!(editor.panel.is_none());
     assert!(editor.dialogs.is_open());
 }
 
@@ -213,7 +213,7 @@ fn closing_settings_preserves_the_document_and_quit_still_uses_its_guard() {
         host::App::menu_action(&mut editor, action);
         frame(&mut editor, &context);
     }
-    assert!(editor.menus.panel.is_none());
+    assert!(editor.panel.is_none());
     assert!(!editor.allow_close);
     assert!(!editor.document.files.pending());
     assert_eq!(editor.document.state.project, before);
@@ -224,7 +224,7 @@ fn closing_settings_preserves_the_document_and_quit_still_uses_its_guard() {
         frame(app, &context);
         frame(app, &context);
         app.read(|editor| {
-            assert!(editor.menus.panel.is_none());
+            assert!(editor.panel.is_none());
             assert!(editor.document.files.closing() && editor.dialogs.is_open());
             assert!(!editor.allow_close);
             assert!(editor.document.export.operation.is_none());

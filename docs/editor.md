@@ -14,6 +14,8 @@ The [shared menu model](../crates/editor/src/platform/menu.rs) supplies actions,
 
 The [Windows host's menu hook](../crates/editor/src/platform/menu/windows.rs) translates Control-based accelerators against the attached menu before winit dispatches keyboard input. Translated shortcuts follow the same path as menu clicks. Unmodified shortcuts stay with the editor so focused controls and popups can handle typing first.
 
+[Welcome](../crates/editor/src/editor/welcome.rs) exposes New, Open and Add Scans while its panel reserves workspace input. Buttons, menus and shortcuts enter the same [file workflows](../crates/editor/src/editor/files.rs); recent projects supply the path to Open without a picker.
+
 ### Native quit negotiation
 
 Dock and system Quit enter the same unsaved-change guard as menu Quit: the editor reports live close continuations, and reserved input or live scoped edits decline the request without accepting or discarding anything. The [termination bridge](../crates/editor/src/platform/termination.rs) uses AppKit's deferred decision — winit owns its delegate, so the bridge adds only the missing optional decision method — and coalesces repeated termination requests while a decision is pending.

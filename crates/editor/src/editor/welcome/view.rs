@@ -1,9 +1,8 @@
-use super::{
-    Dialog, Icon, application::embedded_texture, icons, instrument_label, theme::instrument_font,
-};
+use super::{Action, LAUNCHERS};
 use crate::editor::{
-    menu::{PanelAction, PanelCommand},
+    files::FileAction,
     recent_projects::{RecentProject, now},
+    ui::{Dialog, Icon, embedded_texture, icons, instrument_font, instrument_label},
 };
 use egui::{Align, Align2, Color32, Context, FontId, Id, Layout, Rect, Response, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
@@ -14,14 +13,12 @@ const SPLIT_WIDTH: f32 = 596.;
 const COLUMN_GAP: f32 = 24.;
 const HEADER_GAP: f32 = 14.;
 const ROW_HEIGHT: f32 = 52.;
-const GETTING_STARTED_GUIDE: &str =
-    "https://github.com/emil-e/antitone/blob/main/guide/getting-started.md";
 
-pub(in crate::editor) fn welcome_panel(
+pub(in crate::editor) fn show(
     context: &Context,
     escape_available: bool,
     recent: &[RecentProject],
-) -> Option<PanelAction> {
+) -> Option<Action> {
     let width = if recent.is_empty() {
         COMPACT_WIDTH
     } else {
@@ -32,13 +29,13 @@ pub(in crate::editor) fn welcome_panel(
         .escape(escape_available, ())
         .show(context, Id::new("welcome-panel"), |ui| body(ui, recent));
     if escape.is_some() {
-        Some(PanelAction::Dismiss)
+        Some(Action::Dismiss)
     } else {
         choice
     }
 }
 
-fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<PanelAction> {
+fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<Action> {
     let subtitle = if recent.is_empty() {
         "Develop your camera-scanned film negatives."
     } else {
@@ -79,12 +76,12 @@ fn body(ui: &mut Ui, recent: &[RecentProject]) -> Option<PanelAction> {
         })
         .inner;
     if dismiss {
-        Some(PanelAction::Dismiss)
+        Some(Action::Dismiss)
     } else {
         start
-            .map(PanelAction::Command)
-            .or_else(|| resume.map(PanelAction::OpenProject))
-            .or_else(|| guide.then_some(PanelAction::OpenLink(GETTING_STARTED_GUIDE)))
+            .map(Action::File)
+            .or_else(|| resume.map(Action::Recent))
+            .or_else(|| guide.then_some(Action::Guide))
     }
 }
 
@@ -134,32 +131,13 @@ fn column<R>(ui: &mut Ui, width: f32, body: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-fn start_actions(ui: &mut Ui) -> Option<PanelCommand> {
+fn start_actions(ui: &mut Ui) -> Option<FileAction> {
     ui.label(instrument_label("Get started", 11.));
     let mut choice = None;
-    for (action, icon, title, detail) in [
-        (
-            PanelCommand::AddScans,
-            Icon::Import,
-            "Add Scans…",
-            "Start with camera RAW files",
-        ),
-        (
-            PanelCommand::PickProject,
-            Icon::Folder,
-            "Open Project…",
-            "Browse for a saved project",
-        ),
-        (
-            PanelCommand::New,
-            Icon::Project,
-            "New Empty Project",
-            "Open a blank workspace",
-        ),
-    ] {
+    for (action, icon, title, detail) in LAUNCHERS {
         let shortcut = action
             .menu_action()
-            .shortcut()
+            .and_then(|action| action.shortcut())
             .map_or_else(String::new, |shortcut| ui.ctx().format_shortcut(&shortcut));
         let response = ui
             .push_id(action, |ui| {
@@ -171,7 +149,7 @@ fn start_actions(ui: &mut Ui) -> Option<PanelCommand> {
                         detail,
                         note: &shortcut,
                         recent: false,
-                        primary: action == PanelCommand::AddScans,
+                        primary: action == FileAction::Add,
                     },
                 )
             })

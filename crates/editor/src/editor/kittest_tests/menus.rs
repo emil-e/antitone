@@ -57,7 +57,7 @@ fn settings_close_commits_its_number_and_native_select_all_keeps_text_focus() {
         harness.step();
         assert!(!path.exists(), "editing has not committed yet");
         native_action(&mut harness, Action::Close);
-        harness.read(|editor| assert!(editor.menus.panel.is_none()));
+        harness.read(|editor| assert!(editor.panel.is_none()));
         harness.read(|editor| assert!(!editor.allow_close));
         harness.read(|editor| assert_eq!(editor.cache_limits().cpu_bytes, 37 * cache_limits::MIB));
         let saved_limits = preferences::Store::open(path, defaults)
@@ -90,8 +90,8 @@ fn native_paste_reaches_the_field_before_enter_commits_it() {
         harness.read(|editor| assert_eq!(editor.cache_limits().cpu_bytes, 37 * cache_limits::MIB));
         harness.read(|editor| {
             assert_eq!(
-                editor.menus.panel.as_ref().map(|panel| panel.kind),
-                Some(menu::PanelKind::Information(ui::AppPanel::Settings))
+                editor.panel.as_ref().map(|panel| panel.kind),
+                Some(panels::Kind::Information(ui::AppPanel::Settings))
             )
         });
     });
@@ -112,21 +112,21 @@ fn operation_failure_owns_escape_above_settings_without_closing_settings() {
             assert!(!editor.application_menu_state().enabled(Action::Close));
         });
         native_action(&mut harness, Action::Close);
-        harness.read(|editor| assert!(editor.menus.panel.is_some() && editor.dialogs.is_open()));
+        harness.read(|editor| assert!(editor.panel.is_some() && editor.dialogs.is_open()));
         harness.key_press(egui::Key::Escape);
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {
             assert!(!editor.dialogs.is_open());
             assert_eq!(
-                editor.menus.panel.as_ref().map(|panel| panel.kind),
-                Some(menu::PanelKind::Information(ui::AppPanel::Settings))
+                editor.panel.as_ref().map(|panel| panel.kind),
+                Some(panels::Kind::Information(ui::AppPanel::Settings))
             );
             assert!(editor.workspace_input.is_blocked());
             assert!(editor.application_menu_state().enabled(Action::Close));
         });
         native_action(&mut harness, Action::Close);
         harness.read(|editor| {
-            assert!(editor.menus.panel.is_none());
+            assert!(editor.panel.is_none());
             assert!(!editor.workspace_input.is_blocked());
         });
     });
@@ -148,14 +148,14 @@ fn settings_escape_cancels_numeric_text_before_dismissing_the_panel() {
         harness.try_run_realtime().unwrap();
         harness.read(|editor| {
             assert_eq!(
-                editor.menus.panel.as_ref().map(|panel| panel.kind),
-                Some(menu::PanelKind::Information(ui::AppPanel::Settings))
+                editor.panel.as_ref().map(|panel| panel.kind),
+                Some(panels::Kind::Information(ui::AppPanel::Settings))
             )
         });
         harness.read(|editor| assert_eq!(editor.cache_limits(), before));
         harness.key_press(egui::Key::Escape);
         harness.try_run_realtime().unwrap();
-        harness.read(|editor| assert!(editor.menus.panel.is_none()));
+        harness.read(|editor| assert!(editor.panel.is_none()));
         harness.read(|editor| assert_eq!(editor.cache_limits(), before));
     });
 }
@@ -189,10 +189,7 @@ fn application_panels_can_be_closed_at_both_layouts_without_editing_the_document
                     .click();
                 harness.try_run_realtime().unwrap();
                 harness.read(|editor| {
-                    assert!(
-                        editor.menus.panel.is_none(),
-                        "{name} did not close at {layout}"
-                    )
+                    assert!(editor.panel.is_none(), "{name} did not close at {layout}")
                 });
                 harness.read(|editor| assert_eq!(editor.document.state.project, before));
             }

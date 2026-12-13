@@ -36,7 +36,7 @@ fn wordmark(ui: &mut Ui) -> Response {
     response
 }
 
-pub(super) fn embedded_texture(
+pub(in crate::editor) fn embedded_texture(
     ui: &Ui,
     name: &'static str,
     encoded: &[u8],

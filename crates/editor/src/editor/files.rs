@@ -12,7 +12,7 @@ pub(super) const RAW_EXTENSIONS: &[&str] = &[
     "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum FileAction {
     New,
     Open,
@@ -49,7 +49,7 @@ pub(super) struct PickerResults {
 }
 
 impl Editor {
-    pub(super) fn pick_project(&mut self) -> Option<PathBuf> {
+    fn pick_project(&mut self) -> Option<PathBuf> {
         #[cfg(test)]
         if let Some(result) = self.picker_results.project.take() {
             return result();
@@ -62,7 +62,7 @@ impl Editor {
         })
     }
 
-    pub(super) fn pick_scans(&mut self) -> Option<Vec<PathBuf>> {
+    fn pick_scans(&mut self) -> Option<Vec<PathBuf>> {
         #[cfg(test)]
         if let Some(result) = self.picker_results.scans.take() {
             return result();
@@ -161,6 +161,7 @@ impl Editor {
             .activities
             .start(ActivityOptions::new("Importing RAWs…").modal());
         let progress = activity.reporter();
+        drop(self.take_panel_for_file(FileAction::Add));
         self.document.importing = cx.spawn(move |cx| async move {
             let result = crate::background::run(move |cancelled| {
                 document.import_with_progress(&paths, &cancelled, |done, total| {
@@ -224,20 +225,13 @@ impl Editor {
     }
 
     pub(super) fn open_project(&mut self, path: PathBuf, cx: &UiContext<'_, Self>) {
-        self.open_project_or(path, cx, |_| {});
-    }
-
-    pub(super) fn open_project_or(
-        &mut self,
-        path: PathBuf,
-        cx: &UiContext<'_, Self>,
-        on_failure: impl FnOnce(&mut Self) + 'static,
-    ) {
         let activity = self
             .activities
             .start(ActivityOptions::new("Opening project…").modal());
         let block = self.workspace_input.block();
         let looks = self.look.services.clone();
+        // Keep the launching panel offscreen until loading either replaces the project or fails.
+        let panel = self.take_panel_for_file(FileAction::Open);
         self.document.files.open = cx.spawn(move |cx| async move {
             let _workspace = block;
             let read_path = path.clone();
@@ -252,12 +246,14 @@ impl Editor {
             drop(activity);
             cx.update(|editor| match result {
                 Ok(document) => {
-                    drop(on_failure);
+                    drop(panel);
                     editor.record_recent_project(document.path.as_deref());
                     editor.activate_project(document, None, &cx);
                 }
                 Err(error) => {
-                    on_failure(editor);
+                    if let Some(panel) = panel {
+                        editor.panel = Some(panel);
+                    }
                     let details = format!("File: {}\n{error}", path.display());
                     let reason = match error {
                         Error::Project(reason) => reason,
@@ -279,7 +275,10 @@ impl Editor {
 
     pub(super) fn perform_transition(&mut self, transition: Transition, cx: &UiContext<'_, Self>) {
         match transition {
-            Transition::New => self.new_project(),
+            Transition::New => {
+                drop(self.take_panel_for_file(FileAction::New));
+                self.new_project();
+            }
             Transition::Open(path) => self.open_project(path, cx),
             Transition::Close => self.allow_close = true,
         }
@@ -370,9 +369,6 @@ impl Editor {
     }
 
     fn save_dialog(&mut self, save_as: bool, cx: &UiContext<'_, Self>) {
-        if self.document.files.pending() || self.workspace_input.is_blocked() || self.editing() {
-            return;
-        }
         let Some(destination) = self.save_destination(save_as) else {
             return;
         };
@@ -419,38 +415,45 @@ impl Editor {
             .map(|task| Pending { closing, task });
     }
 
-    pub(super) fn file_action(&mut self, action: FileAction, cx: &UiContext<'_, Self>) {
+    pub(super) fn document_command_available(&self) -> bool {
+        !self.workspace_input.is_blocked() && !self.editing() && !self.allow_close
+    }
+
+    pub(super) fn file_command_available(&self, action: FileAction) -> bool {
         if self.document.files.pending() {
+            return false;
+        }
+        if let Some(panel) = &self.panel {
+            return !self.allow_close
+                && !self.editing()
+                && !panel.is_covered()
+                && panel.offers_file_command(action);
+        }
+        self.document_command_available()
+    }
+
+    pub(super) fn request_open_project(&mut self, path: Option<PathBuf>, cx: &UiContext<'_, Self>) {
+        if !self.file_command_available(FileAction::Open) {
             return;
         }
-        match action {
-            FileAction::Save => {
-                self.save_dialog(false, cx);
-                return;
-            }
-            FileAction::SaveAs => {
-                self.save_dialog(true, cx);
-                return;
-            }
-            _ => {}
+        if let Some(path) = path.or_else(|| self.pick_project()) {
+            self.guard_transition(Transition::Open(path), cx);
         }
-        if !self.document_command_available() {
-            return;
-        }
+    }
+
+    pub(super) fn file_action(&mut self, action: FileAction, cx: &UiContext<'_, Self>) {
         match action {
+            FileAction::Open => self.request_open_project(None, cx),
+            action if !self.file_command_available(action) => {}
             FileAction::New => self.guard_transition(Transition::New, cx),
             FileAction::Close => self.guard_transition(Transition::Close, cx),
-            FileAction::Open => {
-                if let Some(path) = self.pick_project() {
-                    self.guard_transition(Transition::Open(path), cx);
-                }
-            }
             FileAction::Add => {
                 if let Some(paths) = self.pick_scans() {
                     self.add_raws(paths, cx);
                 }
             }
-            FileAction::Save | FileAction::SaveAs => unreachable!(),
+            FileAction::Save => self.save_dialog(false, cx),
+            FileAction::SaveAs => self.save_dialog(true, cx),
         }
     }
 }

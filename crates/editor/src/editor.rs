@@ -46,6 +46,7 @@ use document_scope::DocumentScope;
 mod editing;
 mod history;
 mod menu;
+mod panels;
 mod preferences;
 mod recent_projects;
 mod tool;
@@ -60,6 +61,7 @@ use files::Transition;
 mod dialogs;
 
 mod activity;
+mod welcome;
 mod workspace;
 mod workspace_input;
 #[cfg(test)]
@@ -252,6 +254,7 @@ struct GpuHandles {
 pub struct Editor {
     started: bool,
     menus: menu::Menus,
+    panel: Option<panels::Panel>,
     #[cfg(test)]
     picker_results: files::PickerResults,
     scopes: Scopes,
@@ -417,6 +420,7 @@ impl Editor {
             effective_preview_target: None,
             started: false,
             menus: menu::Menus::default(),
+            panel: None,
             #[cfg(test)]
             picker_results: Default::default(),
             look: Default::default(),

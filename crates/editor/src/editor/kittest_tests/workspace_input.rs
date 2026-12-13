@@ -81,7 +81,7 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
             }
             harness.read(|editor| {
                 assert!(!editor.cropping());
-                assert!(editor.menus.panel.is_none() && editor.fullscreen.is_none());
+                assert!(editor.panel.is_none() && editor.fullscreen.is_none());
                 assert_eq!(editor.active_canvas().viewport.zoom, zoom);
                 assert_eq!(editor.document.visit.current_source, selected);
                 assert_eq!(
@@ -119,7 +119,7 @@ fn scoped_input_blocks_pointer_keyboard_and_native_commands_without_a_feature_ca
             );
             harness.read(|editor| {
                 assert!(!editor.cropping());
-                assert!(editor.menus.panel.is_none() && editor.fullscreen.is_none());
+                assert!(editor.panel.is_none() && editor.fullscreen.is_none());
                 assert_eq!(editor.active_canvas().viewport.zoom, zoom);
             });
             harness.key_press(egui::Key::Z);

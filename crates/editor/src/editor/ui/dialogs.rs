@@ -77,7 +77,7 @@ impl<'a, T: Copy + Eq + Hash + Debug> Dialog<'a, T> {
         self.max_body_width(WIDE_BODY_WIDTH)
     }
 
-    pub(super) fn max_body_width(mut self, width: f32) -> Self {
+    pub(in crate::editor) fn max_body_width(mut self, width: f32) -> Self {
         self.width = width;
         self
     }
