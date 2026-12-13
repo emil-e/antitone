@@ -273,16 +273,16 @@ impl tool::Tool for FlatTool {
         cx: &UiContext<'_, Editor>,
     ) -> Option<CanvasLayout> {
         viewer.show(self, editor, cx, |tool, surface, editor, cx| {
-            let (area, proxy) = tool
+            let area = tool
                 .state
                 .borrow()
                 .view
                 .ready
                 .as_ref()
-                .map(|ready| (ready.source.area, ready.proxy.clone()))?;
+                .map(|ready| ready.source.area)?;
             let composition = Composition::new(area, Default::default(), Default::default())
                 .expect("prepared source area");
-            let mut canvas = surface.image(composition, proxy);
+            let mut canvas = surface.image(composition);
             let rect = canvas.response.rect;
             let ppp = canvas.ui.ctx().pixels_per_point();
             let relayout =

@@ -33,16 +33,27 @@ impl SelectionTiming {
 pub(super) struct SelectionPaint {
     image: ImagePaint,
     timing: Option<Arc<SelectionTiming>>,
-    pending: bool,
+    cached_proxy: bool,
 }
 
 impl SelectionPaint {
-    pub fn new(image: ImagePaint, timing: Option<Arc<SelectionTiming>>, pending: bool) -> Self {
+    pub fn new(
+        image: ImagePaint,
+        timing: Option<Arc<SelectionTiming>>,
+        cached_proxy: bool,
+    ) -> Self {
         Self {
             image,
             timing,
-            pending,
+            cached_proxy,
         }
+    }
+
+    pub(super) fn displayed(
+        &self,
+        size: [u32; 2],
+    ) -> Option<crate::rendering::preview::PaintedFrame> {
+        self.image.displayed(size)
     }
 }
 
@@ -68,7 +79,7 @@ impl CallbackTrait for SelectionPaint {
         self.image.paint(info, pass, resources);
 
         if let Some(timing) = &self.timing {
-            let painted = if self.pending {
+            let painted = if self.cached_proxy {
                 &timing.pending_painted
             } else {
                 &timing.ready_painted
@@ -76,7 +87,7 @@ impl CallbackTrait for SelectionPaint {
             if !painted.swap(true, Ordering::Relaxed) {
                 log::debug!(
                     source_id = timing.source.map(|source| source.0),
-                    stage = if self.pending { "pending" } else { "ready" },
+                    stage = if self.cached_proxy { "pending" } else { "ready" },
                     boundary = "paint_callback",
                     elapsed_ms = timing.started.elapsed().as_secs_f64() * 1000.;
                     "selected_switch"
@@ -94,31 +105,21 @@ impl Editor {
             .pending_preview
             .as_ref()
             .is_some_and(|preview| {
-                self.document.visit.working_view.displayed.is_some()
-                    || !preview.current_source(&self.document, self.document.visit.current_source)
+                !preview.current_source(&self.document, self.document.visit.current_source)
             })
         {
             self.document.visit.pending_preview = None;
+            self.document.visit.canvas.preview.clear();
         }
     }
 
-    pub(super) fn selected_view(
-        &self,
-    ) -> Option<(Rect, Option<crate::rendering::preview::GpuProxy>, bool)> {
+    pub(super) fn selected_canvas_area(&self) -> Option<Rect> {
         let visit = &self.document.visit;
-        let acquired = || {
-            let ready = visit.canvas.ready.as_ref()?;
-            Some((ready.area, visit.canvas.developed_proxy.clone(), false))
-        };
-        if visit.working_view.displayed.is_some()
-            && let Some(view) = acquired()
-        {
-            return Some(view);
-        }
         visit
-            .pending_preview
+            .canvas
+            .ready
             .as_ref()
-            .map(|preview| (preview.area(), Some(preview.proxy.clone()), true))
-            .or_else(acquired)
+            .map(|ready| ready.area)
+            .or_else(|| visit.pending_preview.as_ref().map(|preview| preview.area()))
     }
 }

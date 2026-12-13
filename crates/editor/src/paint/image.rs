@@ -66,19 +66,6 @@ impl ImagePaint {
         }))
     }
 
-    #[cfg(test)]
-    pub(crate) fn texture_mapping(&self) -> TextureMapping {
-        match &self.0 {
-            Image::Finished(draw) | Image::Calculation { draw, .. } => draw.mapping(),
-            Image::Frame { binding, .. } => binding.mapping(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn view_frame(&self) -> Option<antitone::frame_raster::FrameRaster> {
-        self.displayed([1, 1]).map(|frame| frame.view().frame())
-    }
-
     pub(crate) fn displayed(&self, size: [u32; 2]) -> Option<PaintedFrame> {
         match &self.0 {
             Image::Frame { binding, .. } => Some(binding.snapshot(size)),
