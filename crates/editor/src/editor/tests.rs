@@ -411,7 +411,7 @@ fn original_view_worker_renders_the_captured_source() {
             .observe(original_view::Demand {
                 capture: capture.clone(),
                 target: OutputTarget::Srgb,
-                view: Some(view),
+                view,
                 composition,
                 source,
             });

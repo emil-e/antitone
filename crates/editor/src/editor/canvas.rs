@@ -591,11 +591,11 @@ impl Editor {
                 original_view::Demand {
                     capture: capture.clone(),
                     target,
-                    view: Some(ViewRequest {
+                    view: ViewRequest {
                         area,
                         output,
                         frame,
-                    }),
+                    },
                     composition,
                     source,
                 }
@@ -643,13 +643,7 @@ impl Editor {
                         && rendered.matches_photograph(&capture)))
         });
         let tool = if precision {
-            match self.original_rendered() {
-                Ok(view) => view,
-                Err(error) => {
-                    self.status = error.to_string();
-                    None
-                }
-            }
+            self.active_canvas().original.rendered()
         } else {
             None
         };
@@ -932,21 +926,15 @@ impl SourceView {
         self.original.observe(original_view::Demand {
             capture: capture.clone(),
             target: editor.preview_target(),
-            view: Some(view),
+            view,
             composition,
             source: self.source().expect("prepared source"),
         });
         if let Some(services) = services {
             self.original
-                .request_with(services.clone(), canvas.ui.ctx(), cx);
+                .request_with(Some(services), &mut editor.status, canvas.ui.ctx(), cx);
         }
-        let original = match self.original.rendered() {
-            Ok(image) => image,
-            Err(error) => {
-                editor.status = error.to_string();
-                None
-            }
-        };
+        let original = self.original.rendered();
         let draw = layout.image.intersect(layout.canvas);
         let presentation = match &editor.presentation {
             Ok(presentation) => presentation,

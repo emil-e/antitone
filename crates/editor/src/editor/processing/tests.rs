@@ -432,7 +432,7 @@ fn offscreen_extreme_mask_does_not_veto_reference_edits() {
 }
 
 #[test]
-fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stale_results() {
+fn original_requests_and_scopes_capture_the_same_immutable_stack() {
     use crate::application::test_support::with_application;
     use std::time::Instant;
 
@@ -485,11 +485,11 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
             let demand = original_view::Demand {
                 capture: accepted.clone(),
                 target: editor.document.target(),
-                view: Some(ViewRequest {
+                view: ViewRequest {
                     area: raster.bounds().unwrap(),
                     output: raster.output,
                     frame: Some(raster),
-                }),
+                },
                 composition: layout.composition,
                 source: editor.source_context().unwrap(),
             };
@@ -498,7 +498,6 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
                 Instant::now() - Duration::from_secs(1);
             editor.document.visit.canvas.original.request().unwrap()
         });
-        let retired = request.begin().unwrap();
         let captured = request.demand.capture.clone();
         assert_eq!(request.demand.target, before.target());
         assert_eq!(captured.recipe(), before.capture().recipe());
@@ -520,10 +519,7 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
         assert!(changed != captured);
         let after = paint(app, &changed);
         app.read(|editor| {
-            assert_ne!(
-                editor.document.visit.canvas.original.continuation(),
-                retired
-            );
+            assert!(editor.document.visit.canvas.original.wanted.is_none());
             assert_eq!(editor.scope_input().unwrap().1.recipe(), changed.recipe());
         });
         let services = app.read(|editor| editor.source_services.clone().unwrap());
@@ -539,7 +535,6 @@ fn original_requests_and_scopes_capture_the_same_immutable_stack_and_reject_stal
             .unwrap()
             .expect("captured original view renders independently of its retired visit");
         assert_eq!(late.capture().recipe(), accepted.recipe());
-        assert!(retired.receive(Ok(Some(late))).is_none());
         app.update(|editor| {
             assert!(editor.document.visit.canvas.original.settled().is_none());
             assert!(!editor.document.visit.canvas.original.refining());
@@ -592,11 +587,11 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
                 .observe(original_view::Demand {
                     capture: PhotographRequest::Recipe(Arc::new(recipe)),
                     target,
-                    view: Some(ViewRequest {
+                    view: ViewRequest {
                         area: frame.bounds().unwrap(),
                         output: frame.output,
                         frame: Some(frame),
-                    }),
+                    },
                     composition: layout.composition,
                     source,
                 });
@@ -644,14 +639,12 @@ fn original_recipes_follow_active_consumers_not_ui_history() {
             );
         }
         let newest = editor.document.visit.canvas.original.request().unwrap();
-        assert_ne!(newest.completion(), held.completion());
-        assert!(held.completion().receive(Ok(None)).is_none());
+        assert!(!Arc::ptr_eq(&newest.demand, &held.demand));
         assert!(editor.document.visit.canvas.original.settled().is_none());
         drop(held);
         assert!(held_recipe.upgrade().is_none());
 
-        editor.document.visit.canvas.original.wanted = None;
-        editor.document.visit.canvas.original = Default::default();
+        editor.document.visit.canvas.original.leave();
         assert_eq!(
             live_recipes(&requested),
             1,

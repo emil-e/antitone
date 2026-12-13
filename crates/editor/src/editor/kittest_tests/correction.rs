@@ -409,7 +409,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
             e.document.visit.canvas.viewport.zoom = Some(1.375);
         });
         wait_settled(&mut harness);
-        let (photo, viewport, mode, displayed, revision, visit) = harness.update(|e| {
+        let (photo, viewport, mode, displayed, visit) = harness.update(|e| {
             let canvas = &e.document.visit.canvas;
             (
                 canvas.ready.as_ref().unwrap().developed.clone(),
@@ -423,7 +423,6 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .unwrap()
                     .texture()
                     .clone(),
-                canvas.original.continuation(),
                 e.visit_lifetime(),
             )
         });
@@ -451,7 +450,7 @@ fn reference_view_zoom_pan_and_cancel_leave_the_working_view_and_render_products
                     .texture()
             ));
             assert!(canvas.original.wanted.is_none() && canvas.original.settled().is_none());
-            assert_eq!(canvas.original.continuation(), revision);
+            assert!(canvas.original.task.is_none());
         };
         harness.update(|e| {
             normal_unchanged(e);
@@ -649,12 +648,11 @@ fn reference_rendering_progresses_while_modal_input_is_reserved() {
             assert!(editor.interaction_blocked());
             let rendered = editor
                 .document
-                .flat_edit_mut()
+                .flat_edit()
                 .unwrap()
                 .view
-                .test_original_mut()
+                .test_original()
                 .rendered()
-                .unwrap()
                 .unwrap();
             assert!(Arc::ptr_eq(
                 &rendered,

@@ -395,7 +395,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
                 .unwrap(),
         )),
         target,
-        view: Some(view),
+        view,
         composition,
         source: source::Context {
             source: super::super::tests::developed_fixture(),
@@ -409,8 +409,9 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .canvas
         .original
         .observe(original_demand.clone());
-    let original_revision = editor.document.visit.canvas.original.continuation();
-    editor.document.visit.canvas.original.start_fixture(view);
+    editor.document.visit.canvas.original.task = Some(crate::application::Task::completed(Err(
+        "fixture outcome".into(),
+    )));
     let request = capture_request(&editor);
     let result = outcome(&request.document);
     let expected = result.project(&request.document.project);
@@ -495,10 +496,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
     assert!(!editor.document.source);
     assert!(editor.document.visit.working_view.revision().is_none());
     assert!(editor.document.visit.working_view.displayed.is_none());
-    assert_eq!(
-        editor.document.visit.canvas.original.continuation(),
-        original_revision
-    );
+    assert!(editor.document.visit.canvas.original.failed());
     let original_demand = super::super::original_view::Demand {
         capture: crate::rendering::preview::PhotographRequest::Recipe(Arc::new(
             editor
@@ -515,16 +513,7 @@ fn one_complete_reply_reinitializes_all_grades_including_authored_zero_preservin
         .observe(original_demand);
     assert!(editor.document.visit.canvas.original.wanted.is_some());
     assert!(editor.document.visit.canvas.original.settled().is_none());
-    assert_ne!(
-        editor.document.visit.canvas.original.continuation(),
-        original_revision
-    );
-    assert!(!editor.document.visit.canvas.original.refining());
-    assert!(original_revision.receive(Ok(None)).is_none());
-    assert!(
-        !editor.document.visit.canvas.original.refining()
-            && editor.document.visit.canvas.original.settled().is_none()
-    );
+    assert!(editor.document.visit.canvas.original.task.is_none());
     assert!(editor.document.dirty());
     editor
         .document

@@ -28,30 +28,30 @@ fn request(ev: f64) -> Demand {
     Demand {
         capture,
         target: OutputTarget::Srgb,
-        view: Some(view),
+        view,
         composition: Composition::new(area, Default::default(), Default::default()).unwrap(),
         source: source_input(),
     }
 }
 
 #[test]
-fn original_request_is_readonly_and_its_owner_rejects_departed_completion() {
+fn original_request_captures_debounced_demand_without_starting_work() {
     let mut owner = OriginalView::default();
-    let mut retired = None;
-    for i in 0..40 {
-        let signature = request(i as f64 / 10.);
-        owner.observe(signature.clone());
-        owner.last_edit = std::time::Instant::now() - Duration::from_secs(1);
-        let captured = owner.request().unwrap();
-        assert!(captured.demand.as_ref() == &signature);
-        assert!(!owner.refining(), "capturing input does not stage work");
-        let completion = captured.begin().unwrap();
-        retired.get_or_insert(completion);
-    }
-    assert!(retired.unwrap().receive(Err("departed".into())).is_none());
-    assert!(owner.refining() && !owner.failed());
-    owner.leave();
-    assert!(owner.wanted.is_none() && !owner.refining());
+    let signature = request(0.);
+    owner.observe(signature.clone());
+    assert!(owner.request().is_none());
+    owner.last_edit = std::time::Instant::now() - DEBOUNCE;
+    owner.observe(signature.clone());
+
+    let captured = owner.request().unwrap();
+    assert!(captured.demand.as_ref() == &signature);
+    assert!(owner.task.is_none(), "capturing input does not stage work");
+
+    owner.observe(request(0.5));
+    assert!(
+        owner.request().is_none(),
+        "changed demand restarts debounce"
+    );
 }
 
 #[test]
@@ -107,40 +107,35 @@ fn an_uninitialized_viewer_does_not_paint_through_an_alternate_proxy_renderer() 
 }
 
 #[test]
-fn leaving_a_tool_releases_its_continuation_without_idle_owner_churn() {
+fn a_completed_attempt_without_a_frame_can_be_retried() {
     let mut owner = OriginalView::default();
     owner.observe(request(0.));
-    owner.leave();
-    assert!(owner.wanted.is_none());
-    let continuation = owner.continuation();
-    for _ in 0..40 {
-        owner.leave();
-    }
-    assert_eq!(owner.continuation(), continuation);
-    owner.last_edit = std::time::Instant::now() - Duration::from_secs(1);
-    assert!(owner.idle());
+    owner.last_edit = std::time::Instant::now() - DEBOUNCE;
+    owner.task = Some(Task::completed(Ok(None)));
+
+    assert!(!owner.refining() && !owner.failed() && owner.rendered().is_none());
+    assert!(owner.request().is_some());
 }
 
 #[test]
-fn original_failure_latches_once_and_rejects_unrequested_completions() {
+fn unavailable_services_store_and_report_an_immediate_failure() {
     let mut owner = OriginalView::default();
     owner.observe(request(0.));
-    owner.last_edit = std::time::Instant::now() - Duration::from_secs(1);
-    let captured = owner.request().unwrap();
-    assert!(
-        captured
-            .completion
-            .receive(Err("unrequested".into()))
-            .is_none()
+    owner.last_edit = std::time::Instant::now() - DEBOUNCE;
+    let mut status = String::new();
+    owner.request_with(
+        None,
+        &mut status,
+        &egui::Context::default(),
+        &UiContext::render_only(),
     );
-    let completion = captured.begin().unwrap();
-    assert_eq!(
-        completion
-            .receive(Err("source unavailable".into()))
-            .as_deref(),
-        Some("Original view failed: source unavailable")
-    );
-    assert!(owner.request().is_none());
-    assert!(completion.receive(Ok(None)).is_none());
+
     assert!(owner.failed());
+    assert!(owner.request().is_none());
+    assert_eq!(
+        status,
+        "Original view failed: Original reconstruction services unavailable"
+    );
+    owner.leave();
+    assert!(owner.wanted.is_none() && owner.task.is_none() && !owner.failed());
 }

@@ -822,17 +822,23 @@ fn roll_area_review_supports_normal_and_narrow_layouts_and_exception_browsing() 
             )
         });
         let visit = harness.read(|editor| editor.visit_lifetime());
-        let original = harness.read(|editor| editor.document.visit.canvas.original.continuation());
+        let original = harness.read(|editor| {
+            editor
+                .document
+                .visit
+                .canvas
+                .original
+                .wanted
+                .clone()
+                .unwrap()
+        });
         harness.get_by_label("roll-1.dng").click();
         harness.step();
         wait_for(&mut harness, |e| !e.interaction_blocked());
         harness.read(|editor| assert_ne!(editor.document.visit.current_source, first));
         assert!(visit.upgrade().is_none());
         harness.read(|editor| {
-            assert_ne!(
-                editor.document.visit.canvas.original.continuation(),
-                original
-            );
+            assert!(editor.document.visit.canvas.original.wanted.as_ref() != Some(&original));
         });
         harness.read(|editor| {
             let scope_binding = editor.scope_request().unwrap();
