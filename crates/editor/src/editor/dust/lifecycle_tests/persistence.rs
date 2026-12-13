@@ -104,7 +104,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             e.document.state.project = crate::project::Project::load(&path).unwrap().into();
 
             let capture = e.positive_recipe(e.input(), e.photo_settings()).unwrap();
-            let reference_revision = e.document.visit.canvas.original.continuation();
+            let demand = e.document.visit.canvas.original.wanted.clone();
             e.begin_dust_mask(Some(RepairId(1)));
             assert_eq!(
                 e.effective_dust_repair(source, RepairId(1)).unwrap(),
@@ -113,10 +113,7 @@ fn unchanged_edits_preserve_reopened_mask_margins_and_captured_intent() {
             e.commit_dust_mask(cx);
 
             assert!(!e.document.dirty());
-            assert_eq!(
-                e.document.visit.canvas.original.continuation(),
-                reference_revision
-            );
+            assert!(e.document.visit.canvas.original.wanted == demand);
             assert_eq!(e.dust_repairs(source).unwrap().repairs()[0].mask, support);
             assert_eq!(
                 e.positive_recipe(e.input(), e.photo_settings()).unwrap(),

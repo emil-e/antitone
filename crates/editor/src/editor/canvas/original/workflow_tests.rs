@@ -33,7 +33,7 @@ fn demand_input(ev: f64) -> (Demand, std::sync::Weak<crate::scan::DevelopedSourc
         Demand {
             capture: inspection(ev),
             target: OutputTarget::Srgb,
-            view: Some(view),
+            view,
             composition,
             source,
         },
@@ -48,10 +48,14 @@ fn demand(
 ) -> std::sync::Weak<crate::scan::DevelopedSource> {
     let (wanted, resource) = demand_input(ev);
 
+    start_photo(e, wanted, cx);
+    resource
+}
+
+fn start_photo(e: &mut Editor, wanted: Demand, cx: &UiContext<'_, Editor>) {
     e.observe_original(Some(wanted));
     e.active_canvas_mut().original.last_edit = Instant::now() - Duration::from_secs(1);
     e.request_original(&egui::Context::default(), cx);
-    resource
 }
 
 fn reference_demand(
@@ -65,7 +69,8 @@ fn reference_demand(
     original.observe(wanted);
     original.last_edit = Instant::now() - Duration::from_secs(1);
     original.request_with(
-        e.source_services.clone().unwrap(),
+        Some(e.source_services.as_ref().unwrap()),
+        &mut e.status,
         &egui::Context::default(),
         cx,
     );
@@ -259,22 +264,50 @@ fn ending_reference_view_retires_only_its_reconstruction_not_the_working_views()
 }
 
 #[test]
-fn original_reconstruction_finishes_without_backend_or_another_paint() {
-    let e = editor();
-    with_application(e, |app| {
-        app.enter(|e, access| {
-            demand(e, 0., access);
-        });
-        app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.canvas.original.settled().is_some()
-        });
-        app.read(|e| {
-            let (view, image) = e.document.visit.canvas.original.settled().unwrap();
+fn photo_and_flat_reconstructions_complete_and_request_repaint_without_painting() {
+    use crate::application::test_support::TestApplication;
+    use std::{
+        cell::RefCell,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    let mut e = editor();
+    crate::editor::tests::add_ready_fixture(&mut e);
+    let reference = e.document.visit.canvas.ready.as_ref().unwrap().clone();
+    crate::editor::tests::paused_reference_fixture(&mut e, reference, None);
+
+    let state = RefCell::new(Some(e));
+    let repaints = Arc::new(AtomicUsize::new(0));
+    let notify = repaints.clone();
+    let mut app = TestApplication::new(&state, move || {
+        notify.fetch_add(1, Ordering::Relaxed);
+    });
+    app.enter(|e, access| {
+        demand(e, 0., access);
+        reference_demand(e, 0.5, access);
+    });
+    app.run_until(Duration::from_secs(15), |e| {
+        e.document.visit.canvas.original.rendered().is_some()
+            && e.document
+                .flat_edit()
+                .unwrap()
+                .view
+                .test_original()
+                .rendered()
+                .is_some()
+    });
+    app.read(|e| {
+        let flat = e.document.flat_edit().unwrap();
+        let (photo, reference) = (&e.document.visit.canvas.original, flat.view.test_original());
+        for (original, ev) in [(photo, 0.), (reference, 0.5)] {
+            let (view, image) = original.settled().unwrap();
             assert_eq!(view.output, [16, 12]);
             assert_eq!(image.size(), view.output);
-            assert!(!e.document.visit.canvas.original.refining());
-        });
+            assert!(image.matches_photograph(&inspection(ev)));
+            assert!(!original.refining());
+        }
     });
+    assert_eq!(repaints.load(Ordering::Relaxed), 2);
 }
 
 #[test]
@@ -313,10 +346,7 @@ fn leaving_a_photo_retires_queued_original_work_and_cannot_publish_into_a_revisi
     let e = editor();
     let hold = crate::background::testing::pause();
     with_application(e, |app| {
-        let (departed, resource) = app.enter(|e, access| {
-            let resource = demand(e, 0., access);
-            (e.document.visit.canvas.original.continuation(), resource)
-        });
+        let resource = app.enter(|e, access| demand(e, 0., access));
         app.pump();
         app.update(|e| e.replace_photo_scope(e.document.visit.current_source));
         app.pump();
@@ -324,28 +354,21 @@ fn leaving_a_photo_retires_queued_original_work_and_cannot_publish_into_a_revisi
         app.enter(|e, access| {
             demand(e, 0.2, access);
             let current = &e.document.visit.canvas.original;
-            assert_ne!(departed, current.continuation());
-            assert!(departed.receive(Err("retired".into())).is_none());
             assert!(current.refining() && !current.failed() && current.settled().is_none());
         });
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| {
             e.document.visit.canvas.original.settled().is_some()
         });
-        let (image, visit) = app.read(|e| {
-            (
-                e.document.visit.canvas.original.settled().unwrap().1,
-                e.visit_lifetime(),
-            )
-        });
-        assert!(departed.receive(Err("retired".into())).is_none());
         app.read(|e| {
-            assert!(visit.upgrade().is_some());
-            assert!(Arc::ptr_eq(
-                &image,
-                &e.document.visit.canvas.original.settled().unwrap().1
-            ));
-            assert!(!e.document.visit.canvas.original.failed());
+            let original = &e.document.visit.canvas.original;
+            assert!(
+                original
+                    .rendered()
+                    .unwrap()
+                    .matches_photograph(&inspection(0.2))
+            );
+            assert!(!original.failed());
         });
     });
 }
@@ -377,42 +400,50 @@ fn leaving_a_purpose_releases_input_before_worker_dispatch() {
 }
 
 #[test]
-fn malformed_original_request_latches_error_and_retires_its_demand() {
-    let e = editor();
-    with_application(e, |app| {
-        app.enter(|e, access| {
-            let source = source::Context {
-                reference: None,
-                source: crate::editor::tests::developed_fixture(),
-                correction: Default::default(),
-            };
-            let area = source.source.area();
-            let composition =
-                crate::geometry::Composition::new(area, Default::default(), Default::default())
-                    .unwrap();
-            let mut view = ViewRequest {
-                area,
-                output: [16, 12],
-                frame: None,
-            };
-            view.area.width = u32::MAX;
-            e.observe_original(Some(Demand {
-                capture: inspection(0.),
-                target: OutputTarget::Srgb,
-                view: Some(view),
-                composition,
-                source,
-            }));
-            e.document.visit.canvas.original.last_edit = Instant::now() - Duration::from_secs(1);
-            e.request_original(&egui::Context::default(), access);
+fn only_the_live_attempt_can_report_failure_when_identical_demand_returns() {
+    let (mut wanted, _) = demand_input(0.);
+    wanted.view.area.width = u32::MAX;
+    let hold = crate::background::testing::pause();
+    with_application(editor(), |app| {
+        let retired = app.enter(|e, cx| {
+            start_photo(e, wanted.clone(), cx);
+            Arc::downgrade(e.active_canvas().original.wanted.as_ref().unwrap())
         });
-        app.run_until(Duration::from_secs(15), |e| {
-            e.document.visit.canvas.original.failed()
+        app.pump();
+        assert!(retired.upgrade().is_some());
+
+        // Queue the old continuation's wake before withdrawing its demand.
+        drop(hold);
+        let hold_successor = crate::background::testing::pause();
+        app.enter(|e, cx| {
+            e.observe_original(None);
+            e.status = "Waiting for current view".into();
+            start_photo(e, wanted.clone(), cx);
         });
+        app.pump();
+        assert!(retired.upgrade().is_none());
         app.read(|e| {
-            assert!(e.document.visit.canvas.original.settled().is_none());
-            assert!(!e.document.visit.canvas.original.refining());
+            let original = &e.active_canvas().original;
+            assert!(original.refining() && original.rendered().is_none());
+            assert_eq!(e.status, "Waiting for current view");
+        });
+
+        drop(hold_successor);
+        app.run_until(Duration::from_secs(15), |e| {
+            e.active_canvas().original.failed()
+        });
+        app.enter(|e, cx| {
+            let original = &e.active_canvas().original;
+            assert!(!original.refining() && original.rendered().is_none());
             assert!(e.status.starts_with("Original view failed:"));
+            e.status = "Later feedback".into();
+            start_photo(e, wanted, cx);
+            assert!(!e.active_canvas().original.refining());
+        });
+        app.pump();
+        app.read(|e| {
+            assert!(e.active_canvas().original.failed());
+            assert_eq!(e.status, "Later feedback");
         });
     });
 }

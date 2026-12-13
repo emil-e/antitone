@@ -678,17 +678,6 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
         paint(app);
         app.pump();
         app.update(|e| super::super::super::tests::paused_reference_fixture(e, reference, None));
-        let revisions = app.read(|e| {
-            (
-                e.document.visit.canvas.original.continuation(),
-                e.document
-                    .flat_edit()
-                    .unwrap()
-                    .view
-                    .test_original()
-                    .continuation(),
-            )
-        });
         drop(hold);
         app.run_until(Duration::from_secs(15), |e| {
             e.document.visit.working_view.completed_capture().is_some()
@@ -703,15 +692,15 @@ fn graph_completion_keeps_photo_basis_and_does_not_invalidate_an_independent_ref
                 .recipe()
                 .unwrap();
             assert_eq!(**completed, recipe);
-            assert_eq!(e.document.visit.canvas.original.continuation(), revisions.0);
-            assert_eq!(
+            assert!(e.document.visit.canvas.original.task.is_none());
+            assert!(
                 e.document
                     .flat_edit()
                     .unwrap()
                     .view
                     .test_original()
-                    .continuation(),
-                revisions.1
+                    .task
+                    .is_none()
             );
             assert!(
                 e.document

@@ -1000,18 +1000,15 @@ fn visible_then_eager_rendering_does_not_wait_for_refinement_or_grading_idle() {
     }
     let (commands, requests) = mpsc::channel();
     editor.document.thumbnails.processed.services = Some(Services::Controlled(commands));
-    // Only original-policy state is involved here, not an original producer.
-    editor.document.visit.canvas.original.start_fixture(
-        crate::rendering::preview::OriginalViewRequest {
-            area: [0, 0, 1, 1].into(),
-            output: [1, 1],
-            frame: None,
-        },
-    );
     let context = egui::Context::default();
     let budgets = memory::CacheBudgets::for_memory(48 << 30, memory::Pressure::Normal);
     crate::application::test_support::with_application(editor, |app| {
-        app.enter(|e, cx| filmstrip_frame(e, &context, budgets, cx));
+        app.enter(|e, cx| {
+            // Only original-policy state is involved here, not an original producer.
+            e.document.visit.canvas.original.task = cx.spawn(|_| std::future::pending());
+            assert!(e.document.visit.canvas.original.refining());
+            filmstrip_frame(e, &context, budgets, cx);
+        });
         let visible = take_submission(app, &requests);
         assert_eq!(visible.job.key.source.id, first);
         assert_eq!(visible.job.priority, source_loading::Priority::Visible);
