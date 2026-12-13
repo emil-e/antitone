@@ -1,8 +1,8 @@
 use super::{
     Editor, UiContext,
+    roll_selection::PhotoCardAction,
     thumbnails::{ThumbnailProvider, card},
     ui,
-    viewer_ui::Mode,
 };
 
 const TILE_WIDTHS: [f32; 4] = [120., 180., 240., 320.];
@@ -128,23 +128,25 @@ impl Editor {
                         let name = path.file_name().unwrap_or_default().to_string_lossy();
                         let error = contents.show(ui, &card, &name);
                         let response = card.response;
-                        if response.clicked()
-                            || (focus_active && active == Some(id) && response.enabled())
+                        let index = first + column;
+                        let click = PhotoCardAction::on_click(&response);
+                        if click.is_none()
+                            && focus_active
+                            && active == Some(id)
+                            && response.enabled()
                         {
                             response.request_focus();
                         }
-                        let index = first + column;
-                        if response.clicked() {
-                            let modifiers = ui.input(|input| input.modifiers);
-                            let open_photo = modifiers.is_none() && response.double_clicked();
-                            action = Some((index, modifiers, open_photo));
+                        if let Some(click) = click {
+                            action = Some((index, click));
                         } else if response.enabled()
                             && response.has_focus()
                             && self.workspace_input.shortcuts_allowed(ui.ctx())
                         {
                             self.select_active_shortcut(ui.ctx());
-                            if let Some(index) = navigate(ui.ctx(), index, columns, order.len()) {
-                                action = Some((index, egui::Modifiers::NONE, false));
+                            if let Some(target) = navigate(ui.ctx(), index, columns, order.len()) {
+                                action =
+                                    Some((target, PhotoCardAction::Select(egui::Modifiers::NONE)));
                             }
                         }
                         response.on_hover_text(error.unwrap_or_else(|| path.display().to_string()));
@@ -156,11 +158,11 @@ impl Editor {
                 .reveal
                 .observe(output.state.offset.y, output.inner_rect.height());
         });
-        if let Some((index, modifiers, open_photo)) = action {
-            self.select_roll_photo(index, modifiers, cx);
-            if open_photo {
-                self.set_view_mode(Mode::Photo);
-            } else if modifiers.is_none() {
+        if let Some((index, action)) = action {
+            let refocus =
+                matches!(action, PhotoCardAction::Select(modifiers) if modifiers.is_none());
+            self.activate_photo_card(index, action, cx);
+            if refocus {
                 // The selected tile may be outside the virtualized rows in this pass.
                 self.document.lightbox.focus_active = true;
             }

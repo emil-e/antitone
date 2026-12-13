@@ -217,12 +217,8 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             // Keep the two gestures outside egui's triple-click window.
             h.run_steps(40);
             h.read(|e| assert!(e.showing_lightbox()));
-            let strip_top = h.get_by_label("Sort photos").rect().top();
             for _ in 0..2 {
-                h.get_all_by_role_and_label(Role::Button, "Frame 14.dng")
-                    .find(|tile| (tile.rect().top() >= strip_top) == filmstrip)
-                    .expect("active photo visible on both surfaces")
-                    .click();
+                roll_card(&h, "Frame 14.dng", filmstrip).click();
                 h.step();
             }
             h.run_steps(2);
@@ -235,6 +231,78 @@ fn lightbox_compares_live_photo_grades_and_enters_canvas_tools_in_photo() {
             });
         }
     });
+}
+
+#[test]
+fn photo_cards_focus_on_click_and_open_only_on_unmodified_double_click() {
+    for filmstrip in [true, false] {
+        editor_harness(|mut h, _| {
+            h.enter(|e, cx| e.add_raws(vec![fixture("roll-0.dng"), fixture("roll-1.dng")], cx));
+            wait_opened_photo(&mut h);
+            let (first, second) = h.read(|e| {
+                let mut ids = e.document.project.source_ids();
+                let first = ids.next().unwrap();
+                assert_eq!(e.document.visit.current_source, Some(first));
+                (first, ids.next().unwrap())
+            });
+
+            h.key_press(egui::Key::G);
+            h.run_steps(3);
+            h.read(|e| assert!(e.showing_lightbox()));
+
+            // A modified double-click toggles membership twice, without opening the card.
+            for selected in [true, false] {
+                roll_card(&h, "roll-1.dng", filmstrip).click_modifiers(egui::Modifiers::COMMAND);
+                h.step();
+                assert!(
+                    roll_card(&h, "roll-1.dng", filmstrip)
+                        .accesskit_node()
+                        .is_focused()
+                );
+                h.read(|e| {
+                    assert!(e.showing_lightbox());
+                    assert_eq!(e.document.visit.current_source, Some(first));
+                    assert_eq!(e.document.roll_selection.contains(second), selected);
+                });
+            }
+
+            // Let the previous pair expire before testing a single click.
+            h.run_steps(40);
+            roll_card(&h, "roll-1.dng", filmstrip).click();
+            h.run_steps(2);
+            assert!(
+                roll_card(&h, "roll-1.dng", filmstrip)
+                    .accesskit_node()
+                    .is_focused()
+            );
+            h.read(|e| assert_eq!(e.document.visit.current_source, Some(second)));
+            h.key_press(egui::Key::ArrowLeft);
+            h.run_steps(3);
+            h.read(|e| assert_eq!(e.document.visit.current_source, Some(first)));
+
+            h.run_steps(40);
+            roll_card(&h, "roll-1.dng", filmstrip).click();
+            h.step();
+            h.read(|e| assert!(e.showing_lightbox()));
+            roll_card(&h, "roll-1.dng", filmstrip).click();
+            h.run_steps(2);
+            h.read(|e| {
+                assert!(!e.showing_lightbox());
+                assert_eq!(e.document.visit.current_source, Some(second));
+            });
+        });
+    }
+}
+
+fn roll_card<'a>(
+    h: &'a Harness<'_, Editor>,
+    label: &'a str,
+    filmstrip: bool,
+) -> egui_kittest::Node<'a> {
+    let strip_top = h.get_by_label("Sort photos").rect().top();
+    h.get_all_by_role_and_label(Role::Button, label)
+        .find(|card| (card.rect().top() >= strip_top) == filmstrip)
+        .unwrap_or_else(|| panic!("missing {label} card (filmstrip={filmstrip})"))
 }
 
 #[test]

@@ -1,11 +1,10 @@
 use super::{
     Editor, SourceId, UiContext,
     roll_order::{self, Drag, Sort, View},
-    roll_selection::take_navigation_step,
+    roll_selection::{PhotoCardAction, take_navigation_step},
     thumbnails,
     tool::RollPreview,
     ui::{ContactSheetLayout, Reveal, focused_delete},
-    viewer_ui::Mode,
 };
 use std::ops::Range;
 
@@ -64,11 +63,8 @@ fn show_preview(
         ui.ctx().request_repaint();
     }
 
-    if let Some((index, modifiers, open_photo)) = actions.select {
-        editor.select_roll_photo(index, modifiers, cx);
-        if open_photo {
-            editor.set_view_mode(Mode::Photo);
-        }
+    if let Some((index, action)) = actions.select {
+        editor.activate_photo_card(index, action, cx);
         ui.ctx().request_repaint();
     } else if let Some((index, target)) = actions.navigate {
         editor.select_roll_photo(index, egui::Modifiers::NONE, cx);
@@ -83,7 +79,7 @@ fn show_preview(
 
 #[derive(Default)]
 struct Actions {
-    select: Option<(usize, egui::Modifiers, bool)>,
+    select: Option<(usize, PhotoCardAction)>,
     navigate: Option<(usize, SourceId)>,
     remove: bool,
     drop_slot: Option<usize>,
@@ -190,14 +186,12 @@ fn show_cards(
                             drag_preview,
                         ));
                     } else if drag.is_none() {
-                        if response.clicked() {
-                            response.request_focus();
-                            let modifiers = ui.input(|input| input.modifiers);
-                            let open_photo = modifiers.is_none() && response.double_clicked();
-                            actions.select = Some((index, modifiers, open_photo));
+                        if let Some(action) = PhotoCardAction::on_click(&response) {
+                            actions.select = Some((index, action));
                         }
                         if response.secondary_clicked() && !selected {
-                            actions.select = Some((index, egui::Modifiers::NONE, false));
+                            actions.select =
+                                Some((index, PhotoCardAction::Select(egui::Modifiers::NONE)));
                         }
                     }
                     if drag.as_ref().is_some_and(|drag| drag.contains(id)) {
