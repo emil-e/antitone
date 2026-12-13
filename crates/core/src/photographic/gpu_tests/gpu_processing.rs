@@ -105,6 +105,8 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
             [5000, 45000, 50000, 0],
             [40000, 7000, 50000, 0],
             [65535, 0, 0, 0],
+            [5000, 60000, 9000, 0],
+            [5000, 7000, 55000, 0],
         ];
         let matrices = [
             DMat3::IDENTITY,
@@ -117,8 +119,8 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
         ];
         let mut signed = false;
         let mut hdr = false;
-        let mut negative_clamped_on_ap1_luminance = false;
-        let mut negative_clamped_before_wb = false;
+        let mut negative_clamped_despite_positive_y = false;
+        let mut negative_preserved_despite_negative_y = false;
         let mut digital_preserved_below_black = false;
         for matrix in matrices {
             let source = ProcessingSource::new(&device, &codes, matrix, None).unwrap();
@@ -159,17 +161,14 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
                             camera / 65535.
                         };
                         let working = matrix * native;
-                        let below_black = antitone::color::AP1_TO_XYZ.row(1).dot(working) <= 0.;
-                        let expected = if input.is_negative() && below_black {
-                            negative_clamped_on_ap1_luminance |=
-                                native.min_element() >= 0. && native != DVec3::ZERO;
-                            negative_clamped_before_wb |=
-                                antitone::color::AP1_TO_XYZ.row(1).dot(transform * native) > 0.;
+                        let y = antitone::color::AP1_TO_XYZ.row(1).dot(working);
+                        let expected = if input.is_negative() && native.min_element() < 0. {
+                            negative_clamped_despite_positive_y |= y > 0.;
                             assert_eq!(*pixel, [0.; 4], "negative black must be exact at {code:?}");
                             DVec3::ZERO
                         } else {
-                            digital_preserved_below_black |=
-                                !input.is_negative() && below_black && working != DVec3::ZERO;
+                            negative_preserved_despite_negative_y |= input.is_negative() && y < 0.;
+                            digital_preserved_below_black |= !input.is_negative() && y < 0.;
                             transform * native * roll.exposure.exp2()
                         };
                         signed |= input.is_negative() && expected.min_element() < 0.;
@@ -207,7 +206,7 @@ fn native_negative_and_digital_primitives_preserve_analytic_values_and_order() {
             signed && hdr,
             "fixture must detect clipping of signed/HDR results"
         );
-        assert!(negative_clamped_on_ap1_luminance && negative_clamped_before_wb);
+        assert!(negative_clamped_despite_positive_y && negative_preserved_despite_negative_y);
         assert!(digital_preserved_below_black);
     });
 }
@@ -229,7 +228,7 @@ fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() 
         dmin: DVec3::splat(f64::from(base) + 2_f64.powi(-28)),
     };
     // The f64 inputs differ but share the GPU's represented film-base value.
-    // Check its zero anchor and signed neighbours rather than f64 agreement here.
+    // Check the packed zero anchor and its immediate neighbours independently of f64.
     assert!(calibration.dmin.x > f64::from(base));
     assert_eq!(calibration.dmin.x as f32, base);
     let scalar = antitone::processing::InputPipeline::new(calibration, DMat3::IDENTITY).unwrap();
@@ -242,8 +241,13 @@ fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() 
             > 0.
     );
 
-    let pixels = [base, base.next_down(), base.next_up()]
-        .map(|sample| [sample * 65535., sample * 65535., sample * 65535., 0.]);
+    let pixels = [
+        [base; 3],
+        [base.next_down(); 3],
+        [base.next_up(), 0.25, 0.25],
+        [base, 0.25, 0.25],
+    ]
+    .map(|[r, g, b]| [r * 65535., g * 65535., b * 65535., 0.]);
     let source = ProcessingSource::new_continuous(&device, &pixels, DMat3::IDENTITY, None).unwrap();
     let result = capture(
         &device,
@@ -259,7 +263,9 @@ fn film_base_and_neighbours_follow_represented_camera_values_and_black_cutoff() 
         result[1][..3].iter().all(|&value| value > 0.),
         "denser represented light remains positive"
     );
-    assert_eq!(result[2], [0.; 4], "above-base neutral maps to black");
+    assert_eq!(result[2], [0.; 4], "one above-base channel maps to black");
+    assert_eq!(result[3][0], 0.);
+    assert!(result[3][1..3].iter().all(|&value| value > 0.));
     assert!(result.iter().flatten().all(|value| value.is_finite()));
     assert!(result.iter().all(|pixel| pixel[3] == 0.));
 }

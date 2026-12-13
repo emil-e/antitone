@@ -90,7 +90,7 @@ pub(crate) fn input_transform(
     let mut captured = None;
     for node in image.ancestors() {
         if let Some(native) = node.parameters::<NativeIdentity>()
-            && let Interpretation::Program(program) = &native.0
+            && let Interpretation::Program(program) = &native.interpretation
         {
             if captured.as_ref().is_some_and(|prior| prior != program) {
                 return Err(Error::InvalidParameter(
