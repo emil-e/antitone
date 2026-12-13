@@ -444,10 +444,10 @@ extern "C" int64_t antitone_raw_data_offset(void *handle) {
     return static_cast<LibRaw *>(handle)->get_internal_data_pointer()->unpacker_data.data_offset;
 }
 
-extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
-                                   AntitoneRawTagVisitor visitor, void *context, char *error,
-                                   size_t size) try {
-    antitone::NativeLog diagnostic("raw", "open");
+static std::unique_ptr<PreviewRaw> open_header(const char *path, AntitoneRawTagVisitor visitor,
+                                               void *context, std::array<char, 20> &capture_time,
+                                               char *error, size_t size,
+                                               antitone::NativeLog &diagnostic) {
     auto raw = std::make_unique<PreviewRaw>();
     raw->imgdata.params.use_camera_matrix = 1;
     HeaderCapture capture{*raw, visitor, context};
@@ -461,6 +461,33 @@ extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
         diagnostic.complete(code, 2);
     raw->set_exifparser_handler(nullptr, nullptr);
     if (check(code, error, size))
+        return nullptr;
+    capture_time = capture.conflicting_time ? std::array<char, 20>{} : capture.capture_time;
+    return raw;
+}
+
+extern "C" int antitone_raw_read_capture_time(const char *path, uint8_t *out, char *error,
+                                              size_t size) try {
+    antitone::NativeLog diagnostic("raw", "read_capture_time");
+    std::array<char, 20> capture_time{};
+    if (!open_header(path, nullptr, nullptr, capture_time, error, size, diagnostic))
+        return -1;
+    std::memcpy(out, capture_time.data(), capture_time.size());
+    diagnostic.complete();
+    return 0;
+} catch (const std::exception &exception) {
+
+    std::snprintf(error, size, "%s", exception.what());
+    return -1;
+}
+
+extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
+                                   AntitoneRawTagVisitor visitor, void *context, char *error,
+                                   size_t size) try {
+    antitone::NativeLog diagnostic("raw", "open");
+    std::array<char, 20> capture_time{};
+    auto raw = open_header(path, visitor, context, capture_time, error, size, diagnostic);
+    if (!raw)
         return nullptr;
     if (raw->imgdata.idata.colors != 3) {
         std::snprintf(error, size, "RAW development requires three camera color channels");
@@ -476,9 +503,7 @@ extern "C" void *antitone_raw_open(const char *path, AntitoneRawMetadata *out,
         }
     }
     metadata(*raw, *out);
-    if (capture.conflicting_time)
-        capture.capture_time.fill(0);
-    std::memcpy(out->capture_time, capture.capture_time.data(), capture.capture_time.size());
+    std::memcpy(out->capture_time, capture_time.data(), capture_time.size());
     diagnostic.complete();
     return static_cast<LibRaw *>(raw.release());
 } catch (const std::bad_alloc &) {

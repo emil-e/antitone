@@ -10,12 +10,12 @@ use std::{collections::HashMap, path::PathBuf, sync::Mutex};
 
 /// The captured file and how the caller wants its RAW developed.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SourceRequest {
+pub struct InspectionRequest {
     file: SourceFile,
     pub development: DevelopmentRequest,
 }
 
-impl SourceRequest {
+impl InspectionRequest {
     pub fn new(locator: PathBuf, identity: FileKey, development: DevelopmentRequest) -> Self {
         Self {
             file: SourceFile::new(locator, identity),
@@ -61,7 +61,7 @@ impl InspectedHeader {
 }
 
 /// Inspect a captured RAW on a blocking worker, without retaining its native handle.
-pub(super) async fn read(request: SourceRequest) -> Result<InspectedHeader, Error> {
+pub(super) async fn read(request: InspectionRequest) -> Result<InspectedHeader, Error> {
     crate::run_blocking(move || {
         let (raw, development) = Development::read_header_with(
             request.file.key.path(),
@@ -79,7 +79,8 @@ pub(super) async fn read(request: SourceRequest) -> Result<InspectedHeader, Erro
 
 type Read = BoxFuture<'static, Result<InspectedHeader, Error>>;
 #[derive(Default)]
-struct FileHeaders {
+struct FileMetadataEntry {
+    capture_time: Option<Option<CaptureTime>>,
     requests: Vec<(DevelopmentRequest, Entry)>,
     // Viewing metadata from native leases describes their resolved development.
     // It does not answer a new RAW inspection request.
@@ -93,13 +94,13 @@ enum Entry {
 
 /// Small decoder facts live for the acquisition scope, independent of pixel retention.
 #[derive(Default)]
-pub(super) struct Headers(Mutex<HashMap<FileKey, FileHeaders>>);
+pub(super) struct Headers(Mutex<HashMap<FileKey, FileMetadataEntry>>);
 
 impl Headers {
     pub(super) async fn inspect(
         &self,
-        request: SourceRequest,
-        read: impl FnOnce(SourceRequest) -> Read,
+        request: InspectionRequest,
+        read: impl FnOnce(InspectionRequest) -> Read,
     ) -> Result<InspectedHeader, Error> {
         if request
             .development
@@ -108,7 +109,7 @@ impl Headers {
         {
             return read(request).await;
         }
-        let SourceRequest { file, development } = request;
+        let InspectionRequest { file, development } = request;
         let flight = {
             let mut headers = self.0.lock().unwrap();
             let entries = &mut headers.entry(file.key.clone()).or_default().requests;
@@ -122,8 +123,11 @@ impl Headers {
                 flight
             } else {
                 // The caller locator affects subsequent pixel loading, not the header read.
-                let request =
-                    SourceRequest::new(file.key.path().to_owned(), file.key.clone(), development);
+                let request = InspectionRequest::new(
+                    file.key.path().to_owned(),
+                    file.key.clone(),
+                    development,
+                );
                 let flight = read(request).shared();
                 let entry = Entry::Reading(flight.downgrade().expect("new header read"));
                 if let Some(index) = index {
@@ -150,11 +154,14 @@ impl Headers {
         {
             match &result {
                 Ok(header) => {
-                    file_headers.requests[index].1 = Entry::Known(Box::new(header.clone()))
+                    file_headers.capture_time.get_or_insert(header.capture_time);
+                    file_headers.requests[index].1 = Entry::Known(Box::new(header.clone()));
                 }
                 Err(_) => {
                     file_headers.requests.remove(index);
-                    if file_headers.requests.is_empty() && file_headers.developed_viewing.is_empty()
+                    if file_headers.requests.is_empty()
+                        && file_headers.developed_viewing.is_empty()
+                        && file_headers.capture_time.is_none()
                     {
                         headers.remove(&file.key);
                     }
@@ -172,22 +179,36 @@ impl Headers {
         let expected = key.development();
         let mut headers = self.0.lock().unwrap();
         let file = headers.entry(key.file().clone()).or_default();
+        let metadata = source.metadata();
+        file.capture_time
+            .get_or_insert_with(|| metadata.capture_time());
         if file.viewing(expected).is_none() {
-            let viewing = source.metadata().source_preview(expected.white_balance);
+            let viewing = metadata.source_preview(expected.white_balance);
             file.developed_viewing.push((expected.clone(), viewing));
         }
     }
 
-    pub(super) fn capture_time(&self, file: &FileKey) -> Option<Option<CaptureTime>> {
-        let headers = self.0.lock().unwrap();
-        headers
-            .get(file)?
-            .requests
-            .iter()
-            .find_map(|(_, entry)| match entry {
-                Entry::Known(header) => Some(header.capture_time),
-                Entry::Reading(_) => None,
-            })
+    pub(super) async fn capture_time(&self, file: FileKey) -> Result<Option<CaptureTime>, Error> {
+        let cached = self
+            .0
+            .lock()
+            .unwrap()
+            .get(&file)
+            .and_then(|entry| entry.capture_time);
+        if let Some(time) = cached {
+            return Ok(time);
+        }
+        let path = file.path().to_owned();
+        let bytes = crate::run_blocking(move || antitone_raw::read_capture_time(&path))
+            .await
+            .map_err(|_| Error::Unavailable("capture time worker panicked"))??;
+        let time = CaptureTime::from_exif(&bytes);
+        let mut headers = self.0.lock().unwrap();
+        Ok(*headers
+            .entry(file)
+            .or_default()
+            .capture_time
+            .get_or_insert(time))
     }
 
     pub(super) fn viewing(&self, key: &SourceKey) -> Option<SourcePreview> {
@@ -196,7 +217,7 @@ impl Headers {
     }
 }
 
-impl FileHeaders {
+impl FileMetadataEntry {
     fn viewing(&self, development: &Development) -> Option<SourcePreview> {
         self.requests
             .iter()
@@ -236,6 +257,47 @@ mod tests {
     use futures_lite::future::{block_on, poll_once};
 
     #[test]
+    fn date_only_admission_retains_file_facts_without_admitting_a_development() {
+        let raw = crate::raw::fixture::bayer_dng_with_exif_date(0x9003, b"2025:01:02 09:00:00\0");
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cold.dng");
+        let file = FileKey::from_locator(&path);
+        let scope = std::sync::Arc::new(crate::SourceCache::new(0));
+        assert!(block_on(scope.capture_time(file.clone())).is_err());
+
+        std::fs::copy(raw.path(), &path).unwrap();
+        let expected = Some(20250102090000.try_into().unwrap());
+        assert_eq!(
+            block_on(scope.capture_time(file.clone())).unwrap(),
+            expected
+        );
+        std::fs::remove_file(&path).unwrap();
+
+        let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
+        let request = InspectionRequest::new(path, file.clone(), unity);
+        let loader = SourceLoader::new();
+        let provider = loader.provider(Some(scope.clone()));
+        assert!(block_on(provider.inspect(request)).is_err());
+        let cached = block_on(poll_once(scope.capture_time(file))).expect("date cache hit");
+        assert_eq!(cached.unwrap(), expected);
+        loader.close_and_wait().unwrap();
+    }
+
+    #[test]
+    fn an_inspected_file_without_original_capture_time_does_not_need_another_read() {
+        let raw = crate::raw::fixture::bayer_dng_with_exif_date(0x9004, b"2025:01:02 09:00:00\0");
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scanned.dng");
+        std::fs::copy(raw.path(), &path).unwrap();
+        let file = FileKey::new(&path);
+        let scope = crate::SourceCache::new(0);
+        assert_eq!(block_on(scope.capture_time(file.clone())).unwrap(), None);
+        std::fs::remove_file(path).unwrap();
+        let cached = block_on(poll_once(scope.capture_time(file))).expect("undated cache hit");
+        assert_eq!(cached.unwrap(), None);
+    }
+
+    #[test]
     fn joined_header_waiter_survives_departure_and_keeps_its_own_locator() {
         block_on(async {
             let raw = crate::raw::fixture::bayer_dng();
@@ -246,7 +308,7 @@ mod tests {
             let (entered, started) = futures_channel::oneshot::channel();
             let (release, resume) = futures_channel::oneshot::channel();
             let mut first = Box::pin(headers.inspect(
-                SourceRequest::new(raw.path().to_owned(), file.clone(), unity),
+                InspectionRequest::new(raw.path().to_owned(), file.clone(), unity),
                 |request| {
                     Box::pin(async move {
                         entered.send(()).unwrap();
@@ -257,7 +319,7 @@ mod tests {
             ));
             assert!(poll_once(&mut first).await.is_none());
             started.await.unwrap();
-            let alias_request = SourceRequest::new(alias.clone(), file.clone(), unity);
+            let alias_request = InspectionRequest::new(alias.clone(), file.clone(), unity);
             let mut second = Box::pin(headers.inspect(alias_request.clone(), |_| {
                 panic!("the alias must join the running header read")
             }));
@@ -279,7 +341,7 @@ mod tests {
     fn an_old_failed_waiter_cannot_discard_a_successful_retry() {
         block_on(async {
             let raw = crate::raw::fixture::bayer_dng();
-            let request = SourceRequest::new(
+            let request = InspectionRequest::new(
                 raw.path().to_owned(),
                 FileKey::new(raw.path()),
                 DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),
@@ -321,7 +383,7 @@ mod tests {
         let path = directory.path().join("restore.dng");
         let identity = FileKey::from_locator(&path);
         let as_shot = DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot);
-        let request = SourceRequest::new(path.clone(), identity.clone(), as_shot);
+        let request = InspectionRequest::new(path.clone(), identity.clone(), as_shot);
         let loader = SourceLoader::new();
         let scope = std::sync::Arc::new(crate::SourceCache::new(1 << 20));
         let viewer = scope.provider(loader.provider(None));
@@ -347,7 +409,7 @@ mod tests {
         );
         let unity = DevelopmentRequest::new(DevelopmentWhiteBalance::Unity);
         assert!(
-            block_on(viewer.inspect(SourceRequest::new(path, identity, unity))).is_err(),
+            block_on(viewer.inspect(InspectionRequest::new(path, identity, unity))).is_err(),
             "a different requested development must not reuse the as-shot header"
         );
         let weak = std::sync::Arc::downgrade(&scope);
@@ -363,7 +425,7 @@ mod tests {
     #[test]
     fn inspected_development_drives_the_provider_without_reapplying_as_shot_gains() {
         let raw = crate::raw::fixture::bayer_dng_with_as_shot([8000, 16000, 24000], [2, 1, 3]);
-        let request = SourceRequest::new(
+        let request = InspectionRequest::new(
             raw.path().to_owned(),
             FileKey::new(raw.path()),
             DevelopmentRequest::new(DevelopmentWhiteBalance::AsShot)
@@ -394,7 +456,7 @@ mod tests {
         let identity = FileKey::new(&locator);
         assert_ne!(identity.path(), locator);
         std::fs::remove_file(&locator).unwrap();
-        let request = SourceRequest::new(
+        let request = InspectionRequest::new(
             locator.clone(),
             identity.clone(),
             DevelopmentRequest::new(DevelopmentWhiteBalance::Unity),

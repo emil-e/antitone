@@ -1,8 +1,8 @@
 //! Resolve physical inputs and attach the captured photo's starting exposure.
 use super::ResolvedSource;
 use crate::source::{
-    Development, DevelopmentRequest, FileKey, Priority, SourceFile, SourceKey, SourceProvider,
-    SourceRequest,
+    Development, DevelopmentRequest, FileKey, InspectionRequest, Priority, SourceFile, SourceKey,
+    SourceProvider,
 };
 use crate::{
     Error, development_metadata::Capture, exposure_reference::ReferenceExposure,
@@ -169,7 +169,8 @@ impl CapturedInput {
                 ))
             }
             Definition::Reference { development, .. } => {
-                let request = SourceRequest::capture(self.path().to_owned(), *development).await?;
+                let request =
+                    InspectionRequest::capture(self.path().to_owned(), *development).await?;
                 let header = provider.inspect(request).await.map_err(|error| {
                     Error::Project(format!("{}: {error}", self.path().display()))
                 })?;

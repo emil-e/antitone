@@ -372,6 +372,12 @@ unsafe extern "C" {
     fn antitone_raw_version() -> *const c_char;
     fn antitone_raw_unpack_backend(handle: *const c_void) -> *const c_char;
     fn antitone_raw_unpack_status(handle: *const c_void) -> c_int;
+    fn antitone_raw_read_capture_time(
+        path: *const c_char,
+        capture_time: *mut u8,
+        error: *mut c_char,
+        size: usize,
+    ) -> c_int;
     fn antitone_raw_open(
         path: *const c_char,
         metadata: *mut NativeMetadata,
@@ -406,6 +412,26 @@ unsafe extern "C" {
     fn antitone_raw_retained_bytes(handle: *mut c_void) -> u64;
     fn antitone_raw_free_image(handle: *mut c_void);
     fn antitone_raw_close(handle: *mut c_void);
+}
+
+/// Read Exif DateTimeOriginal from the RAW container, without admitting development.
+pub fn read_capture_time(path: &Path) -> Result<[u8; 19], Error> {
+    let path = native_path(path)?;
+    let mut time = [0; 20];
+    let mut error = [0; 512];
+    // The bridge writes at most the fixed 20-byte Exif field and retains no handle.
+    let code = unsafe {
+        antitone_raw_read_capture_time(
+            path.as_ptr(),
+            time.as_mut_ptr(),
+            error.as_mut_ptr(),
+            error.len(),
+        )
+    };
+    if code != 0 {
+        return Err(native_error("read capture time", &error));
+    }
+    Ok(*time.first_chunk().expect("fixed EXIF timestamp storage"))
 }
 
 pub fn version() -> String {
@@ -499,8 +525,7 @@ impl RawFile {
         lens_correction: bool,
         white_balance: Option<[f64; 4]>,
     ) -> Result<Self, Error> {
-        let path = CString::new(source_path.as_os_str().as_encoded_bytes())
-            .map_err(|_| Error::Raw("source path contains NUL".into()))?;
+        let path = native_path(source_path)?;
         let mut metadata = std::mem::MaybeUninit::<NativeMetadata>::zeroed();
         let mut capture = optics::Capture::default();
         let mut error = [0; 512];
@@ -1170,6 +1195,11 @@ fn ffi_string(bytes: &[c_char]) -> String {
     unsafe { CStr::from_ptr(bytes.as_ptr()) }
         .to_string_lossy()
         .into_owned()
+}
+
+fn native_path(path: &Path) -> Result<CString, Error> {
+    CString::new(path.as_os_str().as_encoded_bytes())
+        .map_err(|_| Error::Raw("source path contains NUL".into()))
 }
 
 fn native_error(operation: &str, error: &[c_char]) -> Error {

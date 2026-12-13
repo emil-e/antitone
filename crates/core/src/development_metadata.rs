@@ -4,7 +4,7 @@ use crate::project::Project;
 use crate::{
     Error,
     project::{Source, SourceId},
-    source::{CaptureTime, Development, DevelopmentWhiteBalance},
+    source::{Development, DevelopmentWhiteBalance},
 };
 use std::{
     path::{Path, PathBuf},
@@ -201,14 +201,6 @@ impl Capture {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    pub async fn acquire_capture_time(
-        &self,
-        provider: &dyn crate::source::SourceProvider,
-    ) -> Result<Option<CaptureTime>, Error> {
-        Ok(self.inspect(provider).await?.capture_time)
-    }
-
-    #[cfg(all(feature = "gpu", feature = "raw"))]
     pub(crate) async fn inspect(
         &self,
         provider: &dyn crate::source::SourceProvider,
@@ -217,15 +209,15 @@ impl Capture {
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
-    fn header_request(&self) -> crate::source::SourceRequest {
-        use crate::source::{DevelopmentRequest, FileKey, SourceRequest};
+    fn header_request(&self) -> crate::source::InspectionRequest {
+        use crate::source::{DevelopmentRequest, FileKey, InspectionRequest};
         let path = &self.definition.origin;
         let request = DevelopmentRequest::new(self.mode()).with_white_balance(
             self.value
                 .get()
                 .map(|development| development.white_balance),
         );
-        SourceRequest::new(path.clone(), FileKey::from_locator(path), request)
+        InspectionRequest::new(path.clone(), FileKey::from_locator(path), request)
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]

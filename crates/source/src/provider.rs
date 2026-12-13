@@ -1,6 +1,6 @@
 use super::{
-    InspectedHeader, PreviewFuture, PreviewLoader, PreviewResult, Priority, SourceCache,
-    SourceFuture, SourceKey, SourceProvider, SourceRequest,
+    InspectedHeader, InspectionRequest, PreviewFuture, PreviewLoader, PreviewResult, Priority,
+    SourceCache, SourceFuture, SourceKey, SourceProvider,
 };
 use crate::{CameraPixels, Error};
 use futures_util::future::BoxFuture;
@@ -46,7 +46,7 @@ impl SourceCache {
 }
 
 impl SourceProvider for CachedProvider {
-    fn inspect(&self, request: SourceRequest) -> BoxFuture<'_, Result<InspectedHeader, Error>> {
+    fn inspect(&self, request: InspectionRequest) -> BoxFuture<'_, Result<InspectedHeader, Error>> {
         Box::pin(
             self.headers
                 .inspect(request, |request| Box::pin(super::header::read(request))),

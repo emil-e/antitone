@@ -60,7 +60,7 @@ Registered RAWs are treated as immutable across sessions. Keep originals at thei
 
 [Import](../crates/editor/src/editor/files.rs) adds paths and IDs in one undoable edit, ignoring duplicates without reading RAW headers. Adding photos leaves the active visit in place; an empty document selects its first photo through ordinary nonblocking loading. An import that cannot add the batch shows an acknowledgement dialog. Unreadable photos keep their rows and report a failure when requested.
 
-The first successful header read supplies initial orientation. It survives undo and redo of the import without adding an edit, and Save records known orientation, including identity. An explicit [Capture time sort](editor.md#select-and-remove-roll-photos) reads Exif `DateTimeOriginal` (camera-local time to the second) from RAW headers as needed. Capture times are reused within the session; Save records the resulting sequence, not the timestamps.
+The first successful development inspection supplies initial orientation. It survives undo and redo of the import without adding an edit, and Save records known orientation, including identity. An explicit [Capture time sort](editor.md#select-and-remove-roll-photos) reads Exif `DateTimeOriginal` (camera-local time to the second) from RAW headers as needed. Capture times are reused within the session; Save records the resulting sequence, not the timestamps.
 
 ## Prepare before replacing
 

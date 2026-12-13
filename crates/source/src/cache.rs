@@ -1,5 +1,5 @@
 //! Document-scoped camera data reuse; native and proxy ownership share one byte LRU.
-use super::{FileKey, SourceKey};
+use super::{CaptureTime, FileKey, SourceKey};
 use crate::{CameraPixels, DevelopedSource, Error, embedded_preview::Preview};
 use std::{
     collections::VecDeque,
@@ -208,9 +208,9 @@ impl SourceCache {
         }
     }
 
-    /// None means uninspected; Some(None) means inspected without a usable date.
-    pub fn capture_time(&self, file: &FileKey) -> Option<Option<super::CaptureTime>> {
-        self.headers.capture_time(file)
+    /// Return the cached date lookup or read it from the file without admitting development.
+    pub async fn capture_time(&self, file: FileKey) -> Result<Option<CaptureTime>, Error> {
+        self.headers.capture_time(file).await
     }
 
     /// Viewing facts retained independently of the camera pixels.

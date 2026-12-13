@@ -29,7 +29,7 @@ impl Default for NativeOnly {
 impl SourceProvider for NativeOnly {
     fn inspect(
         &self,
-        request: source::SourceRequest,
+        request: source::InspectionRequest,
     ) -> BoxFuture<'_, Result<source::InspectedHeader, source::Error>> {
         self.inspections.fetch_add(1, Ordering::Relaxed);
         Box::pin(async move {
