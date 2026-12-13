@@ -6,6 +6,27 @@ pub(super) const RANGE_CLICK: Modifiers = Modifiers::SHIFT;
 pub(super) const SELECT_ACTIVE: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::A);
 
+pub(super) enum PhotoCardAction {
+    Select(Modifiers),
+    Open,
+}
+
+impl PhotoCardAction {
+    pub fn on_click(response: &egui::Response) -> Option<Self> {
+        if !response.clicked() {
+            return None;
+        }
+
+        response.request_focus();
+        let modifiers = response.ctx.input(|input| input.modifiers);
+        if modifiers.is_none() && response.double_clicked() {
+            Some(Self::Open)
+        } else {
+            Some(Self::Select(modifiers))
+        }
+    }
+}
+
 pub(super) fn take_navigation_step(context: &egui::Context) -> Option<isize> {
     let step = context.input_mut(|input| {
         let previous = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft);
@@ -61,6 +82,21 @@ impl RollSelection {
 }
 
 impl Editor {
+    pub(super) fn activate_photo_card(
+        &mut self,
+        index: usize,
+        action: PhotoCardAction,
+        cx: &UiContext<'_, Self>,
+    ) {
+        match action {
+            PhotoCardAction::Select(modifiers) => self.select_roll_photo(index, modifiers, cx),
+            PhotoCardAction::Open => {
+                self.select_roll_photo(index, Modifiers::NONE, cx);
+                self.set_view_mode(viewer_ui::Mode::Photo);
+            }
+        }
+    }
+
     pub(super) fn select_roll_photo(
         &mut self,
         index: usize,
