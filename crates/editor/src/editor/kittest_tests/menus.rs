@@ -8,6 +8,32 @@ fn native_action(harness: &mut Harness<'_, Editor>, action: Action) {
 }
 
 #[test]
+fn menu_and_viewer_buttons_step_zoom_from_actual_size() {
+    tools::calibrated_harness(|mut harness| {
+        harness.update(host::App::native_menu_installed);
+        harness.step();
+
+        let zoom = |h: &Harness<'_, Editor>| h.read(|editor| editor.active_canvas().viewport.zoom);
+        for (action, label, expected) in [
+            (Action::ZoomIn, "Zoom in", 1.25),
+            (Action::ZoomOut, "Zoom out", 0.8),
+        ] {
+            native_action(&mut harness, Action::ActualSize);
+            assert_eq!(zoom(&harness), Some(1.));
+            native_action(&mut harness, action);
+            assert_eq!(zoom(&harness), Some(expected), "menu: {label}");
+
+            harness.get_by_label("100%").click();
+            harness.step();
+            assert_eq!(zoom(&harness), Some(1.));
+            harness.get_by_label(label).click();
+            harness.step();
+            assert_eq!(zoom(&harness), Some(expected), "viewer button: {label}");
+        }
+    });
+}
+
+#[test]
 fn settings_close_commits_its_number_and_native_select_all_keeps_text_focus() {
     editor_harness(|mut harness, _| {
         harness.try_run_realtime().unwrap();

@@ -240,11 +240,25 @@ fn assert_tool_actions_fit(output: &egui::FullOutput, context: &egui::Context, i
 }
 
 #[test]
-fn filmstrip_selection_guidance_is_available_in_explicit_viewer_help() {
-    for size in [egui::vec2(1100., 800.), egui::vec2(800., 600.)] {
+fn viewer_help_shows_platform_shortcuts_and_filmstrip_gestures() {
+    use egui::os::OperatingSystem;
+
+    for (size, os, key_labels) in [
+        (
+            egui::vec2(1100., 800.),
+            OperatingSystem::Mac,
+            &[("Cmd", "Shift", "Shift+Cmd+A"), ("⌘", "⇧", "⇧⌘A")][..],
+        ),
+        (
+            egui::vec2(800., 600.),
+            OperatingSystem::Windows,
+            &[("Ctrl", "Shift", "Ctrl+Shift+A")][..],
+        ),
+    ] {
         let mut editor = fixture();
         add_ready_fixture(&mut editor);
         let context = egui::Context::default();
+        context.set_os(os);
         warm(&mut editor, &context, size);
         let before = editor.document.state.project.clone();
         let text = labels(&mut editor, &context, size, vec![]);
@@ -256,14 +270,21 @@ fn filmstrip_selection_guidance_is_available_in_explicit_viewer_help() {
             .center();
         click(&mut editor, &context, size, help);
         let text = labels(&mut editor, &context, size, vec![]);
-        for instruction in [
-            "Filmstrip selection",
-            "Cmd-click toggles selection · Shift-click selects a range",
-            "Shift–Cmd–A: select active photo only",
-        ] {
-            let bounds = text.iter().find(|(s, _)| s == instruction).unwrap().1;
-            assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(bounds));
-        }
+        let visible = |instruction: &str| {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            text.iter()
+                .any(|(s, bounds)| s == instruction && screen.contains_rect(*bounds))
+        };
+        assert!(visible("Z: Fit / 100% · F: Fullscreen"));
+        assert!(visible("Filmstrip selection"));
+        assert!(
+            key_labels.iter().any(|(toggle, range, active)| {
+                visible(&format!(
+                    "{toggle}-click toggles selection · {range}-click selects a range"
+                )) && visible(&format!("{active}: select active photo only"))
+            }),
+            "missing visible selection help for {os:?}: {text:?}"
+        );
         frame(&mut editor, &context, size, key(egui::Key::Escape));
         assert!(!egui::Popup::is_any_open(&context));
         assert_eq!(editor.document.state.project, before);
