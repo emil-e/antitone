@@ -1,11 +1,12 @@
 //! Codec-independent bounded original-sample execution and destination-only readback.
 
 use super::{OutputBlock, Request, SampleEncoding};
-use crate::evaluation;
-use crate::rendering::rgb16;
+#[cfg(test)]
+use crate::rendering::OutputTarget;
+use crate::rendering::display_pack::{self, Depth, Packer};
 #[cfg(all(test, target_os = "macos"))]
 use crate::scan::DevelopedSource;
-use crate::{Error, rendering::OutputTarget};
+use crate::{Error, evaluation};
 
 #[cfg(feature = "export")]
 use crate::export_timing::timed;
@@ -51,18 +52,13 @@ pub(super) struct Reconstructor {
     #[cfg(test)]
     output: Option<wgpu::Buffer>,
     readback: wgpu::Buffer,
-    rgb16: Option<(OutputTarget, rgb16::Rgb16, wgpu::Buffer)>,
+    display: Option<(Packer, wgpu::Buffer)>,
 }
 
 impl Reconstructor {
     #[cfg(test)]
     pub fn new(device: &wgpu::Device) -> Result<Self, Error> {
-        Self::new_test(device, None)
-    }
-
-    #[cfg(test)]
-    fn new_test(device: &wgpu::Device, target: Option<OutputTarget>) -> Result<Self, Error> {
-        let mut reconstruction = Self::new_output(device, target, TILE)?;
+        let mut reconstruction = Self::new_output(device, SampleEncoding::LinearFloat, TILE)?;
         let bytes = u64::from(TILE[0]) * u64::from(TILE[1]) * 16;
         let output = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("bounded reconstructed destination"),
@@ -81,38 +77,41 @@ impl Reconstructor {
 
     fn new_output(
         device: &wgpu::Device,
-        target: Option<OutputTarget>,
+        encoding: SampleEncoding,
         [width, height]: [u32; 2],
     ) -> Result<Self, Error> {
-        #[cfg(test)]
-        let (context, output) = (None, None);
         let cells = u64::from(width) * u64::from(height);
-        let bytes = cells * 16;
+        let display = match encoding {
+            SampleEncoding::LinearFloat => None,
+            SampleEncoding::Rgb8(target) => Some((target, Depth::Eight)),
+            SampleEncoding::Rgb16(target) => Some((target, Depth::Sixteen)),
+        };
+        let bytes = cells * display.map_or(16, |(_, depth)| depth.bytes_per_pixel());
+        let display = display
+            .map(|(target, depth)| {
+                let packer = Packer::new(device, target, depth)?;
+                let packed = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("bounded packed display samples"),
+                    size: bytes,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                });
+                Ok::<_, Error>((packer, packed))
+            })
+            .transpose()?;
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("destination-only reconstruction readback"),
             size: bytes,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let rgb16 = target
-            .map(|target| {
-                let kernel = rgb16::Rgb16::new(device, target)?;
-                let packed = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("bounded RGB16 output records"),
-                    size: cells * 8,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                });
-                Ok::<_, Error>((target, kernel, packed))
-            })
-            .transpose()?;
         Ok(Self {
             #[cfg(test)]
-            context,
+            context: None,
             #[cfg(test)]
-            output,
+            output: None,
             readback,
-            rgb16,
+            display,
         })
     }
 
@@ -168,8 +167,8 @@ impl Reconstructor {
         pixels: &wgpu::Buffer,
         count: u32,
     ) -> Result<(), Error> {
-        let output = if let Some((_, kernel, packed)) = &self.rgb16 {
-            kernel.encode(device, encoder, pixels, packed, count)?;
+        let output = if let Some((packer, packed)) = &self.display {
+            packer.encode(device, encoder, pixels, packed, count)?;
             packed
         } else {
             pixels
@@ -185,7 +184,9 @@ impl Reconstructor {
     }
 
     fn bytes_per_pixel(&self) -> u64 {
-        if self.rgb16.is_some() { 8 } else { 16 }
+        self.display
+            .as_ref()
+            .map_or(16, |(packer, _)| packer.depth.bytes_per_pixel())
     }
 
     #[cfg(test)]
@@ -265,10 +266,16 @@ impl Reconstructor {
             ReadbackCopy,
             self.readback
                 .get_mapped_range(0..bytes)
-                .map(|mapped| match &self.rgb16 {
-                    Some((target, _, _)) => OutputBlock::Rgb16 {
-                        target: *target,
-                        words: bytemuck::cast_slice::<u8, [u32; 2]>(&mapped).to_vec(),
+                .map(|mapped| match &self.display {
+                    Some((packer, _)) => match packer.depth {
+                        Depth::Eight => OutputBlock::Rgb8 {
+                            target: packer.target,
+                            pixels: display_pack::unpack8(bytemuck::cast_slice(&mapped)),
+                        },
+                        Depth::Sixteen => OutputBlock::Rgb16 {
+                            target: packer.target,
+                            pixels: display_pack::unpack16(bytemuck::cast_slice(&mapped)),
+                        },
                     },
                     None =>
                         OutputBlock::Linear(bytemuck::cast_slice::<u8, [f32; 4]>(&mapped).to_vec()),
@@ -334,11 +341,10 @@ pub(crate) fn execute_blocks(
         .map(|lut| lut.byte_len())
         .sum();
     let original = request.definition;
-    let target = match request.encoding {
-        SampleEncoding::LinearFloat => None,
-        SampleEncoding::Rgb16(target) => Some(target),
-    };
-    let reconstruction = timed!(Setup, Reconstructor::new_output(device, target, block))?;
+    let reconstruction = timed!(
+        Setup,
+        Reconstructor::new_output(device, request.encoding, block)
+    )?;
     let size = request.composition.size();
     let domain = evaluation::Domain {
         bounds: Some(crate::evaluation::CellRegion::new([0, 0], size)),

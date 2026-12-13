@@ -10,8 +10,6 @@ mod samples;
 mod scanlines;
 #[cfg(any(test, all(feature = "gpu", feature = "raw")))]
 pub(crate) use samples::Layout;
-#[cfg(all(feature = "gpu", feature = "raw"))]
-pub(crate) use samples::pack_rgb8;
 pub use samples::{FloatPrecision, FloatPrecision as ExrPrecision};
 pub(crate) use samples::{Samples, SceneEncoding};
 #[cfg(all(test, target_os = "macos"))]

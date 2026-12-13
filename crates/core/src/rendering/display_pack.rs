@@ -1,21 +1,48 @@
-//! Codec-independent rendered RGB16 output encoding; bounded and submitted by its caller.
+//! Transfer and pack display samples into caller-owned GPU storage.
 use crate::{Error, rendering::OutputTarget};
 use wgpu::util::DeviceExt;
 
-pub(crate) struct Rgb16 {
-    pipeline: wgpu::ComputePipeline,
-    target: OutputTarget,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Depth {
+    Eight,
+    Sixteen,
 }
 
-impl Rgb16 {
-    pub fn new(device: &wgpu::Device, target: OutputTarget) -> Result<Self, Error> {
+impl Depth {
+    pub(crate) fn bytes_per_pixel(self) -> u64 {
+        match self {
+            Self::Eight => 4,
+            Self::Sixteen => 8,
+        }
+    }
+
+    fn max_code(self) -> u32 {
+        match self {
+            Self::Eight => 255,
+            Self::Sixteen => 65535,
+        }
+    }
+}
+
+pub(crate) struct Packer {
+    pipeline: wgpu::ComputePipeline,
+    pub(crate) target: OutputTarget,
+    pub(crate) depth: Depth,
+}
+
+impl Packer {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        target: OutputTarget,
+        depth: Depth,
+    ) -> Result<Self, Error> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("RGB16 output encoding"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("rgb16.wgsl").into()),
+            label: Some("display sample packing"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("display_pack.wgsl").into()),
         });
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("RGB16 output encoding"),
+            label: Some("display sample packing"),
             layout: None,
             module: &module,
             entry_point: Some("main"),
@@ -25,10 +52,14 @@ impl Rgb16 {
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(Error::Gpu(error.to_string()));
         }
-        Ok(Self { pipeline, target })
+        Ok(Self {
+            pipeline,
+            target,
+            depth,
+        })
     }
 
-    pub fn encode(
+    pub(crate) fn encode(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
@@ -40,23 +71,23 @@ impl Rgb16 {
         if count == 0
             || groups > device.limits().max_compute_workgroups_per_dimension
             || input.size() < u64::from(count) * 16
-            || output.size() < u64::from(count) * 8
+            || output.size() < u64::from(count) * self.depth.bytes_per_pixel()
         {
-            return Err(Error::InvalidParameter("invalid RGB16 output unit"));
+            return Err(Error::InvalidParameter("invalid display packing unit"));
         }
         let settings = [
             count,
             (self.target.linear_peak() as f32).to_bits(),
             u32::from(self.target.is_hdr()),
-            0,
+            self.depth.max_code(),
         ];
         let parameters = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("RGB16 block and transfer settings"),
+            label: Some("display block and transfer settings"),
             contents: bytemuck::cast_slice(&settings),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("RGB16 output bindings"),
+            label: Some("display packing bindings"),
             layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
@@ -74,7 +105,7 @@ impl Rgb16 {
             ],
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("RGB16 transfer and packing"),
+            label: Some("display transfer and packing"),
             ..Default::default()
         });
         pass.set_pipeline(&self.pipeline);
@@ -84,27 +115,18 @@ impl Rgb16 {
     }
 }
 
-pub(crate) fn validate(records: &[[u32; 2]]) -> Result<(), Error> {
-    let status = records.iter().fold(0, |flags, p| flags | (p[1] >> 16));
-    if status & 1 != 0 || status & !3 != 0 {
-        return Err(Error::Gpu(
-            "RGB16 input has invalid reconstruction values".into(),
-        ));
-    }
-    if status & 2 != 0 {
-        return Err(Error::InvalidParameter(
-            "RGB16 input channel is outside the display target range",
-        ));
-    }
-    Ok(())
+pub(crate) fn unpack8(words: &[u32]) -> Vec<[u8; 3]> {
+    words
+        .iter()
+        .map(|&word| [word as u8, (word >> 8) as u8, (word >> 16) as u8])
+        .collect()
 }
 
-pub(crate) fn decode(records: &[[u32; 2]]) -> Result<Vec<[u16; 3]>, Error> {
-    validate(records)?;
-    Ok(records
+pub(crate) fn unpack16(words: &[[u32; 2]]) -> Vec<[u16; 3]> {
+    words
         .iter()
-        .map(|p| [p[0] as u16, (p[0] >> 16) as u16, p[1] as u16])
-        .collect())
+        .map(|&[rg, b]| [rg as u16, (rg >> 16) as u16, b as u16])
+        .collect()
 }
 
 #[cfg(test)]

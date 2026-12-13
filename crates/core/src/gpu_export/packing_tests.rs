@@ -28,18 +28,12 @@ fn linear_readback_rejects_invalid_contributors_and_preserves_signed_headroom() 
 }
 
 #[test]
-fn invalid_linear_readback_preserves_existing_destination_for_jpeg_and_both_exr_precisions() {
+fn invalid_linear_readback_preserves_existing_destination_for_both_exr_precisions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("destination");
     let composition =
         Composition::new([0, 0, 2, 1].into(), Default::default(), Default::default()).unwrap();
-    let jpeg = Plan::new(
-        RenderTarget::Display(OutputTarget::Srgb),
-        export::FileFormat::Jpeg(export::JpegQuality::default()),
-    )
-    .unwrap();
     for plan in [
-        jpeg,
         Format::Exr(ExrPrecision::Half).plan(),
         Format::Exr(ExrPrecision::Full).plan(),
     ] {
@@ -74,59 +68,48 @@ fn invalid_linear_readback_preserves_existing_destination_for_jpeg_and_both_exr_
 }
 
 #[test]
-fn rgb16_late_status_errors_preserve_destination_and_remove_temporary() {
+fn late_display_target_mismatch_preserves_destination_and_removes_temporary() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("existing");
     let composition =
         Composition::new([0, 0, 3, 1].into(), Default::default(), Default::default()).unwrap();
-    for status in [1u32, 2] {
+    let target = RenderTarget::Display(OutputTarget::Srgb);
+    for format in [
+        export::FileFormat::Jpeg(export::JpegQuality::default()),
+        export::FileFormat::Tiff,
+    ] {
         std::fs::write(&path, b"keep existing bytes").unwrap();
         let mut blocks = 0;
-        let mut published = false;
         let result = encode_with_checked(
             composition,
             (export::BlockOrder::RowMajor, [2, 1]),
-            Format::Tiff(OutputTarget::Srgb).plan(),
+            Plan::new(target, format).unwrap(),
             (&path, Overwrite::Confirmed),
             |origin, extent| {
                 blocks += 1;
-                let mut words = vec![[0x55552222, 0x1111]; (extent[0] * extent[1]) as usize];
-                if origin[0] != 0 {
-                    words[0][1] |= status << 16;
-                }
-                Ok(OutputBlock::Rgb16 {
-                    target: OutputTarget::Srgb,
-                    words,
+                let target = if origin[0] == 0 {
+                    OutputTarget::Srgb
+                } else {
+                    OutputTarget::DisplayP3
+                };
+                let cells = (extent[0] * extent[1]) as usize;
+                Ok(match format.layout() {
+                    Layout::Rgb8 => OutputBlock::Rgb8 {
+                        target,
+                        pixels: vec![[0; 3]; cells],
+                    },
+                    Layout::Rgb16 => OutputBlock::Rgb16 {
+                        target,
+                        pixels: vec![[0; 3]; cells],
+                    },
+                    Layout::Float(_) => unreachable!(),
                 })
             },
-            || {
-                published = true;
-                Ok(())
-            },
+            || panic!("mismatched output cannot reach publication"),
         );
-        if status == 1 {
-            assert!(matches!(result, Err(Error::Gpu(_))));
-        } else {
-            assert!(matches!(result, Err(Error::InvalidParameter(_))));
-        }
+        assert!(matches!(result, Err(Error::Gpu(_))));
         assert_eq!(blocks, 2, "failure follows a successful destination block");
-        assert!(!published);
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing bytes");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
-    let result = encode_with_checked(
-        composition,
-        (export::BlockOrder::RowMajor, [2, 1]),
-        Format::Tiff(OutputTarget::Srgb).plan(),
-        (&path, Overwrite::Confirmed),
-        |_, extent| {
-            Ok(OutputBlock::Rgb16 {
-                target: OutputTarget::DisplayP3,
-                words: vec![[0, 0]; (extent[0] * extent[1]) as usize],
-            })
-        },
-        || panic!("mismatched output cannot reach publication"),
-    );
-    assert!(matches!(result, Err(Error::Gpu(_))));
-    assert_eq!(std::fs::read(&path).unwrap(), b"keep existing bytes");
 }

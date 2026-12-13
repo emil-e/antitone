@@ -1,13 +1,12 @@
-// Encoded RGB16 plus per-pixel validation status; no file-codec semantics.
 @group(0) @binding(0)
 var<storage, read> linear: array<vec4f>;
 @group(0) @binding(1)
-var<storage, read_write> encoded: array<vec2u>;
+var<storage, read_write> encoded: array<u32>;
 struct Parameters {
     count: u32,
-    peak_bits: u32,
+    peak: f32,
     use_pq: u32,
-    padding: u32,
+    max_code: u32,
 }
 
 @group(0) @binding(2)
@@ -29,7 +28,10 @@ fn transfer(value: f32) -> f32 {
 }
 
 fn quantize(value: f32) -> u32 {
-    return min(u32(floor(transfer(value) * 65535.0 + 0.5)), 65535u);
+    let magnitude = bitcast<u32>(value) & 0x7fffffffu;
+    // NaN has no nearest endpoint. Preserve the other channels and use black for this one.
+    let bounded = clamp(select(value, 0.0, magnitude > 0x7f800000u), 0.0, parameters.peak);
+    return min(u32(floor(transfer(bounded) * f32(parameters.max_code) + 0.5)), parameters.max_code);
 }
 
 @compute @workgroup_size(64)
@@ -38,21 +40,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let pixel = linear[id.x];
-    let bits = bitcast<vec4u>(pixel);
-    let magnitude = bits & vec4u(0x7fffffffu);
-    // Bit checks also reject negative subnormals on devices that flush arithmetic to zero.
-    if any((magnitude & vec4u(0x7f800000u)) == vec4u(0x7f800000u))
-        || ((bits.w & 0x80000000u) != 0u && magnitude.w != 0u) {
-        encoded[id.x] = vec2u(0u, 1u << 16u);
-        return;
-    }
-    if any(((bits.xyz & vec3u(0x80000000u)) != vec3u(0u)) & (magnitude.xyz != vec3u(0u)))
-        || any(magnitude.xyz > vec3u(parameters.peak_bits)) {
-        encoded[id.x] = vec2u(0u, 2u << 16u);
-        return;
-    }
     let r = quantize(pixel.r);
     let g = quantize(pixel.g);
     let b = quantize(pixel.b);
-    encoded[id.x] = vec2u(r | (g << 16u), b);
+    if parameters.max_code == 255u {
+        encoded[id.x] = r | (g << 8u) | (b << 16u);
+    } else {
+        encoded[2u * id.x] = r | (g << 16u);
+        encoded[2u * id.x + 1u] = b;
+    }
 }

@@ -5,14 +5,19 @@ use crate::{Error, evaluation::Value, geometry::Composition, rendering::OutputTa
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SampleEncoding {
     LinearFloat,
+    Rgb8(OutputTarget),
     Rgb16(OutputTarget),
 }
 
 pub(crate) enum OutputBlock {
     Linear(Vec<[f32; 4]>),
+    Rgb8 {
+        target: OutputTarget,
+        pixels: Vec<[u8; 3]>,
+    },
     Rgb16 {
         target: OutputTarget,
-        words: Vec<[u32; 2]>,
+        pixels: Vec<[u16; 3]>,
     },
 }
 
@@ -31,7 +36,7 @@ impl OutputBlock {
                 }
                 Ok(())
             }
-            Self::Rgb16 { words, .. } => crate::rendering::rgb16::validate(words),
+            Self::Rgb8 { .. } | Self::Rgb16 { .. } => Ok(()),
         }
     }
 }
