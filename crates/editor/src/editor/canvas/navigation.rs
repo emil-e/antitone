@@ -116,37 +116,5 @@ impl Editor {
     }
 }
 
-pub(in crate::editor) fn picker_cursor(
-    geometry: CanvasLayout,
-    point: egui::Pos2,
-    region: Option<Coverage>,
-    active: Option<PickDrag>,
-    dragging: bool,
-) -> egui::CursorIcon {
-    let drag = if dragging {
-        active.unwrap_or_else(|| PickDrag::begin(geometry, point, region))
-    } else {
-        PickDrag::begin(geometry, point, region)
-    };
-    match drag {
-        PickDrag::New(_) => egui::CursorIcon::Crosshair,
-        PickDrag::Move { .. } => {
-            if dragging {
-                egui::CursorIcon::Grabbing
-            } else {
-                egui::CursorIcon::Grab
-            }
-        }
-        PickDrag::Resize { fixed, .. } => {
-            let delta = point - geometry.screen_frame_point(fixed);
-            if delta.x * delta.y >= 0. {
-                egui::CursorIcon::ResizeNwSe
-            } else {
-                egui::CursorIcon::ResizeNeSw
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;

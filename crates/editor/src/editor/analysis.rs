@@ -2,6 +2,7 @@ use super::source_sampling::Sampler;
 use super::*;
 use crate::{background, cancellation::Cancellation, scan_regions::Areas, viewport::CanvasLayout};
 use crate::{semantic_wb::SemanticWb, source::SourceProvider};
+use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
 use futures_channel::oneshot;
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -287,7 +288,7 @@ impl Editor {
 
 #[derive(Default)]
 pub(super) struct ReviewView {
-    pub drag: Option<PickDrag>,
+    drag: AreaDrag,
     pub viewport: Viewport,
 }
 
@@ -390,46 +391,19 @@ impl tool::Tool for AnalyzeTool {
         viewer.show(self, editor, cx, |tool, surface, editor, cx| {
             let mut canvas = surface.selected()?;
             let composition = tool.composition(canvas.composition);
-            let rect = canvas.response.rect;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let relayout =
-                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-            let mut response = canvas.response.clone();
-            navigation::consume_primary(&mut response);
-            let viewport = tool.viewport(editor);
-            let layout = canvas.layout(viewport, relayout);
-            let (layout, panning) =
-                navigation::navigate_view(viewport, canvas.ui, &response, layout, relayout);
-            if canvas.ui.is_enabled()
-                && !editor.interaction_blocked()
-                && !panning
-                && !canvas.ui.input(|input| input.key_down(egui::Key::Space))
+            let blocked = editor.interaction_blocked();
+            let view = AreaView::new(&canvas, tool.viewport(editor), composition, blocked);
+            let layout = view.layout;
+            let source = editor.document.visit.current_source;
+            let drag = &mut editor.document.visit.analysis_view.drag;
+            let region = source.and_then(|id| tool.selected_region(id));
+            if let Some(AreaChange::Area(region)) = view.select(drag, region, Selection::CanvasArea)
+                && let Some(id) = source
             {
-                tool.select(canvas.ui, canvas.response, layout, editor);
-                if (canvas.response.hovered() || canvas.response.dragged())
-                    && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
-                {
-                    let dragging = canvas.response.dragged_by(egui::PointerButton::Primary);
-                    let region = editor
-                        .document
-                        .visit
-                        .current_source
-                        .and_then(|id| tool.selected_region(id));
-                    canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
-                        layout,
-                        point,
-                        region,
-                        editor.document.visit.analysis_view.drag,
-                        dragging,
-                    ));
-                }
+                tool.edit_region(id, region);
             }
-            if !canvas
-                .ui
-                .input(|input| input.pointer.button_down(egui::PointerButton::Primary))
-            {
-                editor.document.visit.analysis_view.drag = None;
-            }
+            view.show_cursor(drag, source.and_then(|id| tool.selected_region(id)));
+
             canvas.paint_source_sample(editor, layout, cx);
             tool.paint_review_areas(editor, canvas.ui, layout, layout.canvas);
             Some(layout)
@@ -476,36 +450,6 @@ impl tool::Tool for AnalyzeTool {
 }
 
 impl AnalyzeTool {
-    fn select(
-        &mut self,
-        ui: &egui::Ui,
-        response: &egui::Response,
-        layout: CanvasLayout,
-        editor: &mut Editor,
-    ) {
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(point) = ui.input(|input| input.pointer.press_origin())
-        {
-            editor.document.visit.analysis_view.drag = Some(PickDrag::begin(
-                layout,
-                point,
-                editor
-                    .document
-                    .visit
-                    .current_source
-                    .and_then(|id| self.selected_region(id)),
-            ));
-        }
-        if response.dragged_by(egui::PointerButton::Primary)
-            && let (Some(drag), Some(point)) = (
-                editor.document.visit.analysis_view.drag,
-                response.interact_pointer_pos(),
-            )
-            && let Some(id) = editor.document.visit.current_source
-        {
-            self.edit_region(id, drag.update(layout, point));
-        }
-    }
     pub fn cancel(&mut self, editor: &mut Editor) {
         match self.operation.phase {
             Phase::Regions => {

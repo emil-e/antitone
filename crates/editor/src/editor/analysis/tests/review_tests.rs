@@ -1,6 +1,6 @@
 use super::*;
 mod private;
-use crate::scan_regions::Areas;
+use crate::{scan_regions::Areas, viewport::PickDrag};
 
 // Review-only cases install prepared areas; operation cases exercise the preceding workers.
 fn approved(document: &Document) -> analysis::Approved {

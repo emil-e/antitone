@@ -53,7 +53,7 @@ fn margin_drag_uses_source_axes_through_all_turns_reflections_and_nonzero_origin
                         .unwrap()
                         .corners()
                         .map(|p| layout.screen_frame_point(composition.source_to_frame(p)));
-                    for (point, handle) in crop_editor::outline_handles(q) {
+                    for (point, handle) in outline::handles(q) {
                         assert_eq!(hit(q, point), Some(handle));
                         let start = proposal
                             .local_point(composition.frame_to_source(layout.frame_point(point)));
@@ -72,7 +72,7 @@ fn margin_drag_uses_source_axes_through_all_turns_reflections_and_nonzero_origin
                             1.5
                         );
                         assert!(matches!(
-                            cursor(q, handle),
+                            outline::resize_cursor(q, handle),
                             egui::CursorIcon::ResizeHorizontal
                                 | egui::CursorIcon::ResizeVertical
                                 | egui::CursorIcon::ResizeNwSe
@@ -132,7 +132,7 @@ fn shared_outline_shades_outside_but_not_inside_rotated_and_reflected_frames() {
                     screen_rect: Some(canvas),
                     ..Default::default()
                 },
-                |ui| crop_editor::paint_outline(ui, canvas, q, false, 64),
+                |ui| outline::paint(ui, canvas, q, false, 64),
             );
             output.textures_delta.clear();
             let mesh = output
