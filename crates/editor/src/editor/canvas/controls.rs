@@ -1,5 +1,13 @@
-use crate::editor::{canvas::Zoom, *};
+use crate::editor::{
+    canvas::Zoom,
+    fullscreen::{EXIT_FULLSCREEN, TOGGLE_FULLSCREEN},
+    roll_selection::{RANGE_CLICK, SELECT_ACTIVE, TOGGLE_CLICK},
+    *,
+};
 use crate::photographic::parameters::ProcessingParameters;
+use egui::{Key, KeyboardShortcut, Modifiers};
+
+const TOGGLE_FIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Z);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::editor) enum Mode {
@@ -26,8 +34,8 @@ pub(in crate::editor) fn menu_zoom(action: crate::platform::menu::Action) -> Opt
     use crate::platform::menu::Action;
     match action {
         Action::ActualSize => Some(Zoom::ActualSize),
-        Action::ZoomIn => Some(Zoom::Relative(1.25)),
-        Action::ZoomOut => Some(Zoom::Relative(1. / 1.25)),
+        Action::ZoomIn => Some(Zoom::StepIn),
+        Action::ZoomOut => Some(Zoom::StepOut),
         _ => None,
     }
 }
@@ -43,13 +51,14 @@ impl Editor {
         context.input_mut(|input| {
             input.events.retain(|event| {
                 if let egui::Event::Key {
-                    key: egui::Key::Z,
+                    key,
                     pressed: true,
                     repeat,
                     modifiers,
                     ..
                 } = event
-                    && modifiers.matches_logically(egui::Modifiers::NONE)
+                    && *key == TOGGLE_FIT.logical_key
+                    && modifiers.matches_logically(TOGGLE_FIT.modifiers)
                 {
                     pressed |= !repeat;
                     return false;
@@ -318,12 +327,12 @@ impl Editor {
             zoom_action = Some(Zoom::ActualSize);
         }
         if show_zoom_steps {
-            for (icon, name, factor) in [
-                (Icon::ZoomOut, "Zoom out", 1. / 1.25),
-                (Icon::ZoomIn, "Zoom in", 1.25),
+            for (icon, name, step) in [
+                (Icon::ZoomOut, "Zoom out", Zoom::StepOut),
+                (Icon::ZoomIn, "Zoom in", Zoom::StepIn),
             ] {
                 if ui::icons::button(ui, icon, navigating, name, name).clicked() {
-                    zoom_action = Some(Zoom::Relative(factor));
+                    zoom_action = Some(step);
                 }
             }
         }
@@ -379,20 +388,22 @@ impl Editor {
 
     pub(in crate::editor) fn fullscreen_button(&self, ui: &mut egui::Ui, fullscreen: bool) -> bool {
         use ui::icons::Icon;
+        let toggle = ui.ctx().format_shortcut(&TOGGLE_FULLSCREEN);
         let (icon, name, help) = if fullscreen {
+            let exit = ui.ctx().format_shortcut(&EXIT_FULLSCREEN);
             (
                 Icon::ExitFullscreen,
                 "Exit fullscreen",
-                "Exit fullscreen (F or Escape).",
+                format!("Exit fullscreen ({toggle} or {exit})."),
             )
         } else {
             (
                 Icon::Fullscreen,
                 "Fullscreen viewing",
-                "Enlarge the current viewer (F).",
+                format!("Enlarge the current viewer ({toggle})."),
             )
         };
-        ui::icons::button(ui, icon, self.fullscreen_available(), name, help).clicked()
+        ui::icons::button(ui, icon, self.fullscreen_available(), name, &help).clicked()
     }
 
     fn photograph_controls(&mut self, ui: &mut egui::Ui, navigating: bool) {
@@ -545,10 +556,15 @@ fn viewer_help(
                     .and_then(|tool| tool.navigation_help)
                     .unwrap_or("Scroll pans · Cmd/Ctrl-scroll or pinch zooms"),
             );
+            let zoom = ui.ctx().format_shortcut(&TOGGLE_FIT);
+            let toggle = ui.ctx().format_shortcut(&TOGGLE_FULLSCREEN);
             if fullscreen {
-                ui.small("Z: Fit / 100% · F or Escape: return to the workspace");
+                let exit = ui.ctx().format_shortcut(&EXIT_FULLSCREEN);
+                ui.small(format!(
+                    "{zoom}: Fit / 100% · {toggle} or {exit}: return to the workspace"
+                ));
             } else {
-                ui.small("Z: Fit / 100% · F: Fullscreen");
+                ui.small(format!("{zoom}: Fit / 100% · {toggle}: Fullscreen"));
             }
             if hosted.is_none() {
                 ui.small("Click image: Fit / 100% outside canvas tools");
@@ -559,8 +575,13 @@ fn viewer_help(
             if !fullscreen && hosted.is_none() {
                 ui.separator();
                 ui.strong("Filmstrip selection");
-                ui.small("Cmd-click toggles selection · Shift-click selects a range");
-                ui.small("Shift–Cmd–A: select active photo only");
+                let toggle = ui.ctx().format_modifiers(TOGGLE_CLICK);
+                let range = ui.ctx().format_modifiers(RANGE_CLICK);
+                let select_active = ui.ctx().format_shortcut(&SELECT_ACTIVE);
+                ui.small(format!(
+                    "{toggle}-click toggles selection · {range}-click selects a range"
+                ));
+                ui.small(format!("{select_active}: select active photo only"));
             }
 
             if actual_size {

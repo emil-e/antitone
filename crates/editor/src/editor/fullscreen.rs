@@ -1,4 +1,10 @@
 use super::*;
+use egui::{Key, KeyboardShortcut, Modifiers};
+
+pub(super) const TOGGLE_FULLSCREEN: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::NONE, Key::F);
+pub(super) const EXIT_FULLSCREEN: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::NONE, Key::Escape);
 
 pub(super) struct Fullscreen {
     native_before: bool,
@@ -73,7 +79,7 @@ impl Editor {
         let returned = view.exiting && view.restored;
         if native_exit || returned {
             // An Escape arriving with the host's return still belongs to fullscreen.
-            context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+            context.input_mut(|input| input.consume_shortcut(&EXIT_FULLSCREEN));
             self.preserve_fullscreen_anchor();
             self.fullscreen = None;
             context.request_repaint();
@@ -89,14 +95,14 @@ impl Editor {
         if !self.fullscreen_available()
             || !popup_was_closed
             || !self.workspace_input.shortcuts_allowed(ui.ctx())
-            || text_was_focused && ui.input(|input| input.key_pressed(egui::Key::Escape))
+            || text_was_focused && ui.input(|input| input.key_pressed(EXIT_FULLSCREEN.logical_key))
             || ui.input(|input| input.pointer.any_down() || input.multi_touch().is_some())
         {
             return;
         }
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F))
+        if ui.input_mut(|input| input.consume_shortcut(&TOGGLE_FULLSCREEN))
             || self.fullscreen.is_some()
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                && ui.input_mut(|input| input.consume_shortcut(&EXIT_FULLSCREEN))
         {
             self.toggle_fullscreen(ui.ctx());
             self.update_fullscreen(ui.ctx());

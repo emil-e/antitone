@@ -24,7 +24,8 @@ pub(super) struct Frame {
 #[derive(Clone, Copy)]
 pub(super) enum Zoom {
     ActualSize,
-    Relative(f32),
+    StepIn,
+    StepOut,
     ToggleFit,
 }
 
@@ -258,11 +259,14 @@ fn layout_with_zoom(
     action: Option<Zoom>,
     mut relayout: impl FnMut(&mut Viewport) -> CanvasLayout,
 ) -> CanvasLayout {
+    const ZOOM_STEP: f32 = 1.25;
+
     let mut layout = relayout(viewport);
     let magnification = match action {
         None => return layout,
         Some(Zoom::ActualSize) => 1.,
-        Some(Zoom::Relative(factor)) => layout.scale * pixels_per_point * factor,
+        Some(Zoom::StepIn) => layout.scale * pixels_per_point * ZOOM_STEP,
+        Some(Zoom::StepOut) => layout.scale * pixels_per_point * (1. / ZOOM_STEP),
         Some(Zoom::ToggleFit) => {
             let mut fit = Viewport::default();
             let fitted = relayout(&mut fit);

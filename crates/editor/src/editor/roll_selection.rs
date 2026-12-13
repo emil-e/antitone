@@ -1,4 +1,10 @@
 use super::*;
+use egui::{Key, KeyboardShortcut, Modifiers};
+
+pub(super) const TOGGLE_CLICK: Modifiers = Modifiers::COMMAND;
+pub(super) const RANGE_CLICK: Modifiers = Modifiers::SHIFT;
+pub(super) const SELECT_ACTIVE: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::A);
 
 pub(super) fn take_navigation_step(context: &egui::Context) -> Option<isize> {
     let step = context.input_mut(|input| {
@@ -69,7 +75,7 @@ impl Editor {
             &self.document.state.project,
             self.document.visit.current_source,
         );
-        let active = if modifiers.shift {
+        let active = if modifiers.matches_any(RANGE_CLICK) {
             let anchor = self.document.roll_selection.anchor.unwrap_or(id);
             let start = order
                 .iter()
@@ -77,7 +83,7 @@ impl Editor {
                 .unwrap_or(index);
             self.document.roll_selection.ids = order[start.min(index)..=start.max(index)].to_vec();
             anchor
-        } else if modifiers.command {
+        } else if modifiers.matches_logically(TOGGLE_CLICK) {
             if self.document.roll_selection.contains(id) {
                 if self.document.roll_selection.ids.len() == 1 {
                     return;
@@ -130,12 +136,7 @@ impl Editor {
     }
 
     pub(super) fn select_active_shortcut(&mut self, context: &egui::Context) {
-        if context.input_mut(|input| {
-            input.consume_key(
-                egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-                egui::Key::A,
-            )
-        }) {
+        if context.input_mut(|input| input.consume_shortcut(&SELECT_ACTIVE)) {
             self.select_active_photo_only();
             context.request_repaint();
         }
