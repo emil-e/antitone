@@ -1,4 +1,6 @@
 use super::*;
+use crate::{editor::canvas::area::picker_cursor, viewport::PickDrag};
+
 const AREA: Rect = Rect {
     x: 12,
     y: 12,

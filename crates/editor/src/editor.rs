@@ -27,7 +27,6 @@ use crate::rendering::preview::OriginalViewRequest as ViewRequest;
 use crate::rendering::preview::Presentation;
 #[cfg(test)]
 use crate::scan::DevelopedSource;
-use crate::viewport::PickDrag;
 use crate::viewport::Viewport;
 #[cfg(test)]
 use glam::DVec3;

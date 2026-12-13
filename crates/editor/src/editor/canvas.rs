@@ -1,10 +1,12 @@
 use super::*;
 use crate::{rendering::preview::PhotographRequest, viewport::CanvasLayout};
 
+pub(super) mod area;
 pub(super) mod controls;
 pub(super) mod interactive;
 pub(super) mod navigation;
 pub(super) mod original;
+pub(super) mod outline;
 pub(super) mod state;
 
 #[cfg(test)]

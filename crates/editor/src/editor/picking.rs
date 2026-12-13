@@ -1,5 +1,6 @@
 use super::*;
 use crate::viewport::CanvasLayout;
+use canvas::area::{AreaChange, AreaDrag, AreaView, Selection};
 use futures_channel::oneshot;
 use std::{
     cell::RefCell,
@@ -33,7 +34,7 @@ type Submit = Box<dyn FnOnce(Coverage, &Editor)>;
 struct Interaction {
     display: Display,
     region: Option<Coverage>,
-    drag: Option<PickDrag>,
+    drag: AreaDrag,
     submit: Option<Submit>,
 }
 
@@ -42,7 +43,7 @@ impl Interaction {
         Self {
             display,
             region: None,
-            drag: None,
+            drag: AreaDrag::default(),
             submit,
         }
     }
@@ -133,35 +134,6 @@ pub(super) struct PickTool {
 }
 
 impl PickTool {
-    fn select(
-        &mut self,
-        ui: &egui::Ui,
-        response: &egui::Response,
-        layout: CanvasLayout,
-    ) -> Option<Coverage> {
-        if response.clicked_by(egui::PointerButton::Primary)
-            && let Some(point) = response
-                .interact_pointer_pos()
-                .filter(|point| layout.image.contains(*point))
-        {
-            return Some(layout.pick_patch(point, 32));
-        }
-
-        let mut state = self.state.borrow_mut();
-        if response.drag_started_by(egui::PointerButton::Primary) {
-            state.drag = ui
-                .input(|input| input.pointer.press_origin())
-                .filter(|point| layout.image.contains(*point))
-                .map(|point| PickDrag::begin(layout, point, state.region));
-        }
-        if response.dragged_by(egui::PointerButton::Primary)
-            && let (Some(drag), Some(point)) = (state.drag, response.interact_pointer_pos())
-        {
-            state.region = Some(drag.update(layout, point));
-        }
-        None
-    }
-
     fn submit(&mut self, region: Coverage, editor: &mut Editor) {
         let submit = self.state.borrow_mut().submit.take();
         if let Some(submit) = submit {
@@ -208,40 +180,22 @@ impl tool::Tool for PickTool {
         let layout = viewer.show(self, editor, cx, |tool, surface, editor, cx| {
             let mut canvas = surface.selected()?;
             let composition = tool.composition(canvas.composition);
-            let rect = canvas.response.rect;
-            let ppp = canvas.ui.ctx().pixels_per_point();
-            let relayout =
-                |viewport: &mut Viewport| viewport.layout_composition(rect, composition, ppp);
-            let mut response = canvas.response.clone();
-            navigation::consume_primary(&mut response);
-            let (layout, panning) = {
-                let viewport = tool.viewport(editor);
-                let layout = canvas.layout(viewport, relayout);
-                navigation::navigate_view(viewport, canvas.ui, &response, layout, relayout)
-            };
-            let space = canvas.ui.input(|input| input.key_down(egui::Key::Space));
-            if canvas.ui.is_enabled() && !editor.interaction_blocked() && !panning && !space {
-                patch = tool.select(canvas.ui, canvas.response, layout);
-                if patch.is_none()
-                    && (canvas.response.hovered() || canvas.response.dragged())
-                    && let Some(point) = canvas.ui.input(|input| input.pointer.hover_pos())
-                {
-                    let state = tool.state.borrow();
-                    canvas.ui.ctx().set_cursor_icon(navigation::picker_cursor(
-                        layout,
-                        point,
-                        state.region,
-                        state.drag,
-                        canvas.response.dragged_by(egui::PointerButton::Primary),
-                    ));
+            let blocked = editor.interaction_blocked();
+            let view = AreaView::new(&canvas, tool.viewport(editor), composition, blocked);
+            let layout = view.layout;
+            {
+                let mut state = tool.state.borrow_mut();
+                let region = state.region;
+                match view.select(&mut state.drag, region, Selection::ImageSample) {
+                    Some(AreaChange::Patch(region)) => patch = Some(region),
+                    Some(AreaChange::Area(region)) => state.region = Some(region),
+                    None => {}
+                }
+                if patch.is_none() {
+                    view.show_cursor(&state.drag, state.region);
                 }
             }
-            if !canvas
-                .ui
-                .input(|input| input.pointer.button_down(egui::PointerButton::Primary))
-            {
-                tool.state.borrow_mut().drag = None;
-            }
+
             canvas.paint_image(editor, layout, false, cx);
             if patch.is_none()
                 && let Some(region) = tool.state.borrow().region

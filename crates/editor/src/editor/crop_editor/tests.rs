@@ -1,9 +1,12 @@
 use super::*;
-
 use std::{
     any::Any,
     cell::{Ref, RefMut},
 };
+
+fn handles(image: egui::Rect) -> [(egui::Pos2, [i8; 2]); 8] {
+    outline::handles(outline::corners(image))
+}
 
 impl DocumentScope {
     fn clear_crop_edit(&mut self) {

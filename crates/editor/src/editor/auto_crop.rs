@@ -1,5 +1,6 @@
 use super::*;
 use crate::{auto_crop as framing, geometry::SourcePoint, viewport::CanvasLayout};
+use canvas::outline;
 #[cfg(test)]
 use std::rc::Weak;
 use std::{cell::RefCell, rc::Rc};
@@ -256,7 +257,7 @@ impl tool::Tool for AutoCropTool {
                 if draft.artwork_visible(canvas.ui)
                     && let Some(outline) = draft.outline(&inputs, layout)
                 {
-                    crop_editor::paint_outline(canvas.ui, layout.canvas, outline, false, 64);
+                    outline::paint(canvas.ui, layout.canvas, outline, false, 64);
                 }
             }
             Some(layout)
@@ -482,11 +483,8 @@ impl MarginDrag {
 }
 
 fn hit(q: [egui::Pos2; 4], point: egui::Pos2) -> Option<[i8; 2]> {
-    if let Some((_, h)) = crop_editor::outline_handles(q)
-        .into_iter()
-        .find(|(p, _)| p.distance(point) <= 9.)
-    {
-        return Some(h);
+    if let Some(handle) = outline::hit_handle(q, point) {
+        return Some(handle);
     }
     [
         (0, 3, [-1, 0]),
@@ -500,17 +498,6 @@ fn hit(q: [egui::Pos2; 4], point: egui::Pos2) -> Option<[i8; 2]> {
         let t = ((point - q[a]).dot(d) / d.length_sq()).clamp(0., 1.);
         (point.distance(q[a] + d * t) <= 6.).then_some(h)
     })
-}
-
-fn cursor(q: [egui::Pos2; 4], handle: [i8; 2]) -> egui::CursorIcon {
-    let d = (q[1] - q[0]).normalized() * f32::from(handle[0])
-        + (q[3] - q[0]).normalized() * f32::from(handle[1]);
-    match ((d.angle() / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(4) {
-        0 => egui::CursorIcon::ResizeHorizontal,
-        1 => egui::CursorIcon::ResizeNwSe,
-        2 => egui::CursorIcon::ResizeVertical,
-        _ => egui::CursorIcon::ResizeNeSw,
-    }
 }
 
 impl Draft {
@@ -594,7 +581,10 @@ impl Draft {
         if response.drag_stopped_by(egui::PointerButton::Primary) {
             editor.document.visit.auto_crop_view.drag = None;
         }
-        (claimed, handle.map(|handle| cursor(outline, handle)))
+        (
+            claimed,
+            handle.map(|handle| outline::resize_cursor(outline, handle)),
+        )
     }
 }
 

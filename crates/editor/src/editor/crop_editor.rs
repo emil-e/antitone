@@ -1,5 +1,6 @@
 use super::*;
 use crate::{geometry::FramePoint, viewport::CanvasLayout};
+use canvas::outline;
 use std::{cell::RefCell, rc::Rc};
 use ui::icons::Icon;
 
@@ -103,24 +104,8 @@ enum CropDrag {
     },
 }
 
-fn handles(image: egui::Rect) -> [(egui::Pos2, [i8; 2]); 8] {
-    [
-        (image.min, [-1, -1]),
-        (image.right_top(), [1, -1]),
-        (image.max, [1, 1]),
-        (image.left_bottom(), [-1, 1]),
-        (image.left_center(), [-1, 0]),
-        (image.right_center(), [1, 0]),
-        (image.center_top(), [0, -1]),
-        (image.center_bottom(), [0, 1]),
-    ]
-}
-
 fn handle_at(image: egui::Rect, point: egui::Pos2) -> Option<[i8; 2]> {
-    handles(image)
-        .into_iter()
-        .find(|(position, _)| position.distance(point) <= 9.)
-        .map(|(_, handle)| handle)
+    outline::hit_handle(outline::corners(image), point)
 }
 
 fn aspect_label(ratio: Option<f64>) -> String {
@@ -350,13 +335,13 @@ impl CropTool {
     }
 
     fn paint(&self, ui: &egui::Ui, layout: CanvasLayout) {
-        let corners = [
-            layout.image.min,
-            layout.image.right_top(),
-            layout.image.max,
-            layout.image.left_bottom(),
-        ];
-        paint_outline(ui, layout.canvas, corners, self.edit.borrow().guides, 160);
+        outline::paint(
+            ui,
+            layout.canvas,
+            outline::corners(layout.image),
+            self.edit.borrow().guides,
+            160,
+        );
     }
 }
 
@@ -694,15 +679,7 @@ fn interaction_cursor(
 ) -> egui::CursorIcon {
     let hover = response.hover_pos();
     match handle {
-        Some([x, y]) if x != 0 && y != 0 => {
-            if x * y > 0 {
-                egui::CursorIcon::ResizeNwSe
-            } else {
-                egui::CursorIcon::ResizeNeSw
-            }
-        }
-        Some([0, _]) => egui::CursorIcon::ResizeVertical,
-        Some(_) => egui::CursorIcon::ResizeHorizontal,
+        Some(handle) => outline::resize_cursor(outline::corners(layout.image), handle),
         None if matches!(drag, Some(CropDrag::Straighten { .. }))
             && response.dragged_by(egui::PointerButton::Primary) =>
         {
@@ -833,115 +810,6 @@ impl tool::Tool for CropTool {
                 editor.status = "Crop cancelled; composition unchanged".into();
                 editor.end_tool();
             }
-        }
-    }
-}
-
-pub(super) fn outline_handles(q: [egui::Pos2; 4]) -> [(egui::Pos2, [i8; 2]); 8] {
-    [
-        (q[0], [-1, -1]),
-        (q[1], [1, -1]),
-        (q[2], [1, 1]),
-        (q[3], [-1, 1]),
-        (q[0] + (q[3] - q[0]) * 0.5, [-1, 0]),
-        (q[1] + (q[2] - q[1]) * 0.5, [1, 0]),
-        (q[0] + (q[1] - q[0]) * 0.5, [0, -1]),
-        (q[3] + (q[2] - q[3]) * 0.5, [0, 1]),
-    ]
-}
-
-/// Shared crop artwork in canvas coordinates, including source-view rotated/reflected frames.
-pub(super) fn paint_outline(
-    ui: &egui::Ui,
-    canvas: egui::Rect,
-    q: [egui::Pos2; 4],
-    guides: bool,
-    shade: u8,
-) {
-    let painter = ui.painter().with_clip_rect(canvas);
-    let u = q[1] - q[0];
-    let v = q[3] - q[0];
-    let width = u.length();
-    let height = v.length();
-    if width <= 0. || height <= 0. {
-        return;
-    }
-    let center = q[0] + (q[2] - q[0]) * 0.5;
-    let radius =
-        center.distance(canvas.min).max(center.distance(canvas.max)) + canvas.size().length();
-    let scale = (radius / (width.min(height) * 0.5) + 2.).max(2.);
-    let outer = q.map(|p| center + (p - center) * scale);
-    // A clipped ring shades only outside the frame, including rotated/offscreen frames.
-    let mut mesh = egui::Mesh::default();
-    for p in q.into_iter().chain(outer) {
-        mesh.colored_vertex(p, egui::Color32::from_black_alpha(shade));
-    }
-    for i in 0..4 {
-        let j = (i + 1) % 4;
-        mesh.add_triangle(i, j, 4 + j);
-        mesh.add_triangle(i, 4 + j, 4 + i);
-    }
-    painter.add(egui::Shape::mesh(mesh));
-    let bounds = egui::Rect::from_points(&q);
-    let aligned = q
-        == [
-            bounds.min,
-            bounds.right_top(),
-            bounds.max,
-            bounds.left_bottom(),
-        ];
-    for stroke in [
-        egui::Stroke::new(2., egui::Color32::from_black_alpha(180)),
-        egui::Stroke::new(0.8, egui::Color32::WHITE),
-    ] {
-        if aligned {
-            painter.rect_stroke(bounds, 0., stroke, egui::StrokeKind::Inside);
-        } else {
-            painter.add(egui::Shape::closed_line(q.to_vec(), stroke));
-        }
-    }
-    let segment = |a, b, width| {
-        painter.line_segment(
-            [a, b],
-            egui::Stroke::new(width + 1.5, egui::Color32::from_black_alpha(200)),
-        );
-        painter.line_segment([a, b], egui::Stroke::new(width, egui::Color32::WHITE));
-    };
-    if guides {
-        for fraction in [1. / 3., 2. / 3.] {
-            if aligned {
-                let x = egui::lerp(bounds.x_range(), fraction);
-                let y = egui::lerp(bounds.y_range(), fraction);
-                segment(
-                    egui::pos2(x, bounds.top()),
-                    egui::pos2(x, bounds.bottom()),
-                    0.5,
-                );
-                segment(
-                    egui::pos2(bounds.left(), y),
-                    egui::pos2(bounds.right(), y),
-                    0.5,
-                );
-            } else {
-                segment(q[0] + u * fraction, q[3] + u * fraction, 0.5);
-                segment(q[0] + v * fraction, q[1] + v * fraction, 0.5);
-            }
-        }
-    }
-    let u = u / width;
-    let v = v / height;
-    let length = 18_f32.min(width * 0.3).min(height * 0.3);
-    for (point, [x, y]) in outline_handles(q) {
-        if x != 0 && y != 0 {
-            segment(point, point - u * f32::from(x) * length, 2.5);
-            segment(point, point - v * f32::from(y) * length, 2.5);
-        } else {
-            let half = if x == 0 {
-                u * 7_f32.min(width * 0.15)
-            } else {
-                v * 7_f32.min(height * 0.15)
-            };
-            segment(point - half, point + half, 2.5);
         }
     }
 }
