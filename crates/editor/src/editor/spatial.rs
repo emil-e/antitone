@@ -40,21 +40,6 @@ impl Editor {
         &mut self,
         cx: &UiContext<'scope, Self>,
     ) -> Option<impl Future<Output = Option<Arc<Metadata>>> + use<'scope>> {
-        self.prepare_region_inputs(cx, false)
-    }
-
-    pub(super) fn prepare_analysis_regions<'scope>(
-        &mut self,
-        cx: &UiContext<'scope, Self>,
-    ) -> Option<impl Future<Output = Option<Arc<Metadata>>> + use<'scope>> {
-        self.prepare_region_inputs(cx, true)
-    }
-
-    fn prepare_region_inputs<'scope>(
-        &mut self,
-        cx: &UiContext<'scope, Self>,
-        sampling: bool,
-    ) -> Option<impl Future<Output = Option<Arc<Metadata>>> + use<'scope>> {
         if self.interaction_blocked() && self.document.spatial_preparing.is_none() {
             return None;
         }
@@ -65,18 +50,7 @@ impl Editor {
         let inputs = document.spatial_inputs();
         let complete = ready.groups.iter().map(|g| g.sources.len()).sum::<usize>() == inputs.len()
             && inputs.len() == document.project.sources.len();
-        let pixels_ready = !sampling
-            || inputs.iter().all(|input| {
-                document
-                    .source_input(input.source, &self.document.initialization)
-                    .is_ok_and(|physical| {
-                        self.document
-                            .sampling_inputs
-                            .contains(input.source, &physical)
-                    })
-            });
-
-        if self.document.spatial_preparing.is_none() && complete && pixels_ready {
+        if self.document.spatial_preparing.is_none() && complete {
             let _ = send.send(Some(Arc::new(ready)));
         } else if let Some(pending) = &mut self.document.spatial_preparing {
             pending.completion.push(send);
@@ -100,7 +74,7 @@ impl Editor {
 
             self.status = "Preparing film and picture regions…".into();
             let sources = self.source_provider();
-            let sampling_inputs = self.document.sampling_inputs.clone();
+            let sampler = self.document.sampling_inputs.access();
             let initialization = self.document.initialization.clone();
 
             let retire = cancelled.cancel_on_drop();
@@ -114,20 +88,14 @@ impl Editor {
                     if let Some(programmed) = programmed {
                         return programmed
                             .await
-                            .unwrap_or_else(|_| Err("Programmed preparation dropped".into()))
-                            .map(|metadata| {
-                                metadata.map(|metadata| preparation::Prepared {
-                                    metadata,
-                                    sampling_inputs: Default::default(),
-                                })
-                            });
+                            .unwrap_or_else(|_| Err("Programmed preparation dropped".into()));
                     }
                     let sources =
                         sources.ok_or_else(|| "Source provider unavailable".to_owned())?;
                     preparation::prepare(
                         captured,
                         sources,
-                        sampling_inputs,
+                        sampler,
                         initialization,
                         cancelled.clone(),
                         move |phase| match phase {
@@ -200,7 +168,7 @@ impl Editor {
 
         document: Arc<Document>,
         request: Request,
-        result: Result<Option<preparation::Prepared>, String>,
+        result: Result<Option<Metadata>, String>,
     ) {
         let Some(mut pending) = self.document.spatial_preparing.take() else {
             return;
@@ -218,10 +186,6 @@ impl Editor {
                 return;
             }
         };
-        let preparation::Prepared {
-            metadata,
-            sampling_inputs,
-        } = metadata;
         let paths_match = metadata.groups.iter().flat_map(|g| &g.sources).all(|row| {
             match (
                 self.document.source_path(row.input.source),
@@ -248,8 +212,6 @@ impl Editor {
             }
             return;
         }
-        scope.sampling_inputs = sampling_inputs;
-        log::info!(bytes = scope.sampling_inputs.retained_bytes(); "analysis_inputs_prepared");
         for completion in pending.completion.drain(..) {
             let _ = completion.send(Some(self.document.spatial.ready()));
         }

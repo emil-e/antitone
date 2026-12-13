@@ -46,7 +46,7 @@ fn removing_a_photo_releases_its_sampling_inputs_and_undo_does_not_restore_worki
     let mut editor = crate::editor::tests::authored_fixture(&["roll-0.dng", "roll-1.dng"]);
     let id = editor.document.project.sources[0].id;
     let document = editor.document.capture();
-    let input = crate::editor::tests::camera_input(&document, id);
+    let input = crate::editor::tests::source_grid(&document, id);
     let weak = std::sync::Arc::downgrade(&input);
     editor
         .document

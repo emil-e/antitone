@@ -18,9 +18,9 @@ fn sampled() -> (
         renderers: Arc::new(crate::editor::display::DisplayFixture::for_device(&device)),
     };
     let mut fit = resources.fit(request, None).unwrap();
-    for index in 0..fit.cameras.len() {
+    for index in 0..fit.frames.len() {
         assert!(
-            fit.sample_input(index, fit.cameras[index].pixels.clone(), || false)
+            fit.sample_input(index, fit.frames[index].grid.clone(), || false)
                 .unwrap()
         );
     }
@@ -32,7 +32,7 @@ fn proposal(fit: &Fit) -> roll_analysis::Proposal {
     roll_analysis::Proposal {
         negative: fit.request.document.project.input.negative_input().unwrap(),
         baseline: Default::default(),
-        photos: vec![Default::default(); fit.cameras.len()],
+        photos: vec![Default::default(); fit.frames.len()],
         frames: fit
             .owned
             .iter()
@@ -63,14 +63,14 @@ fn reviewed_picture_must_intersect_its_source() {
     };
     let mut fit = resources.fit(request, None).unwrap();
     assert!(
-        fit.sample_input(0, fit.cameras[0].pixels.clone(), || false)
+        fit.sample_input(0, fit.frames[0].grid.clone(), || false)
             .unwrap()
     );
     Arc::make_mut(&mut fit.request).areas.entries[0]
         .areas
         .edit_picture(Coverage::rectangle(rect([600, 600, 64, 64])));
     let error = fit
-        .sample_input(0, fit.cameras[0].pixels.clone(), || false)
+        .sample_input(0, fit.frames[0].grid.clone(), || false)
         .unwrap_err();
     assert!(
         error
@@ -120,8 +120,8 @@ fn proposed_domain_checks_use_the_captured_matrix_instead_of_the_registered_conv
     let before = fit.request.document.project.clone();
     assert!(fit.propose(proposal(&fit), || false).unwrap().is_some());
     // The acquired f64 transform is independent, but cannot be represented by GPU constants.
-    fit.cameras[1].camera_to_ap1 = glam::DMat3::IDENTITY * 1e39;
-    assert!(fit.cameras[1].camera_to_ap1.is_finite());
+    fit.frames[1].camera_to_ap1 = glam::DMat3::IDENTITY * 1e39;
+    assert!(fit.frames[1].camera_to_ap1.is_finite());
     assert!(!(1e39_f64 as f32).is_finite());
     let mut proposed = proposal(&fit);
     proposed.baseline.exposure = 16.;
@@ -216,16 +216,17 @@ fn actual_fit_and_acceptance_ignore_unrelated_look_capacity_and_replace_old_grad
         ));
         if warm {
             for id in editor.document.project.source_ids().collect::<Vec<_>>() {
-                let physical = editor.document.source_input(id).unwrap();
-                let camera = pollster::block_on(editor.document.sampling_inputs.acquire(
-                    id,
-                    &physical,
-                    loader.provider().as_ref(),
-                    &Cancellation::default(),
-                ))
-                .unwrap()
-                .unwrap();
-                editor.document.sampling_inputs.record(id, &camera);
+                assert!(
+                    pollster::block_on(editor.document.sampling_inputs.access().acquire(
+                        &editor.document.state,
+                        id,
+                        &editor.document.initialization,
+                        loader.provider().as_ref(),
+                        &Cancellation::default(),
+                    ))
+                    .unwrap()
+                    .is_some()
+                );
             }
             loader.close();
         }

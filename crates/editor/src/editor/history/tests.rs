@@ -873,9 +873,15 @@ fn restoration_is_immediate_without_services_and_does_not_change_when_facts_reso
         if resolved {
             let loader = crate::source::SourceLoader::new();
             assert!(
-                pollster::block_on(physical.camera_samples(&loader, None, &Default::default()))
-                    .unwrap()
-                    .is_some()
+                pollster::block_on(editor.document.sampling_inputs.access().acquire(
+                    &editor.document.state,
+                    id,
+                    &editor.document.initialization,
+                    &loader,
+                    &Default::default(),
+                ))
+                .unwrap()
+                .is_some()
             );
             assert!(physical.development().unwrap().resolved().is_ok());
             loader.close();
@@ -944,14 +950,19 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
     let mut editor = crate::editor::tests::fixture();
     editor.document = state.into();
     let registered = editor.document.state.development_metadata.clone();
-    let physical = editor.document.source_input(id).unwrap();
     let loader = SourceLoader::new();
-    let camera = pollster::block_on(physical.camera_samples(&loader, None, &Default::default()))
-        .unwrap()
-        .unwrap();
+    let samples = pollster::block_on(editor.document.sampling_inputs.access().acquire(
+        &editor.document.state,
+        id,
+        &editor.document.initialization,
+        &loader,
+        &Default::default(),
+    ))
+    .unwrap()
+    .unwrap();
     loader.close();
-    let pixels = camera.pixels();
-    editor.document.sampling_inputs.record(id, &camera);
+    let key = samples.key;
+    let grid = samples.grid;
     assert_eq!(
         editor.document.state.development_metadata, registered,
         "alternate development belongs to live initialization, not the document snapshot"
@@ -976,12 +987,8 @@ fn grading_history_retains_lazy_camera_rasters_without_snapshotting_initializati
                 0.
             );
             assert!(Arc::ptr_eq(
-                &pixels,
-                &editor
-                    .document
-                    .sampling_inputs
-                    .get(id, camera.key())
-                    .unwrap()
+                &grid,
+                &editor.document.sampling_inputs.get(id, &key).unwrap()
             ));
             assert_eq!(editor.document.state.development_metadata, registered);
         });

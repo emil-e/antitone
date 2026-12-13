@@ -46,31 +46,30 @@ fn matched_flat_field_keeps_a_brightly_scanned_shadow_from_moving_black() {
     document
         .import(&[fixture("illuminated-patches.dng")])
         .unwrap();
-    let input = document
-        .source_input(document.project.sources[0].id, &Default::default())
-        .unwrap();
-    let samples = pollster::block_on(input.camera_samples(
+    let samples = pollster::block_on(Sampler::default().acquire(
+        &document,
+        document.project.sources[0].id,
+        &Default::default(),
         &SourceLoader::new(),
-        None,
         &Cancellation::default(),
     ))
     .unwrap()
     .unwrap();
-    let camera = Camera {
-        pixels: samples.pixels(),
-        camera_to_ap1: glam::DMat3::from_cols_array_2d(&samples.development().camera_to_ap1),
+    let frame = FitFrame {
+        grid: samples.grid,
+        camera_to_ap1: glam::DMat3::from_cols_array_2d(&samples.key.development().camera_to_ap1),
         orientation: Default::default(),
     };
     // The lower-left 3000-code neutral patch is above base in measured luma
     // without correction. Put the reference just beyond its nominal transmission.
     let mut areas = Areas::default();
     areas.edit_picture(Coverage::rectangle(rect([28, 284, 8, 8])));
-    let support = SamplingEligibility::new(camera.pixels.area(), &areas, None).unwrap();
+    let support = SamplingEligibility::new(frame.grid.area(), &areas, None).unwrap();
     let negative = NegativeInput::from(crate::processing::Calibration {
         dmin: glam::DVec3::splat(1.005 * 3000. / 4031.),
     });
     let scale = |map| {
-        shadows::frame_scale(&camera, map, &support, negative, &|| false)
+        shadows::frame_scale(&frame, map, &support, negative, &|| false)
             .unwrap()
             .unwrap()
     };
@@ -143,7 +142,7 @@ fn fits_prepare_their_shared_map_before_sources_and_cancel_one_consumer_only() {
                 &fit.correction.as_ref().unwrap().gpu,
                 &prepared.gpu
             ));
-            assert_eq!(fit.cameras.len(), 2);
+            assert_eq!(fit.frames.len(), 2);
         });
         drop(tasks);
     });
@@ -207,7 +206,7 @@ fn cancelling_fit_at_correction_await_leaves_the_other_fit_waiting() {
             correction.prepared().unwrap()
         ));
         assert_eq!(loads.load(Ordering::Relaxed), 2);
-        assert_eq!(fit.cameras.len(), 2);
+        assert_eq!(fit.frames.len(), 2);
     });
     scheduler.close();
 }

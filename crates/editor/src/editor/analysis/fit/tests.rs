@@ -12,13 +12,13 @@ mod interpretation;
 
 impl Fit {
     fn sample_acquired(&mut self, index: usize) -> Result<bool, Error> {
-        self.sample_input(index, self.cameras[index].pixels.clone(), || false)
+        self.sample_input(index, self.frames[index].grid.clone(), || false)
     }
 }
 
 struct Resources {
     sources: Arc<dyn SourceProvider>,
-    sampling_inputs: SamplingInputs,
+    sampling_inputs: Sampler,
     initialization: Arc<crate::photo_acquisition::Initialization>,
     device: wgpu::Device,
     queue: crate::gpu::submission::Queue,
@@ -169,19 +169,23 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     };
     let captured = input(&services, &request);
     let mut state = services.fit(request.clone(), captured.clone()).unwrap();
+    let retained = crate::editor::source_sampling::SamplingInputs::for_document(
+        &request.document,
+        &services.initialization,
+    );
+    services.sampling_inputs = retained.access();
     for id in before.source_ids() {
-        let physical = request
-            .document
-            .source_input(id, &services.initialization)
-            .unwrap();
-        let retained = pollster::block_on(physical.camera_samples(
-            services.sources.as_ref(),
-            None,
-            &Cancellation::default(),
-        ))
-        .unwrap()
-        .unwrap();
-        services.sampling_inputs.record(id, &retained);
+        assert!(
+            pollster::block_on(services.sampling_inputs.acquire(
+                &request.document,
+                id,
+                &services.initialization,
+                services.sources.as_ref(),
+                &Cancellation::default(),
+            ))
+            .unwrap()
+            .is_some()
+        );
     }
     let mut retained_state = services.fit(request.clone(), captured.clone()).unwrap();
 
@@ -189,22 +193,21 @@ fn captured_inputs_fit_reviewed_support_and_keep_only_bounded_statistics_per_fra
     let wrong = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .join("tests/fixtures/raw/bare-light.dng");
     other.import(&[wrong]).unwrap();
-    let physical = other
-        .source_input(other.project.sources[0].id, &Default::default())
-        .unwrap();
-    let wrong_grid = pollster::block_on(physical.camera_samples(
+    let wrong_grid = pollster::block_on(Sampler::default().acquire(
+        &other,
+        other.project.sources[0].id,
+        &Default::default(),
         services.sources.as_ref(),
-        None,
         &Cancellation::default(),
     ))
     .unwrap()
     .unwrap()
-    .pixels();
+    .grid;
     let mut rejected = services.fit(request.clone(), captured.clone()).unwrap();
     assert!(matches!(
         rejected.sample_input(0, wrong_grid, || false),
         Err(Error::InvalidParameter(
-            "captured camera grid differs from source"
+            "captured sample grid differs from source"
         ))
     ));
     assert!(

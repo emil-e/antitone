@@ -76,7 +76,7 @@ fn detect(
     ))
     .unwrap()
     .unwrap();
-    document.spatial_metadata = Arc::new(metadata.metadata);
+    document.spatial_metadata = Arc::new(metadata);
     assert!(!document.ready_spatial_metadata().groups.is_empty());
 }
 
@@ -112,36 +112,38 @@ fn region_acquisition_and_review_do_not_require_unrelated_look_device_admission(
     );
     let before = document.project.clone();
     let (loader, count) = observed();
+    let initialization = Arc::new(crate::photo_acquisition::Initialization::default());
+    let retained =
+        crate::editor::source_sampling::SamplingInputs::for_document(&document, &initialization);
+    let sampler = retained.access();
     let prepared = pollster::block_on(crate::editor::spatial::preparation::prepare(
         Arc::new(document.clone()),
         loader.provider(),
-        Default::default(),
-        Arc::default(),
+        sampler.clone(),
+        initialization.clone(),
         Default::default(),
         |_| {},
     ))
     .unwrap()
     .unwrap();
-    document.spatial_metadata = Arc::new(prepared.metadata);
-    assert!(prepared.sampling_inputs.retained_bytes() > 0);
+    document.spatial_metadata = Arc::new(prepared);
+    assert!(retained.retained_bytes() > 0);
     assert_eq!(count.load(Ordering::Relaxed), 2);
     loader.close();
     for id in document.project.source_ids() {
-        let physical = document.source_input(id, &Default::default()).unwrap();
-        let cached = prepared
-            .sampling_inputs
-            .get(id, &physical.cached_key().unwrap())
-            .unwrap();
-        let camera = pollster::block_on(prepared.sampling_inputs.acquire(
+        let key = document.source_key_with(id, &initialization).unwrap();
+        let cached = retained.get(id, &key).unwrap();
+        let samples = pollster::block_on(sampler.acquire(
+            &document,
             id,
-            &physical,
+            &initialization,
             loader.provider().as_ref(),
             &Cancellation::default(),
         ))
         .unwrap()
         .unwrap();
         assert!(
-            Arc::ptr_eq(&camera.pixels(), &cached),
+            Arc::ptr_eq(&samples.grid, &cached),
             "retained rasters must remain usable after native acquisition shuts down"
         );
     }

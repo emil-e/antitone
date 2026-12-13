@@ -8,7 +8,7 @@ fn region_preparation_blocks_stage_navigation_until_cancelled() {
         let before = harness.read(|editor| editor.document.state.project.clone());
         let held = harness.update(|editor| {
             editor.document.cache = Arc::new(crate::source::SourceCache::new(0));
-            editor.document.sampling_inputs = Default::default();
+            editor.document.sampling_inputs.evict_all();
             let services = editor.source_services.as_mut().unwrap();
             let (provider, held) =
                 crate::editor::source::provider_fixture::ProviderFixture::holding(

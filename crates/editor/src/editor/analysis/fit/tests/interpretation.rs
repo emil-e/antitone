@@ -49,7 +49,7 @@ fn cold_fit_acquires_unresolved_interpretations_before_computation_and_needs_no_
     loader.close();
     assert!(
         resources.fit(request.clone(), None).is_err(),
-        "without retained camera rasters the closed loader must prevent a fresh acquisition"
+        "without retained sample grids the closed loader must prevent a fresh acquisition"
     );
     let requests_before_fit = developments.load(Ordering::Relaxed);
     assert_eq!(
@@ -96,17 +96,19 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     let before = document.project.clone();
     let initialization = Arc::new(crate::photo_acquisition::Initialization::default());
     let (loader, developments) = observed();
+    let retained =
+        crate::editor::source_sampling::SamplingInputs::for_document(&document, &initialization);
     let prepared = pollster::block_on(crate::editor::spatial::preparation::prepare(
         Arc::new(document.clone()),
         loader.provider(),
-        Default::default(),
+        retained.access(),
         initialization.clone(),
         Cancellation::default(),
         |_| {},
     ))
     .unwrap()
     .unwrap();
-    document.spatial_metadata = Arc::new(prepared.metadata);
+    document.spatial_metadata = Arc::new(prepared);
     assert!(
         document
             .image_recipe(document.project.sources[0].id)
@@ -118,7 +120,7 @@ fn acquired_rasters_establish_facts_before_matching_captured_region_evidence() {
     loader.close();
     let resources = Resources {
         sources: loader.provider(),
-        sampling_inputs: prepared.sampling_inputs,
+        sampling_inputs: retained.access(),
         initialization,
         device: device.clone(),
         queue,
@@ -201,7 +203,7 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let mut scope: DocumentScope = document.into();
         let scheduler = source_loading::SourceLoader::new();
         let sources = scheduler.provider(None);
-        let mut sampling_inputs = SamplingInputs::default();
+        let sampling_inputs = scope.sampling_inputs.access();
         let mut acquired_matrices = Vec::new();
         for id in scope.project.source_ids() {
             let acquired = pollster::block_on(
@@ -212,23 +214,31 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
             )
             .unwrap();
             let matrix = acquired.developed().camera_to_ap1();
-            let camera = pollster::block_on(acquired.camera_samples(&Cancellation::default()))
-                .unwrap()
-                .unwrap();
-            assert_eq!(camera.development().white_balance, crate::source::UNITY_WB);
+            let samples = pollster::block_on(sampling_inputs.acquire(
+                &scope.state,
+                id,
+                &scope.initialization,
+                sources.as_ref(),
+                &Cancellation::default(),
+            ))
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                samples.key.development().white_balance,
+                crate::source::UNITY_WB
+            );
             assert_eq!(
                 matrix,
-                glam::DMat3::from_cols_array_2d(&camera.development().camera_to_ap1),
+                glam::DMat3::from_cols_array_2d(&samples.key.development().camera_to_ap1),
             );
             acquired_matrices.push(matrix);
             assert_eq!(
-                camera.key(),
+                &samples.key,
                 &scope
                     .state
                     .source_key_with(id, &scope.initialization)
                     .unwrap()
             );
-            sampling_inputs.record(id, &camera);
         }
         assert_eq!(acquired_matrices[0] != acquired_matrices[1], mixed_matrices);
         scope.state.capture_initialization(&scope.initialization);
@@ -267,9 +277,9 @@ fn fitting_uses_each_acquired_camera_mapping_across_development_modes_and_correc
         let correction = input(&resources, &request);
         let before = request.document.project.clone();
         let fit = resources.fit(request.clone(), correction).unwrap();
-        assert_eq!(fit.cameras.len(), acquired_matrices.len());
-        for (camera, matrix) in fit.cameras.iter().zip(&acquired_matrices) {
-            assert_eq!(camera.camera_to_ap1, *matrix);
+        assert_eq!(fit.frames.len(), acquired_matrices.len());
+        for (frame, matrix) in fit.frames.iter().zip(&acquired_matrices) {
+            assert_eq!(frame.camera_to_ap1, *matrix);
         }
         let outcome = pollster::block_on(fit.run(
             resources.classifier_drt(),

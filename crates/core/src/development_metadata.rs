@@ -197,15 +197,7 @@ impl Capture {
         &self,
         provider: &dyn crate::source::SourceProvider,
     ) -> Result<Development, Error> {
-        if let Some(value) = self.value.get() {
-            return Ok(value.clone());
-        }
-        Ok(self
-            .inspect(provider)
-            .await?
-            .into_key()
-            .development()
-            .clone())
+        resolve_development(provider, self).await
     }
 
     #[cfg(all(feature = "gpu", feature = "raw"))]
@@ -221,18 +213,23 @@ impl Capture {
         &self,
         provider: &dyn crate::source::SourceProvider,
     ) -> Result<crate::source::InspectedHeader, Error> {
+        inspect_development(provider, self).await
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
+    fn header_request(&self) -> crate::source::SourceRequest {
         use crate::source::{DevelopmentRequest, FileKey, SourceRequest};
         let path = &self.definition.origin;
-        let known = self.value.get();
-        let request = DevelopmentRequest::new(self.mode())
-            .with_white_balance(known.map(|development| development.white_balance));
-        let header = provider
-            .inspect(SourceRequest::new(
-                path.clone(),
-                FileKey::from_locator(path),
-                request,
-            ))
-            .await?;
+        let request = DevelopmentRequest::new(self.mode()).with_white_balance(
+            self.value
+                .get()
+                .map(|development| development.white_balance),
+        );
+        SourceRequest::new(path.clone(), FileKey::from_locator(path), request)
+    }
+
+    #[cfg(all(feature = "gpu", feature = "raw"))]
+    fn observe_header(&self, header: &crate::source::InspectedHeader) -> Result<(), Error> {
         let development = header.key().development();
         if self.value.get_or_init(|| development.clone()) != development {
             return Err(Error::Raw(
@@ -247,8 +244,31 @@ impl Capture {
                     }),
                 });
         }
-        Ok(header)
+        Ok(())
     }
+}
+
+/// Resolve the captured native basis, recording available header facts on a cold capture.
+#[cfg(all(feature = "gpu", feature = "raw"))]
+pub async fn resolve_development(
+    provider: &dyn crate::source::SourceProvider,
+    capture: &Capture,
+) -> Result<Development, Error> {
+    if let Ok(value) = capture.resolved() {
+        return Ok(value.clone());
+    }
+    let header = inspect_development(provider, capture).await?;
+    Ok(header.key().development().clone())
+}
+
+#[cfg(all(feature = "gpu", feature = "raw"))]
+async fn inspect_development(
+    provider: &dyn crate::source::SourceProvider,
+    capture: &Capture,
+) -> Result<crate::source::InspectedHeader, Error> {
+    let header = provider.inspect(capture.header_request()).await?;
+    capture.observe_header(&header)?;
+    Ok(header)
 }
 
 #[cfg(all(test, feature = "gpu", feature = "raw"))]

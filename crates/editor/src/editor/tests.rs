@@ -11,14 +11,19 @@ pub(super) fn photograph(
     Ok(recipe)
 }
 
-pub(super) fn camera_input(document: &Document, id: SourceId) -> Arc<crate::scan::AnalysisInput> {
+pub(super) fn source_grid(document: &Document, id: SourceId) -> Arc<crate::scan::AnalysisInput> {
     let loader = crate::source::SourceLoader::new();
-    let source = document.source_input(id, &Default::default()).unwrap();
-    let samples = pollster::block_on(source.camera_samples(&loader, None, &Default::default()))
-        .unwrap()
-        .unwrap();
+    let samples = pollster::block_on(source_sampling::Sampler::default().acquire(
+        document,
+        id,
+        &Default::default(),
+        &loader,
+        &Default::default(),
+    ))
+    .unwrap()
+    .unwrap();
     loader.close();
-    samples.pixels()
+    samples.grid
 }
 
 // Feature scenarios exercise real owners; this catalogue is test data only.

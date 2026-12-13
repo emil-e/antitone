@@ -49,7 +49,7 @@ mod registration;
 #[cfg(all(feature = "gpu", feature = "raw"))]
 pub use initialization::Initialization;
 #[cfg(all(feature = "gpu", feature = "raw"))]
-pub use input::{Acquired, CameraSamples, CapturedInput};
+pub use input::{Acquired, CapturedInput};
 #[cfg(all(test, feature = "gpu", feature = "raw"))]
 pub(crate) use registration::developed_record;
 #[cfg(all(feature = "gpu", feature = "raw"))]

@@ -135,6 +135,21 @@ impl Document {
         id: SourceId,
         initialization: &crate::photo_acquisition::Initialization,
     ) -> Result<crate::source::SourceKey> {
+        let (file, capture) = self.source_development(id, initialization)?;
+        Ok(crate::source::SourceKey::from_file(
+            file,
+            capture.resolved()?.clone(),
+        ))
+    }
+
+    pub(super) fn source_development(
+        &self,
+        id: SourceId,
+        initialization: &crate::photo_acquisition::Initialization,
+    ) -> Result<(
+        crate::source::SourceFile,
+        crate::development_metadata::Capture,
+    )> {
         let source = self.project.source(id)?;
         let path = self.source_path(id)?;
         let file = self.file_key(&path);
@@ -145,11 +160,7 @@ impl Document {
             mode,
             &self.development_metadata,
         );
-        Ok(crate::source::SourceKey::for_load(
-            &path,
-            file,
-            capture.resolved()?,
-        ))
+        Ok((crate::source::SourceFile::new(path, file), capture))
     }
 
     pub(super) fn capture_source_files(&mut self) -> Result<()> {
